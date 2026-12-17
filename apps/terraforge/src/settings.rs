@@ -126,6 +126,8 @@ pub struct Settings {
     pub show_left_off: bool,
     /// Rain, snow and clouds in the editor view. Reduce motion makes Moving act as Still.
     pub weather_view: WeatherView,
+    /// Minutes between autosaves of changed scenes. 0 turns autosave off.
+    pub autosave_minutes: u32,
 }
 
 impl Settings {
@@ -147,6 +149,7 @@ impl Default for Settings {
             look_speed: 1.0,
             invert_y: false,
             weather_view: WeatherView::Moving,
+            autosave_minutes: 2,
             hover_speed: HoverSpeed::Fast,
             guide_pacing: GuidePacing::ShowAll,
             show_left_off: true,

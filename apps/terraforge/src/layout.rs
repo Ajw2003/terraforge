@@ -233,11 +233,12 @@ impl EditorApp {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
                     .button("Settings")
-                    .on_hover_text("Theme, text size, motion, detail level and mouse.")
+                    .on_hover_text("Theme, text size, motion, detail level, mouse and autosave.")
                     .clicked()
                 {
                     self.settings_open = true;
                 }
+                self.save_state_button(ui);
                 if ui
                     .add_enabled(self.history.can_redo(), egui::Button::new("Redo"))
                     .on_hover_text("Do the last undone change again. Ctrl+Y")
@@ -256,11 +257,87 @@ impl EditorApp {
         });
     }
 
+    /// "Saved" or "Not saved" beside Undo, in words and colour. Pressing it saves.
+    fn save_state_button(&mut self, ui: &mut egui::Ui) {
+        use crate::project::{SaveState, ago};
+        let p = &self.project;
+        let (text, colour) = match self.save_state() {
+            SaveState::Saved if p.path.is_some() => ("Saved", ui.visuals().weak_text_color()),
+            SaveState::Saved => ("Not saved yet", ui.visuals().weak_text_color()),
+            SaveState::Changed => ("Not saved", ui.visuals().warn_fg_color),
+        };
+        let changed = self.save_state() == SaveState::Changed;
+        let mut hover = match (&p.path, p.last_save) {
+            (None, _) => "This scene has no file yet. Ctrl+S asks where to save it.".to_string(),
+            (Some(path), Some(t)) => format!("Saved to {} {}.", path.display(), ago(t)),
+            (Some(path), None) => format!("Opened from {}.", path.display()),
+        };
+        if changed && p.path.is_some() {
+            hover.push_str(" It has changed since. Ctrl+S or a click here saves it.");
+        }
+        match (&p.last_autosave, self.settings.autosave_minutes) {
+            (_, 0) => hover.push_str(" Autosave is off (Settings)."),
+            (Some((t, path)), m) => hover.push_str(&format!(
+                " Autosave keeps a copy every {m} minute{} while there are changes; the last went to {} {}.",
+                if m == 1 { "" } else { "s" },
+                path.display(),
+                ago(*t)
+            )),
+            (None, m) => hover.push_str(&format!(
+                " Autosave keeps a copy every {m} minute{} while there are changes.",
+                if m == 1 { "" } else { "s" }
+            )),
+        }
+        let button = egui::Button::new(RichText::new(text).color(colour)).frame(false);
+        if ui.add(button).on_hover_text(hover).clicked() {
+            self.save_scene();
+        }
+    }
+
     fn menus(&mut self, ui: &mut egui::Ui) {
         // Plain menu buttons rather than egui's MenuBar, which takes the
         // whole row and would hide the mode tabs.
         {
             ui.menu_button("File", |ui| {
+                if ui
+                    .button("New scene  (Ctrl+N)")
+                    .on_hover_text("A fresh terrain and an empty scene. Changes not saved yet go to the autosave first.")
+                    .clicked()
+                {
+                    self.new_scene();
+                }
+                if ui
+                    .button("Open scene...  (Ctrl+O)")
+                    .on_hover_text("A .tfscene file: terrain, objects, plants, water, weather, characters, models, effect, timeline and camera.")
+                    .clicked()
+                {
+                    self.open_scene_dialog();
+                }
+                if ui
+                    .button("Save scene  (Ctrl+S)")
+                    .on_hover_text("Saves everything in the scene to its .tfscene file. The first time, asks where.")
+                    .clicked()
+                {
+                    self.save_scene();
+                }
+                if ui
+                    .button("Save scene as...  (Ctrl+Shift+S)")
+                    .on_hover_text("Saves the scene to a new file. Ctrl+S saves there from then on.")
+                    .clicked()
+                {
+                    self.save_scene_as();
+                }
+                if ui
+                    .button("Open an autosave...")
+                    .on_hover_text(format!(
+                        "Copies TerraForge keeps in the {} folder while you work, and when it closes with changes not saved.",
+                        crate::project::AUTOSAVE_DIR
+                    ))
+                    .clicked()
+                {
+                    self.open_autosave_dialog();
+                }
+                ui.separator();
                 if ui
                     .button("Open a model...")
                     .on_hover_text("Bring in a character or object: .glb, .gltf, .fbx or .obj.")
@@ -852,39 +929,47 @@ impl EditorApp {
         egui::Area::new(egui::Id::unique("left_off_card"))
             .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                egui::Frame::popup(ui.style()).inner_margin(16.0).show(ui, |ui| {
-                    ui.set_max_width(420.0);
-                    ui.label(RichText::new("Where you left off").heading());
-                    for line in &lines {
-                        ui.label(line);
-                    }
-                    ui.label(
-                        RichText::new(
-                            "Projects are not saved to files yet, so the terrain starts fresh each time.",
-                        )
-                        .weak(),
-                    );
-                    ui.add_space(4.0);
-                    ui.label("Your note for next time");
-                    ui.text_edit_singleline(&mut self.left_off_saved.note);
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        continue_pressed = ui
-                            .button("Continue")
-                            .on_hover_text("Goes back to the same mode and guide step.")
-                            .clicked();
-                        close = ui.button("Close").clicked();
+                egui::Frame::popup(ui.style())
+                    .inner_margin(16.0)
+                    .show(ui, |ui| {
+                        ui.set_max_width(420.0);
+                        ui.label(RichText::new("Where you left off").heading());
+                        for line in &lines {
+                            ui.label(line);
+                        }
+                        ui.add_space(4.0);
+                        ui.label("Your note for next time");
+                        ui.text_edit_singleline(&mut self.left_off_saved.note);
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            let hover = if self.left_off_saved.scene_to_open().is_some() {
+                                "Opens the scene and goes back to the same mode and guide step."
+                            } else {
+                                "Goes back to the same mode and guide step."
+                            };
+                            continue_pressed = ui.button("Continue").on_hover_text(hover).clicked();
+                            close = ui.button("Close").clicked();
+                        });
                     });
-                });
             });
         if continue_pressed {
+            if let Some(path) = self.left_off_saved.scene_to_open().map(|p| p.to_path_buf()) {
+                let unsaved = self.left_off_saved.unsaved.as_deref() == Some(path.as_path());
+                self.open_scene(&path);
+                if unsaved {
+                    // Ctrl+S saves over the scene, not the autosave.
+                    self.project.path = self.left_off_saved.scene.clone();
+                }
+            }
             self.set_mode(self.left_off_saved.mode);
             if let Some(g) = &self.left_off_saved.guide
                 && g.def().is_some()
             {
                 self.guide = Some(g.clone());
             }
-            self.message = "Picked up where you left off.".into();
+            if !self.message.starts_with("Opened") {
+                self.message = "Picked up where you left off.".into();
+            }
         }
         if continue_pressed || close {
             self.left_off_open = false;
@@ -966,6 +1051,10 @@ fn settings_contents(ui: &mut egui::Ui, s: &mut Settings, fly_speed: &mut f32) {
         "Show \"Where you left off\" when TerraForge opens",
     );
     ui.checkbox(&mut s.show_hints, "Control hints in the bottom bar");
+    ui.label("Autosave every (minutes)").on_hover_text(
+        "While a scene has changes not saved, TerraForge keeps a copy in the autosave folder this often. 0 turns it off. Ctrl+S always saves the scene itself.",
+    );
+    ui.add(egui::Slider::new(&mut s.autosave_minutes, 0..=30).suffix(" min"));
     ui.checkbox(&mut s.show_grid, "Grid lines on the ground");
 
     ui.separator();

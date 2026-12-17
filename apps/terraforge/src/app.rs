@@ -280,6 +280,8 @@ pub struct EditorApp {
     pub models: crate::modeling::ModelState,
     /// The Render images tool: icons, sprite sheets and stills.
     pub art: crate::render_art::ArtState,
+    /// The scene file, its save state and autosave.
+    pub project: crate::project::ProjectState,
 }
 
 impl EditorApp {
@@ -287,6 +289,38 @@ impl EditorApp {
         let settings: Settings = load(cc, eframe::APP_KEY);
         let left_off_saved: LeftOff = load(cc, LEFT_OFF_KEY);
         let layout_state: LayoutState = load(cc, LAYOUT_KEY);
+        let work_dir = std::env::current_dir().unwrap_or_default();
+        let unity_project = load(cc, UNITY_PROJECT_KEY);
+        let mut app = Self::start(
+            work_dir,
+            settings,
+            left_off_saved,
+            layout_state,
+            unity_project,
+        );
+        // A scene or model file given on the command line (or by "Open
+        // with" on Windows) is opened straight away.
+        if let Some(path) = std::env::args_os().nth(1) {
+            let path = std::path::PathBuf::from(path);
+            app.left_off_open = false;
+            if crate::project::is_scene_file(&path) {
+                app.open_scene(&path);
+            } else {
+                app.import_model(&path);
+            }
+        }
+        app
+    }
+
+    /// The editor with a new scene. `work_dir` holds the materials,
+    /// textures, models and autosave folders.
+    pub fn start(
+        work_dir: std::path::PathBuf,
+        settings: Settings,
+        left_off_saved: LeftOff,
+        layout_state: LayoutState,
+        unity_project: Option<std::path::PathBuf>,
+    ) -> Self {
         let left_off_open = settings.show_left_off && left_off_saved.has_content();
         let terrain = hilly_terrain(257);
         let mut paint = PaintLayers::for_heightmap(&terrain);
@@ -294,9 +328,9 @@ impl EditorApp {
         let mut camera = FlyCamera::default();
         frame_camera(&mut camera, &terrain);
         let (scatter, model_problem) = Scatter::new();
-        let (lib, catalog_problem) = LibraryState::load(load(cc, UNITY_PROJECT_KEY));
+        let (lib, catalog_problem) = LibraryState::load(unity_project);
         let model_problem = model_problem.or(catalog_problem);
-        let mut app = Self {
+        Self {
             settings,
             applied_settings: None,
             camera,
@@ -337,14 +371,8 @@ impl EditorApp {
             }),
             renderer: None,
             texture: None,
-            materials: MaterialsState::load(
-                std::env::current_dir()
-                    .unwrap_or_default()
-                    .join("materials"),
-            ),
-            textures: TexturesState::load(
-                std::env::current_dir().unwrap_or_default().join("textures"),
-            ),
+            materials: MaterialsState::load(work_dir.join("materials")),
+            textures: TexturesState::load(work_dir.join("textures")),
             hover_hit: None,
             scatter,
             foliage: FoliageMap::default(),
@@ -362,14 +390,8 @@ impl EditorApp {
             water: Default::default(),
             models: Default::default(),
             art: Default::default(),
-        };
-        // A model file given on the command line (or by "Open with" on
-        // Windows) is brought in straight away.
-        if let Some(path) = std::env::args_os().nth(1) {
-            app.left_off_open = false;
-            app.import_model(std::path::Path::new(&path));
+            project: crate::project::ProjectState::new(work_dir),
         }
-        app
     }
 
     /// Rebuild the whole mesh from what is shown (the preview, if any).
@@ -384,7 +406,7 @@ impl EditorApp {
 
     /// Before undo or redo: drop any preview or half-built ramp, so the
     /// history only ever swaps the real terrain.
-    fn clear_unfinished(&mut self) {
+    pub(crate) fn clear_unfinished(&mut self) {
         self.ramp_start = None;
         self.end_plant_stroke();
         if self.preview.is_some() {
@@ -429,6 +451,10 @@ impl EditorApp {
                 .map(String::from)
                 .collect(),
             note: self.left_off_saved.note.clone(),
+            scene: self.project.path.clone(),
+            unsaved: self
+                .has_unsaved_changes()
+                .then(|| self.project.autosave_path()),
         }
     }
 
@@ -494,7 +520,7 @@ impl EditorApp {
         self.message = format!("{verb}: {label}.");
     }
 
-    fn after_history_step(&mut self, changed: Changed) {
+    pub(crate) fn after_history_step(&mut self, changed: Changed) {
         if changed.heights || changed.paint {
             self.terrain_changed_shape();
         }
@@ -812,6 +838,30 @@ impl EditorApp {
         } else if u {
             self.undo();
         }
+        // Scene files. These work even while typing in a field.
+        let save_as = KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
+        let save = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
+        let open = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
+        let new = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
+        let (sa, s, o, n) = ctx.input_mut(|i| {
+            (
+                i.consume_shortcut(&save_as),
+                i.consume_shortcut(&save),
+                i.consume_shortcut(&open),
+                i.consume_shortcut(&new),
+            )
+        });
+        if sa {
+            self.save_scene_as();
+        } else if s {
+            self.save_scene();
+        }
+        if o {
+            self.open_scene_dialog();
+        }
+        if n {
+            self.new_scene();
+        }
         if self.mode == Mode::Model {
             self.model_shortcuts(ctx);
         } else if self.mode != Mode::Materials {
@@ -976,6 +1026,7 @@ impl eframe::App for EditorApp {
         // The Look panel sets this again while a look is under the mouse.
         self.look_hover = None;
         self.handle_shortcuts(ui.ctx());
+        self.handle_dropped_scene(ui.ctx());
         self.handle_dropped_models(ui.ctx());
 
         self.layout(ui, frame);
@@ -987,6 +1038,8 @@ impl eframe::App for EditorApp {
         self.commit_texture_edits(ui.ctx());
         self.commit_water_change(ui.ctx());
         self.commit_model_edits(ui.ctx());
+        self.autosave_tick(ui.ctx());
+        self.update_title(ui.ctx());
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
@@ -994,6 +1047,14 @@ impl eframe::App for EditorApp {
         eframe::set_value(storage, LEFT_OFF_KEY, &self.left_off_now());
         eframe::set_value(storage, LAYOUT_KEY, &self.layout_state);
         eframe::set_value(storage, UNITY_PROJECT_KEY, &self.lib.unity_project);
+    }
+
+    /// Closing keeps unsaved changes in the autosave, and "Where you left
+    /// off" offers to open them next time.
+    fn on_exit(&mut self) {
+        self.flush_material_edits();
+        self.flush_texture_edits();
+        self.autosave_now();
     }
 }
 
@@ -1007,7 +1068,7 @@ fn load<T: serde::de::DeserializeOwned + Default>(
         .unwrap_or_default()
 }
 
-fn hilly_terrain(points: usize) -> Heightmap {
+pub fn hilly_terrain(points: usize) -> Heightmap {
     let mut hm = Heightmap::flat(points, points, 1.0);
     tf_terrain::add_hills(&mut hm, 1, HILL_HEIGHT);
     hm

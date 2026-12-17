@@ -2,3 +2,8 @@
 /exports
 *.raw
 /materials
+/textures
+/models
+/autosave
+*.tfscene
+*.tfscene.saving

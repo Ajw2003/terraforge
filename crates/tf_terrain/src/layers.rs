@@ -147,6 +147,57 @@ impl PaintLayers {
         true
     }
 
+    /// Every weight of `layer`, row by row (+X first, then +Z), where
+    /// `u16::MAX` is full cover. For saving projects.
+    pub fn layer_weights(&self, layer: usize) -> &[u16] {
+        &self.weights[layer]
+    }
+
+    /// Layers rebuilt from saved parts: one weight list per layer, each
+    /// `width * depth` long. Returns `None` when the parts do not fit
+    /// together. Points whose weights do not add up to full cover are
+    /// topped up with the first layer, so a damaged file still paints.
+    pub fn from_parts(
+        width: usize,
+        depth: usize,
+        layers: Vec<PaintLayer>,
+        weights: Vec<Vec<u16>>,
+    ) -> Option<Self> {
+        let n = width.checked_mul(depth)?;
+        if layers.is_empty()
+            || layers.len() > MAX_LAYERS
+            || weights.len() != layers.len()
+            || weights.iter().any(|w| w.len() != n)
+        {
+            return None;
+        }
+        let mut p = Self {
+            width,
+            depth,
+            layers,
+            weights,
+        };
+        for i in 0..n {
+            let total: u32 = p.weights.iter().map(|w| w[i] as u32).sum();
+            if total != u16::MAX as u32 {
+                let rest: u32 = p.weights[1..].iter().map(|w| w[i] as u32).sum();
+                if rest > u16::MAX as u32 {
+                    // Too much: scale everything back to full cover.
+                    let scale = u16::MAX as f32 / total as f32;
+                    let mut left = u16::MAX as u32;
+                    for w in p.weights[1..].iter_mut() {
+                        w[i] = (w[i] as f32 * scale).floor() as u16;
+                        left -= w[i] as u32;
+                    }
+                    p.weights[0][i] = left as u16;
+                } else {
+                    p.weights[0][i] = (u16::MAX as u32 - rest) as u16;
+                }
+            }
+        }
+        Some(p)
+    }
+
     /// Weight of `layer` at a grid point, 0..=1.
     pub fn weight(&self, layer: usize, x: usize, z: usize) -> f32 {
         self.weights[layer][z * self.width + x] as f32 / FULL
@@ -751,5 +802,30 @@ mod tests {
         assert_eq!(images.len(), 1);
         assert_eq!(images[0].len(), 32 * 32 * 4);
         assert_eq!(images[0][(16 * 32 + 16) * 4 + 2], maps[2][16 * 32 + 16]);
+    }
+
+    #[test]
+    fn layers_rebuild_from_their_parts() {
+        let hm = Heightmap::flat(9, 7, 1.0);
+        let mut paint = PaintLayers::for_heightmap(&hm);
+        paint.paint(&PaintBrush::default(), Vec2::new(4.0, 3.0), 1.0, 1.0);
+        paint.layer_mut(1).name = "Mud".into();
+        let weights: Vec<Vec<u16>> = (0..paint.layers().len())
+            .map(|i| paint.layer_weights(i).to_vec())
+            .collect();
+        let back = PaintLayers::from_parts(9, 7, paint.layers().to_vec(), weights.clone()).unwrap();
+        assert_eq!(back, paint);
+        // Wrong sizes are refused.
+        assert!(PaintLayers::from_parts(9, 8, paint.layers().to_vec(), weights).is_none());
+        assert!(PaintLayers::from_parts(2, 2, Vec::new(), Vec::new()).is_none());
+        // Weights that do not add up are topped up with the first layer.
+        let fixed = PaintLayers::from_parts(
+            2,
+            2,
+            default_layers()[..2].to_vec(),
+            vec![vec![0; 4], vec![100; 4]],
+        )
+        .unwrap();
+        assert_eq!(fixed.point_weights(1, 1), vec![u16::MAX - 100, 100]);
     }
 }
