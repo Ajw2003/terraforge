@@ -31,6 +31,27 @@ Ctrl+Y). Materials save themselves as you work.
 Dropping a picture file (.png, .jpg, .tga, .bmp) onto the window in
 Materials mode puts it in the selected **Image** node, or adds a new one.
 
+### Using a material on placed objects
+
+In the Inspector, **Use on placed objects** lists every object in the
+Paint and Scatter library. Tick an object to draw every placed copy of it
+with the selected material; untick it to go back to the object's own
+colours. Each object uses at most one material, and ticking it for another
+material moves it. Each change is one undo step.
+
+Placed objects and imported models have no texture positions of their own,
+so pictures are laid on from the sides of a box in the object's own space,
+repeating once per metre (box projection). The material's colour replaces
+the object's vertex colours. The 3D view lights it like the rest of the
+scene: sun, sky, cloud shadows, wet and snow cover, and fog.
+
+The choices are saved in `materials/object_materials.json`, a JSON object
+from the object's library key to the material's file name without
+`.tfmat`, for example `{ "builtin:boulder": "Bark" }`.
+
+Not covered yet: the ground (painted layers), characters, and meshes from
+the modelling tools.
+
 ### Nodes
 
 Starting list: Number, Colour, Image, Texture position (UV), Time, Add,
@@ -85,6 +106,18 @@ in order), then the function. Call it from your fragment shader and light
 the returned surface with your own lighting. `wgsl::preview_shader` and
 `preview.rs` are a complete working example; `wgsl::validate` checks a
 shader with naga before it reaches the driver.
+
+**Materials on scene objects.** `tf_material::scene_material(&material, &images)`
+returns a `SceneMaterial` (shader code, decoded pictures with mips, surface
+settings and a `key` that changes whenever any of them do).
+`Renderer::set_object_material(device, queue, mesh_index, Some(&scene))`
+draws that instanced mesh with it; `None` goes back to vertex colours.
+Pipelines are cached by `key`, so calling it again with an unchanged
+material costs nothing. The shader is `tf_render`'s
+`shaders/object_material.wgsl` around the generated function; it fills
+`SurfaceIn.uv` with the box projection and the tangent frame from
+`tf_box_uv`. The Unity shader has the same projection behind the
+`_TFBoxUV` toggle (keyword `_TF_BOX_UV`); keep the two in step.
 
 **The texture maker.** The graph itself is `crates/tf_graph`: `Graph<K>`
 with stable `NodeId`s, typed pins via the `NodeKind` trait, links that

@@ -10,9 +10,18 @@ use tf_terrain::{TerrainMesh, TerrainVertex};
 use tf_weather::WeatherUniforms;
 use wgpu::util::DeviceExt;
 
+mod materials;
+pub use materials::object_material_shader;
+pub use tf_material::SceneMaterial;
 pub use wgpu;
 
+mod water;
+pub use water::{WaterFrameUniforms, WaterRenderer};
+
 pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+/// How the editor shows the colour texture: same bytes, no sRGB decoding,
+/// so the viewport matches rendered movies and saved images.
+const SHOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SCENE_SHADER: &str = concat!(
     include_str!("shaders/scene.wgsl"),
@@ -181,10 +190,19 @@ impl InstanceSet {
         );
     }
 
-    fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, meshes: &'a [Option<GpuMesh>]) {
+    /// Draw the ranges whose mesh passes `keep`, with the pipeline already set.
+    fn draw<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'a>,
+        meshes: &'a [Option<GpuMesh>],
+        keep: impl Fn(u32) -> bool,
+    ) {
         let Some(buffer) = &self.buffer else { return };
         pass.set_vertex_buffer(1, buffer.slice(..));
         for &(mesh, start, count) in &self.ranges {
+            if !keep(mesh) {
+                continue;
+            }
             let Some(Some(mesh)) = meshes.get(mesh as usize) else {
                 continue;
             };
@@ -198,8 +216,67 @@ impl InstanceSet {
 struct Target {
     color: wgpu::Texture,
     color_view: wgpu::TextureView,
+    /// The same pixels read without sRGB decoding, for egui, which expects
+    /// textures that hold sRGB-encoded bytes as plain values.
+    show_view: wgpu::TextureView,
+    depth: wgpu::Texture,
     depth_view: wgpu::TextureView,
+    /// What was drawn before the water, for the water to look through.
+    color_copy: wgpu::Texture,
+    depth_copy: wgpu::Texture,
     size: (u32, u32),
+}
+
+impl Target {
+    fn new(device: &wgpu::Device, size: (u32, u32)) -> Self {
+        let extent = wgpu::Extent3d {
+            width: size.0,
+            height: size.1,
+            depth_or_array_layers: 1,
+        };
+        let make = |label, format, usage, view_formats| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats,
+            })
+        };
+        let color = make(
+            "viewport color",
+            COLOR_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            &[SHOW_FORMAT],
+        );
+        let depth = make(
+            "viewport depth",
+            DEPTH_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            &[],
+        );
+        let copy_usage = wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING;
+        let color_copy = make("viewport color for water", COLOR_FORMAT, copy_usage, &[]);
+        let depth_copy = make("viewport depth for water", DEPTH_FORMAT, copy_usage, &[]);
+        Self {
+            color_view: color.create_view(&Default::default()),
+            show_view: color.create_view(&wgpu::TextureViewDescriptor {
+                format: Some(SHOW_FORMAT),
+                ..Default::default()
+            }),
+            depth_view: depth.create_view(&Default::default()),
+            color,
+            depth,
+            color_copy,
+            depth_copy,
+            size,
+        }
+    }
 }
 
 /// One corner of a character or object model. Positions are in world space.
@@ -302,6 +379,9 @@ pub struct ViewportRenderer {
     weather_uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     target: Option<Target>,
+    /// A second image for render out, so rendering a movie never resizes
+    /// the image the editor shows.
+    export_target: Option<Target>,
     terrain: Option<GpuMesh>,
     object_pipeline: wgpu::RenderPipeline,
     ghost_pipeline: wgpu::RenderPipeline,
@@ -310,6 +390,12 @@ pub struct ViewportRenderer {
     objects: InstanceSet,
     ghosts: InstanceSet,
     model: Option<GpuMesh>,
+    /// Models made in Model mode, all in one buffer, world space.
+    built_models: Option<GpuMesh>,
+    /// Node-graph materials on object meshes.
+    materials: materials::ObjectMaterials,
+    /// Lakes and rivers, drawn last.
+    pub water: WaterRenderer,
 }
 
 impl ViewportRenderer {
@@ -568,6 +654,7 @@ impl ViewportRenderer {
             cache: None,
         });
 
+        let materials = materials::ObjectMaterials::new(device, &layout);
         // Plants: mesh vertices (slot 0) and one instance per plant (slot 1).
         // Not culled: grass blades are seen from both sides.
         let plant_buffers = [
@@ -645,6 +732,7 @@ impl ViewportRenderer {
         };
 
         Self {
+            materials,
             sky_pipeline,
             terrain_pipeline,
             precip_pipeline,
@@ -658,6 +746,7 @@ impl ViewportRenderer {
             weather_uniforms,
             bind_group,
             target: None,
+            export_target: None,
             terrain: None,
             object_pipeline,
             ghost_pipeline,
@@ -665,6 +754,8 @@ impl ViewportRenderer {
             objects: InstanceSet::default(),
             ghosts: InstanceSet::default(),
             model: None,
+            built_models: None,
+            water: WaterRenderer::new(device),
         }
     }
 
@@ -675,47 +766,15 @@ impl ViewportRenderer {
         if self.target.as_ref().is_some_and(|t| t.size == size) {
             return false;
         }
-        let extent = wgpu::Extent3d {
-            width: size.0,
-            height: size.1,
-            depth_or_array_layers: 1,
-        };
-        let make = |label, format, usage| {
-            device.create_texture(&wgpu::TextureDescriptor {
-                label: Some(label),
-                size: extent,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage,
-                view_formats: &[],
-            })
-        };
-        let color = make(
-            "viewport color",
-            COLOR_FORMAT,
-            wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC,
-        );
-        let depth = make(
-            "viewport depth",
-            DEPTH_FORMAT,
-            wgpu::TextureUsages::RENDER_ATTACHMENT,
-        );
-        self.target = Some(Target {
-            color_view: color.create_view(&Default::default()),
-            depth_view: depth.create_view(&Default::default()),
-            color,
-            size,
-        });
+        let target = Target::new(device, size);
+        self.bind_water_to(device, &target);
+        self.target = Some(target);
         true
     }
 
     /// The finished image, for showing in the UI.
     pub fn color_view(&self) -> Option<&wgpu::TextureView> {
-        self.target.as_ref().map(|t| &t.color_view)
+        self.target.as_ref().map(|t| &t.show_view)
     }
 
     pub fn color_texture(&self) -> Option<&wgpu::Texture> {
@@ -774,6 +833,24 @@ impl ViewportRenderer {
             index_count: mesh.indices.len() as u32,
             vertex_count: mesh.vertices.len(),
         });
+    }
+
+    /// Draw every placed copy of object mesh `index` with a node-graph
+    /// material (from `tf_material::scene_material`), or with its own
+    /// colours again when `material` is `None`. A material that does not
+    /// compile is refused with the reason, and the object looks as before.
+    pub fn set_object_material(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        index: u32,
+        material: Option<&SceneMaterial>,
+    ) -> Result<(), String> {
+        self.materials.set(device, queue, index, material)
+    }
+
+    pub fn has_object_material(&self, index: u32) -> bool {
+        self.materials.has(index)
     }
 
     pub fn has_object_mesh(&self, index: u32) -> bool {
@@ -840,6 +917,34 @@ impl ViewportRenderer {
         self.model = None;
     }
 
+    /// Replace the models made in Model mode (all of them in one buffer,
+    /// positions in world space). Pass nothing to hide them.
+    pub fn set_built_models(
+        &mut self,
+        device: &wgpu::Device,
+        vertices: &[ModelVertex],
+        indices: &[u32],
+    ) {
+        if vertices.is_empty() || indices.is_empty() {
+            self.built_models = None;
+            return;
+        }
+        self.built_models = Some(GpuMesh {
+            vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("built model vertices"),
+                contents: bytemuck::cast_slice(vertices),
+                usage: wgpu::BufferUsages::VERTEX,
+            }),
+            indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("built model indices"),
+                contents: bytemuck::cast_slice(indices),
+                usage: wgpu::BufferUsages::INDEX,
+            }),
+            index_count: indices.len() as u32,
+            vertex_count: vertices.len(),
+        });
+    }
+
     /// Replace every plant. `plants` is grouped by kind as `ranges` says.
     pub fn set_plants(
         &mut self,
@@ -866,7 +971,60 @@ impl ViewportRenderer {
 
     /// Draw one frame into the offscreen image.
     pub fn render(&self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &FrameSettings) {
-        let Some(target) = &self.target else { return };
+        if let Some(target) = &self.target {
+            self.draw_into(target, device, queue, frame);
+        }
+    }
+
+    /// Draw one frame at `width` x `height` into a separate image and read it
+    /// back: RGBA, 8 bits per channel, sRGB, rows top to bottom, no padding.
+    /// Used for render out; the image the editor shows is left alone.
+    pub fn render_image(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame: &FrameSettings,
+        width: u32,
+        height: u32,
+    ) -> Result<Vec<u8>, String> {
+        let size = (width.max(1), height.max(1));
+        if self.export_target.as_ref().is_none_or(|t| t.size != size) {
+            self.export_target = Some(Target::new(device, size));
+        }
+        let target = self.export_target.take().expect("just made");
+        // The water looks through copies of this image, not the editor's.
+        self.bind_water_to(device, &target);
+        self.draw_into(&target, device, queue, frame);
+        let pixels = read_back(device, queue, &target.color, size);
+        self.export_target = Some(target);
+        if let Some(t) = self.target.take() {
+            self.bind_water_to(device, &t);
+            self.target = Some(t);
+        }
+        pixels
+    }
+
+    /// Let go of the render out image.
+    pub fn drop_export_image(&mut self) {
+        self.export_target = None;
+    }
+
+    fn bind_water_to(&mut self, device: &wgpu::Device, target: &Target) {
+        self.water.bind_targets(
+            device,
+            &self.weather_uniforms,
+            &target.color_copy.create_view(&Default::default()),
+            &target.depth_copy.create_view(&Default::default()),
+        );
+    }
+
+    fn draw_into(
+        &self,
+        target: &Target,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame: &FrameSettings,
+    ) {
         queue.write_buffer(
             &self.uniforms,
             0,
@@ -895,7 +1053,8 @@ impl ViewportRenderer {
                     view: &target.depth_view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Discard,
+                        // Kept for the water pass.
+                        store: wgpu::StoreOp::Store,
                     }),
                     stencil_ops: None,
                 }),
@@ -913,30 +1072,168 @@ impl ViewportRenderer {
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
             pass.set_pipeline(&self.object_pipeline);
-            self.objects.draw(&mut pass, &self.object_meshes);
+            self.objects
+                .draw(&mut pass, &self.object_meshes, |m| !self.materials.has(m));
+            // Solid materials first, then see-through ones over them.
+            for see_through in [false, true] {
+                for &(mesh, _, _) in &self.objects.ranges {
+                    let Some((pipeline, bind, blend)) = self.materials.for_mesh(mesh) else {
+                        continue;
+                    };
+                    if blend != see_through {
+                        continue;
+                    }
+                    pass.set_pipeline(pipeline);
+                    pass.set_bind_group(1, bind, &[]);
+                    self.objects
+                        .draw(&mut pass, &self.object_meshes, |m| m == mesh);
+                }
+            }
             pass.set_pipeline(&self.plant_pipeline);
             self.plants.draw(&mut pass, &self.plant_meshes);
             pass.set_pipeline(&self.ghost_pipeline);
-            self.ghosts.draw(&mut pass, &self.object_meshes);
+            self.ghosts.draw(&mut pass, &self.object_meshes, |_| true);
             pass.set_pipeline(&self.plant_ghost_pipeline);
             self.plant_preview.draw(&mut pass, &self.plant_meshes);
-            if let Some(mesh) = &self.model {
+            for mesh in [&self.model, &self.built_models].into_iter().flatten() {
                 pass.set_pipeline(&self.model_pipeline);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
-            if rain_drops + snowflakes > 0 {
+            // With water in view, rain and snow come after it (see draw_water).
+            if rain_drops + snowflakes > 0 && !self.water.has_bodies() {
                 pass.set_pipeline(&self.precip_pipeline);
                 pass.draw(0..6, 0..rain_drops + snowflakes);
             }
+        }
+        if self.water.has_bodies() {
+            self.draw_water(queue, &mut encoder, target, frame, rain_drops + snowflakes);
         }
         queue.submit([encoder.finish()]);
     }
 }
 
+impl ViewportRenderer {
+    /// Copy the picture and its depth, then draw the water over it, then
+    /// the falling rain and snow so drops show in front of the water.
+    fn draw_water(
+        &self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &Target,
+        frame: &FrameSettings,
+        falling: u32,
+    ) {
+        let extent = wgpu::Extent3d {
+            width: target.size.0,
+            height: target.size.1,
+            depth_or_array_layers: 1,
+        };
+        for (from, to) in [
+            (&target.color, &target.color_copy),
+            (&target.depth, &target.depth_copy),
+        ] {
+            encoder.copy_texture_to_texture(from.as_image_copy(), to.as_image_copy(), extent);
+        }
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("water pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target.color_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &target.depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        self.water.draw(queue, &mut pass, frame, target.size);
+        if falling > 0 {
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_pipeline(&self.precip_pipeline);
+            pass.draw(0..6, 0..falling);
+        }
+    }
+}
+
 fn vertex_bytes(vertices: &[TerrainVertex]) -> &[u8] {
     bytemuck::cast_slice(vertices)
+}
+
+/// Copy a texture into memory. Waits for the GPU.
+fn read_back(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    (width, height): (u32, u32),
+) -> Result<Vec<u8>, String> {
+    let row = width * 4;
+    let padded =
+        row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("render out read back"),
+        size: padded as u64 * height as u64,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("render out copy"),
+    });
+    encoder.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded),
+                rows_per_image: Some(height),
+            },
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+    queue.submit([encoder.finish()]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    buffer.map_async(wgpu::MapMode::Read, .., move |r| {
+        let _ = tx.send(r);
+    });
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map_err(|e| format!("the graphics card did not finish the frame: {e}"))?;
+    rx.recv()
+        .map_err(|_| "the graphics card did not answer".to_string())?
+        .map_err(|e| format!("could not read the frame back: {e}"))?;
+    let view = buffer
+        .get_mapped_range(..)
+        .map_err(|e| format!("could not read the frame back: {e}"))?;
+    let mut out = Vec::with_capacity((row * height) as usize);
+    for y in 0..height as usize {
+        let start = y * padded as usize;
+        out.extend_from_slice(&view[start..start + row as usize]);
+    }
+    drop(view);
+    buffer.unmap();
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -952,6 +1249,43 @@ mod tests {
         )
         .validate(&module)
         .expect("WGSL validation error");
+    }
+
+    #[test]
+    fn object_material_shaders_validate() {
+        use tf_material::tf_graph::{InPin, OutPin};
+        use tf_material::{ImageStore, ImageUse, MatNode, Material, Op, SurfaceMode};
+        for surface in [
+            SurfaceMode::Solid,
+            SurfaceMode::SeeThrough,
+            SurfaceMode::CutOut,
+        ] {
+            let mut m = Material::new("on objects");
+            m.surface = surface;
+            let out = m.output();
+            for (i, (usage, pin)) in [(ImageUse::Colour, 0), (ImageUse::NormalMap, 3)]
+                .into_iter()
+                .enumerate()
+            {
+                let img = m.graph.add(
+                    MatNode::new(Op::Image {
+                        path: format!("missing {i}.png"),
+                        usage,
+                        strength: 1.0,
+                        unity_name: String::new(),
+                    }),
+                    [-300.0, 200.0 * i as f32],
+                );
+                m.graph
+                    .connect(OutPin { node: img, pin: 0 }, InPin { node: out, pin })
+                    .expect("link");
+            }
+            let scene = tf_material::scene_material(&m, &mut ImageStore::default()).unwrap();
+            let src = object_material_shader(&scene);
+            if let Err(e) = tf_material::wgsl::validate(&src) {
+                panic!("{surface:?}: object material WGSL does not compile:\n{e}");
+            }
+        }
     }
 
     #[test]

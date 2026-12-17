@@ -1,10 +1,14 @@
 use crate::characters::CharacterDoc;
+use crate::material_uses::MaterialUses;
 use crate::materials::MaterialEntry;
+use crate::modeling::ModelDoc;
 use crate::textures::TextureEntry;
 use tf_foliage::{FoliageCache, FoliageDiff, FoliageMap};
 use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
 use tf_terrain::{Heightmap, PaintLayers};
+use tf_timeline::Sequence;
+use tf_water::WaterDoc;
 use tf_weather::WeatherSettings;
 
 const MAX_STEPS: usize = 50;
@@ -31,10 +35,18 @@ pub struct Snapshot {
     pub materials: Option<Vec<MaterialEntry>>,
     /// The whole texture library (graphs only; maps are worked out again).
     pub textures: Option<Vec<TextureEntry>>,
+    /// Which library object uses which material (object key to material file stem).
+    pub material_uses: Option<MaterialUses>,
     /// What was selected.
     pub selection: Option<Selection>,
     /// What Copy held (`Some(None)`: nothing had been copied).
     pub clipboard: Option<Option<Clipboard>>,
+    /// Animate mode: the whole sequence (keys and clips are small).
+    pub timeline: Option<Box<Sequence>>,
+    /// Lakes and rivers.
+    pub water: Option<WaterDoc>,
+    /// Model mode: models, what is picked and what Copy holds there.
+    pub models: Option<Box<ModelDoc>>,
 }
 
 impl Snapshot {
@@ -94,6 +106,13 @@ impl Snapshot {
         }
     }
 
+    pub fn material_uses(u: MaterialUses) -> Self {
+        Self {
+            material_uses: Some(u),
+            ..Default::default()
+        }
+    }
+
     pub fn selection(s: Selection) -> Self {
         Self {
             selection: Some(s),
@@ -104,6 +123,27 @@ impl Snapshot {
     pub fn clipboard(c: Option<Clipboard>) -> Self {
         Self {
             clipboard: Some(c),
+            ..Default::default()
+        }
+    }
+
+    pub fn models(doc: ModelDoc) -> Self {
+        Self {
+            models: Some(Box::new(doc)),
+            ..Default::default()
+        }
+    }
+
+    pub fn timeline(seq: Sequence) -> Self {
+        Self {
+            timeline: Some(Box::new(seq)),
+            ..Default::default()
+        }
+    }
+
+    pub fn water(w: WaterDoc) -> Self {
+        Self {
+            water: Some(w),
             ..Default::default()
         }
     }
@@ -136,8 +176,12 @@ impl Snapshot {
             plants: self.plants.is_some(),
             materials: self.materials.is_some(),
             textures: self.textures.is_some(),
+            material_uses: self.material_uses.is_some(),
             selection: self.selection.is_some(),
             clipboard: self.clipboard.is_some(),
+            timeline: self.timeline.is_some(),
+            water: self.water.is_some(),
+            models: self.models.is_some(),
         }
     }
 
@@ -167,12 +211,27 @@ impl Snapshot {
                 .materials
                 .map(|m| std::mem::replace(scene.materials, m)),
             textures: self.textures.map(|t| std::mem::replace(scene.textures, t)),
+            material_uses: self
+                .material_uses
+                .map(|u| std::mem::replace(scene.material_uses, u)),
             selection: self
                 .selection
                 .map(|x| std::mem::replace(scene.selection, x)),
             clipboard: self
                 .clipboard
                 .map(|c| std::mem::replace(scene.clipboard, c)),
+            timeline: self
+                .timeline
+                .map(|t| Box::new(std::mem::replace(scene.timeline, *t))),
+            water: self.water.map(|w| {
+                let old = std::mem::replace(scene.water, w);
+                // As with objects: ids only go up.
+                scene.water.keep_ids_from(old.next_id());
+                old
+            }),
+            models: self
+                .models
+                .map(|m| Box::new(std::mem::replace(scene.models, *m))),
         }
     }
 }
@@ -190,8 +249,12 @@ pub struct SceneParts<'a> {
     pub plant_tiles: &'a mut FoliageCache,
     pub materials: &'a mut Vec<MaterialEntry>,
     pub textures: &'a mut Vec<TextureEntry>,
+    pub material_uses: &'a mut MaterialUses,
     pub selection: &'a mut Selection,
     pub clipboard: &'a mut Option<Clipboard>,
+    pub timeline: &'a mut Sequence,
+    pub water: &'a mut WaterDoc,
+    pub models: &'a mut ModelDoc,
 }
 
 /// Which parts an undo or redo changed, so the editor refreshes only those.
@@ -211,8 +274,16 @@ pub struct Changed {
     pub materials: bool,
     /// The texture library changed.
     pub textures: bool,
+    /// Which objects use which material changed.
+    pub material_uses: bool,
     pub selection: bool,
     pub clipboard: bool,
+    /// The Timeline (Animate mode) changed.
+    pub timeline: bool,
+    /// Lakes and rivers changed.
+    pub water: bool,
+    /// Model mode changed.
+    pub models: bool,
 }
 
 /// Undo/redo of scene changes. Each entry keeps the parts of the scene
@@ -311,9 +382,13 @@ mod tests {
         plants: FoliageMap,
         tiles: FoliageCache,
         m: Vec<MaterialEntry>,
+        uses: MaterialUses,
         sel: Selection,
-        t: Vec<TextureEntry>,
+        tex: Vec<TextureEntry>,
         clip: Option<Clipboard>,
+        t: Sequence,
+        water: WaterDoc,
+        models: ModelDoc,
     }
 
     impl Scene {
@@ -328,9 +403,13 @@ mod tests {
                 plants: FoliageMap::default(),
                 tiles: FoliageCache::default(),
                 m: vec![MaterialEntry::new_in(std::path::Path::new("m"), "Bark")],
-                t: Vec::new(),
+                tex: Vec::new(),
+                uses: MaterialUses::new(),
                 sel: Selection::default(),
                 clip: None,
+                t: Sequence::default(),
+                water: WaterDoc::default(),
+                models: ModelDoc::default(),
             }
         }
 
@@ -345,9 +424,13 @@ mod tests {
                 plants: &mut self.plants,
                 plant_tiles: &mut self.tiles,
                 materials: &mut self.m,
-                textures: &mut self.t,
+                textures: &mut self.tex,
+                material_uses: &mut self.uses,
                 selection: &mut self.sel,
                 clipboard: &mut self.clip,
+                timeline: &mut self.t,
+                water: &mut self.water,
+                models: &mut self.models,
             }
         }
     }
@@ -394,6 +477,39 @@ mod tests {
         assert_eq!(s.h, hm(0.0));
         assert!(s.o.is_empty());
         assert!(s.sel.is_empty());
+    }
+
+    #[test]
+    fn a_river_and_its_dug_bed_undo_together() {
+        use tf_core::glam::Vec2;
+        use tf_water::{River, WaterLook, WaterShape};
+        let mut h = History::default();
+        let mut s = Scene::new(0.0);
+        let before = Snapshot {
+            heights: Some(s.h.clone()),
+            water: Some(s.water.clone()),
+            ..Default::default()
+        };
+        s.h = hm(-1.0);
+        let river = River::fit(&[Vec2::ZERO, Vec2::ONE], 1.0, 0.5, &s.h);
+        let id = s.water.add(WaterShape::River(river), WaterLook::default());
+        h.push("Added River 1", before);
+        let (_, changed) = h.undo(s.parts()).unwrap();
+        assert!(changed.water && changed.heights);
+        assert!(s.water.bodies.is_empty());
+        assert_eq!(s.h, hm(0.0));
+        h.redo(s.parts()).unwrap();
+        assert_eq!(s.water.get(id).unwrap().name, "River 1");
+        // Undo the river, then add a lake: it gets a new id, not the river's.
+        h.undo(s.parts()).unwrap();
+        let lake = s.water.add(
+            WaterShape::Lake(tf_water::Lake {
+                level: 1.0,
+                seed: Vec2::ZERO,
+            }),
+            WaterLook::default(),
+        );
+        assert_ne!(lake, id);
     }
 
     #[test]
@@ -447,6 +563,19 @@ mod tests {
         assert_eq!(s.h, hm(1.0));
         h.redo(s.parts());
         assert_eq!(s.m[0].material.name, "Moss");
+    }
+
+    #[test]
+    fn material_use_undo_touches_only_uses() {
+        let mut h = History::default();
+        let mut s = Scene::new(1.0);
+        h.push("Used Bark on Rock", Snapshot::material_uses(s.uses.clone()));
+        s.uses.insert("builtin:rock".into(), "Bark".into());
+        let (_, changed) = h.undo(s.parts()).unwrap();
+        assert!(changed.material_uses && !changed.materials && !changed.objects);
+        assert!(s.uses.is_empty());
+        h.redo(s.parts());
+        assert_eq!(s.uses["builtin:rock"], "Bark");
     }
 
     #[test]
@@ -536,6 +665,21 @@ mod tests {
     }
 
     #[test]
+    fn timeline_steps_leave_everything_else_alone() {
+        let mut h = History::default();
+        let mut s = Scene::new(4.0);
+        h.push("Made the shot longer", Snapshot::timeline(s.t.clone()));
+        s.t.length = 20.0;
+        let (label, changed) = h.undo(s.parts()).unwrap();
+        assert_eq!(label, "Made the shot longer");
+        assert!(changed.timeline && !changed.heights && !changed.characters && !changed.weather);
+        assert_eq!(s.t.length, 10.0);
+        h.redo(s.parts());
+        assert_eq!(s.t.length, 20.0);
+        assert_eq!(s.h, hm(4.0));
+    }
+
+    #[test]
     fn new_change_clears_redo() {
         let mut h = History::default();
         let mut s = Scene::new(0.0);
@@ -561,5 +705,21 @@ mod tests {
         let mut s = Scene::new(3.0);
         assert_eq!(h.undo(s.parts()), None);
         assert_eq!(s.h, hm(3.0));
+    }
+
+    #[test]
+    fn model_changes_undo_and_redo() {
+        let mut h = History::default();
+        let mut s = Scene::new(0.0);
+        h.push("Added a cube", Snapshot::models(s.models.clone()));
+        s.models.list.add(tf_model::Model::new(
+            "Cube",
+            tf_model::Primitive::Cube { size: 2.0 }.build(),
+        ));
+        let (_, changed) = h.undo(s.parts()).unwrap();
+        assert!(changed.models && !changed.heights);
+        assert!(s.models.list.models.is_empty());
+        h.redo(s.parts()).unwrap();
+        assert_eq!(s.models.list.names(), ["Cube"]);
     }
 }

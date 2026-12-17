@@ -5,11 +5,13 @@
 //! positions in TerraForge's own axes; the doc says how to turn them into Unity's.
 //! The ground itself is exported separately (heightmap export).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use tf_assets::{Asset, Category, Library, Source, write_glb};
+use tf_material::Material;
+use tf_material::material::file_stem;
 use tf_scatter::{Instance, Placements, Pool};
 use tf_terrain::Heightmap;
 
@@ -20,6 +22,7 @@ pub const VERSION: u32 = 1;
 pub const FOLDER: &str = "unity_objects";
 pub const OBJECTS_FILE: &str = "objects.json";
 pub const MESH_FOLDER: &str = "meshes";
+pub const MATERIAL_FOLDER: &str = "materials";
 
 #[derive(Serialize)]
 pub struct SceneObjects {
@@ -58,6 +61,25 @@ pub struct ObjectInfo {
     pub source_file: Option<String>,
     /// Height of the mesh at size 1, in metres.
     pub height: f32,
+    /// The node-graph material chosen for this object in Materials mode.
+    /// Without one, the object uses its vertex colours as before.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub material: Option<ObjectMaterialInfo>,
+}
+
+#[derive(Serialize)]
+pub struct ObjectMaterialInfo {
+    pub name: String,
+    /// The Unity shader, `TerraForge/Materials/<name>`.
+    pub shader: String,
+    /// The exported material (shader, pictures, settings, README), relative to this file.
+    pub folder: String,
+    /// The material's settings file (format in export-notes.md), relative to this file.
+    pub settings_file: String,
+    /// Shader toggle to turn on for this object: its mesh has no texture
+    /// coordinates, so the material projects pictures from the sides of a box.
+    /// Set the float to 1 and enable the keyword `_TF_BOX_UV`.
+    pub box_uv_toggle: &'static str,
 }
 
 #[derive(Serialize)]
@@ -106,11 +128,13 @@ pub const AXES: &str = "TerraForge axes: metres, +Y up, right-handed. The terrai
     see docs/export-objects.md for the conversion.";
 
 /// Collect everything for the file. Only objects that are placed or in a pool are listed.
+/// `materials`: object key to the material it uses.
 pub fn collect(
     library: &Library,
     placements: &Placements,
     pools: &[Pool],
     terrain: &Heightmap,
+    materials: &BTreeMap<String, Material>,
 ) -> SceneObjects {
     let mut used: BTreeSet<u32> = placements.iter().map(|i| i.object).collect();
     used.extend(
@@ -121,7 +145,7 @@ pub fn collect(
     let objects = used
         .iter()
         .filter_map(|&id| library.get(tf_assets::AssetId(id)))
-        .map(object_info)
+        .map(|a| object_info(a, materials.get(&a.key)))
         .collect();
     let pools = pools
         .iter()
@@ -163,7 +187,7 @@ pub fn collect(
     }
 }
 
-fn object_info(a: &Asset) -> ObjectInfo {
+fn object_info(a: &Asset, material: Option<&Material>) -> ObjectInfo {
     ObjectInfo {
         id: a.id.0,
         key: a.key.clone(),
@@ -175,6 +199,16 @@ fn object_info(a: &Asset) -> ObjectInfo {
             Source::BuiltIn => None,
         },
         height: a.mesh.height(),
+        material: material.map(|m| {
+            let stem = file_stem(&m.name);
+            ObjectMaterialInfo {
+                name: m.name.clone(),
+                shader: tf_material::urp::shader_name(m),
+                folder: format!("{MATERIAL_FOLDER}/{stem}"),
+                settings_file: format!("{MATERIAL_FOLDER}/{stem}/{stem}.tfmaterial.json"),
+                box_uv_toggle: "_TFBoxUV",
+            }
+        }),
     }
 }
 
@@ -226,25 +260,39 @@ fn mesh_file_stem(a: &Asset) -> String {
         .collect()
 }
 
-/// Write objects.json and one .glb per object into `dir`.
-/// Returns how many objects were written.
+/// Write objects.json, one .glb per object and the materials they use into `dir`.
+/// Returns how many objects were written, and problems with materials
+/// (such as a missing picture) that did not stop the export.
 pub fn write_all(
     dir: &Path,
     library: &Library,
     placements: &Placements,
     pools: &[Pool],
     terrain: &Heightmap,
-) -> std::io::Result<usize> {
-    let scene = collect(library, placements, pools, terrain);
+    materials: &BTreeMap<String, Material>,
+) -> std::io::Result<(usize, Vec<String>)> {
+    let scene = collect(library, placements, pools, terrain, materials);
     std::fs::create_dir_all(dir.join(MESH_FOLDER))?;
+    let mut problems = Vec::new();
+    let mut exported = BTreeSet::new();
     for o in &scene.objects {
         if let Some(a) = library.get(tf_assets::AssetId(o.id)) {
             std::fs::write(dir.join(&o.mesh_file), write_glb(&a.mesh, &a.name))?;
+            if let Some(m) = materials.get(&a.key)
+                && exported.insert(m.name.clone())
+            {
+                match tf_material::export::export_unity(m, &dir.join(MATERIAL_FOLDER)) {
+                    Ok(report) => {
+                        problems.extend(report.problems.iter().map(|p| format!("{}: {p}", m.name)))
+                    }
+                    Err(e) => problems.push(format!("{}: {e}", m.name)),
+                }
+            }
         }
     }
     let json = serde_json::to_string_pretty(&scene).map_err(std::io::Error::other)?;
     std::fs::write(dir.join(OBJECTS_FILE), json)?;
-    Ok(scene.instances.len())
+    Ok((scene.instances.len(), problems))
 }
 
 pub fn export_folder() -> PathBuf {
@@ -258,12 +306,37 @@ impl EditorApp {
     pub fn export_objects_for_unity(&mut self) {
         let dir = export_folder();
         let s = &self.scatter;
-        self.message = match write_all(&dir, &s.library, &s.placements, &s.pools, &self.terrain) {
-            Ok(n) => format!(
-                "Saved {n} placed {} and their models to {}. Unity can rebuild them from {OBJECTS_FILE} there.",
-                if n == 1 { "object" } else { "objects" },
-                dir.display()
-            ),
+        let m = &self.materials;
+        let materials: BTreeMap<String, Material> = s
+            .library
+            .iter()
+            .filter_map(|a| {
+                let entry = m.uses.material_for(&m.library, &a.key)?;
+                Some((a.key.clone(), entry.material.clone()))
+            })
+            .collect();
+        let result = write_all(
+            &dir,
+            &s.library,
+            &s.placements,
+            &s.pools,
+            &self.terrain,
+            &materials,
+        );
+        self.message = match result {
+            Ok((n, problems)) => {
+                let extra = if problems.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {} material problem(s); see Notices.", problems.len())
+                };
+                self.notices.extend(problems);
+                format!(
+                    "Saved {n} placed {} and their models to {}. Unity can rebuild them from {OBJECTS_FILE} there.{extra}",
+                    if n == 1 { "object" } else { "objects" },
+                    dir.display()
+                )
+            }
             Err(e) => format!("Could not save to {}: {e}", dir.display()),
         };
     }
@@ -311,7 +384,7 @@ mod tests {
             ],
         };
         let terrain = Heightmap::flat(11, 11, 1.0);
-        let scene = collect(&library, &placements, &[pool], &terrain);
+        let scene = collect(&library, &placements, &[pool], &terrain, &BTreeMap::new());
         assert_eq!(scene.objects.len(), 2);
         assert_eq!(scene.objects[0].mesh_file, "meshes/pine_tree.glb");
         assert_eq!(scene.pools[0].entries[0].percent, 75.0);
@@ -323,6 +396,7 @@ mod tests {
         let json = serde_json::to_value(&scene).unwrap();
         assert_eq!(json["format"], FORMAT);
         assert_eq!(json["terrain"]["size_x"], 10.0);
+        assert!(json["objects"][0].get("material").is_none());
     }
 
     #[test]
@@ -335,17 +409,30 @@ mod tests {
             ..tree(1.0, 1.0)
         }]);
         let dir = std::env::temp_dir().join(format!("tf_export_{}", std::process::id()));
-        let n = write_all(
+        let materials =
+            BTreeMap::from([("builtin:pine_tree".to_string(), Material::new("Pine bark"))]);
+        let (n, problems) = write_all(
             &dir,
             &library,
             &placements,
             &[],
             &Heightmap::flat(5, 5, 1.0),
+            &materials,
         )
         .unwrap();
         assert_eq!(n, 1);
+        assert!(problems.is_empty(), "{problems:?}");
         assert!(dir.join("objects.json").exists());
         assert!(dir.join("meshes/pine_tree.glb").exists());
+        let json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("objects.json")).unwrap())
+                .unwrap();
+        let material = &json["objects"][0]["material"];
+        assert_eq!(material["shader"], "TerraForge/Materials/Pine bark");
+        assert_eq!(material["box_uv_toggle"], "_TFBoxUV");
+        let settings = material["settings_file"].as_str().unwrap();
+        assert!(dir.join(settings).exists(), "{settings}");
+        assert!(dir.join("materials/Pine_bark/Pine_bark.shader").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

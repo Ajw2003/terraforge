@@ -26,6 +26,8 @@ pub enum Mode {
     Scene,
     #[default]
     Terrain,
+    /// Build props and buildings from shapes, as in Blender.
+    Model,
     PaintScatter,
     Materials,
     SkyWeather,
@@ -34,9 +36,10 @@ pub enum Mode {
 }
 
 impl Mode {
-    pub const ALL: [Mode; 7] = [
+    pub const ALL: [Mode; 8] = [
         Self::Scene,
         Self::Terrain,
+        Self::Model,
         Self::PaintScatter,
         Self::Materials,
         Self::SkyWeather,
@@ -48,6 +51,7 @@ impl Mode {
         match self {
             Self::Scene => "Scene",
             Self::Terrain => "Terrain",
+            Self::Model => "Model",
             Self::PaintScatter => "Paint and Scatter",
             Self::Materials => "Materials",
             Self::SkyWeather => "Sky and Weather",
@@ -62,6 +66,9 @@ impl Mode {
                 "Look at the whole scene and change the object you pick in the Scene list."
             }
             Self::Terrain => "Shape the ground.",
+            Self::Model => {
+                "Build props, buildings and other models from shapes, then export them for Unity."
+            }
             Self::PaintScatter => {
                 "Paint ground materials, spread objects and paint plants that react to the weather."
             }
@@ -78,7 +85,21 @@ impl Mode {
     pub fn tools(self) -> &'static [Tool] {
         match self {
             Self::Scene => &[Tool::Look, Tool::Select],
-            Self::Terrain => &[Tool::Look, Tool::Sculpt],
+            Self::Terrain => &[
+                Tool::Look,
+                Tool::Sculpt,
+                Tool::Lake,
+                Tool::River,
+                Tool::Ripple,
+            ],
+            Self::Model => &[
+                Tool::Look,
+                Tool::Select,
+                Tool::Move,
+                Tool::Turn,
+                Tool::Resize,
+                Tool::Knife,
+            ],
             Self::PaintScatter => &[
                 Tool::Look,
                 Tool::Paint,
@@ -94,13 +115,14 @@ impl Mode {
     /// What is still to be built in this mode, said plainly.
     fn not_built_yet(self) -> Option<&'static str> {
         match self {
-            Self::Animate => Some("Keyframes and camera tracks are not built yet."),
             Self::Scene
             | Self::Terrain
+            | Self::Model
             | Self::PaintScatter
             | Self::Materials
             | Self::SkyWeather
-            | Self::Characters => None,
+            | Self::Characters
+            | Self::Animate => None,
         }
     }
 }
@@ -141,7 +163,7 @@ impl EditorApp {
         } else {
             timeline
                 .resizable(true)
-                .default_size(140.0)
+                .default_size(190.0)
                 .size_range(80.0..=400.0)
         };
         timeline.show(ui, |ui| self.timeline(ui));
@@ -267,6 +289,15 @@ impl EditorApp {
                     self.export_weather();
                 }
                 if ui
+                    .button("Export water for Unity (water.json)")
+                    .on_hover_text(
+                        "Lakes and rivers with their looks, for the TerraForge package in Unity.",
+                    )
+                    .clicked()
+                {
+                    self.export_water();
+                }
+                if ui
                     .button("Load weather (weather.json)")
                     .on_hover_text("For example weather changed in Unity. You can undo it.")
                     .clicked()
@@ -304,6 +335,32 @@ impl EditorApp {
                 {
                     self.export_character();
                 }
+                if ui
+                    .add_enabled(
+                        !self.models.doc.list.models.is_empty(),
+                        egui::Button::new("Export models for Unity (.glb)"),
+                    )
+                    .on_hover_text(
+                        "Saves the picked models (or all) from Model mode, with modifiers applied.",
+                    )
+                    .clicked()
+                {
+                    self.export_models(false);
+                }
+                if ui
+                    .button("Export timeline for Unity")
+                    .on_hover_text("Saves timeline.json and the character, for the TerraForge Unity tools to build a Timeline.")
+                    .clicked()
+                {
+                    self.export_timeline();
+                }
+                if ui
+                    .add_enabled(self.tl.job.is_none(), egui::Button::new("Render movie"))
+                    .on_hover_text("Renders the shot with the settings under Render out in Animate mode.")
+                    .clicked()
+                {
+                    self.start_render();
+                }
                 ui.separator();
                 if ui.button("Quit").clicked() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
@@ -324,6 +381,9 @@ impl EditorApp {
                 }
             });
             ui.menu_button("View", |ui| {
+                if self.mode == Mode::Model && ui.button("Show picked models   F").clicked() {
+                    self.frame_models();
+                }
                 if ui.button("Show whole terrain   F").clicked() {
                     self.frame_terrain();
                 }
@@ -394,9 +454,28 @@ impl EditorApp {
             .default_size(220.0)
             .size_range(120.0..=600.0)
             .show(ui, |ui| {
+                if self.mode == Mode::Model {
+                    egui::ScrollArea::vertical().show(ui, |ui| self.model_list(ui));
+                    return;
+                }
                 ui.label(RichText::new("Scene list").strong());
                 for item in SceneItem::ALL {
                     let row = egui::Button::selectable(self.selected == item, item.label())
+                        .min_size(egui::vec2(ui.available_width(), 28.0));
+                    if ui.add(row).on_hover_text(item.help()).clicked() {
+                        self.selected = item;
+                    }
+                }
+                let water: Vec<_> = self
+                    .water
+                    .doc
+                    .bodies
+                    .iter()
+                    .map(|b| (b.id, b.name.clone()))
+                    .collect();
+                for (id, name) in water {
+                    let item = SceneItem::Water(id);
+                    let row = egui::Button::selectable(self.selected == item, name)
                         .min_size(egui::vec2(ui.available_width(), 28.0));
                     if ui.add(row).on_hover_text(item.help()).clicked() {
                         self.selected = item;
@@ -422,6 +501,7 @@ impl EditorApp {
             ui.label(RichText::new(self.tool.label()).strong());
             ui.separator();
             match self.tool {
+                _ if self.mode == Mode::Model => self.model_tool_options(ui),
                 Tool::Look => {
                     ui.label("Only moves the camera. Nothing in the scene changes.");
                 }
@@ -450,6 +530,8 @@ impl EditorApp {
                 Tool::Select => {
                     ui.label("Drag a box over the view. Shift adds, Ctrl takes away.");
                 }
+                Tool::Lake | Tool::River | Tool::Ripple => self.water_tool_options(ui),
+                Tool::Move | Tool::Turn | Tool::Resize | Tool::Knife => self.model_tool_options(ui),
             }
             ui.separator();
             ui.label(RichText::new("Settings are in the Inspector.").weak());
@@ -567,7 +649,11 @@ impl EditorApp {
             Mode::Scene => match self.selected {
                 SceneItem::Terrain => self.terrain_inspector(ui),
                 SceneItem::SkyAndWeather => self.weather_section(ui),
+                SceneItem::Water(id) => self.water_inspector(ui, id),
             },
+            Mode::Terrain if matches!(self.tool, Tool::Lake | Tool::River | Tool::Ripple) => {
+                self.water_panel(ui);
+            }
             Mode::Terrain => {
                 if self.tool == Tool::Sculpt {
                     self.sculpt_panel(ui);
@@ -582,9 +668,10 @@ impl EditorApp {
             },
             Mode::Materials if self.textures.open => self.texture_inspector(ui, frame),
             Mode::Materials => self.material_inspector(ui, frame),
+            Mode::Model => self.model_inspector(ui),
             Mode::SkyWeather => self.weather_section(ui),
             Mode::Characters => self.character_inspector(ui),
-            Mode::Animate => {}
+            Mode::Animate => self.timeline_inspector(ui),
         }
         ui.separator();
         self.history_section(ui);
@@ -615,30 +702,9 @@ impl EditorApp {
     // ---- Timeline -----------------------------------------------------------
 
     fn timeline(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Timeline").strong());
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let (label, help) = if self.layout_state.timeline_small {
-                    ("Make bigger", "Shows the Timeline tracks again.")
-                } else {
-                    (
-                        "Make smaller",
-                        "Shrinks the Timeline to one row. It stays in the same place.",
-                    )
-                };
-                if ui.button(label).on_hover_text(help).clicked() {
-                    self.layout_state.timeline_small = !self.layout_state.timeline_small;
-                }
-            });
-        });
-        if !self.layout_state.timeline_small {
-            ui.label(
-                RichText::new(
-                    "No tracks yet. Camera, character and object tracks will be listed here.",
-                )
-                .weak(),
-            );
-        }
+        let mut small = self.layout_state.timeline_small;
+        self.timeline_panel(ui, &mut small);
+        self.layout_state.timeline_small = small;
     }
 
     // ---- Status bar -----------------------------------------------------------
