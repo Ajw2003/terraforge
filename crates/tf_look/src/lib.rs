@@ -64,6 +64,49 @@ pub fn from_look_json(text: &str) -> Result<LookSettings, String> {
     serde_json::from_str(text).map_err(|e| format!("This is not a TerraForge look file: {e}"))
 }
 
+/// The Unity companion's `LookPresets.cs`, made from [`LookPreset`] so the
+/// two never drift apart. A test checks the file in the package matches.
+pub fn unity_presets_cs() -> String {
+    let verbatim = |t: &str| format!("@\"{}\"", t.replace('"', "\"\""));
+    let mut names = String::new();
+    let mut labels = String::new();
+    let mut helps = String::new();
+    let mut jsons = String::new();
+    for p in LookPreset::ALL {
+        let id = format!("{p:?}");
+        names += &format!("        {id},\n");
+        labels += &format!(
+            "                case LookPreset.{id}: return {};\n",
+            verbatim(p.label())
+        );
+        helps += &format!(
+            "                case LookPreset.{id}: return {};\n",
+            verbatim(p.help())
+        );
+        let json = serde_json::to_string(&p.settings()).expect("json");
+        jsons += &format!(
+            "                case LookPreset.{id}: return {};\n",
+            verbatim(&json)
+        );
+    }
+    format!(
+        "// Made by TerraForge from tf_look's LookPreset (crates/tf_look/src/settings.rs).\n\
+         // A test in tf_look checks that this file still matches. After changing a preset, run\n\
+         //   TF_UPDATE_UNITY=1 cargo test -p tf_look\n\
+         // to write it again.\n\
+         namespace TerraForge.Look\n\
+         {{\n    \
+         /// <summary>TerraForge's ready-made looks, the same as its Look panel.</summary>\n    \
+         public enum LookPreset\n    {{\n{names}    }}\n\n    \
+         public static class LookPresets\n    {{\n        \
+         public static string Label(LookPreset preset)\n        {{\n            switch (preset)\n            {{\n{labels}                default: return preset.ToString();\n            }}\n        }}\n\n        \
+         public static string Help(LookPreset preset)\n        {{\n            switch (preset)\n            {{\n{helps}                default: return \"\";\n            }}\n        }}\n\n        \
+         /// <summary>A fresh copy of the preset's settings.</summary>\n        \
+         public static LookSettings Settings(LookPreset preset) => LookSettings.FromJson(Json(preset));\n\n        \
+         static string Json(LookPreset preset)\n        {{\n            switch (preset)\n            {{\n{jsons}                default: return \"{{}}\";\n            }}\n        }}\n    }}\n}}\n"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,5 +158,80 @@ mod tests {
         assert!(text.contains("\"name\": \"Watercolour\""));
         assert!(from_look_json(&text).unwrap().same_as(&s));
         assert!(from_look_json("[1, 2]").is_err());
+    }
+
+    #[test]
+    fn unity_presets_match() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../unity/com.terraforge.companion/Runtime/Look/LookPresets.cs"
+        );
+        let want = unity_presets_cs();
+        if std::env::var_os("TF_UPDATE_UNITY").is_some() {
+            std::fs::write(path, &want).expect("write LookPresets.cs");
+        }
+        let have = std::fs::read_to_string(path).unwrap_or_default();
+        assert!(
+            have == want,
+            "LookPresets.cs is out of date: run TF_UPDATE_UNITY=1 cargo test -p tf_look"
+        );
+    }
+
+    /// The Unity look shaders (TerraForgeLook.hlsl, TerraForgeLookPass.hlsl)
+    /// compile with glslang's HLSL reader when it is installed
+    /// (`apt install glslang-tools`). Unity's own names are stubbed.
+    #[test]
+    fn unity_look_hlsl_compiles_with_glslang() {
+        let Ok(probe) = std::process::Command::new("glslangValidator")
+            .arg("--version")
+            .output()
+        else {
+            eprintln!("glslangValidator not installed; skipped");
+            return;
+        };
+        assert!(probe.status.success());
+        let unity = concat!(env!("CARGO_MANIFEST_DIR"), "/../../unity/com.terraforge.companion");
+        let look_dir = format!("{unity}/Runtime/Look/Shaders");
+        let weather = std::fs::read_to_string(format!(
+            "{unity}/Runtime/Weather/Shaders/TerraForgeWeather.hlsl"
+        ))
+        .unwrap();
+        let src = format!(
+            "float4 _WorldSpaceCameraPos;\n\
+             Texture2D<float4> _Color;\n\
+             Texture2D<float> _Depth;\n\
+             {weather}\n\
+             #include \"TerraForgeLook.hlsl\"\n\
+             float3 tf_look_load_color(int2 px) {{ return _Color.Load(int3(px, 0)).rgb; }}\n\
+             float tf_look_load_depth(int2 px) {{ return _Depth.Load(int3(px, 0)); }}\n\
+             float tf_look_eye_depth(float raw) {{ return 1.0 / max(raw, 0.0001); }}\n\
+             bool tf_look_is_sky(float raw) {{ return raw <= 0.0; }}\n\
+             #include \"TerraForgeLookPass.hlsl\"\n\
+             float4 main(float4 p : SV_Position) : SV_Target\n\
+             {{\n\
+                 float3 n = float3(0.0, 1.0, 0.0);\n\
+                 float3 a = tf_shade_look(float3(0.5, 0.5, 0.5), n, p.xyz, tf_camera_pos());\n\
+                 float3 b = tf_look_light_surface(a, n, p.xyz, 0.2, 0.1);\n\
+                 return float4(tf_look_pass(int2(p.xy), 1080.0) + b, 1.0);\n\
+             }}\n"
+        );
+        let dir = std::env::temp_dir().join(format!("tf_look_hlsl_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("look.hlsl");
+        std::fs::write(&path, &src).unwrap();
+        let run = std::process::Command::new("glslangValidator")
+            .args(["-D", "-S", "frag", "-e", "main", "-V"])
+            .arg(format!("-I{look_dir}"))
+            .arg("-o")
+            .arg(dir.join("look.spv"))
+            .arg(&path)
+            .output()
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            run.status.success(),
+            "Unity look HLSL does not compile:\n{}",
+            String::from_utf8_lossy(&run.stdout)
+        );
     }
 }

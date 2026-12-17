@@ -27,6 +27,8 @@ pub struct SceneMaterial {
     pub key: u64,
     /// `WGSL_HELPERS` followed by `fn material_surface(s: SurfaceIn) -> Surface`.
     /// The images are read as `tf_image_<i>` with the sampler `tf_sampler`.
+    /// Painted and ink nodes call `tf_look::STYLISE_WGSL`, which the scene
+    /// shader already holds.
     pub code: String,
     pub images: Vec<SceneImage>,
     /// See-through: blended over what is behind.
@@ -34,6 +36,8 @@ pub struct SceneMaterial {
     pub two_sided: bool,
     /// Cut out: points with opacity below this are not drawn.
     pub cutout: Option<f32>,
+    /// Painted lighting: base colour plus emissive, no sun or sky added.
+    pub painted: bool,
 }
 
 /// Build the 3D view's copy of a material. A picture that cannot be read
@@ -49,6 +53,7 @@ pub fn scene_material(
     (material.surface as u8).hash(&mut hasher);
     material.two_sided.hash(&mut hasher);
     material.cutout_level.to_bits().hash(&mut hasher);
+    (material.lighting as u8).hash(&mut hasher);
     let pictures = generated
         .images
         .iter()
@@ -78,6 +83,7 @@ pub fn scene_material(
         blend: material.surface == SurfaceMode::SeeThrough,
         two_sided: material.two_sided,
         cutout: (material.surface == SurfaceMode::CutOut).then_some(material.cutout_level),
+        painted: material.lighting == crate::Lighting::Painted,
     })
 }
 

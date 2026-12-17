@@ -19,7 +19,7 @@ struct Frame {
     sky_zenith: vec4<f32>,
     sky_horizon: vec4<f32>,
     ground: vec4<f32>,
-    options: vec4<f32>,      // x: cut-out level, y: surface (0 solid, 1 see-through, 2 cut out), z: checker background
+    options: vec4<f32>,      // x: cut-out level, y: surface (0 solid, 1 see-through, 2 cut out), z: checker background, w: 1 = Painted lighting
     background_top: vec4<f32>,
     background_bottom: vec4<f32>,
 };
@@ -115,6 +115,8 @@ fn fs_main(i: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     s.view_dir = normalize(frame.camera_pos.xyz - i.world_pos);
     s.vertex_color = i.color;
     s.time = frame.camera_pos.w;
+    s.light_dir = normalize(frame.light_dir.xyz);
+    s.light_color = frame.light_color.xyz;
     let m = material_surface(s);
 
     let mode = frame.options.y;
@@ -124,7 +126,10 @@ fn fs_main(i: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     let t = normalize(i.tangent.xyz - n_geo * dot(i.tangent.xyz, n_geo));
     let b = cross(n_geo, t) * i.tangent.w;
     let n = normalize(t * m.normal.x + b * m.normal.y + n_geo * m.normal.z);
-    let color = tf_urp_lit(m, n, s.view_dir);
+    var color = tf_urp_lit(m, n, s.view_dir);
+    if (frame.options.w > 0.5) {
+        color = m.base_color + m.emissive;
+    }
     let alpha = select(1.0, clamp(m.opacity, 0.0, 1.0), mode > 0.5 && mode < 1.5);
     return vec4<f32>(color, alpha);
 }
@@ -160,6 +165,7 @@ pub fn preview_shader(material: &Material) -> Result<(String, Generated), Codege
     let generated = codegen::generate(material, Lang::Wgsl)?;
     let mut src = String::new();
     src.push_str(WGSL_HELPERS);
+    src.push_str(tf_look::STYLISE_WGSL);
     for (i, _) in generated.images.iter().enumerate() {
         src.push_str(&format!(
             "@group(1) @binding({}) var tf_image_{i}: texture_2d<f32>;\n",

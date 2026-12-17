@@ -4,7 +4,7 @@
 
 use crate::codegen::{self, CodegenError, HLSL_HELPERS, ImageSlot, Lang, UnitySetting};
 use crate::image::linear_to_srgb;
-use crate::material::{Material, SurfaceMode};
+use crate::material::{Lighting, Material, SurfaceMode};
 use crate::nodes::ImageUse;
 use std::fmt::Write;
 
@@ -149,6 +149,18 @@ pub fn urp_shader(material: &Material) -> Result<String, CodegenError> {
         ""
     };
 
+    let shade = match material.lighting {
+        Lighting::Lit => "                half4 color = UniversalFragmentPBR(inputData, surface);",
+        // The graph did its own light: show its colour as it is.
+        Lighting::Painted => {
+            "                half4 color = half4(surface.albedo + surface.emission, 1.0);"
+        }
+    };
+    let mut helpers = HLSL_HELPERS.to_string();
+    if codegen::uses_painted_nodes(material) {
+        helpers.push_str(tf_look::STYLISE_HLSL);
+    }
+
     let mut out = String::new();
     write!(
         out,
@@ -182,6 +194,9 @@ Shader "{shader}"
             s.view_dir = tf_space(GetWorldSpaceNormalizeViewDir(positionWS));
             s.vertex_color = color;
             s.time = _Time.y;
+            // The main light (URP's Input.hlsl). The lit pass adds its shadow.
+            s.light_dir = tf_space(_MainLightPosition.xyz);
+            s.light_color = _MainLightColor.rgb;
             return s;
         }}
 
@@ -313,7 +328,9 @@ Shader "{shader}"
                 UNITY_SETUP_INSTANCE_ID(i);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float3 normalWS = normalize(i.normalWS);
-{flip_back}                TFSurface m = tf_material_surface(tf_surface_in(TF_UV(i), i.positionWS, normalWS, i.color.rgb));
+{flip_back}                TFSurfaceIn s = tf_surface_in(TF_UV(i), i.positionWS, normalWS, i.color.rgb);
+                s.light_color *= MainLightRealtimeShadow(TransformWorldToShadowCoord(i.positionWS));
+                TFSurface m = tf_material_surface(s);
 {clip}
             #if defined(_TF_BOX_UV)
                 TFBoxUV box = tf_box_uv(i.positionOS, i.normalOS);
@@ -349,7 +366,7 @@ Shader "{shader}"
                 surface.occlusion = 1.0;
                 surface.alpha = {alpha};
 
-                half4 color = UniversalFragmentPBR(inputData, surface);
+{shade}
                 color.rgb = MixFog(color.rgb, inputData.fogCoord);
                 color.a = {alpha};
                 return color;
@@ -556,7 +573,7 @@ Shader "{shader}"
 "#,
         name = quote(&material.name),
         shader = shader_name(material),
-        helpers = indent(HLSL_HELPERS, 8),
+        helpers = indent(&helpers, 8),
         function = indent(&g.function, 8),
     )
     .unwrap();

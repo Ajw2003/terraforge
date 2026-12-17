@@ -6,9 +6,9 @@
 use tf_core::FlyCamera;
 use tf_core::glam::{Vec2, Vec3};
 use tf_foliage::{Dab, FoliageCache, FoliageMap, MixPreset, StrokeRecord, paint};
+use tf_look::LookPreset;
 use tf_render::{COLOR_FORMAT, FrameSettings, Precipitation, ViewportRenderer};
 use tf_terrain::{Heightmap, PaintLayers, build_mesh};
-use tf_look::LookPreset;
 use tf_weather::{WeatherSettings, WeatherState};
 
 const W: u32 = 960;

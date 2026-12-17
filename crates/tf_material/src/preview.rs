@@ -110,7 +110,16 @@ impl FrameUniforms {
             sky_zenith: [0.26, 0.46, 0.80, 1.0],
             sky_horizon: [0.70, 0.78, 0.88, 1.0],
             ground: [0.20, 0.19, 0.17, 1.0],
-            options: [material.cutout_level, mode, checker, 0.0],
+            options: [
+                material.cutout_level,
+                mode,
+                checker,
+                if material.lighting == crate::Lighting::Painted {
+                    1.0
+                } else {
+                    0.0
+                },
+            ],
             background_top: hex(0x2E333A),
             background_bottom: hex(0x1E2126),
         }

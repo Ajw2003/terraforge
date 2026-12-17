@@ -1293,6 +1293,43 @@ mod tests {
         }
     }
 
+    /// A painted material with painted nodes still compiles on placed
+    /// objects, where the shared look helpers come from the scene shader.
+    #[test]
+    fn painted_object_material_validates() {
+        use tf_material::tf_graph::{InPin, OutPin};
+        use tf_material::{ImageStore, Lighting, MatNode, Material, Op};
+        let mut m = Material::new("painted");
+        m.lighting = Lighting::Painted;
+        let out = m.output();
+        let ramp = m.graph.add(MatNode::new(Op::PaintedRamp), [-300.0, 0.0]);
+        let light = m.graph.add(MatNode::new(Op::LightOnSurface), [-600.0, 0.0]);
+        m.graph
+            .connect(
+                OutPin {
+                    node: light,
+                    pin: 0,
+                },
+                InPin { node: ramp, pin: 0 },
+            )
+            .expect("link");
+        m.graph
+            .connect(OutPin { node: ramp, pin: 0 }, InPin { node: out, pin: 0 })
+            .expect("link");
+        let scene = tf_material::scene_material(&m, &mut ImageStore::default()).unwrap();
+        assert!(scene.painted);
+        let src = object_material_shader(&scene);
+        if let Err(e) = tf_material::wgsl::validate(&src) {
+            panic!("painted object material WGSL does not compile:\n{e}");
+        }
+        assert!(src.contains("const TF_PAINTED: bool = true;"));
+    }
+
+    #[test]
+    fn look_post_shader_validates() {
+        tf_material::wgsl::validate(&tf_look::post_shader()).expect("look pass WGSL");
+    }
+
     #[test]
     fn uniforms_match_shader_size() {
         // 2 mat4 (128 bytes) + 4 vec4 (64 bytes).

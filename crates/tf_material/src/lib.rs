@@ -24,7 +24,7 @@ pub mod wgsl;
 pub use codegen::{CodegenError, Lang, MAX_IMAGES};
 pub use eval::{Previews, Swatch, evaluate};
 pub use image::{ImageData, ImageStore};
-pub use material::{FILE_EXTENSION, Material, SurfaceMode};
+pub use material::{FILE_EXTENSION, Lighting, Material, SurfaceMode};
 pub use nodes::{Group, ImageUse, MatNode, Op, PinDefault, PinType, ValueType};
 pub use preview::{MaterialPreview, PreviewShape, PreviewView};
 pub use scene::{SceneImage, SceneMaterial, scene_material};

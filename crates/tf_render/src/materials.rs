@@ -25,9 +25,10 @@ pub fn object_material_shader(material: &SceneMaterial) -> String {
     }
     let cutout = material.cutout.unwrap_or(0.0);
     src.push_str(&format!(
-        "const TF_CUT_OUT: bool = {};\nconst TF_CUTOUT_LEVEL: f32 = {cutout:?};\nconst TF_SEE_THROUGH: bool = {};\n",
+        "const TF_CUT_OUT: bool = {};\nconst TF_CUTOUT_LEVEL: f32 = {cutout:?};\nconst TF_SEE_THROUGH: bool = {};\nconst TF_PAINTED: bool = {};\n",
         material.cutout.is_some(),
         material.blend,
+        material.painted,
     ));
     src.push_str(OBJECT_MATERIAL);
     src

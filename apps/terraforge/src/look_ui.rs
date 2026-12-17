@@ -31,22 +31,24 @@ pub fn look_panel(
 
     ui.label(RichText::new("Looks").strong());
     let current = LookPreset::matching(look);
-    egui::Grid::new("look_presets").num_columns(2).show(ui, |ui| {
-        for (i, p) in LookPreset::ALL.into_iter().enumerate() {
-            let button = egui::Button::selectable(current == Some(p), p.label())
-                .min_size(egui::vec2(120.0, 28.0));
-            let r = ui.add(button).on_hover_text(card(p.label(), p.help()));
-            if r.hovered() && current != Some(p) {
-                out.hovered = Some(p);
+    egui::Grid::new("look_presets")
+        .num_columns(2)
+        .show(ui, |ui| {
+            for (i, p) in LookPreset::ALL.into_iter().enumerate() {
+                let button = egui::Button::selectable(current == Some(p), p.label())
+                    .min_size(egui::vec2(120.0, 28.0));
+                let r = ui.add(button).on_hover_text(card(p.label(), p.help()));
+                if r.hovered() && current != Some(p) {
+                    out.hovered = Some(p);
+                }
+                if r.clicked() {
+                    *look = p.settings();
+                }
+                if i % 2 == 1 {
+                    ui.end_row();
+                }
             }
-            if r.clicked() {
-                *look = p.settings();
-            }
-            if i % 2 == 1 {
-                ui.end_row();
-            }
-        }
-    });
+        });
     ui.label(
         RichText::new(match current {
             Some(p) => format!("Now: {}.", p.label()),
@@ -149,10 +151,11 @@ pub fn look_panel(
 }
 
 fn advanced(ui: &mut egui::Ui, look: &mut LookSettings) {
-    ui.checkbox(&mut look.enabled, "Look on").on_hover_text(card(
-        "Look on",
-        "Off shows the scene as it is lit, but keeps these settings.",
-    ));
+    ui.checkbox(&mut look.enabled, "Look on")
+        .on_hover_text(card(
+            "Look on",
+            "Off shows the scene as it is lit, but keeps these settings.",
+        ));
 
     ui.add_space(4.0);
     ui.label(RichText::new("Light and colour").strong());

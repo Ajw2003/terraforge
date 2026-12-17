@@ -44,6 +44,37 @@ impl SurfaceMode {
     }
 }
 
+/// Who does the lighting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Lighting {
+    /// Lit like Unity URP's Lit shader: sun, sky, shine.
+    #[default]
+    Lit,
+    /// Base colour plus Emissive is shown as it is: your nodes do the light,
+    /// for example with Light on surface and Painted colours by light.
+    Painted,
+}
+
+impl Lighting {
+    pub const ALL: [Lighting; 2] = [Self::Lit, Self::Painted];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Lit => "Lit",
+            Self::Painted => "Painted",
+        }
+    }
+
+    pub fn help(self) -> &'static str {
+        match self {
+            Self::Lit => "Lit by the sun and sky like Unity's Lit shader. Right for most things.",
+            Self::Painted => {
+                "Shows Base colour plus Emissive as they are, so your nodes decide light and shade. For toon and painted materials."
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Material {
@@ -54,6 +85,8 @@ pub struct Material {
     pub two_sided: bool,
     /// For Cut out: Opacity below this is cut away.
     pub cutout_level: f32,
+    /// Lit like URP Lit, or Painted (the graph does its own light).
+    pub lighting: Lighting,
 }
 
 impl Default for Material {
@@ -90,6 +123,7 @@ impl Material {
             surface: SurfaceMode::Solid,
             two_sided: false,
             cutout_level: 0.5,
+            lighting: Lighting::Lit,
         }
     }
 

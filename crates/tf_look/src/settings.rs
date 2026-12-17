@@ -410,7 +410,8 @@ impl LookSettings {
             || self.sky_wash != before.sky_wash
         {
             "paper"
-        } else if self.light_steps != before.light_steps || self.step_softness != before.step_softness
+        } else if self.light_steps != before.light_steps
+            || self.step_softness != before.step_softness
         {
             "light bands"
         } else if self.ink != before.ink {

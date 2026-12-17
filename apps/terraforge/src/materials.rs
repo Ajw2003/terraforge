@@ -24,8 +24,8 @@ use tf_material::nodes::{Catalogue, Group, InputInfo, PinDefault, PinType};
 use tf_material::tf_graph::{self, InPin, NodeId, NodeKind};
 use tf_material::types::Types;
 use tf_material::{
-    ImageStore, ImageUse, MatNode, Material, MaterialPreview, Op, PreviewShape, PreviewView,
-    Previews, SurfaceMode, ValueType,
+    ImageStore, ImageUse, Lighting, MatNode, Material, MaterialPreview, Op, PreviewShape,
+    PreviewView, Previews, SurfaceMode, ValueType,
 };
 
 /// Node pictures are this many pixels across.
@@ -402,7 +402,7 @@ impl EditorApp {
                         .weak(),
                 );
                 let catalogue = Op::catalogue();
-                for group in [Group::Inputs, Group::Maths, Group::Surface] {
+                for group in [Group::Inputs, Group::Maths, Group::Surface, Group::Painted] {
                     let items: Vec<&Catalogue> = catalogue
                         .iter()
                         .filter(|c| c.group == group && (all || !c.advanced))
@@ -731,6 +731,19 @@ impl EditorApp {
                 }
             }
         });
+        ui.label("Lighting")
+            .on_hover_text("Who decides light and shade: the sun and sky, or your nodes.");
+        ui.horizontal_wrapped(|ui| {
+            for l in Lighting::ALL {
+                if ui
+                    .selectable_value(&mut mat.lighting, l, l.label())
+                    .on_hover_text(l.help())
+                    .changed()
+                {
+                    changed = Some(format!("Lighting: {}", l.label()));
+                }
+            }
+        });
         if ui
             .checkbox(&mut mat.two_sided, "Two-sided")
             .on_hover_text("Draws the back of each face too. Use it for leaves, paper and cloth.")
@@ -908,6 +921,11 @@ impl EditorApp {
                 }
                 PinDefault::FlatNormal => {
                     ui.label(format!("{}: flat (no bumps)", info.name))
+                        .on_hover_text(info.help);
+                    continue;
+                }
+                PinDefault::SurfaceLight => {
+                    ui.label(format!("{}: the light on the surface", info.name))
                         .on_hover_text(info.help);
                     continue;
                 }

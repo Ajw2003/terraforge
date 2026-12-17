@@ -2,7 +2,7 @@
 // Built per material by `ObjectMaterials`: tf_weather's WGSL, scene.wgsl,
 // objects.wgsl, the material's `material_surface` (tf_material), its
 // `tf_image_<i>` declarations (group 1), the constants TF_CUT_OUT,
-// TF_CUTOUT_LEVEL and TF_SEE_THROUGH, then this file.
+// TF_CUTOUT_LEVEL, TF_SEE_THROUGH and TF_PAINTED, then this file.
 //
 // Imported objects have no texture coordinates, so the material's uv comes
 // from a box projection in the object's own space: each point uses the side
@@ -129,6 +129,8 @@ fn fs_object_material(in: MaterialOut, @builtin(front_facing) front: bool) -> @l
     s.view_dir = normalize(scene.camera_pos.xyz - in.world);
     s.vertex_color = in.color;
     s.time = weather.time.x;
+    s.light_dir = normalize(weather.light_dir.xyz);
+    s.light_color = weather.light_color.rgb * cloud_shadow(in.world);
     let m = material_surface(s);
 
     if (TF_CUT_OUT && m.opacity < TF_CUTOUT_LEVEL) {
@@ -141,7 +143,13 @@ fn fs_object_material(in: MaterialOut, @builtin(front_facing) front: bool) -> @l
     b = normalize(b - n_geo * dot(b, n_geo));
     let n = normalize(t * m.normal.x + b * m.normal.y + n_geo * m.normal.z);
 
-    let lit = tf_scene_lit(m, n, s.view_dir, in.world);
+    var lit = tf_scene_lit(m, n, s.view_dir, in.world);
+    if (TF_PAINTED) {
+        // The material did its own light and shade.
+        lit = m.base_color + m.emissive;
+    } else if (look_on()) {
+        lit = look_light(apply_wet_and_snow(m.base_color, n, in.world), n, in.world, 0.0, 0.0) + m.emissive;
+    }
     let col = mix(lit, weather.fog_color.rgb, fog_amount(scene.camera_pos.xyz, in.world));
     let alpha = select(1.0, clamp(m.opacity, 0.0, 1.0), TF_SEE_THROUGH);
     return vec4<f32>(col, alpha);

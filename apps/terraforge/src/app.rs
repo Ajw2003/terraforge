@@ -14,10 +14,10 @@ use eframe::egui;
 use tf_core::FlyCamera;
 use tf_core::glam::Vec3;
 use tf_foliage::{FoliageCache, FoliageMap, StrokeRecord};
+use tf_look::{LookPreset, LookSettings};
 use tf_render::ViewportRenderer;
 use tf_select::{Clipboard, Selection};
 use tf_terrain::{Brush, Heightmap, PaintBrush, PaintLayers, TerrainMesh};
-use tf_look::{LookPreset, LookSettings};
 use tf_weather::WeatherSettings;
 
 /// Point counts offered for new terrains. Unity needs 2^n + 1.
@@ -604,7 +604,8 @@ impl EditorApp {
             .and_then(|t| tf_look::from_look_json(&t));
         match loaded {
             Ok(l) => {
-                self.history.push("Loaded a look", Snapshot::look(self.look.clone()));
+                self.history
+                    .push("Loaded a look", Snapshot::look(self.look.clone()));
                 self.look = l.clone();
                 self.look_committed = l;
                 self.message = "Loaded the look. Ctrl+Z undoes it.".into();
