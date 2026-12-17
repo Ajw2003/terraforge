@@ -6,6 +6,7 @@ use tf_fx::Effect;
 use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
 use tf_terrain::{Heightmap, PaintLayers};
+use tf_timeline::Sequence;
 use tf_water::WaterDoc;
 use tf_weather::WeatherSettings;
 
@@ -39,6 +40,8 @@ pub struct Snapshot {
     pub clipboard: Option<Option<Clipboard>>,
     /// The effect open in Effects mode.
     pub effect: Option<Box<Effect>>,
+    /// Animate mode: the whole sequence (keys and clips are small).
+    pub timeline: Option<Box<Sequence>>,
     /// Lakes and rivers.
     pub water: Option<WaterDoc>,
 }
@@ -121,6 +124,13 @@ impl Snapshot {
         }
     }
 
+    pub fn timeline(seq: Sequence) -> Self {
+        Self {
+            timeline: Some(Box::new(seq)),
+            ..Default::default()
+        }
+    }
+
     pub fn water(w: WaterDoc) -> Self {
         Self {
             water: Some(w),
@@ -159,6 +169,7 @@ impl Snapshot {
             selection: self.selection.is_some(),
             clipboard: self.clipboard.is_some(),
             effect: self.effect.is_some(),
+            timeline: self.timeline.is_some(),
             water: self.water.is_some(),
         }
     }
@@ -200,6 +211,9 @@ impl Snapshot {
             effect: self
                 .effect
                 .map(|e| Box::new(std::mem::replace(scene.effect, *e))),
+            timeline: self
+                .timeline
+                .map(|t| Box::new(std::mem::replace(scene.timeline, *t))),
             water: self.water.map(|w| {
                 let old = std::mem::replace(scene.water, w);
                 // As with objects: ids only go up.
@@ -226,6 +240,7 @@ pub struct SceneParts<'a> {
     pub selection: &'a mut Selection,
     pub clipboard: &'a mut Option<Clipboard>,
     pub effect: &'a mut Effect,
+    pub timeline: &'a mut Sequence,
     pub water: &'a mut WaterDoc,
 }
 
@@ -250,6 +265,8 @@ pub struct Changed {
     pub clipboard: bool,
     /// The effect in Effects mode changed.
     pub effect: bool,
+    /// The Timeline (Animate mode) changed.
+    pub timeline: bool,
     /// Lakes and rivers changed.
     pub water: bool,
 }
@@ -354,6 +371,7 @@ mod tests {
         sel: Selection,
         clip: Option<Clipboard>,
         fx: Effect,
+        t: Sequence,
         water: WaterDoc,
     }
 
@@ -373,6 +391,7 @@ mod tests {
                 sel: Selection::default(),
                 clip: None,
                 fx: Effect::default(),
+                t: Sequence::default(),
                 water: WaterDoc::default(),
             }
         }
@@ -392,6 +411,7 @@ mod tests {
                 selection: &mut self.sel,
                 clipboard: &mut self.clip,
                 effect: &mut self.fx,
+                timeline: &mut self.t,
                 water: &mut self.water,
             }
         }
@@ -624,6 +644,21 @@ mod tests {
         let (_, changed) = h.undo(s.parts()).unwrap();
         assert!(changed.pools);
         assert!(s.pools.is_empty());
+    }
+
+    #[test]
+    fn timeline_steps_leave_everything_else_alone() {
+        let mut h = History::default();
+        let mut s = Scene::new(4.0);
+        h.push("Made the shot longer", Snapshot::timeline(s.t.clone()));
+        s.t.length = 20.0;
+        let (label, changed) = h.undo(s.parts()).unwrap();
+        assert_eq!(label, "Made the shot longer");
+        assert!(changed.timeline && !changed.heights && !changed.characters && !changed.weather);
+        assert_eq!(s.t.length, 10.0);
+        h.redo(s.parts());
+        assert_eq!(s.t.length, 20.0);
+        assert_eq!(s.h, hm(4.0));
     }
 
     #[test]

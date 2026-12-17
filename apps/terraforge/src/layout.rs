@@ -106,14 +106,14 @@ impl Mode {
     /// What is still to be built in this mode, said plainly.
     fn not_built_yet(self) -> Option<&'static str> {
         match self {
-            Self::Animate => Some("Keyframes and camera tracks are not built yet."),
             Self::Scene
             | Self::Terrain
             | Self::PaintScatter
             | Self::Materials
             | Self::SkyWeather
             | Self::Characters
-            | Self::Effects => None,
+            | Self::Effects
+            | Self::Animate => None,
         }
     }
 }
@@ -154,7 +154,7 @@ impl EditorApp {
         } else {
             timeline
                 .resizable(true)
-                .default_size(140.0)
+                .default_size(190.0)
                 .size_range(80.0..=400.0)
         };
         timeline.show(ui, |ui| self.timeline(ui));
@@ -321,6 +321,20 @@ impl EditorApp {
                     .clicked()
                 {
                     self.export_character();
+                }
+                if ui
+                    .button("Export timeline for Unity")
+                    .on_hover_text("Saves timeline.json and the character, for the TerraForge Unity tools to build a Timeline.")
+                    .clicked()
+                {
+                    self.export_timeline();
+                }
+                if ui
+                    .add_enabled(self.tl.job.is_none(), egui::Button::new("Render movie"))
+                    .on_hover_text("Renders the shot with the settings under Render out in Animate mode.")
+                    .clicked()
+                {
+                    self.start_render();
                 }
                 ui.separator();
                 if ui
@@ -640,7 +654,7 @@ impl EditorApp {
             Mode::SkyWeather => self.weather_section(ui),
             Mode::Characters => self.character_inspector(ui),
             Mode::Effects => self.effects_inspector(ui),
-            Mode::Animate => {}
+            Mode::Animate => self.timeline_inspector(ui),
         }
         ui.separator();
         self.history_section(ui);
@@ -671,30 +685,9 @@ impl EditorApp {
     // ---- Timeline -----------------------------------------------------------
 
     fn timeline(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Timeline").strong());
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let (label, help) = if self.layout_state.timeline_small {
-                    ("Make bigger", "Shows the Timeline tracks again.")
-                } else {
-                    (
-                        "Make smaller",
-                        "Shrinks the Timeline to one row. It stays in the same place.",
-                    )
-                };
-                if ui.button(label).on_hover_text(help).clicked() {
-                    self.layout_state.timeline_small = !self.layout_state.timeline_small;
-                }
-            });
-        });
-        if !self.layout_state.timeline_small {
-            ui.label(
-                RichText::new(
-                    "No tracks yet. Camera, character and object tracks will be listed here.",
-                )
-                .weak(),
-            );
-        }
+        let mut small = self.layout_state.timeline_small;
+        self.timeline_panel(ui, &mut small);
+        self.layout_state.timeline_small = small;
     }
 
     // ---- Status bar -----------------------------------------------------------
