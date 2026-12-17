@@ -5,6 +5,7 @@ use crate::layout::{LayoutState, Mode};
 use crate::left_off::{self, LeftOff};
 use crate::plants_ui::{self, PlantBrush};
 use crate::scatter::Scatter;
+use crate::select_tool::SelectTool;
 use crate::settings::Settings;
 use crate::terrain_tools::{Preview, TerrainToolState};
 use crate::theme;
@@ -13,6 +14,7 @@ use tf_core::FlyCamera;
 use tf_core::glam::Vec3;
 use tf_foliage::{FoliageCache, FoliageMap, StrokeRecord};
 use tf_render::ViewportRenderer;
+use tf_select::{Clipboard, Selection};
 use tf_terrain::{Brush, Heightmap, PaintBrush, PaintLayers, TerrainMesh};
 use tf_weather::WeatherSettings;
 
@@ -38,6 +40,8 @@ pub enum Tool {
     Markers,
     /// Click and drag bones to pose a character.
     Pose,
+    /// Drag a box to pick things and ground, then copy and paste them.
+    Select,
 }
 
 impl Tool {
@@ -51,6 +55,7 @@ impl Tool {
             Self::Scatter => "Scatter objects",
             Self::Erase => "Erase objects",
             Self::Plants => "Paint plants",
+            Self::Select => "Select",
         }
     }
 
@@ -68,13 +73,14 @@ impl Tool {
             Self::Plants => {
                 "Paint grass, flowers, bushes and trees. They sway in wind and get wet or snowy."
             }
+            Self::Select => "Drag a box to pick things and ground, then copy and paste them.",
         }
     }
 
     pub fn key(self) -> &'static str {
         match self {
             Self::Look => "1",
-            Self::Sculpt | Self::Markers => "2",
+            Self::Sculpt | Self::Markers | Self::Select => "2",
             Self::Paint | Self::Pose => "3",
             Self::Scatter => "4",
             Self::Erase => "5",
@@ -185,6 +191,11 @@ pub struct EditorApp {
     pub plant_preview_dirty: bool,
     /// The preview shows plants that would be removed (Shift held).
     pub plant_preview_removes: bool,
+    /// What is selected: things and an area of ground.
+    pub selection: Selection,
+    /// What Copy took, ready to paste.
+    pub clipboard: Option<Clipboard>,
+    pub select: SelectTool,
 }
 
 impl EditorApp {
@@ -244,6 +255,9 @@ impl EditorApp {
             plant_preview: None,
             plant_preview_dirty: false,
             plant_preview_removes: false,
+            selection: Selection::default(),
+            clipboard: None,
+            select: SelectTool::default(),
         };
         // A model file given on the command line (or by "Open with" on
         // Windows) is brought in straight away.
@@ -332,6 +346,8 @@ impl EditorApp {
             weather: &mut self.weather,
             plants: &mut self.foliage,
             plant_tiles: &mut self.foliage_cache,
+            selection: &mut self.selection,
+            clipboard: &mut self.clipboard,
         };
         let done = if back {
             self.history.undo(parts)
@@ -369,6 +385,9 @@ impl EditorApp {
         if changed.pools {
             let n = self.scatter.pools.len();
             self.scatter.active_pool = self.scatter.active_pool.min(n.saturating_sub(1));
+        }
+        if changed.clipboard && self.clipboard.is_none() {
+            self.select.pasting = false;
         }
         // Weather is already in the history, so don't record it a second time.
         self.weather_committed = self.weather;
@@ -545,6 +564,7 @@ impl EditorApp {
         } else if u {
             self.undo();
         }
+        self.select_shortcuts(ctx);
 
         if let Some(path) = crate::terrain_tools::dropped_heightmap(ctx) {
             self.import_heightmap_file(&path);

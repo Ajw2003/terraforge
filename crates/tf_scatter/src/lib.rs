@@ -17,6 +17,7 @@ mod brush;
 mod choice;
 mod ground;
 mod placements;
+mod select;
 mod size;
 
 pub use brush::ScatterBrush;

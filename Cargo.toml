@@ -12,6 +12,7 @@ rust-version = "1.95"
 tf_core = { path = "crates/tf_core" }
 tf_terrain = { path = "crates/tf_terrain" }
 tf_render = { path = "crates/tf_render" }
+tf_select = { path = "crates/tf_select" }
 tf_weather = { path = "crates/tf_weather" }
 tf_assets = { path = "crates/tf_assets" }
 tf_scatter = { path = "crates/tf_scatter" }

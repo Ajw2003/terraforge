@@ -25,6 +25,7 @@ impl EditorApp {
 
         self.camera_input(ui, &response, dt);
         self.sculpt_input(ui, &response, aspect, dt);
+        self.select_input(ui, &response, aspect);
         self.scatter_input(ui, &response);
         self.plants_input(ui, &response, dt);
         self.advance_playback(ui, dt);
@@ -98,6 +99,7 @@ impl EditorApp {
             ui.painter().image(id, rect, uv, egui::Color32::WHITE);
         }
         self.draw_character_overlay(ui, rect);
+        self.draw_selection(ui, rect, aspect);
 
         if self.tool != Tool::Look && self.hover_hit.is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
@@ -201,6 +203,7 @@ impl EditorApp {
         let blocked = self.preview.is_some();
         let painting = matches!(self.tool, Tool::Sculpt | Tool::Paint)
             && !blocked
+            && !self.select.pasting
             && response.is_pointer_button_down_on()
             && ui.input(|i| i.pointer.primary_down() && !i.pointer.secondary_down());
         if !painting {
@@ -411,7 +414,7 @@ impl EditorApp {
                 WeatherView::Moving | WeatherView::Still => Precipitation::Shown,
             },
             brush: self.hover_hit.and_then(|h| match self.tool {
-                Tool::Look | Tool::Markers | Tool::Pose => None,
+                Tool::Look | Tool::Markers | Tool::Pose | Tool::Select => None,
                 Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),
                 Tool::Paint => Some((h.x, h.z, self.paint_brush.radius)),
                 Tool::Scatter | Tool::Erase => Some((h.x, h.z, self.scatter.brush.radius)),
