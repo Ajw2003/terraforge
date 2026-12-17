@@ -1,5 +1,8 @@
+use crate::guide::{GuideDef, RunningGuide};
 use crate::history::History;
-use crate::settings::{Detail, Settings, Theme};
+use crate::layout::{LayoutState, Mode};
+use crate::left_off::{self, LeftOff};
+use crate::settings::Settings;
 use crate::terrain_tools::{Preview, TerrainToolState};
 use crate::theme;
 use eframe::egui::{self, RichText};
@@ -12,6 +15,9 @@ use tf_terrain::{Brush, Heightmap, PaintBrush, PaintLayers, TerrainMesh};
 pub const TERRAIN_SIZES: [usize; 4] = [129, 257, 513, 1025];
 pub const HILL_HEIGHT: f32 = 30.0;
 
+const LEFT_OFF_KEY: &str = "where_you_left_off";
+const LAYOUT_KEY: &str = "layout";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
     Look,
@@ -19,10 +25,57 @@ pub enum Tool {
     Paint,
 }
 
+impl Tool {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Look => "Look around",
+            Self::Sculpt => "Sculpt ground",
+            Self::Paint => "Paint ground",
+        }
+    }
+
+    pub fn help(self) -> &'static str {
+        match self {
+            Self::Look => "Only moves the camera. Nothing in the scene changes.",
+            Self::Sculpt => "Shape the terrain with the left mouse button.",
+            Self::Paint => {
+                "Paint grass, dirt, rock or sand onto the terrain with the left mouse button."
+            }
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Look => "1",
+            Self::Sculpt => "2",
+            Self::Paint => "3",
+        }
+    }
+}
+
+/// Things listed in the Scene list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RightTab {
-    Environment,
-    Settings,
+pub enum SceneItem {
+    Terrain,
+    SunAndAir,
+}
+
+impl SceneItem {
+    pub const ALL: [SceneItem; 2] = [Self::Terrain, Self::SunAndAir];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Terrain => "Terrain",
+            Self::SunAndAir => "Sun and air",
+        }
+    }
+
+    pub fn help(self) -> &'static str {
+        match self {
+            Self::Terrain => "The ground. Pick it to see its size and export it.",
+            Self::SunAndAir => "Sun position and haze. Pick it to change them.",
+        }
+    }
 }
 
 /// Sun and air. Later milestones grow this into the weather system.
@@ -77,7 +130,17 @@ pub struct EditorApp {
     pub preview: Option<Preview>,
     pub tool_state: TerrainToolState,
     pub env: Environment,
-    right_tab: RightTab,
+    pub mode: Mode,
+    pub selected: SceneItem,
+    pub guide: Option<RunningGuide>,
+    pub layout_state: LayoutState,
+    pub settings_open: bool,
+    pub notices_open: bool,
+    /// Messages that did not need to interrupt, oldest first.
+    pub notices: Vec<String>,
+    /// The note from the last session, shown on the "where you left off" card.
+    pub left_off_saved: LeftOff,
+    pub left_off_open: bool,
     pub new_size: usize,
     /// Last thing that happened, shown in the bottom bar until replaced.
     pub message: String,
@@ -89,10 +152,10 @@ pub struct EditorApp {
 
 impl EditorApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let settings: Settings = cc
-            .storage
-            .and_then(|s| eframe::get_value(s, eframe::APP_KEY))
-            .unwrap_or_default();
+        let settings: Settings = load(cc, eframe::APP_KEY);
+        let left_off_saved: LeftOff = load(cc, LEFT_OFF_KEY);
+        let layout_state: LayoutState = load(cc, LAYOUT_KEY);
+        let left_off_open = settings.show_left_off && left_off_saved.has_content();
         let terrain = hilly_terrain(257);
         let mut paint = PaintLayers::for_heightmap(&terrain);
         paint.auto_paint(&terrain);
@@ -116,7 +179,15 @@ impl EditorApp {
             preview: None,
             tool_state: TerrainToolState::default(),
             env: Environment::default(),
-            right_tab: RightTab::Environment,
+            mode: Mode::default(),
+            selected: SceneItem::Terrain,
+            guide: None,
+            layout_state,
+            settings_open: false,
+            notices_open: false,
+            notices: Vec::new(),
+            left_off_saved,
+            left_off_open,
             new_size: 257,
             message: "Ready. Hold the right mouse button and use W A S D to fly around.".into(),
             renderer: None,
@@ -137,6 +208,42 @@ impl EditorApp {
         self.ramp_start = None;
         if self.preview.is_some() {
             self.cancel_preview();
+        }
+    }
+
+    /// Change mode. Only the Tool shelf and Inspector contents change.
+    pub fn set_mode(&mut self, mode: Mode) {
+        self.mode = mode;
+        if !mode.tools().contains(&self.tool) {
+            self.tool = Tool::Look;
+        }
+    }
+
+    pub fn start_guide(&mut self, def: &GuideDef) {
+        self.guide = Some(RunningGuide::start(def));
+        self.message = format!(
+            "Started the guide: {}. Its steps are in the Guide panel.",
+            def.title
+        );
+    }
+
+    pub fn frame_terrain(&mut self) {
+        frame_camera(&mut self.camera, &self.terrain);
+        self.message = "Moved the camera to show the whole terrain.".into();
+    }
+
+    /// The note written when TerraForge closes.
+    fn left_off_now(&self) -> LeftOff {
+        LeftOff {
+            mode: self.mode,
+            guide: self.guide.clone(),
+            recent: self
+                .history
+                .recent()
+                .take(left_off::RECENT_COUNT)
+                .map(String::from)
+                .collect(),
+            note: self.left_off_saved.note.clone(),
         }
     }
 
@@ -207,10 +314,18 @@ impl EditorApp {
                 self.tool = Tool::Look;
             }
             if i.key_pressed(Key::Num2) {
-                self.tool = Tool::Sculpt;
+                if self.mode.tools().contains(&Tool::Sculpt) {
+                    self.tool = Tool::Sculpt;
+                } else {
+                    self.message = "Sculpt ground is in Terrain mode.".into();
+                }
             }
             if i.key_pressed(Key::Num3) {
-                self.tool = Tool::Paint;
+                if self.mode.tools().contains(&Tool::Paint) {
+                    self.tool = Tool::Paint;
+                } else {
+                    self.message = "Paint ground is in Paint and Scatter mode.".into();
+                }
             }
             let radius = if self.tool == Tool::Paint {
                 &mut self.paint_brush.radius
@@ -228,151 +343,11 @@ impl EditorApp {
             self.cancel_ramp();
         }
         if ctx.input(|i| i.key_pressed(Key::F)) {
-            frame_camera(&mut self.camera, &self.terrain);
-            self.message = "Moved the camera to show the whole terrain.".into();
+            self.frame_terrain();
         }
     }
 
-    fn menu_bar(&mut self, ui: &mut egui::Ui) {
-        egui::MenuBar::new().ui(ui, |ui| {
-            ui.menu_button("File", |ui| {
-                if ui
-                    .button("Import heightmap (.raw or .png)")
-                    .on_hover_text("Shows the file as a preview first. You can undo it.")
-                    .clicked()
-                    && let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Heightmap", &["raw", "r16", "png"])
-                        .pick_file()
-                {
-                    self.import_heightmap_file(&path);
-                }
-                if ui
-                    .button("Export terrain for Unity")
-                    .on_hover_text("Heightmap, paint layers and a note with the Unity settings.")
-                    .clicked()
-                {
-                    self.export_terrain();
-                }
-                ui.separator();
-                if ui.button("Quit").clicked() {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-            });
-            ui.menu_button("Edit", |ui| {
-                if ui
-                    .add_enabled(self.history.can_undo(), egui::Button::new("Undo   Ctrl+Z"))
-                    .clicked()
-                {
-                    self.undo();
-                }
-                if ui
-                    .add_enabled(self.history.can_redo(), egui::Button::new("Redo   Ctrl+Y"))
-                    .clicked()
-                {
-                    self.redo();
-                }
-            });
-            ui.menu_button("View", |ui| {
-                if ui.button("Show whole terrain   F").clicked() {
-                    frame_camera(&mut self.camera, &self.terrain);
-                }
-                ui.checkbox(&mut self.settings.show_grid, "Grid lines");
-                ui.checkbox(
-                    &mut self.settings.show_hints,
-                    "Control hints in the bottom bar",
-                );
-            });
-        });
-    }
-
-    fn tools_panel(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Tools");
-        ui.horizontal(|ui| {
-            tool_button(
-                ui,
-                &mut self.tool,
-                Tool::Look,
-                "Look around",
-                "1",
-                "Only moves the camera. Nothing in the scene changes.",
-            );
-            tool_button(
-                ui,
-                &mut self.tool,
-                Tool::Sculpt,
-                "Sculpt ground",
-                "2",
-                "Shape the terrain with the left mouse button.",
-            );
-        });
-        tool_button(
-            ui,
-            &mut self.tool,
-            Tool::Paint,
-            "Paint ground",
-            "3",
-            "Paint grass, dirt, rock or sand onto the terrain with the left mouse button.",
-        );
-        ui.separator();
-
-        match self.tool {
-            Tool::Look => {
-                ui.label(RichText::new("Camera").strong());
-                ui.label("Right mouse + W A S D: fly.\nQ / E: down / up.\nMiddle mouse: slide.\nWheel: move forward or back.\nF: show the whole terrain.");
-            }
-            Tool::Sculpt => self.sculpt_panel(ui),
-            Tool::Paint => self.paint_panel(ui),
-        }
-
-        ui.separator();
-        ui.label(RichText::new("History").strong());
-        ui.horizontal(|ui| {
-            if ui
-                .add_enabled(self.history.can_undo(), egui::Button::new("Undo"))
-                .on_hover_text("Ctrl+Z")
-                .clicked()
-            {
-                self.undo();
-            }
-            if ui
-                .add_enabled(self.history.can_redo(), egui::Button::new("Redo"))
-                .on_hover_text("Ctrl+Y")
-                .clicked()
-            {
-                self.redo();
-            }
-        });
-        let upcoming: Vec<_> = self.history.upcoming().take(3).map(String::from).collect();
-        let recent: Vec<_> = self.history.recent().take(6).map(String::from).collect();
-        if recent.is_empty() && upcoming.is_empty() {
-            ui.label(RichText::new("No changes yet.").weak());
-        }
-        for label in upcoming.iter().rev() {
-            ui.label(RichText::new(format!("  {label} (undone)")).weak());
-        }
-        for (i, label) in recent.iter().enumerate() {
-            let text = if i == 0 {
-                format!("> {label}")
-            } else {
-                format!("  {label}")
-            };
-            ui.label(text);
-        }
-    }
-
-    fn right_panel(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.right_tab, RightTab::Environment, "Scene");
-            ui.selectable_value(&mut self.right_tab, RightTab::Settings, "Settings");
-        });
-        ui.separator();
-        match self.right_tab {
-            RightTab::Environment => self.scene_tab(ui),
-            RightTab::Settings => self.settings_tab(ui),
-        }
-    }
-
-    fn scene_tab(&mut self, ui: &mut egui::Ui) {
+    pub fn sun_section(&mut self, ui: &mut egui::Ui) {
         ui.label(RichText::new("Sun and air").strong());
         labeled(
             ui,
@@ -387,83 +362,6 @@ impl EditorApp {
         );
         labeled(ui, "Haze", egui::Slider::new(&mut self.env.haze, 0.0..=1.0))
             .on_hover_text("How much far-away land fades into the sky colour.");
-
-        ui.separator();
-        self.terrain_inspector(ui);
-
-        ui.separator();
-        ui.label(RichText::new("Coming next").strong());
-        ui.label(RichText::new("Object and foliage painting, weather, characters and the timeline. See docs/DESIGN.md for the order.").weak());
-    }
-
-    fn settings_tab(&mut self, ui: &mut egui::Ui) {
-        let s = &mut self.settings;
-        ui.label(RichText::new("Look").strong());
-        labeled(
-            ui,
-            "Text and button size",
-            egui::Slider::new(&mut s.ui_scale, 0.8..=2.0),
-        );
-        ui.horizontal_wrapped(|ui| {
-            for t in Theme::ALL {
-                ui.selectable_value(&mut s.theme, t, t.label());
-            }
-        });
-        ui.checkbox(&mut s.reduce_motion, "Reduce motion")
-            .on_hover_text("Turns off menu and panel animations.");
-
-        ui.separator();
-        ui.label(RichText::new("Panels").strong());
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut s.detail, Detail::Simple, "Simple");
-            ui.selectable_value(&mut s.detail, Detail::Full, "Full");
-        });
-        ui.label(
-            RichText::new(match s.detail {
-                Detail::Simple => "Shows only the options most tasks need.",
-                Detail::Full => "Shows every option.",
-            })
-            .weak(),
-        );
-        ui.checkbox(&mut s.show_hints, "Control hints in the bottom bar");
-        ui.checkbox(&mut s.show_grid, "Grid lines on the ground");
-
-        ui.separator();
-        ui.label(RichText::new("Mouse").strong());
-        labeled(
-            ui,
-            "Look speed",
-            egui::Slider::new(&mut s.look_speed, 0.2..=3.0),
-        );
-        ui.checkbox(&mut s.invert_y, "Invert up and down");
-        labeled(
-            ui,
-            "Fly speed (m/s)",
-            egui::Slider::new(&mut self.camera.speed, 2.0..=500.0).logarithmic(true),
-        )
-        .on_hover_text("The mouse wheel also changes this while you hold the right mouse button.");
-
-        ui.separator();
-        if ui
-            .button("Reset settings")
-            .on_hover_text("Puts every setting on this tab back to how it started.")
-            .clicked()
-        {
-            *s = Settings::default();
-        }
-        ui.label(RichText::new("Settings are saved when you close TerraForge.").weak());
-    }
-
-    fn status_bar(&self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(self.status_tool_name()).strong());
-            if self.settings.show_hints {
-                ui.separator();
-                ui.label(self.status_hint());
-            }
-            ui.separator();
-            ui.label(&self.message);
-        });
     }
 }
 
@@ -475,52 +373,24 @@ impl eframe::App for EditorApp {
         }
         self.handle_shortcuts(ui.ctx());
 
-        // Fixed layout: the same panels in the same places every time.
-        egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
-        egui::Panel::bottom("status")
-            .exact_size(34.0)
-            .show(ui, |ui| self.status_bar(ui));
-        egui::Panel::left("tools")
-            .resizable(false)
-            .exact_size(270.0)
-            .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .auto_shrink(false)
-                    .show(ui, |ui| self.tools_panel(ui));
-            });
-        egui::Panel::right("scene")
-            .resizable(false)
-            .exact_size(300.0)
-            .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .auto_shrink(false)
-                    .show(ui, |ui| self.right_panel(ui));
-            });
-        egui::CentralPanel::no_frame().show(ui, |ui| self.viewport(ui, frame));
+        self.layout(ui, frame);
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, eframe::APP_KEY, &self.settings);
+        eframe::set_value(storage, LEFT_OFF_KEY, &self.left_off_now());
+        eframe::set_value(storage, LAYOUT_KEY, &self.layout_state);
     }
 }
 
-fn tool_button(
-    ui: &mut egui::Ui,
-    current: &mut Tool,
-    tool: Tool,
-    label: &str,
+/// A saved value, or the default when there is none or it cannot be read.
+fn load<T: serde::de::DeserializeOwned + Default>(
+    cc: &eframe::CreationContext<'_>,
     key: &str,
-    help: &str,
-) {
-    let button =
-        egui::Button::selectable(*current == tool, label).min_size(egui::vec2(120.0, 34.0));
-    if ui
-        .add(button)
-        .on_hover_text(format!("{help} Key: {key}"))
-        .clicked()
-    {
-        *current = tool;
-    }
+) -> T {
+    cc.storage
+        .and_then(|s| eframe::get_value(s, key))
+        .unwrap_or_default()
 }
 
 fn hilly_terrain(points: usize) -> Heightmap {

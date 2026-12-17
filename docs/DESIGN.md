@@ -60,10 +60,10 @@ already built.
 
 | Rule | Why | Built in this version |
 |---|---|---|
-| The same layout every time | Knowing what to expect lowers load and anxiety | Fixed panels: tools left, scene right, status bottom. Panels cannot be dragged around. |
+| The same layout every time | Knowing what to expect lowers load and anxiety | Nine fixed regions (see docs/UI-RULES.md). Mode tabs change what is inside the Tool shelf and Inspector, never where panels are. Sizes can be dragged and View > Reset layout puts them back. |
 | Plain words | Figures of speech and jargon are the hard part | "Raise", "Lower", "Smooth", "Flatten"; "Size", "Strength", "Haze". Every control has a one-sentence hover note. |
 | State is always visible | Nothing should rely on memory | The bottom bar always says the current tool, what the mouse buttons do, and the last thing that happened. The message stays until something new happens; it does not fade away. The brush's effect is written under the brush buttons. |
-| A visible history | Showing completed and next steps helps people follow along | History list in the tools panel, with undone steps marked. |
+| A visible history | Showing completed and next steps helps people follow along | History list in the Inspector, with undone steps marked. |
 | Safe to try | Fear of breaking things stops people from exploring | Every terrain change can be undone (50 steps). Replacing the terrain is undoable instead of asking "are you sure?". |
 | No interruptions | Switching focus costs a lot | No pop-up dialogs. Nothing steals focus. |
 | Calm look | Busy layouts overwhelm | Muted colours, three themes (calm dark, calm light, high contrast), adjustable text size, "Reduce motion". |
@@ -72,8 +72,8 @@ already built.
 
 Planned:
 
-- **"Where was I?" on open:** autosave plus a short note of the last session's steps.
-- **Step-by-step guides** for long jobs like rigging, one step at a time, with a "next" button.
+- **Project autosave.** The "Where you left off" card already brings back the mode, the guide step, the last changes and your own note; saving the scene itself comes with project files.
+- **More guides** for long jobs like rigging. The first guide, "Make a new terrain", is built.
 - **Focus mode** that hides every panel except the one in use.
 - **In-app glossary** of key words, opened from any hover note.
 - **Keyboard cheat sheet** panel that can stay open.
