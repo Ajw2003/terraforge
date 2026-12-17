@@ -107,6 +107,17 @@ preview first, and every step can be undone. **File > Export models for
 Unity (.glb)** saves them in `exports/`. Help > Guides > **Make a game
 prop** walks through it, and docs/MODELING.md lists every tool and key.
 
+## Painted and stylised looks
+
+Pick **Look** in the scene list to turn the whole scene into **Ink on paper**, **Soft toon**,
+**Watercolour**, **Flat and golden** or **Bold cartoon**. Hold the mouse over a look to
+preview it, and use **Before / After** to compare. Sliders set light bands, outlines,
+hatching, paper and colour strength, and every change can be undone. Materials mode has
+matching painted nodes. **File > Export look for Unity** writes `look.json` for the Unity
+companion. Details: [docs/LOOKS.md](docs/LOOKS.md).
+
+![The six looks](docs/looks.png)
+
 ## Characters and rigging
 
 Open **Characters and Rigging** at the top, then follow the Guide on the right.
