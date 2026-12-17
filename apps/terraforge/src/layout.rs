@@ -20,7 +20,7 @@ use crate::settings::{Detail, GuidePacing, HoverSpeed, Settings, Theme, WeatherV
 use eframe::egui::{self, Align, Align2, Layout, RichText};
 use serde::{Deserialize, Serialize};
 
-/// The seven modes. A mode chooses which tools and settings are shown.
+/// The nine modes. A mode chooses which tools and settings are shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Mode {
     Scene,
@@ -32,11 +32,12 @@ pub enum Mode {
     Materials,
     SkyWeather,
     Characters,
+    Effects,
     Animate,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 8] = [
+    pub const ALL: [Mode; 9] = [
         Self::Scene,
         Self::Terrain,
         Self::Model,
@@ -44,6 +45,7 @@ impl Mode {
         Self::Materials,
         Self::SkyWeather,
         Self::Characters,
+        Self::Effects,
         Self::Animate,
     ];
 
@@ -56,6 +58,7 @@ impl Mode {
             Self::Materials => "Materials",
             Self::SkyWeather => "Sky and Weather",
             Self::Characters => "Characters and Rigging",
+            Self::Effects => "Effects",
             Self::Animate => "Animate",
         }
     }
@@ -77,6 +80,9 @@ impl Mode {
             }
             Self::SkyWeather => "Set the sun, sky, fog and weather.",
             Self::Characters => "Bring in characters and give them a skeleton so they can move.",
+            Self::Effects => {
+                "Make particle effects such as sparks, splashes, spell trails and portals."
+            }
             Self::Animate => "Set what happens when, on the Timeline.",
         }
     }
@@ -122,6 +128,7 @@ impl Mode {
             | Self::Materials
             | Self::SkyWeather
             | Self::Characters
+            | Self::Effects
             | Self::Animate => None,
         }
     }
@@ -360,6 +367,30 @@ impl EditorApp {
                     .clicked()
                 {
                     self.start_render();
+                }
+                ui.separator();
+                if ui
+                    .button("Open effect...")
+                    .on_hover_text("A TerraForge effect file. Shown first; you can undo it.")
+                    .clicked()
+                {
+                    self.open_effect_dialog();
+                }
+                if ui
+                    .button("Save effect...")
+                    .on_hover_text("The effect from Effects mode, as a .tfx.json file.")
+                    .clicked()
+                {
+                    self.save_effect_dialog();
+                }
+                if ui
+                    .button("Export effect for Unity")
+                    .on_hover_text(
+                        "Unity Particle Systems, with pictures and shapes, in the exports/unity_effects folder.",
+                    )
+                    .clicked()
+                {
+                    self.export_effect_for_unity();
                 }
                 ui.separator();
                 if ui.button("Quit").clicked() {
@@ -671,6 +702,7 @@ impl EditorApp {
             Mode::Model => self.model_inspector(ui),
             Mode::SkyWeather => self.weather_section(ui),
             Mode::Characters => self.character_inspector(ui),
+            Mode::Effects => self.effects_inspector(ui),
             Mode::Animate => self.timeline_inspector(ui),
         }
         ui.separator();

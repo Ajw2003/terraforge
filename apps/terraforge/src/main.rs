@@ -4,6 +4,7 @@
 
 mod app;
 mod characters;
+mod effects;
 mod export_objects;
 mod graph_view;
 mod guide;
