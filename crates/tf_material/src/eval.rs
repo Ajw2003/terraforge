@@ -13,6 +13,7 @@ use crate::noise;
 use crate::types::Types;
 use std::collections::BTreeMap;
 use tf_graph::{InPin, NodeId};
+use tf_look::stylise;
 
 /// Values of one output over the preview grid.
 #[derive(Clone, Debug, PartialEq)]
@@ -61,7 +62,13 @@ pub struct Geometry {
     pub view_dir: [f32; 3],
     pub vertex_colour: [f32; 3],
     pub time: f32,
+    /// Toward the sun, and its colour (the preview's sun: upper left, in front).
+    pub light_dir: [f32; 3],
+    pub light_colour: [f32; 3],
 }
+
+/// The swatches' sun: from the upper left, a little in front.
+const SWATCH_LIGHT: [f32; 3] = [-0.48, 0.64, 0.6];
 
 impl Geometry {
     /// Point (x, y) of a `size` x `size` preview square.
@@ -84,6 +91,8 @@ impl Geometry {
             view_dir: [0.0, 0.0, 1.0],
             vertex_colour: [1.0; 3],
             time,
+            light_dir: SWATCH_LIGHT,
+            light_colour: [1.0; 3],
         }
     }
 }
@@ -94,13 +103,27 @@ pub type Previews = BTreeMap<NodeId, Vec<Swatch>>;
 /// Work out every node's outputs over a `size` x `size` grid at `time`
 /// seconds. Pictures are read through `images`.
 pub fn evaluate(material: &Material, size: usize, time: f32, images: &mut ImageStore) -> Previews {
-    let graph = &material.graph;
-    let types = Types::resolve(graph);
-    let n = size * size;
-    let geo: Vec<Geometry> = (0..n)
+    let geo: Vec<Geometry> = (0..size * size)
         .map(|i| Geometry::swatch(i % size, i / size, size, time))
         .collect();
+    evaluate_at(material, &geo, size, images).0
+}
+
+/// Work out every node's outputs at the points `geo`, which are a `size` x
+/// `size` grid row by row from the top. Also returns what reaches each input
+/// of the Output node, one list per input in the order of
+/// [`Op::Output`]'s inputs (empty when there is no Output node).
+pub fn evaluate_at(
+    material: &Material,
+    geo: &[Geometry],
+    size: usize,
+    images: &mut ImageStore,
+) -> (Previews, Vec<Vec<[f32; 3]>>) {
+    let graph = &material.graph;
+    let types = Types::resolve(graph);
+    let n = geo.len();
     let mut out: Previews = BTreeMap::new();
+    let mut surface = Vec::new();
 
     for id in graph.order() {
         let node = graph.node(id).expect("ordered node exists");
@@ -132,10 +155,20 @@ pub fn evaluate(material: &Material, size: usize, time: f32, images: &mut ImageS
                             .map(|g| convert([g.uv[0], g.uv[1], 0.0], ValueType::Vec2, want))
                             .collect(),
                         PinDefault::FlatNormal => vec![[0.0, 0.0, 1.0]; n],
+                        PinDefault::SurfaceLight => geo
+                            .iter()
+                            .map(|g| {
+                                let l = stylise::light_amount(g.world_normal, g.light_dir, 0.0);
+                                convert([l, 0.0, 0.0], ValueType::Float, want)
+                            })
+                            .collect(),
                     },
                 }
             })
             .collect();
+        if matches!(op, Op::Output) {
+            surface = ins.clone();
+        }
         let any = types.any(id);
         let outs = op.outputs();
         let mut results: Vec<Vec<[f32; 3]>> = vec![Vec::with_capacity(n); outs.len()];
@@ -240,6 +273,30 @@ pub fn evaluate(material: &Material, size: usize, time: f32, images: &mut ImageS
                     let grey = c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114;
                     vec![c.map(|v| v + (grey - v) * t)]
                 }
+                Op::LightOnSurface => vec![
+                    [
+                        stylise::light_amount(g.world_normal, g.light_dir, a(0)[0]),
+                        0.0,
+                        0.0,
+                    ],
+                    g.light_colour,
+                ],
+                Op::ToonSteps => vec![[stylise::toon(a(0)[0], a(1)[0], a(2)[0]), 0.0, 0.0]],
+                Op::Hatching => {
+                    let (uv, k) = (a(1), a(2)[0]);
+                    let ink = stylise::hatch(a(0)[0], [uv[0] * k, uv[1] * k], a(3)[0], a(4)[0]);
+                    vec![[ink, 0.0, 0.0]]
+                }
+                Op::PaperGrain => {
+                    let (uv, k) = (a(0), a(1)[0]);
+                    vec![[stylise::paper([uv[0] * k, uv[1] * k], a(2)[0]), 0.0, 0.0]]
+                }
+                Op::InkEdge => vec![[
+                    stylise::ink_edge(g.world_normal, g.view_dir, a(0)[0], a(1)[0]),
+                    0.0,
+                    0.0,
+                ]],
+                Op::PaintedRamp => vec![stylise::ramp3(a(0)[0], a(1), a(2), a(3), a(4)[0])],
             };
             for (k, v) in vals.into_iter().enumerate() {
                 let ty = types.output(tf_graph::OutPin { node: id, pin: k });
@@ -257,7 +314,7 @@ pub fn evaluate(material: &Material, size: usize, time: f32, images: &mut ImageS
             .collect();
         out.insert(id, swatches);
     }
-    out
+    (out, surface)
 }
 
 /// Turn a value of one type into another. One number fills every part; a

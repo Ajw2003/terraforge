@@ -43,7 +43,7 @@ pub fn painted_shader() -> String {
         "\nfn material_surface(s: SurfaceIn) -> Surface {\n    var m: Surface;\n    m.base_color = s.vertex_color;\n    m.metallic = 0.0;\n    m.roughness = 0.6;\n    m.normal = vec3<f32>(0.0, 0.0, 1.0);\n    m.emissive = vec3<f32>(0.0);\n    m.opacity = 1.0;\n    return m;\n}\n",
     );
     src.push_str(
-        "const TF_CUT_OUT: bool = false;\nconst TF_CUTOUT_LEVEL: f32 = 0.0;\nconst TF_SEE_THROUGH: bool = false;\n",
+        "const TF_CUT_OUT: bool = false;\nconst TF_CUTOUT_LEVEL: f32 = 0.0;\nconst TF_SEE_THROUGH: bool = false;\nconst TF_PAINTED: bool = false;\n",
     );
     src.push_str(OBJECT_MATERIAL);
     src.push('\n');

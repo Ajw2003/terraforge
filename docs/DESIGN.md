@@ -97,6 +97,7 @@ crates/tf_foliage      plant painting (coverage per kind), plant placement, sway
 crates/tf_graph        node graphs: typed links, evaluation order, tidy layout (materials now, the texture maker next)
 crates/tf_material     material nodes, node previews, live GPU preview, WGSL and Unity URP shader code (docs/MATERIALS.md)
 crates/tf_fx           particle effects: emitters, forces, curves, presets, simulation, effect files, Unity Particle System export (docs/EFFECTS.md)
+crates/tf_look         painted and stylised looks: look settings and presets, toon, hatching, paper and ink shader maths (docs/LOOKS.md)
 ```
 
 Planned crates, added when their milestone starts:
@@ -150,7 +151,7 @@ frames to disk for cinematics.
 | Splat / layer masks (PNG) | out | Terrain paint layers for Unity and others | Built |
 | `terrain.json` + layer colour PNGs | out | Lets a Unity import script rebuild the terrain exactly (see docs/TERRAIN.md) | Built |
 | Image sequence (PNG) | out | Cinematics; turn into video with any editor | Planned (M7) |
-| FBX | out | Only if a target needs it. FBX's official SDK is closed, so glTF comes first. | Open decision |
+| FBX binary (`.fbx`) | out | Static models from Model mode: shape, normals, UVs, colours. No skeletons or animations. | Built (models) |
 | USD | in and out | Film pipelines | Later |
 
 ## 7. Roadmap
@@ -209,7 +210,7 @@ Each milestone ends with something you can use. Order can change.
 - **Interface toolkit:** egui is the current choice (section 5).
 - **Dockable panels:** the fixed layout is on purpose. A "rearrange panels"
   option could come later, off by default.
-- **FBX export:** only if you need it for a specific tool.
+- **FBX export:** models are written; characters (skeletons and animations) only if you need it for a specific tool.
 
 ## 9. Weather for other systems
 

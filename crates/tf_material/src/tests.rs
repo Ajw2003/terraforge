@@ -368,6 +368,7 @@ fn unity_surface_function_compiles_with_glslang() {
             }
         }
         src += crate::codegen::HLSL_HELPERS;
+        src += tf_look::STYLISE_HLSL;
         src += &g.function;
         src += "\nfloat4 main(float4 p : SV_Position) : SV_Target\n{\n    TFSurfaceIn s = (TFSurfaceIn)0;\n    s.uv = p.xy;\n    TFSurface o = tf_material_surface(s);\n    return float4(o.base_color + o.normal + o.emissive, o.opacity + o.metallic + o.roughness);\n}\n";
         let path = dir.join(format!("case{i}.hlsl"));
@@ -398,4 +399,82 @@ fn unity_shader_offers_box_projection() {
     );
     assert!(hlsl.contains("tf_surface_in(TF_UV(i),"));
     assert!(!hlsl.contains("tf_surface_in(i.uv,"));
+}
+
+/// Painted lighting skips Unity's lit model, and painted nodes pull in the
+/// shared look helpers only when they are used.
+#[test]
+fn painted_lighting_and_nodes_reach_unity() {
+    use crate::Lighting;
+    let plain = urp::urp_shader(&Material::new("plain")).unwrap();
+    assert!(plain.contains("UniversalFragmentPBR"));
+    assert!(!plain.contains("tfl_toon"));
+
+    let mut m = Material::new("painted");
+    m.lighting = Lighting::Painted;
+    let out = m.output();
+    let toon = m.graph.add(MatNode::new(Op::ToonSteps), [-200.0, 0.0]);
+    wire(&mut m, toon, 0, out, 0);
+    assert!(codegen::uses_painted_nodes(&m));
+    let hlsl = urp::urp_shader(&m).unwrap();
+    assert!(hlsl.contains("half4(surface.albedo + surface.emission, 1.0)"));
+    assert!(!hlsl.contains("UniversalFragmentPBR(inputData, surface)"));
+    assert!(hlsl.contains("float tfl_toon("));
+    assert!(hlsl.contains("MainLightRealtimeShadow"));
+    check(&m, "painted toon");
+
+    // An unused painted node leaves the helpers out.
+    let mut idle = Material::new("idle");
+    idle.graph.add(MatNode::new(Op::Hatching), [-200.0, 0.0]);
+    assert!(!codegen::uses_painted_nodes(&idle));
+}
+
+/// The node previews follow the same maths as the shaders: light bands are
+/// flat, and hatching is darker on the shadow side of the preview ball.
+#[test]
+fn painted_node_previews_follow_the_light() {
+    use crate::ImageStore;
+    use crate::eval::evaluate;
+    let mut m = Material::new("swatch");
+    let out = m.output();
+    let toon = m.graph.add(MatNode::new(Op::ToonSteps), [-400.0, 0.0]);
+    let hatch = m.graph.add(MatNode::new(Op::Hatching), [-400.0, 200.0]);
+    wire(&mut m, toon, 0, out, 0);
+    wire(&mut m, hatch, 0, out, 1);
+    let size = 32;
+    let p = evaluate(&m, size, 0.0, &mut ImageStore::default());
+
+    // Three bands by default: nearly every pixel sits on 0, 1/3, 2/3 or 1,
+    // with only the soft edges between them.
+    let bands = &p[&toon][0].pixels;
+    let flat = bands
+        .iter()
+        .filter(|v| ((v[0] * 3.0) - (v[0] * 3.0).round()).abs() < 0.01)
+        .count();
+    assert!(
+        flat * 10 >= bands.len() * 8,
+        "toon steps should be mostly flat bands: {flat} of {}",
+        bands.len()
+    );
+
+    // Ink (1 = line) averaged over the lit and the shadowed half of the ball.
+    let ink = &p[&hatch][0].pixels;
+    let avg = |xs: std::ops::Range<usize>| {
+        let mut sum = 0.0;
+        let mut n = 0.0;
+        for y in 8..24 {
+            for x in xs.clone() {
+                sum += ink[y * size + x][0];
+                n += 1.0;
+            }
+        }
+        sum / n
+    };
+    // The swatch light comes from the upper left.
+    let lit = avg(4..12);
+    let dark = avg(20..28);
+    assert!(
+        dark > lit,
+        "hatching should be denser in shadow: lit {lit}, dark {dark}"
+    );
 }

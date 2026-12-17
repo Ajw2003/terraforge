@@ -1,6 +1,6 @@
 //! Model mode's Scene list, Inspector and tool options.
 
-use super::{Axis, OpKind};
+use super::{Axis, ExportFormat, OpKind};
 use crate::app::{EditorApp, Tool};
 use crate::settings::Detail;
 use eframe::egui::{self, Color32, RichText};
@@ -141,10 +141,16 @@ impl EditorApp {
             }
         });
         ui.separator();
+        // Sliders and buttons here change the model in place; redraw the
+        // finished shape (modifiers and all) whenever they did.
+        let before = self.models.doc.active_model().cloned();
         if self.models.doc.editing {
             self.edit_shape_sections(ui);
         } else {
             self.whole_model_sections(ui);
+        }
+        if self.models.doc.active_model() != before.as_ref() {
+            self.models.touch();
         }
     }
 
@@ -282,10 +288,17 @@ impl EditorApp {
             ui.label("Name");
             ui.text_edit_singleline(&mut m.name);
             if let Some(s) = stats {
+                let with = if m.modifiers.iter().any(|slot| slot.enabled) {
+                    " (with modifiers)"
+                } else {
+                    ""
+                };
                 ui.label(
                     RichText::new(format!(
-                        "{} faces, {} triangles, {} points (with modifiers).",
-                        s.faces, s.triangles, s.points
+                        "{}, {}, {}{with}.",
+                        super::plural(s.faces, "face"),
+                        super::plural(s.triangles, "triangle"),
+                        super::plural(s.points, "point")
                     ))
                     .weak(),
                 );
@@ -452,16 +465,25 @@ impl EditorApp {
             });
         ui.separator();
         ui.label(RichText::new("Export").strong());
+        ui.checkbox(&mut self.models.export_to_origin, "Put it at 0 0 0 in the file")
+            .on_hover_text("Moves the export so the middle of its base sits at 0 0 0, so a prop arrives in Unity ready to place. Your scene is not changed.");
         ui.horizontal_wrapped(|ui| {
             if ui
-                .button("Export for Unity (.glb)")
-                .on_hover_text("Saves the picked models (or all) with modifiers applied to the exports folder.")
+                .button("Export for Unity (.fbx)")
+                .on_hover_text("Saves the picked models (or all) with modifiers applied to the exports folder. Unity opens .fbx on its own.")
                 .clicked()
             {
-                self.export_models(false);
+                self.export_models(ExportFormat::Fbx);
+            }
+            if ui
+                .button("Export .glb")
+                .on_hover_text("glTF: for Unity with the glTFast package, Godot, Blender and the web.")
+                .clicked()
+            {
+                self.export_models(ExportFormat::Glb);
             }
             if full && ui.button("Export .obj").on_hover_text("Plain shapes, UVs and colours for other tools.").clicked() {
-                self.export_models(true);
+                self.export_models(ExportFormat::Obj);
             }
         });
         ui.separator();
@@ -474,6 +496,7 @@ impl EditorApp {
         let mut add: Option<Modifier> = None;
         egui::ComboBox::from_id_salt("add_modifier")
             .selected_text("Add a modifier...")
+            .height(400.0)
             .show_ui(ui, |ui| {
                 for m in Modifier::all_defaults() {
                     if ui
@@ -486,7 +509,7 @@ impl EditorApp {
                 }
             });
         if let Some(m) = add {
-            let label = format!("Added {}", m.label());
+            let label = format!("Added the {} modifier", m.label());
             self.model_step(&label, |doc| {
                 doc.list
                     .get_mut(id)
@@ -643,7 +666,13 @@ impl EditorApp {
         let Some(findings) = self.models.findings.clone() else {
             return;
         };
-        if findings.is_empty() {
+        let open = self
+            .models
+            .doc
+            .active_model()
+            .map(|m| check::open_edges(&m.mesh))
+            .unwrap_or_default();
+        if findings.is_empty() && open.is_empty() {
             ui.label("No problems found.");
         }
         for f in findings {
@@ -653,6 +682,7 @@ impl EditorApp {
                     && ui.button("Show").clicked()
                 {
                     let f2 = f.clone();
+                    let keep = self.models.findings.clone();
                     if !self.models.doc.editing {
                         self.toggle_edit_shape();
                     }
@@ -666,6 +696,7 @@ impl EditorApp {
                         }
                         s
                     });
+                    self.models.findings = keep;
                 }
                 if let Some(label) = f.kind.fix_label()
                     && ui.button(label).clicked()
@@ -692,6 +723,44 @@ impl EditorApp {
                                 ops::triangulate(&mut m.mesh, Some(&faces)).map_err(|e| e.0)?;
                             }
                             FindingKind::TooManyFacesOnEdge => {}
+                        }
+                        doc.sel = MeshSelection::default();
+                        Ok(())
+                    });
+                    self.models.findings = None;
+                }
+            });
+        }
+        if !open.is_empty() {
+            ui.label(format!(
+                "{} {} an opening (a hole). Fine for flat parts like leaves; a solid prop should have none.",
+                super::plural(open.len(), "edge"),
+                if open.len() == 1 { "is the edge of" } else { "are the edges of" }
+            ));
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Show").on_hover_text("Picks the edges around the holes.").clicked() {
+                    // Picking changes no shape, so the list stays up.
+                    let keep = self.models.findings.clone();
+                    if !self.models.doc.editing {
+                        self.toggle_edit_shape();
+                    }
+                    self.model_select(|mesh, _, mode| {
+                        MeshSelection::from_edges(mesh, open.iter().copied()).flushed(mesh, mode)
+                    });
+                    self.models.findings = keep;
+                }
+                if ui
+                    .button("Fill the holes")
+                    .on_hover_text("Puts one face across each hole.")
+                    .clicked()
+                {
+                    self.model_step("Filled holes", |doc| {
+                        let m = doc
+                            .active
+                            .and_then(|i| doc.list.get_mut(i))
+                            .ok_or("Pick a model first.")?;
+                        if ops::fill_holes(&mut m.mesh) == 0 {
+                            return Err("These openings are not closed loops, so they can't be filled in one go. Pick points around one and use Fill.".into());
                         }
                         doc.sel = MeshSelection::default();
                         Ok(())
@@ -1072,7 +1141,16 @@ impl EditorApp {
         }
         let stretch = tf_model::uv::stretch(&model.mesh);
         let overlap = tf_model::uv::has_overlap(&model.mesh);
+        let no_room = tf_model::uv::faces_without_room(&model.mesh);
         let note = match (stretch > 1.3, overlap) {
+            _ if no_room > 0 => format!(
+                "{} no room in the map yet (made after the last unwrap). Unwrap again.",
+                if no_room == 1 {
+                    "1 face has".to_string()
+                } else {
+                    format!("{no_room} faces have")
+                }
+            ),
             (false, false) => format!(
                 "Stretch {:.0}%. No pieces overlap.",
                 (stretch - 1.0) * 100.0
@@ -1151,7 +1229,7 @@ fn modifier_settings(ui: &mut egui::Ui, m: &mut Modifier, others: &[(u64, String
             ui.checkbox(rim, "Close the edges");
         }
         Modifier::Boolean { operation, object } => {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 for op in [BoolOp::Join, BoolOp::Cut, BoolOp::Overlap] {
                     ui.selectable_value(operation, op, op.label());
                 }

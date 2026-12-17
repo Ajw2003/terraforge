@@ -69,7 +69,7 @@ fn fs_painted(in: PaintedOut, @builtin(front_facing) front: bool) -> @location(0
     m.opacity = 1.0;
     let v = normalize(scene.camera_pos.xyz - in.world);
     // Baked occlusion darkens the light that comes from all around.
-    let lit = tf_scene_lit(m, n, v, in.world) * mix(1.0, orm.r, 0.7) + glow;
+    let lit = tf_material_lit(m, n, v, in.world) * mix(1.0, orm.r, 0.7) + glow;
     let col = mix(lit, weather.fog_color.rgb, fog_amount(scene.camera_pos.xyz, in.world));
     return vec4<f32>(col, 1.0);
 }

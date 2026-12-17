@@ -45,7 +45,7 @@ then run again.
 | Paint grass, dirt, rock, sand | Left mouse (Paint ground tool) |
 | Remove the painted layer | Hold Shift while painting |
 | Brush size | `[` and `]` |
-| Switch tool | 1 = Look around, 2 = Sculpt ground or Move joint markers, 3 = Paint ground or Pose bones (in Terrain mode: 3 = Add a lake, 4 = Draw a river, 5 = Test ripples) |
+| Switch tool | 1 = Look around, 2 = Sculpt ground or Move joint markers, 3 = Paint ground or Pose bones (in Terrain mode: 3 = Add a lake, 4 = Draw a river, 5 = Test ripples; in Scene mode: 3 = Prepare models, 4 = Render images) |
 | Pose a character | Pose bones tool: drag a hand or foot and the arm or leg follows; drag any other bone to point it |
 | Play or pause a clip | Space (Characters mode) |
 | Apply or cancel a preview | Enter / Esc |
@@ -104,8 +104,20 @@ Open **Model** at the top and add a shape in the Inspector. Press **Edit
 shape** (Tab) to extrude, inset, bevel, cut and lay out UVs; add modifiers
 such as Mirror and Bevel under **Whole models**. Tools with amounts show a
 preview first, and every step can be undone. **File > Export models for
-Unity (.glb)** saves them in `exports/`. Help > Guides > **Make a game
+Unity (.fbx)** saves them in `exports/`, centred at 0 0 0 so a prop arrives
+ready to place (.glb and .obj are in the Inspector too). Help > Guides > **Make a game
 prop** walks through it, and docs/MODELING.md lists every tool and key.
+
+## Painted and stylised looks
+
+Pick **Look** in the scene list to turn the whole scene into **Ink on paper**, **Soft toon**,
+**Watercolour**, **Flat and golden** or **Bold cartoon**. Hold the mouse over a look to
+preview it, and use **Before / After** to compare. Sliders set light bands, outlines,
+hatching, paper and colour strength, and every change can be undone. Materials mode has
+matching painted nodes. **File > Export look for Unity** writes `look.json` for the Unity
+companion. Details: [docs/LOOKS.md](docs/LOOKS.md).
+
+![The six looks](docs/looks.png)
 
 ## Characters and rigging
 
@@ -129,6 +141,17 @@ Assets. Two-legged characters use Unity's Humanoid bone names. Details:
 [docs/CHARACTERS.md](docs/CHARACTERS.md).
 
 ![Characters mode](docs/characters.png)
+
+## Icons, card art, sprite sheets and store images
+
+In Scene mode, the **Render images** tool (key 4) saves PNG pictures for 2D use:
+**Item icons** of Library objects at 128, 256 and 512 px with a see-through
+background and a drop shadow, **Card art**, **Sprite sheets** from a character's
+animation (or the weather over time), and **Store images** of exactly what the 3D
+view shows, up to 4K. Pick what to make, press **Preview**, then **Save pictures**.
+Next to the pictures, `terraforge-images.json` tells the TerraForge package in
+Unity how to import each one, and cuts sheets into frames. Details:
+[docs/RENDER-ART.md](docs/RENDER-ART.md).
 
 ## For developers
 

@@ -3,8 +3,10 @@ use crate::material_uses::MaterialUses;
 use crate::materials::MaterialEntry;
 use crate::modeling::ModelDoc;
 use crate::textures::TextureEntry;
+use tf_assets::Catalog;
 use tf_foliage::{FoliageCache, FoliageDiff, FoliageMap};
 use tf_fx::Effect;
+use tf_look::LookSettings;
 use tf_paint::{PaintDoc, PaintUndo};
 use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
@@ -31,10 +33,14 @@ pub struct Snapshot {
     pub characters: Option<Box<CharacterDoc>>,
     /// Sky and weather settings.
     pub weather: Option<WeatherSettings>,
+    /// The scene look (Ink on paper, Soft toon...).
+    pub look: Option<LookSettings>,
     /// Painted plants: only the cells a stroke changed, with their old values.
     pub plants: Option<FoliageDiff>,
     /// The whole material library (materials are small).
     pub materials: Option<Vec<MaterialEntry>>,
+    /// Library folders, tags, favourites, detail levels and clean-up steps.
+    pub library: Option<Catalog>,
     /// The whole texture library (graphs only; maps are worked out again).
     pub textures: Option<Vec<TextureEntry>>,
     /// Which library object uses which material (object key to material file stem).
@@ -92,6 +98,13 @@ impl Snapshot {
         }
     }
 
+    pub fn look(l: LookSettings) -> Self {
+        Self {
+            look: Some(l),
+            ..Default::default()
+        }
+    }
+
     pub fn plants(diff: FoliageDiff) -> Self {
         Self {
             plants: Some(diff),
@@ -130,6 +143,13 @@ impl Snapshot {
     pub fn clipboard(c: Option<Clipboard>) -> Self {
         Self {
             clipboard: Some(c),
+            ..Default::default()
+        }
+    }
+
+    pub fn library(c: Catalog) -> Self {
+        Self {
+            library: Some(c),
             ..Default::default()
         }
     }
@@ -194,8 +214,10 @@ impl Snapshot {
             pools: self.pools.is_some(),
             characters: self.characters.is_some(),
             weather: self.weather.is_some(),
+            look: self.look.is_some(),
             plants: self.plants.is_some(),
             materials: self.materials.is_some(),
+            library: self.library.is_some(),
             textures: self.textures.is_some(),
             material_uses: self.material_uses.is_some(),
             selection: self.selection.is_some(),
@@ -224,6 +246,7 @@ impl Snapshot {
                 .characters
                 .map(|c| Box::new(std::mem::replace(scene.characters, *c))),
             weather: self.weather.map(|w| std::mem::replace(scene.weather, w)),
+            look: self.look.map(|l| std::mem::replace(scene.look, l)),
             plants: self.plants.map(|diff| {
                 if let Some((lo, hi)) = diff.bounds() {
                     scene.plant_tiles.mark_rect(lo, hi);
@@ -233,6 +256,7 @@ impl Snapshot {
             materials: self
                 .materials
                 .map(|m| std::mem::replace(scene.materials, m)),
+            library: self.library.map(|c| std::mem::replace(scene.library, c)),
             textures: self.textures.map(|t| std::mem::replace(scene.textures, t)),
             material_uses: self
                 .material_uses
@@ -271,10 +295,12 @@ pub struct SceneParts<'a> {
     pub pools: &'a mut Vec<Pool>,
     pub characters: &'a mut CharacterDoc,
     pub weather: &'a mut WeatherSettings,
+    pub look: &'a mut LookSettings,
     pub plants: &'a mut FoliageMap,
     /// Plants worked out from `plants`; undo marks the tiles it changed.
     pub plant_tiles: &'a mut FoliageCache,
     pub materials: &'a mut Vec<MaterialEntry>,
+    pub library: &'a mut Catalog,
     pub textures: &'a mut Vec<TextureEntry>,
     pub material_uses: &'a mut MaterialUses,
     pub selection: &'a mut Selection,
@@ -297,10 +323,14 @@ pub struct Changed {
     pub characters: bool,
     /// Sky and weather changed.
     pub weather: bool,
+    /// The scene look changed.
+    pub look: bool,
     /// Painted plants changed (their tiles are already marked for rebuilding).
     pub plants: bool,
     /// The material library changed.
     pub materials: bool,
+    /// Library folders, tags, detail levels or clean-up changed.
+    pub library: bool,
     /// The texture library changed.
     pub textures: bool,
     /// Which objects use which material changed.
@@ -412,6 +442,7 @@ mod tests {
         pools: Vec<Pool>,
         c: CharacterDoc,
         w: WeatherSettings,
+        look: LookSettings,
         plants: FoliageMap,
         tiles: FoliageCache,
         m: Vec<MaterialEntry>,
@@ -419,6 +450,7 @@ mod tests {
         sel: Selection,
         tex: Vec<TextureEntry>,
         clip: Option<Clipboard>,
+        lib: Catalog,
         fx: Effect,
         t: Sequence,
         water: WaterDoc,
@@ -435,6 +467,7 @@ mod tests {
                 pools: Vec::new(),
                 c: CharacterDoc::default(),
                 w: WeatherSettings::default(),
+                look: LookSettings::default(),
                 plants: FoliageMap::default(),
                 tiles: FoliageCache::default(),
                 m: vec![MaterialEntry::new_in(std::path::Path::new("m"), "Bark")],
@@ -442,6 +475,7 @@ mod tests {
                 uses: MaterialUses::new(),
                 sel: Selection::default(),
                 clip: None,
+                lib: Catalog::default(),
                 fx: Effect::default(),
                 t: Sequence::default(),
                 water: WaterDoc::default(),
@@ -458,9 +492,11 @@ mod tests {
                 pools: &mut self.pools,
                 characters: &mut self.c,
                 weather: &mut self.w,
+                look: &mut self.look,
                 plants: &mut self.plants,
                 plant_tiles: &mut self.tiles,
                 materials: &mut self.m,
+                library: &mut self.lib,
                 textures: &mut self.tex,
                 material_uses: &mut self.uses,
                 selection: &mut self.sel,
@@ -570,6 +606,25 @@ mod tests {
         assert_eq!(s.h, hm(4.0), "weather undo leaves the ground alone");
         assert_eq!(h.undo(s.parts()).unwrap().0, "Raised ground");
         assert_eq!(s.h, hm(0.0));
+    }
+
+    #[test]
+    fn a_look_change_is_one_step_and_leaves_the_weather_alone() {
+        let mut h = History::default();
+        let mut s = Scene::new(0.0);
+        h.push("Changed fog to 40 %", Snapshot::weather(s.w));
+        s.w.fog = 0.4;
+        let ink = tf_look::LookPreset::InkOnPaper.settings();
+        let label = ink.describe_change(&s.look).unwrap();
+        h.push(label, Snapshot::look(s.look.clone()));
+        s.look = ink.clone();
+        assert_eq!(h.recent().next(), Some("Look: Ink on paper"));
+        let (_, changed) = h.undo(s.parts()).unwrap();
+        assert!(changed.look && !changed.weather);
+        assert_eq!(s.look, LookSettings::default());
+        assert_eq!(s.w.fog, 0.4, "look undo leaves the weather alone");
+        h.redo(s.parts()).unwrap();
+        assert_eq!(s.look, ink);
     }
 
     #[test]
@@ -744,6 +799,21 @@ mod tests {
         let mut s = Scene::new(3.0);
         assert_eq!(h.undo(s.parts()), None);
         assert_eq!(s.h, hm(3.0));
+    }
+
+    #[test]
+    fn library_changes_undo_on_their_own() {
+        let mut h = History::default();
+        let mut s = Scene::new(1.0);
+        h.push("Tagged Pine tree: pirate", Snapshot::library(s.lib.clone()));
+        s.lib.add_tag("builtin:pine_tree", "pirate");
+        let (label, changed) = h.undo(s.parts()).unwrap();
+        assert_eq!(label, "Tagged Pine tree: pirate");
+        assert!(changed.library && !changed.heights && !changed.objects);
+        assert!(s.lib.get("builtin:pine_tree").is_none());
+        h.redo(s.parts());
+        assert!(s.lib.info("builtin:pine_tree").has_tag("pirate"));
+        assert_eq!(s.h, hm(1.0));
     }
 
     #[test]

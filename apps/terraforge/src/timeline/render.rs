@@ -335,7 +335,25 @@ impl EditorApp {
         let t = self.tl.seq.frame_time(frame);
         self.show_timeline_at(t);
         let placement = self.character_placement();
-        self.chars.upload(renderer, placement, device, queue);
+        let mut problems = Vec::new();
+        let material = match &self.chars.doc.character {
+            Some(ch) => {
+                let what = ch.name.clone();
+                self.materials.scene_for(
+                    &crate::material_uses::character_key(&what),
+                    &what,
+                    &mut problems,
+                )
+            }
+            None => None,
+        };
+        if let Some(p) = self
+            .chars
+            .upload(renderer, placement, device, queue, material)
+        {
+            problems.push(p);
+        }
+        self.notices.extend(problems);
         // Objects the Timeline moves are sent again for this frame's time.
         self.scatter
             .upload(renderer, device, queue, &self.terrain, false);
@@ -377,10 +395,15 @@ impl EditorApp {
                 let rel = format!("characters/{}.glb", file_safe(&ch.name));
                 let path = dir.join(&rel);
                 std::fs::create_dir_all(path.parent().unwrap_or(&dir))?;
-                std::fs::write(
-                    &path,
-                    tf_anim::export::to_glb(ch, self.chars.doc.pose.as_ref()),
-                )?;
+                let material = self.character_material(ch);
+                let (bytes, problems) = crate::app::character_glb(
+                    ch,
+                    self.chars.doc.pose.as_ref(),
+                    material.as_ref(),
+                    &dir.join("materials"),
+                );
+                std::fs::write(&path, bytes)?;
+                self.notices.extend(problems);
                 written.push(rel.clone());
                 char_file = Some(rel);
             }

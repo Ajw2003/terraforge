@@ -336,6 +336,13 @@ impl EditorApp {
 
     pub fn toggle_effect_playing(&mut self) {
         self.fx.playing = !self.fx.playing;
+        // Play after a play-once effect has ended starts it again.
+        if self.fx.playing {
+            let shown = self.fx.shown();
+            if self.fx.sim.finished(shown) {
+                self.fx.restart();
+            }
+        }
         self.message = if self.fx.playing {
             "Playing the effect. Space pauses it.".into()
         } else {

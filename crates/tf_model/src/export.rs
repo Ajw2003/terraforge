@@ -29,6 +29,30 @@ pub struct ExportObject<'a> {
     pub transform: Transform,
 }
 
+/// Move the objects together so the middle of their base sits at 0, 0, 0:
+/// centred on x and z, resting on y = 0. Their places relative to each
+/// other stay the same. Returns how far they moved.
+pub fn move_to_origin(objects: &mut [ExportObject]) -> Vec3 {
+    let mut lo = Vec3::splat(f32::INFINITY);
+    let mut hi = Vec3::splat(f32::NEG_INFINITY);
+    for o in objects.iter() {
+        let m = o.transform.matrix();
+        for p in &o.mesh.positions {
+            let w = m.transform_point3(*p);
+            lo = lo.min(w);
+            hi = hi.max(w);
+        }
+    }
+    if !lo.is_finite() || !hi.is_finite() {
+        return Vec3::ZERO;
+    }
+    let shift = Vec3::new(-(lo.x + hi.x) * 0.5, -lo.y, -(lo.z + hi.z) * 0.5);
+    for o in objects.iter_mut() {
+        o.transform.translation += shift;
+    }
+    shift
+}
+
 /// Points as an engine wants them: one per distinct (position, normal, UV).
 #[derive(Clone, Debug, Default)]
 pub struct RenderMesh {
@@ -460,6 +484,47 @@ pub fn to_obj(objects: &[ExportObject], mtl_name: &str) -> (String, String) {
 mod tests {
     use super::*;
     use crate::primitives::{cube, uv_sphere};
+
+    #[test]
+    fn move_to_origin_puts_the_base_centre_at_zero() {
+        let a = cube(1.0);
+        let b = cube(1.0);
+        let at = |x: f32, y: f32, z: f32| Transform {
+            translation: Vec3::new(x, y, z),
+            ..Transform::default()
+        };
+        let mut objects = vec![
+            ExportObject {
+                name: "a",
+                mesh: &a,
+                transform: at(128.0, 14.0, 128.0),
+            },
+            ExportObject {
+                name: "b",
+                mesh: &b,
+                transform: at(131.0, 14.0, 128.0),
+            },
+        ];
+        let shift = move_to_origin(&mut objects);
+        assert!(
+            shift.distance(Vec3::new(-129.5, -13.5, -128.0)) < 1e-4,
+            "{shift}"
+        );
+        assert!(
+            objects[0]
+                .transform
+                .translation
+                .distance(Vec3::new(-1.5, 0.5, 0.0))
+                < 1e-4
+        );
+        assert!(
+            objects[1]
+                .transform
+                .translation
+                .distance(Vec3::new(1.5, 0.5, 0.0))
+                < 1e-4
+        );
+    }
 
     #[test]
     fn flat_cube_has_24_points_smooth_ball_shares_them() {
