@@ -95,6 +95,36 @@ impl CharacterState {
         };
         let pose = self.view_pose();
         let weights = (self.show_weights && ch.is_rigged()).then_some(self.selected_bone);
+        self.send(renderer, placement, device, queue, material, pose, weights)
+    }
+
+    /// Send the model in `pose` (None: its rest shape) and its own colours,
+    /// for a saved picture. The 3D view sends its own pose again next frame,
+    /// because what was sent no longer matches it.
+    pub fn upload_pose(
+        &mut self,
+        renderer: &mut ViewportRenderer,
+        placement: Mat4,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        material: Option<&SceneMaterial>,
+        pose: Option<Pose>,
+    ) -> Option<String> {
+        self.send(renderer, placement, device, queue, material, pose, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn send(
+        &mut self,
+        renderer: &mut ViewportRenderer,
+        placement: Mat4,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        material: Option<&SceneMaterial>,
+        pose: Option<Pose>,
+        weights: Option<Option<usize>>,
+    ) -> Option<String> {
+        let ch = self.doc.character.clone()?;
         let material = material.filter(|_| weights.is_none());
         let now = Uploaded {
             generation: self.generation,

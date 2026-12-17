@@ -1,0 +1,12 @@
+[package]
+name = "tf_art"
+description = "2D art from TerraForge scenes: icon framing, supersampling, outlines, drop shadows, sprite sheets and the Unity import list"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tf_core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+png = "0.18"

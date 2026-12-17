@@ -120,6 +120,16 @@ with a **TerraForge Effect** component (water height, splash on touching water, 
 still). Details and what does not carry over exactly: `docs/EFFECTS.md` in the TerraForge
 repository. Like the rest of this package, it has not been opened in Unity yet.
 
+## Pictures from TerraForge
+
+Copy a folder saved by TerraForge's **Render images** tool (the PNGs and
+`terraforge-images.json`) into `Assets`. Each picture the list names comes in as a sprite
+with see-through edges, no mipmaps, exact colours, the right Max Size, pixels per unit and
+pivot. Sprite sheets are cut into one sprite per frame when the **2D Sprite** package is
+installed (Window > Package Manager). Without it a sheet comes in as one sprite and the
+Notices list says how to fix that. A setting you change by hand stays until TerraForge saves
+that picture again. Details are in the shared export notes, "Unity PNG import settings".
+
 ## Painted and stylised looks
 
 TerraForge's Look panel (Ink on paper, Soft toon, Watercolour and others) comes over too:
@@ -163,3 +173,6 @@ Known limits for now:
   TerraForge scene's root is where the import put it (not moved, turned or scaled).
 - Materials: the exported material shaders compile only inside Unity, so a shader error shows in
   the Console and the Notices list says which material didn't load.
+- The picture importer (`Editor/ImageImporter.cs`) and the sheet cutter (`Editor/SheetCutter.cs`,
+  built only when the 2D Sprite package is installed) compile against a stand-in of Unity's API,
+  with and without the 2D Sprite package, but have not been run in Unity.

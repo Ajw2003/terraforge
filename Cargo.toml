@@ -27,6 +27,7 @@ tf_movie = { path = "crates/tf_movie" }
 tf_model = { path = "crates/tf_model" }
 tf_foliage = { path = "crates/tf_foliage" }
 tf_water = { path = "crates/tf_water" }
+tf_art = { path = "crates/tf_art" }
 glam = { version = "0.30", features = ["bytemuck"] }
 bytemuck = { version = "1", features = ["derive"] }
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "persistence", "x11", "wayland"] }
@@ -39,6 +40,10 @@ opt-level = 2
 
 # Plant building runs every brush stroke; keep it quick in debug builds too.
 [profile.dev.package.tf_foliage]
+opt-level = 2
+
+# Outlines, shadows and supersampling touch every pixel of big pictures.
+[profile.dev.package.tf_art]
 opt-level = 2
 
 # Detail levels and mesh clean-up run on whole models while the editor is open,
