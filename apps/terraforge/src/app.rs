@@ -10,6 +10,7 @@ use crate::scatter::Scatter;
 use crate::select_tool::SelectTool;
 use crate::settings::Settings;
 use crate::terrain_tools::{Preview, TerrainToolState};
+use crate::textures::TexturesState;
 use crate::theme;
 use crate::timeline::TimelineState;
 use eframe::egui;
@@ -218,6 +219,8 @@ pub struct EditorApp {
     pub texture: Option<egui::TextureId>,
     /// The material library and the Materials mode editor.
     pub materials: MaterialsState,
+    /// The texture library and the Textures page of Materials mode.
+    pub textures: TexturesState,
     /// Where the brush would land, if the mouse is over the terrain.
     pub hover_hit: Option<Vec3>,
     /// The Library drawer, placed objects and the scatter brush.
@@ -300,6 +303,9 @@ impl EditorApp {
                 std::env::current_dir()
                     .unwrap_or_default()
                     .join("materials"),
+            ),
+            textures: TexturesState::load(
+                std::env::current_dir().unwrap_or_default().join("textures"),
             ),
             hover_hit: None,
             scatter,
@@ -400,6 +406,7 @@ impl EditorApp {
     fn history_step(&mut self, back: bool) {
         // Typing or a drag still under way becomes its own step first.
         self.flush_material_edits();
+        self.flush_texture_edits();
         let mut doc = std::mem::take(&mut self.chars.doc);
         let parts = SceneParts {
             heights: &mut self.terrain,
@@ -411,6 +418,7 @@ impl EditorApp {
             plants: &mut self.foliage,
             plant_tiles: &mut self.foliage_cache,
             materials: &mut self.materials.library,
+            textures: &mut self.textures.library,
             material_uses: &mut self.materials.uses.map,
             selection: &mut self.selection,
             clipboard: &mut self.clipboard,
@@ -469,6 +477,9 @@ impl EditorApp {
         self.weather_committed = self.weather;
         if changed.materials {
             self.materials.after_undo();
+        }
+        if changed.textures {
+            self.textures.after_undo();
         }
         if changed.timeline {
             self.timeline_restored();
@@ -669,7 +680,11 @@ impl EditorApp {
 
         if self.mode == Mode::Materials {
             // Pictures go to the material; the terrain keys below do not apply.
-            self.material_dropped_files(ctx);
+            if self.textures.open {
+                self.texture_dropped_files(ctx);
+            } else {
+                self.material_dropped_files(ctx);
+            }
             return;
         }
         if let Some(path) = crate::terrain_tools::dropped_heightmap(ctx) {
@@ -824,6 +839,7 @@ impl eframe::App for EditorApp {
         self.commit_weather_change(ui.ctx());
         self.commit_effect_change(ui.ctx());
         self.commit_material_edits(ui.ctx());
+        self.commit_texture_edits(ui.ctx());
         self.commit_water_change(ui.ctx());
         self.commit_model_edits(ui.ctx());
     }

@@ -19,6 +19,7 @@ mod scatter;
 mod select_tool;
 mod settings;
 mod terrain_tools;
+mod textures;
 mod theme;
 mod timeline;
 mod viewport;
