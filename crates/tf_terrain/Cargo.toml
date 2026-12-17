@@ -1,0 +1,10 @@
+[package]
+name = "tf_terrain"
+description = "Heightmap terrain, sculpt brushes and terrain meshes for TerraForge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tf_core.workspace = true
+bytemuck.workspace = true

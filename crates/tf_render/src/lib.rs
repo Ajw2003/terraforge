@@ -1,0 +1,370 @@
+//! Draws the 3D viewport into an offscreen texture. The editor shows that
+//! texture as an image, so the same code can later render frames for
+//! cinematics export without a window.
+
+use bytemuck::{Pod, Zeroable};
+use tf_core::glam::{Mat4, Vec3, Vec4};
+use tf_terrain::{TerrainMesh, TerrainVertex};
+use wgpu::util::DeviceExt;
+
+pub use wgpu;
+
+pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+const SHADER: &str = include_str!("shaders/scene.wgsl");
+
+/// Everything the shader needs for one frame. Matches `Scene` in scene.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct SceneUniforms {
+    pub view_proj: [[f32; 4]; 4],
+    pub inv_view_proj: [[f32; 4]; 4],
+    pub camera_pos: [f32; 4],
+    pub sun_dir: [f32; 4],
+    pub sun_color: [f32; 4],
+    pub fog: [f32; 4],
+    pub sky_top: [f32; 4],
+    pub brush: [f32; 4],
+    pub misc: [f32; 4],
+}
+
+/// Plain settings the editor fills in; turned into [`SceneUniforms`].
+#[derive(Clone, Copy, Debug)]
+pub struct FrameSettings {
+    pub view_proj: Mat4,
+    pub camera_pos: Vec3,
+    pub sun_dir: Vec3,
+    pub sun_color: Vec3,
+    pub horizon_color: Vec3,
+    pub sky_top_color: Vec3,
+    pub fog_density: f32,
+    /// (x, z, radius) of the brush outline, or None to hide it.
+    pub brush: Option<(f32, f32, f32)>,
+    /// World units between grid lines; 0 hides the grid.
+    pub grid_spacing: f32,
+    pub max_height: f32,
+}
+
+impl From<&FrameSettings> for SceneUniforms {
+    fn from(f: &FrameSettings) -> Self {
+        let brush = match f.brush {
+            Some((x, z, r)) => [x, z, r, 1.0],
+            None => [0.0; 4],
+        };
+        Self {
+            view_proj: f.view_proj.to_cols_array_2d(),
+            inv_view_proj: f.view_proj.inverse().to_cols_array_2d(),
+            camera_pos: f.camera_pos.extend(1.0).to_array(),
+            sun_dir: f.sun_dir.normalize_or(Vec3::Y).extend(0.0).to_array(),
+            sun_color: f.sun_color.extend(1.0).to_array(),
+            fog: f.horizon_color.extend(f.fog_density).to_array(),
+            sky_top: f.sky_top_color.extend(1.0).to_array(),
+            brush,
+            misc: Vec4::new(f.grid_spacing, f.max_height, 0.0, 0.0).to_array(),
+        }
+    }
+}
+
+struct Target {
+    color: wgpu::Texture,
+    color_view: wgpu::TextureView,
+    depth_view: wgpu::TextureView,
+    size: (u32, u32),
+}
+
+struct GpuMesh {
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    index_count: u32,
+    vertex_count: usize,
+}
+
+pub struct ViewportRenderer {
+    sky_pipeline: wgpu::RenderPipeline,
+    terrain_pipeline: wgpu::RenderPipeline,
+    uniforms: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+    target: Option<Target>,
+    terrain: Option<GpuMesh>,
+}
+
+impl ViewportRenderer {
+    pub fn new(device: &wgpu::Device) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("scene shader"),
+            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+        });
+        let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("scene uniforms"),
+            size: std::mem::size_of::<SceneUniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("scene layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("scene bind group"),
+            layout: &layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniforms.as_entire_binding(),
+            }],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("scene pipeline layout"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+
+        let color_target = [Some(wgpu::ColorTargetState {
+            format: COLOR_FORMAT,
+            blend: None,
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+
+        let sky_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("sky"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_sky"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_sky"),
+                compilation_options: Default::default(),
+                targets: &color_target,
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let vertex_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<TerrainVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+        };
+        let terrain_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("terrain"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_terrain"),
+                compilation_options: Default::default(),
+                buffers: &[Some(vertex_layout)],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_terrain"),
+                compilation_options: Default::default(),
+                targets: &color_target,
+            }),
+            primitive: wgpu::PrimitiveState {
+                cull_mode: Some(wgpu::Face::Back),
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        Self {
+            sky_pipeline,
+            terrain_pipeline,
+            uniforms,
+            bind_group,
+            target: None,
+            terrain: None,
+        }
+    }
+
+    /// Make sure the offscreen image is `width` x `height`.
+    /// Returns true when a new texture was made (the editor must re-register it).
+    pub fn resize(&mut self, device: &wgpu::Device, width: u32, height: u32) -> bool {
+        let size = (width.max(1), height.max(1));
+        if self.target.as_ref().is_some_and(|t| t.size == size) {
+            return false;
+        }
+        let extent = wgpu::Extent3d {
+            width: size.0,
+            height: size.1,
+            depth_or_array_layers: 1,
+        };
+        let make = |label, format, usage| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+            })
+        };
+        let color = make(
+            "viewport color",
+            COLOR_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+        );
+        let depth = make(
+            "viewport depth",
+            DEPTH_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+        );
+        self.target = Some(Target {
+            color_view: color.create_view(&Default::default()),
+            depth_view: depth.create_view(&Default::default()),
+            color,
+            size,
+        });
+        true
+    }
+
+    /// The finished image, for showing in the UI.
+    pub fn color_view(&self) -> Option<&wgpu::TextureView> {
+        self.target.as_ref().map(|t| &t.color_view)
+    }
+
+    pub fn color_texture(&self) -> Option<&wgpu::Texture> {
+        self.target.as_ref().map(|t| &t.color)
+    }
+
+    /// Upload a whole new terrain mesh.
+    pub fn set_terrain(&mut self, device: &wgpu::Device, mesh: &TerrainMesh) {
+        let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("terrain vertices"),
+            contents: vertex_bytes(&mesh.vertices),
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        });
+        let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("terrain indices"),
+            contents: bytemuck::cast_slice(&mesh.indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        self.terrain = Some(GpuMesh {
+            vertices,
+            indices,
+            index_count: mesh.indices.len() as u32,
+            vertex_count: mesh.vertices.len(),
+        });
+    }
+
+    /// Re-send vertices after sculpting. Same vertex count as `set_terrain`.
+    pub fn update_terrain_vertices(&self, queue: &wgpu::Queue, vertices: &[TerrainVertex]) {
+        if let Some(mesh) = &self.terrain {
+            debug_assert_eq!(mesh.vertex_count, vertices.len());
+            queue.write_buffer(&mesh.vertices, 0, vertex_bytes(vertices));
+        }
+    }
+
+    /// Draw one frame into the offscreen image.
+    pub fn render(&self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &FrameSettings) {
+        let Some(target) = &self.target else { return };
+        queue.write_buffer(
+            &self.uniforms,
+            0,
+            bytemuck::bytes_of(&SceneUniforms::from(frame)),
+        );
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("viewport"),
+        });
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("viewport pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &target.color_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &target.depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_pipeline(&self.sky_pipeline);
+            pass.draw(0..3, 0..1);
+            if let Some(mesh) = &self.terrain {
+                pass.set_pipeline(&self.terrain_pipeline);
+                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+            }
+        }
+        queue.submit([encoder.finish()]);
+    }
+}
+
+fn vertex_bytes(vertices: &[TerrainVertex]) -> &[u8] {
+    bytemuck::cast_slice(vertices)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shader_parses_and_validates() {
+        let module = naga::front::wgsl::parse_str(SHADER).expect("WGSL parse error");
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .expect("WGSL validation error");
+    }
+
+    #[test]
+    fn uniforms_match_shader_size() {
+        // 2 mat4 (128 bytes) + 7 vec4 (112 bytes).
+        assert_eq!(std::mem::size_of::<SceneUniforms>(), 240);
+    }
+
+    #[test]
+    fn vertex_has_no_padding() {
+        assert_eq!(std::mem::size_of::<TerrainVertex>(), 24);
+    }
+}

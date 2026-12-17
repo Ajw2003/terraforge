@@ -1,0 +1,14 @@
+[package]
+name = "terraforge"
+description = "TerraForge editor: terrain, scenes and cinematics, engine-agnostic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tf_core.workspace = true
+tf_terrain.workspace = true
+tf_render.workspace = true
+eframe.workspace = true
+egui-wgpu.workspace = true
+serde.workspace = true
