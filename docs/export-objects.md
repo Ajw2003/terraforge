@@ -64,15 +64,13 @@ Faces are drawn from both sides in the editor; use a two-sided (Cull Off) materi
 
 ## Axes
 
-Everything in the file is in TerraForge's axes (right-handed). Convert in the importer with the one
-mapping the project picks:
+Everything in the file is in TerraForge's axes (right-handed). The project's rule for Unity is
+**Unity = (-x, y, z)** (`TerraForgeSpace.ToUnity` in the companion package):
 
-- **Unity = (-x, y, z)** (the companion package's choice, `TerraForgeSpace.ToUnity`). Position
-  `(-px, py, pz)`; rotation `(qx, -qy, -qz, qw)`; scale unchanged. Unity's glTF importers (glTFast,
-  UnityGLTF) also negate X, so the meshes then match with no extra step.
-- If the project picks **Unity = (x, y, -z)** instead: position `(px, py, -pz)`, rotation
-  `(-qx, -qy, qz, qw)`, and every mesh also has to be mirrored in Z after import (glTF importers mirror X),
-  which is the same as using `rotation × rotate_y(180°)` (the half turn in the object's own space).
+- Position `(-px, py, pz)`.
+- Rotation `(qx, -qy, -qz, qw)`; a turn of `t` degrees around Y becomes `-t`.
+- Scale unchanged.
+- Meshes: Unity's glTF importers (glTFast, UnityGLTF) also negate X, so the `.glb` files match with no extra step.
 
 Check with the marker scene from the weather notes: an asymmetric object (for example a leaning tree)
 near the +X, +Z corner must point the same way in both programs.
