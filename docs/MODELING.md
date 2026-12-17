@@ -29,10 +29,12 @@ a whole prop step by step.
   Edit shape (they land where they were, also in another model). **Copy
   settings** takes the ticked modifiers, materials, shading, place, turn or
   size from one model onto every picked model.
-- **Export:** File > Export models for Unity (.glb), or the Inspector button,
-  saves the picked models (all if none are picked) with modifiers applied in
-  `exports/`. Models keep their place in the scene; set Place to 0 0 0 for a
-  prop on its own.
+- **Export:** File > Export models for Unity (.fbx), or the Inspector
+  buttons (.fbx, .glb, and .obj with Settings > detail Full), save the picked
+  models (all if none are picked) with modifiers applied in `exports/`.
+  **Put it at 0 0 0 in the file** (on at first) moves the export so the
+  middle of its base sits at 0 0 0; several models keep their places
+  relative to each other. Untick it to keep scene positions.
 
 Blender keys that work: Tab (edit shape), G / R / S / K (move, turn, resize,
 knife), A and Alt+A (all, none), Ctrl+I (invert), Ctrl+L (linked), E, I,
@@ -129,9 +131,12 @@ scenes works because a clip holds plain data, not links into the scene.
 ## Checks
 
 `check_mesh` finds problems that cause trouble in game engines and says what
-each one means in plain words: edges with more than two faces, flipped
-neighbours, inside-out pieces, zero-area faces, loose points, points on top
-of each other and bent faces. Each finding names the fix the editor offers.
+each one means in plain words: edges with more than two faces, faces turned
+the other way to their neighbours (only the odd ones out are named),
+inside-out pieces, zero-area faces, loose points, points on top of each other
+and bent faces. Each finding names the fix the editor offers. The panel also
+lists holes (edges with one face) with Show and Fill the holes; holes are
+fine on flat parts like leaves, so they are not counted as a problem.
 
 ## Export
 
@@ -141,11 +146,17 @@ of each other and bent faces. Each finding names the fix the editor offers.
   UnityGLTF; Godot and Blender read it directly. Axes are not flipped here:
   Unity's importer turns glTF into Unity space itself (see
   docs/export-notes: Unity = (-x, y, z)).
+- **FBX binary (.fbx, version 7.4)**: one model per object with its place,
+  turn and size, faces kept whole (Unity cuts them into triangles), normals
+  per face corner, one UV map, and one plain-colour material per slot.
+  Metres and Y up are written into the file's settings, so Unity imports it
+  at the right size with no extra turn and no extra package. Written without
+  the closed FBX SDK, following the layout Blender's exporter uses; tests
+  read it back with TerraForge's FBX reader, and Assimp reads it too.
+  Unity's own importer has not been tried yet. Skeletons and animations
+  are not written to FBX.
 - **OBJ and MTL**: shapes, UVs and material colours in world space, for any
   other tool.
-
-FBX is not written. glTF carries everything a static model needs and Unity
-reads it with an official package.
 
 ## Material slots
 

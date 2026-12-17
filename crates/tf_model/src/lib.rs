@@ -12,6 +12,7 @@ pub mod clipboard;
 pub mod csg;
 pub mod decimate;
 pub mod export;
+pub mod fbx;
 pub mod mesh;
 pub mod model;
 pub mod modifiers;

@@ -86,6 +86,58 @@ pub fn open_edges(mesh: &Mesh) -> BTreeSet<Edge> {
         .collect()
 }
 
+/// Faces turned the other way round to most of their piece. Neighbours
+/// across a shared edge agree when they run along it in opposite
+/// directions; each piece is split into two groups by that rule and the
+/// smaller group is returned.
+fn minority_faces(mesh: &Mesh, ef: &HashMap<Edge, Vec<u32>>) -> BTreeSet<u32> {
+    let n = mesh.faces.len();
+    let mut side: Vec<Option<bool>> = vec![None; n];
+    let mut out = BTreeSet::new();
+    for seed in 0..n {
+        if side[seed].is_some() {
+            continue;
+        }
+        side[seed] = Some(false);
+        let mut piece = vec![seed];
+        let mut stack = vec![seed];
+        while let Some(f) = stack.pop() {
+            let flipped = side[f].unwrap_or(false);
+            for (a, b) in mesh.faces[f].directed_edges() {
+                let Some(fs) = ef.get(&Edge::new(a, b)) else {
+                    continue;
+                };
+                if fs.len() != 2 {
+                    continue;
+                }
+                for &g in fs {
+                    let g = g as usize;
+                    if g == f || side[g].is_some() {
+                        continue;
+                    }
+                    let same_way = mesh.faces[g].has_directed(a, b);
+                    side[g] = Some(flipped ^ same_way);
+                    piece.push(g);
+                    stack.push(g);
+                }
+            }
+        }
+        let odd: Vec<usize> = piece
+            .iter()
+            .copied()
+            .filter(|&f| side[f] == Some(true))
+            .collect();
+        let pick_odd = odd.len() * 2 <= piece.len();
+        out.extend(
+            piece
+                .into_iter()
+                .filter(|&f| (side[f] == Some(true)) == pick_odd)
+                .map(|f| f as u32),
+        );
+    }
+    out
+}
+
 /// Every problem found. Empty means the mesh is clean.
 pub fn check_mesh(mesh: &Mesh) -> Vec<Finding> {
     let mut out = Vec::new();
@@ -117,19 +169,29 @@ pub fn check_mesh(mesh: &Mesh) -> Vec<Finding> {
         }
     }
     let mut bad_edges = BTreeSet::new();
-    let mut bad_faces = BTreeSet::new();
     for ((a, b), fs) in &directed {
         if fs.len() >= 2 && ef[&Edge::new(*a, *b)].len() == 2 {
             bad_edges.insert(Edge::new(*a, *b));
-            bad_faces.extend(fs.iter().copied());
         }
     }
+    // Name only the faces that are turned the odd way round: in each
+    // joined piece, the smaller group of faces that agree with each other.
+    let bad_faces = if bad_edges.is_empty() {
+        BTreeSet::new()
+    } else {
+        minority_faces(mesh, &ef)
+    };
     if !bad_faces.is_empty() {
         out.push(Finding {
             kind: FindingKind::FlippedNeighbours,
             message: format!(
-                "{} faces point the other way to a neighbour. In Unity one side of them will look missing.",
-                bad_faces.len()
+                "{} the other way to {} neighbours. In Unity one side will look missing.",
+                if bad_faces.len() == 1 {
+                    "1 face points".to_string()
+                } else {
+                    format!("{} faces point", bad_faces.len())
+                },
+                if bad_faces.len() == 1 { "its" } else { "their" }
             ),
             verts: BTreeSet::new(),
             edges: bad_edges,
@@ -332,4 +394,23 @@ fn signed_volume_of(mesh: &Mesh, faces: &[u32]) -> f32 {
 /// for closed meshes.
 pub fn signed_volume(mesh: &Mesh) -> f32 {
     signed_volume_of(mesh, &(0..mesh.faces.len() as u32).collect::<Vec<_>>())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_flipped_face_is_named_alone() {
+        let mut m = crate::primitives::cube(1.0);
+        m.faces[2].flip();
+        let found = check_mesh(&m);
+        let flipped = found
+            .iter()
+            .find(|f| f.kind == FindingKind::FlippedNeighbours)
+            .expect("the flipped face is found");
+        assert_eq!(flipped.faces, [2].into_iter().collect());
+        assert!(flipped.message.starts_with("1 face points"));
+        assert_eq!(flipped.edges.len(), 4);
+    }
 }

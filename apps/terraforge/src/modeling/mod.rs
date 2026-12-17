@@ -211,6 +211,8 @@ pub struct ModelState {
     /// Shape of the 3D view, for placing new models in the middle of it.
     pub view_aspect: f32,
     pub show_uvs: bool,
+    /// Export moves the models so the middle of their base is at 0, 0, 0.
+    pub export_to_origin: bool,
     /// Tab was pressed in the 3D view (taken out before egui moves focus).
     pub tab_pressed: bool,
 }
@@ -239,9 +241,21 @@ impl Default for ModelState {
             auto_smooth_angle: 30.0,
             view_aspect: 1.6,
             show_uvs: true,
+            export_to_origin: true,
             tab_pressed: false,
         }
     }
+}
+
+/// File types Model mode can export.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExportFormat {
+    /// glTF binary: Unity with glTFast, Godot, Blender, the web.
+    Glb,
+    /// FBX binary: Unity's own importer, Maya, Blender.
+    Fbx,
+    /// Plain OBJ for other tools.
+    Obj,
 }
 
 impl ModelState {
@@ -798,8 +812,8 @@ impl EditorApp {
         });
     }
 
-    /// Write the picked models (or all) as a .glb, or .obj with `obj`.
-    pub fn export_models(&mut self, obj: bool) {
+    /// Write the picked models (or all) to the exports folder.
+    pub fn export_models(&mut self, format: ExportFormat) {
         let ids: Vec<u64> = {
             let picked = self.models.doc.picked_ids();
             if picked.is_empty() {
@@ -823,7 +837,7 @@ impl EditorApp {
                 ))
             })
             .collect();
-        let objects: Vec<tf_model::export::ExportObject> = finished
+        let mut objects: Vec<tf_model::export::ExportObject> = finished
             .iter()
             .map(|(name, mesh, t)| tf_model::export::ExportObject {
                 name,
@@ -831,22 +845,41 @@ impl EditorApp {
                 transform: *t,
             })
             .collect();
+        let moved = if self.models.export_to_origin {
+            let shift = tf_model::export::move_to_origin(&mut objects);
+            if shift.length() > 1e-4 {
+                " Centred at 0 0 0 in the file."
+            } else {
+                ""
+            }
+        } else {
+            ""
+        };
         let base = if objects.len() == 1 {
             file_name(objects[0].name)
         } else {
             "models".to_string()
         };
         let dir = std::env::current_dir().unwrap_or_default().join("exports");
-        let result = std::fs::create_dir_all(&dir).and_then(|_| {
-            if obj {
+        let result = std::fs::create_dir_all(&dir).and_then(|_| match format {
+            ExportFormat::Obj => {
                 let (text, mtl) = tf_model::export::to_obj(&objects, &format!("{base}.mtl"));
                 std::fs::write(dir.join(format!("{base}.mtl")), mtl)?;
                 std::fs::write(dir.join(format!("{base}.obj")), text)?;
                 Ok(format!(
-                    "Saved {}. OBJ keeps shapes, UVs and colours; use .glb for Unity.",
+                    "Saved {}. OBJ keeps shapes, UVs and colours; use .glb or .fbx for Unity.",
                     dir.join(format!("{base}.obj")).display()
                 ))
-            } else {
+            }
+            ExportFormat::Fbx => {
+                let path = dir.join(format!("{base}.fbx"));
+                std::fs::write(&path, tf_model::fbx::to_fbx(&objects))?;
+                Ok(format!(
+                    "Saved {}. Unity opens .fbx with no extra package.",
+                    path.display()
+                ))
+            }
+            ExportFormat::Glb => {
                 let (bytes, summary) = tf_model::export::to_glb(&objects);
                 let path = dir.join(format!("{base}.glb"));
                 std::fs::write(&path, bytes)?;
@@ -854,7 +887,7 @@ impl EditorApp {
             }
         });
         self.message = match result {
-            Ok(m) => m,
+            Ok(m) => format!("{m}{moved}"),
             Err(e) => {
                 let text = format!("Could not save the models: {e}");
                 self.notices.push(text.clone());
