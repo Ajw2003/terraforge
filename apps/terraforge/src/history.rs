@@ -3,6 +3,7 @@ use crate::material_uses::MaterialUses;
 use crate::materials::MaterialEntry;
 use crate::modeling::ModelDoc;
 use tf_foliage::{FoliageCache, FoliageDiff, FoliageMap};
+use tf_fx::Effect;
 use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
 use tf_terrain::{Heightmap, PaintLayers};
@@ -38,6 +39,8 @@ pub struct Snapshot {
     pub selection: Option<Selection>,
     /// What Copy held (`Some(None)`: nothing had been copied).
     pub clipboard: Option<Option<Clipboard>>,
+    /// The effect open in Effects mode.
+    pub effect: Option<Box<Effect>>,
     /// Animate mode: the whole sequence (keys and clips are small).
     pub timeline: Option<Box<Sequence>>,
     /// Lakes and rivers.
@@ -117,6 +120,13 @@ impl Snapshot {
         }
     }
 
+    pub fn effect(e: Effect) -> Self {
+        Self {
+            effect: Some(Box::new(e)),
+            ..Default::default()
+        }
+    }
+
     pub fn models(doc: ModelDoc) -> Self {
         Self {
             models: Some(Box::new(doc)),
@@ -168,6 +178,7 @@ impl Snapshot {
             material_uses: self.material_uses.is_some(),
             selection: self.selection.is_some(),
             clipboard: self.clipboard.is_some(),
+            effect: self.effect.is_some(),
             timeline: self.timeline.is_some(),
             water: self.water.is_some(),
             models: self.models.is_some(),
@@ -208,6 +219,9 @@ impl Snapshot {
             clipboard: self
                 .clipboard
                 .map(|c| std::mem::replace(scene.clipboard, c)),
+            effect: self
+                .effect
+                .map(|e| Box::new(std::mem::replace(scene.effect, *e))),
             timeline: self
                 .timeline
                 .map(|t| Box::new(std::mem::replace(scene.timeline, *t))),
@@ -239,6 +253,7 @@ pub struct SceneParts<'a> {
     pub material_uses: &'a mut MaterialUses,
     pub selection: &'a mut Selection,
     pub clipboard: &'a mut Option<Clipboard>,
+    pub effect: &'a mut Effect,
     pub timeline: &'a mut Sequence,
     pub water: &'a mut WaterDoc,
     pub models: &'a mut ModelDoc,
@@ -263,6 +278,8 @@ pub struct Changed {
     pub material_uses: bool,
     pub selection: bool,
     pub clipboard: bool,
+    /// The effect in Effects mode changed.
+    pub effect: bool,
     /// The Timeline (Animate mode) changed.
     pub timeline: bool,
     /// Lakes and rivers changed.
@@ -370,6 +387,7 @@ mod tests {
         uses: MaterialUses,
         sel: Selection,
         clip: Option<Clipboard>,
+        fx: Effect,
         t: Sequence,
         water: WaterDoc,
         models: ModelDoc,
@@ -390,6 +408,7 @@ mod tests {
                 uses: MaterialUses::new(),
                 sel: Selection::default(),
                 clip: None,
+                fx: Effect::default(),
                 t: Sequence::default(),
                 water: WaterDoc::default(),
                 models: ModelDoc::default(),
@@ -410,6 +429,7 @@ mod tests {
                 material_uses: &mut self.uses,
                 selection: &mut self.sel,
                 clipboard: &mut self.clip,
+                effect: &mut self.fx,
                 timeline: &mut self.t,
                 water: &mut self.water,
                 models: &mut self.models,
@@ -687,6 +707,20 @@ mod tests {
         let mut s = Scene::new(3.0);
         assert_eq!(h.undo(s.parts()), None);
         assert_eq!(s.h, hm(3.0));
+    }
+
+    #[test]
+    fn effect_changes_undo_and_redo() {
+        let mut scene = Scene::new(0.0);
+        let mut history = History::default();
+        let before = scene.fx.clone();
+        scene.fx.name = "Sparks".into();
+        history.push("Renamed the effect", Snapshot::effect(before));
+        let (_, changed) = history.undo(scene.parts()).unwrap();
+        assert!(changed.effect && !changed.heights);
+        assert_eq!(scene.fx.name, "New effect");
+        history.redo(scene.parts()).unwrap();
+        assert_eq!(scene.fx.name, "Sparks");
     }
 
     #[test]

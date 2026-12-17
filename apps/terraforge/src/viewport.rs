@@ -14,6 +14,10 @@ const LOOK_RADIANS_PER_POINT: f32 = 0.004;
 
 impl EditorApp {
     pub fn viewport(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if self.mode == crate::layout::Mode::Effects {
+            self.effects_view(ui);
+            return;
+        }
         let rect = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(rect, Sense::click_and_drag());
         let Some(rs) = frame.wgpu_render_state() else {
