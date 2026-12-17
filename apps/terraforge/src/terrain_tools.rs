@@ -374,7 +374,7 @@ impl EditorApp {
         });
     }
 
-    /// Terrain section of the Scene tab: size, new terrain, import, export.
+    /// Terrain section of the Inspector: size, new terrain, import, export.
     pub fn terrain_inspector(&mut self, ui: &mut egui::Ui) {
         ui.label(RichText::new("Terrain").strong());
         let size = self.terrain.size();
@@ -571,7 +571,11 @@ impl EditorApp {
             .join(format!("terrain_{}x{}", hm.width(), hm.depth()));
         self.message = match write_unity_export(hm, &self.paint, &dir) {
             Ok(note) => format!("Saved the terrain to {}. {note}", dir.display()),
-            Err(e) => format!("Could not save to {}: {e}", dir.display()),
+            Err(e) => {
+                let text = format!("Could not save to {}: {e}", dir.display());
+                self.notices.push(text.clone());
+                text
+            }
         };
     }
 

@@ -4,7 +4,7 @@ A calm, engine-agnostic editor for terrain, scenes, characters and
 cinematics, written in Rust. It brings Unreal-style world-building tools to
 any engine: everything it makes is exported as plain files.
 
-![TerraForge editor with a hilly terrain and the sculpt brush](docs/screenshot.png)
+![TerraForge editor: nine fixed regions, a hilly terrain, the sculpt brush and the "Make a new terrain" guide](docs/screenshot.png)
 
 **Status:** first version (milestone M0). You can sculpt terrain, change the
 sun and haze, paint ground layers, import heightmaps, undo anything, and
@@ -68,12 +68,12 @@ small, can be undone with Ctrl+Z.
 
 **File > Import heightmap**, or drop a `.raw` or `.png` file on the window.
 TerraForge reads square 16-bit RAW files (like Unity's "Export Raw") and
-8 or 16-bit greyscale PNG files. Set **Height of white (m)** in the Scene
-tab first: the brightest value becomes that height.
+8 or 16-bit greyscale PNG files. Set **Height of white (m)** in the Inspector
+first: the brightest value becomes that height.
 
 ## Export a terrain to Unity
 
-1. In TerraForge, click **Export terrain for Unity** (File menu or Scene tab).
+1. In TerraForge, click **Export terrain for Unity** (File menu, or the Inspector in Terrain mode).
    It saves a folder in `exports/` with the heightmap (`heightmap.raw` and a
    16-bit `heightmap.png`), the paint layers (`splatmap_0.png` at Unity's
    control texture size, plus a colour texture and a mask per layer),

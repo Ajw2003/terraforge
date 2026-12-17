@@ -1,0 +1,33 @@
+# TerraForge interface rules
+
+Every feature (terrain, scatter, weather, rigging, timeline and later ones) follows this checklist.
+The layout itself is built in `apps/terraforge/src/layout.rs`.
+
+## Fixed layout (never moves)
+- Top bar: menus in words, six mode tabs (Scene, Terrain, Paint and Scatter, Sky and Weather, Characters and Rigging, Animate), save state, Undo/Redo, Settings.
+- Left edge: Tool shelf (tools for the current mode, icon + name).
+- Left column: Scene list (top), Library drawer of placeable objects (bottom).
+- Centre: Viewport, with a one-row tool options strip on top.
+- Right column: Guide (top, one line when idle), Inspector (below).
+- Bottom: Timeline (can shrink to one row, never hides), then Status bar (selection, tool hint, Notices count).
+- Modes change what is inside the Tool shelf and Inspector, never panel positions.
+
+## Checklist for every feature
+1. Uses the fixed regions only: tools in the Tool shelf, settings in the Inspector, no new floating window.
+2. Switching to its mode moves no panel.
+3. Every tool and setting has a plain name that says what it does ("Raise ground", not "Sculpt: Draw").
+4. Every control has a hover card: name, one sentence, shortcut.
+5. Technical words are defined in the hover card and listed in the Glossary.
+6. Every icon has a text label.
+7. Every number shows its unit.
+8. Inspector section works in Simple view with 3 to 6 settings; the rest sits under Advanced.
+9. Every change goes into the one undo list, with a plain History line ("Spread 120 pine trees").
+10. Changes to more than one object, or that replace data, show a preview (ghost + count + "You can undo this") first and a Status bar line after.
+11. No pop-up over the work. Notices go to the Notices list.
+12. Theme colours only; colour plus a word for every state; no motion when Reduce motion is on.
+
+A job with more than three steps also gets a guide in the Guide panel (steps marked done/current/next, Next step and Back).
+
+## Theme (dark)
+Background #1E2126, panel #262A30, raised #2E333A, border #3A4048, text #E6E8EB, second text #A9B0B8,
+accent #6FA8DC, warning #E0B96A, error #E07A7A. Text at 15 px, headings at 19 px, small hints at 12.5 px. No blinking or bouncing.
