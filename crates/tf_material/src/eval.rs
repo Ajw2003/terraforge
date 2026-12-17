@@ -103,13 +103,27 @@ pub type Previews = BTreeMap<NodeId, Vec<Swatch>>;
 /// Work out every node's outputs over a `size` x `size` grid at `time`
 /// seconds. Pictures are read through `images`.
 pub fn evaluate(material: &Material, size: usize, time: f32, images: &mut ImageStore) -> Previews {
-    let graph = &material.graph;
-    let types = Types::resolve(graph);
-    let n = size * size;
-    let geo: Vec<Geometry> = (0..n)
+    let geo: Vec<Geometry> = (0..size * size)
         .map(|i| Geometry::swatch(i % size, i / size, size, time))
         .collect();
+    evaluate_at(material, &geo, size, images).0
+}
+
+/// Work out every node's outputs at the points `geo`, which are a `size` x
+/// `size` grid row by row from the top. Also returns what reaches each input
+/// of the Output node, one list per input in the order of
+/// [`Op::Output`]'s inputs (empty when there is no Output node).
+pub fn evaluate_at(
+    material: &Material,
+    geo: &[Geometry],
+    size: usize,
+    images: &mut ImageStore,
+) -> (Previews, Vec<Vec<[f32; 3]>>) {
+    let graph = &material.graph;
+    let types = Types::resolve(graph);
+    let n = geo.len();
     let mut out: Previews = BTreeMap::new();
+    let mut surface = Vec::new();
 
     for id in graph.order() {
         let node = graph.node(id).expect("ordered node exists");
@@ -152,6 +166,9 @@ pub fn evaluate(material: &Material, size: usize, time: f32, images: &mut ImageS
                 }
             })
             .collect();
+        if matches!(op, Op::Output) {
+            surface = ins.clone();
+        }
         let any = types.any(id);
         let outs = op.outputs();
         let mut results: Vec<Vec<[f32; 3]>> = vec![Vec::with_capacity(n); outs.len()];
@@ -297,7 +314,7 @@ pub fn evaluate(material: &Material, size: usize, time: f32, images: &mut ImageS
             .collect();
         out.insert(id, swatches);
     }
-    out
+    (out, surface)
 }
 
 /// Turn a value of one type into another. One number fills every part; a

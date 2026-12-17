@@ -10,6 +10,7 @@ use crate::scatter::Scatter;
 use crate::select_tool::SelectTool;
 use crate::settings::Settings;
 use crate::terrain_tools::{Preview, TerrainToolState};
+use crate::textures::TexturesState;
 use crate::theme;
 use crate::timeline::TimelineState;
 use eframe::egui;
@@ -101,7 +102,7 @@ impl Tool {
             Self::Select => "Drag a box to pick things and ground, then copy and paste them.",
             Self::Lake => "Click low ground. Water fills it up to a level you choose.",
             Self::River => {
-                "Click along the ground. The river flows from the first click to the last."
+                "Drag along the ground, or click point by point. The river flows from start to end."
             }
             Self::Ripple => {
                 "Click water to see ripples. Shift+click throws a skipping stone. Nothing is saved."
@@ -232,6 +233,8 @@ pub struct EditorApp {
     pub texture: Option<egui::TextureId>,
     /// The material library and the Materials mode editor.
     pub materials: MaterialsState,
+    /// The texture library and the Textures page of Materials mode.
+    pub textures: TexturesState,
     /// Where the brush would land, if the mouse is over the terrain.
     pub hover_hit: Option<Vec3>,
     /// The Library drawer, placed objects and the scatter brush.
@@ -318,6 +321,9 @@ impl EditorApp {
                 std::env::current_dir()
                     .unwrap_or_default()
                     .join("materials"),
+            ),
+            textures: TexturesState::load(
+                std::env::current_dir().unwrap_or_default().join("textures"),
             ),
             hover_hit: None,
             scatter,
@@ -418,6 +424,7 @@ impl EditorApp {
     fn history_step(&mut self, back: bool) {
         // Typing or a drag still under way becomes its own step first.
         self.flush_material_edits();
+        self.flush_texture_edits();
         let mut doc = std::mem::take(&mut self.chars.doc);
         let parts = SceneParts {
             heights: &mut self.terrain,
@@ -430,6 +437,7 @@ impl EditorApp {
             plants: &mut self.foliage,
             plant_tiles: &mut self.foliage_cache,
             materials: &mut self.materials.library,
+            textures: &mut self.textures.library,
             material_uses: &mut self.materials.uses.map,
             selection: &mut self.selection,
             clipboard: &mut self.clipboard,
@@ -492,6 +500,9 @@ impl EditorApp {
         }
         if changed.materials {
             self.materials.after_undo();
+        }
+        if changed.textures {
+            self.textures.after_undo();
         }
         if changed.timeline {
             self.timeline_restored();
@@ -698,14 +709,28 @@ impl EditorApp {
         }
     }
 
+    /// The node material the character uses, if any.
+    pub fn character_material(&self, ch: &tf_anim::Character) -> Option<tf_material::Material> {
+        self.materials
+            .uses
+            .material_for(
+                &self.materials.library,
+                &crate::material_uses::character_key(&ch.name),
+            )
+            .map(|e| e.material.clone())
+    }
+
     /// Write the character as a .glb file that Unity can read.
     pub fn export_character(&mut self) {
         let Some(ch) = self.chars.doc.character.clone() else {
             self.message = "There is no character to export yet.".into();
             return;
         };
-        let bytes = tf_anim::export::to_glb(&ch, self.chars.doc.pose.as_ref());
         let dir = std::env::current_dir().unwrap_or_default().join("exports");
+        let pose = self.chars.doc.pose.as_ref();
+        let material = self.character_material(&ch);
+        let (bytes, material_problems) =
+            character_glb(&ch, pose, material.as_ref(), &dir.join("materials"));
         let file: String = ch
             .name
             .chars()
@@ -720,10 +745,21 @@ impl EditorApp {
         let path = dir.join(format!("{file}.glb"));
         let result = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, &bytes));
         self.message = match result {
-            Ok(()) => format!(
-                "Saved {}. In Unity, add the glTFast package, then drag the file into Assets.",
-                path.display()
-            ),
+            Ok(()) => {
+                let mut text = format!(
+                    "Saved {}. In Unity, add the glTFast package, then drag the file into Assets.",
+                    path.display()
+                );
+                if let Some(m) = &material {
+                    text.push_str(&format!(
+                        " Its material {} is in exports/materials/{}: drag that folder in too and put it on the model.",
+                        m.name,
+                        tf_material::material::file_stem(&m.name)
+                    ));
+                }
+                self.notices.extend(material_problems);
+                text
+            }
             Err(e) => {
                 let text = format!("Could not save {}: {e}", path.display());
                 self.notices.push(text.clone());
@@ -759,7 +795,11 @@ impl EditorApp {
 
         if self.mode == Mode::Materials {
             // Pictures go to the material; the terrain keys below do not apply.
-            self.material_dropped_files(ctx);
+            if self.textures.open {
+                self.texture_dropped_files(ctx);
+            } else {
+                self.material_dropped_files(ctx);
+            }
             return;
         }
         if let Some(path) = crate::terrain_tools::dropped_heightmap(ctx) {
@@ -917,6 +957,7 @@ impl eframe::App for EditorApp {
         self.commit_look_change(ui.ctx());
         self.commit_effect_change(ui.ctx());
         self.commit_material_edits(ui.ctx());
+        self.commit_texture_edits(ui.ctx());
         self.commit_water_change(ui.ctx());
         self.commit_model_edits(ui.ctx());
     }
@@ -957,4 +998,42 @@ pub fn frame_camera(camera: &mut FlyCamera, terrain: &Heightmap) {
 pub fn labeled(ui: &mut egui::Ui, label: &str, slider: egui::Slider<'_>) -> egui::Response {
     ui.label(label);
     ui.add(slider)
+}
+
+/// The character as a .glb file. With a node `material`, its points are cut
+/// apart the same way the 3D view does, so each side of the box projection
+/// gets texture positions of its own, the model's material is named after
+/// it, and the material's Unity files go into `materials_dir`. Returns the
+/// file and problems with the material that did not stop the export.
+pub fn character_glb(
+    ch: &tf_anim::Character,
+    pose: Option<&tf_anim::Pose>,
+    material: Option<&tf_material::Material>,
+    materials_dir: &std::path::Path,
+) -> (Vec<u8>, Vec<String>) {
+    let Some(m) = material else {
+        return (tf_anim::export::to_glb(ch, pose), Vec::new());
+    };
+    let rest: Vec<[f32; 3]> = ch.mesh.positions.iter().map(|p| p.to_array()).collect();
+    let unwrap = tf_material::box_unwrap(&rest, &ch.mesh.indices);
+    let cut = tf_anim::export::with_points_cut(ch, &unwrap.source, &unwrap.indices);
+    let extras = tf_anim::export::GlbExtras {
+        uvs: Some(&unwrap.uvs),
+        material: Some((
+            m.name.clone(),
+            serde_json::json!({
+                "terraforge_material": tf_material::material::file_stem(&m.name),
+                "unity_shader": tf_material::urp::shader_name(m),
+            }),
+        )),
+    };
+    let problems = match tf_material::export::export_unity(m, materials_dir) {
+        Ok(report) => report
+            .problems
+            .iter()
+            .map(|p| format!("{}: {p}", m.name))
+            .collect(),
+        Err(e) => vec![format!("{}: {e}", m.name)],
+    };
+    (tf_anim::export::to_glb_with(&cut, pose, &extras), problems)
 }

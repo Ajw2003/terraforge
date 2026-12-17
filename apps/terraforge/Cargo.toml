@@ -11,6 +11,7 @@ tf_terrain.workspace = true
 tf_render.workspace = true
 tf_graph.workspace = true
 tf_material.workspace = true
+tf_texture.workspace = true
 tf_select.workspace = true
 tf_weather.workspace = true
 tf_look.workspace = true
