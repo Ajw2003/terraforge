@@ -10,6 +10,9 @@ use wgpu::util::DeviceExt;
 pub use wgpu;
 
 pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+/// How the editor shows the colour texture: same bytes, no sRGB decoding,
+/// so the viewport matches rendered movies and saved images.
+const SHOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SHADER: &str = include_str!("shaders/scene.wgsl");
 
@@ -73,6 +76,9 @@ impl From<&FrameSettings> for SceneUniforms {
 struct Target {
     color: wgpu::Texture,
     color_view: wgpu::TextureView,
+    /// The same pixels read without sRGB decoding, for egui, which expects
+    /// textures that hold sRGB-encoded bytes as plain values.
+    show_view: wgpu::TextureView,
     depth_view: wgpu::TextureView,
     size: (u32, u32),
 }
@@ -84,7 +90,7 @@ impl Target {
             height: size.1,
             depth_or_array_layers: 1,
         };
-        let make = |label, format, usage| {
+        let make = |label, format, usage, view_formats| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: extent,
@@ -93,7 +99,7 @@ impl Target {
                 dimension: wgpu::TextureDimension::D2,
                 format,
                 usage,
-                view_formats: &[],
+                view_formats,
             })
         };
         let color = make(
@@ -102,14 +108,20 @@ impl Target {
             wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
+            &[SHOW_FORMAT],
         );
         let depth = make(
             "viewport depth",
             DEPTH_FORMAT,
             wgpu::TextureUsages::RENDER_ATTACHMENT,
+            &[],
         );
         Self {
             color_view: color.create_view(&Default::default()),
+            show_view: color.create_view(&wgpu::TextureViewDescriptor {
+                format: Some(SHOW_FORMAT),
+                ..Default::default()
+            }),
             depth_view: depth.create_view(&Default::default()),
             color,
             size,
@@ -320,7 +332,7 @@ impl ViewportRenderer {
 
     /// The finished image, for showing in the UI.
     pub fn color_view(&self) -> Option<&wgpu::TextureView> {
-        self.target.as_ref().map(|t| &t.color_view)
+        self.target.as_ref().map(|t| &t.show_view)
     }
 
     pub fn color_texture(&self) -> Option<&wgpu::Texture> {
@@ -486,7 +498,6 @@ impl ViewportRenderer {
     }
 }
 
-
 /// Copy a texture into memory. Waits for the GPU.
 fn read_back(
     device: &wgpu::Device,
@@ -495,7 +506,8 @@ fn read_back(
     (width, height): (u32, u32),
 ) -> Result<Vec<u8>, String> {
     let row = width * 4;
-    let padded = row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let padded =
+        row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("render out read back"),
         size: padded as u64 * height as u64,
