@@ -11,6 +11,7 @@ tf_terrain.workspace = true
 tf_weather.workspace = true
 tf_assets.workspace = true
 tf_foliage.workspace = true
+tf_water.workspace = true
 bytemuck.workspace = true
 # Same major version eframe/egui-wgpu 0.38 uses, so textures can be shared.
 wgpu = { version = "30", default-features = false, features = ["wgsl"] }
