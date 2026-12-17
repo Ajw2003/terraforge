@@ -57,6 +57,15 @@ Everything is in one window: **Window > TerraForge**.
 
 Press Esc in the Scene view to put a brush down. Every change can be undone with Edit > Undo.
 
+## Particle effects
+
+TerraForge's Effects tab exports an effect with **File > Export effect for Unity**. Put the
+exported folder inside `Assets`, select `<name>.effect.json` and choose
+**Assets > TerraForge > Build particle effect**. You get a prefab of ordinary Particle Systems
+with a **TerraForge Effect** component (water height, splash on touching water, ripples, hold
+still). Details and what does not carry over exactly: `docs/EFFECTS.md` in the TerraForge
+repository. Like the rest of this package, it has not been opened in Unity yet.
+
 ## Left and right
 
 TerraForge and Unity mirror each other. The package uses one rule everywhere: a TerraForge point

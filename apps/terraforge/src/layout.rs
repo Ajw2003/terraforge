@@ -20,27 +20,32 @@ use crate::settings::{Detail, GuidePacing, HoverSpeed, Settings, Theme, WeatherV
 use eframe::egui::{self, Align, Align2, Layout, RichText};
 use serde::{Deserialize, Serialize};
 
-/// The seven modes. A mode chooses which tools and settings are shown.
+/// The nine modes. A mode chooses which tools and settings are shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Mode {
     Scene,
     #[default]
     Terrain,
+    /// Build props and buildings from shapes, as in Blender.
+    Model,
     PaintScatter,
     Materials,
     SkyWeather,
     Characters,
+    Effects,
     Animate,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 7] = [
+    pub const ALL: [Mode; 9] = [
         Self::Scene,
         Self::Terrain,
+        Self::Model,
         Self::PaintScatter,
         Self::Materials,
         Self::SkyWeather,
         Self::Characters,
+        Self::Effects,
         Self::Animate,
     ];
 
@@ -48,10 +53,12 @@ impl Mode {
         match self {
             Self::Scene => "Scene",
             Self::Terrain => "Terrain",
+            Self::Model => "Model",
             Self::PaintScatter => "Paint and Scatter",
             Self::Materials => "Materials",
             Self::SkyWeather => "Sky and Weather",
             Self::Characters => "Characters and Rigging",
+            Self::Effects => "Effects",
             Self::Animate => "Animate",
         }
     }
@@ -62,6 +69,9 @@ impl Mode {
                 "Look at the whole scene and change the object you pick in the Scene list."
             }
             Self::Terrain => "Shape the ground.",
+            Self::Model => {
+                "Build props, buildings and other models from shapes, then export them for Unity."
+            }
             Self::PaintScatter => {
                 "Paint ground materials, spread objects and paint plants that react to the weather."
             }
@@ -70,6 +80,9 @@ impl Mode {
             }
             Self::SkyWeather => "Set the sun, sky, fog and weather.",
             Self::Characters => "Bring in characters and give them a skeleton so they can move.",
+            Self::Effects => {
+                "Make particle effects such as sparks, splashes, spell trails and portals."
+            }
             Self::Animate => "Set what happens when, on the Timeline.",
         }
     }
@@ -84,6 +97,14 @@ impl Mode {
                 Tool::Lake,
                 Tool::River,
                 Tool::Ripple,
+            ],
+            Self::Model => &[
+                Tool::Look,
+                Tool::Select,
+                Tool::Move,
+                Tool::Turn,
+                Tool::Resize,
+                Tool::Knife,
             ],
             Self::PaintScatter => &[
                 Tool::Look,
@@ -102,10 +123,12 @@ impl Mode {
         match self {
             Self::Scene
             | Self::Terrain
+            | Self::Model
             | Self::PaintScatter
             | Self::Materials
             | Self::SkyWeather
             | Self::Characters
+            | Self::Effects
             | Self::Animate => None,
         }
     }
@@ -170,7 +193,9 @@ impl EditorApp {
             egui::Panel::top("tool_options")
                 .exact_size(TOP_BAR_HEIGHT)
                 .show(ui, |ui| {
-                    if self.mode == Mode::Materials {
+                    if self.mode == Mode::Materials && self.textures.open {
+                        self.texture_tool_options(ui);
+                    } else if self.mode == Mode::Materials {
                         self.material_tool_options(ui);
                     } else {
                         self.tool_options(ui);
@@ -178,7 +203,9 @@ impl EditorApp {
                 });
             egui::CentralPanel::no_frame().show(ui, |ui| {
                 // Materials mode shows its node graph where the 3D view is.
-                if self.mode == Mode::Materials {
+                if self.mode == Mode::Materials && self.textures.open {
+                    self.texture_canvas(ui);
+                } else if self.mode == Mode::Materials {
                     self.material_canvas(ui);
                 } else {
                     self.viewport(ui, frame);
@@ -316,6 +343,18 @@ impl EditorApp {
                     self.export_character();
                 }
                 if ui
+                    .add_enabled(
+                        !self.models.doc.list.models.is_empty(),
+                        egui::Button::new("Export models for Unity (.glb)"),
+                    )
+                    .on_hover_text(
+                        "Saves the picked models (or all) from Model mode, with modifiers applied.",
+                    )
+                    .clicked()
+                {
+                    self.export_models(false);
+                }
+                if ui
                     .button("Export timeline for Unity")
                     .on_hover_text("Saves timeline.json and the character, for the TerraForge Unity tools to build a Timeline.")
                     .clicked()
@@ -328,6 +367,30 @@ impl EditorApp {
                     .clicked()
                 {
                     self.start_render();
+                }
+                ui.separator();
+                if ui
+                    .button("Open effect...")
+                    .on_hover_text("A TerraForge effect file. Shown first; you can undo it.")
+                    .clicked()
+                {
+                    self.open_effect_dialog();
+                }
+                if ui
+                    .button("Save effect...")
+                    .on_hover_text("The effect from Effects mode, as a .tfx.json file.")
+                    .clicked()
+                {
+                    self.save_effect_dialog();
+                }
+                if ui
+                    .button("Export effect for Unity")
+                    .on_hover_text(
+                        "Unity Particle Systems, with pictures and shapes, in the exports/unity_effects folder.",
+                    )
+                    .clicked()
+                {
+                    self.export_effect_for_unity();
                 }
                 ui.separator();
                 if ui.button("Quit").clicked() {
@@ -349,6 +412,9 @@ impl EditorApp {
                 }
             });
             ui.menu_button("View", |ui| {
+                if self.mode == Mode::Model && ui.button("Show picked models   F").clicked() {
+                    self.frame_models();
+                }
                 if ui.button("Show whole terrain   F").clicked() {
                     self.frame_terrain();
                 }
@@ -389,7 +455,11 @@ impl EditorApp {
     fn tool_shelf(&mut self, ui: &mut egui::Ui) {
         ui.add_space(4.0);
         if self.mode == Mode::Materials {
-            self.material_shelf(ui);
+            if self.textures.open {
+                self.texture_shelf(ui);
+            } else {
+                self.material_shelf(ui);
+            }
             return;
         }
         ui.label(RichText::new("Tools").strong());
@@ -415,6 +485,10 @@ impl EditorApp {
             .default_size(220.0)
             .size_range(120.0..=600.0)
             .show(ui, |ui| {
+                if self.mode == Mode::Model {
+                    egui::ScrollArea::vertical().show(ui, |ui| self.model_list(ui));
+                    return;
+                }
                 ui.label(RichText::new("Scene list").strong());
                 for item in SceneItem::ALL {
                     let row = egui::Button::selectable(self.selected == item, item.label())
@@ -440,7 +514,9 @@ impl EditorApp {
                 }
             });
         egui::CentralPanel::default_margins().show(ui, |ui| {
-            if self.mode == Mode::Materials {
+            if self.mode == Mode::Materials && self.textures.open {
+                self.texture_library(ui);
+            } else if self.mode == Mode::Materials {
                 self.material_library(ui);
             } else {
                 self.library_drawer(ui);
@@ -456,6 +532,7 @@ impl EditorApp {
             ui.label(RichText::new(self.tool.label()).strong());
             ui.separator();
             match self.tool {
+                _ if self.mode == Mode::Model => self.model_tool_options(ui),
                 Tool::Look => {
                     ui.label("Only moves the camera. Nothing in the scene changes.");
                 }
@@ -485,6 +562,7 @@ impl EditorApp {
                     ui.label("Drag a box over the view. Shift adds, Ctrl takes away.");
                 }
                 Tool::Lake | Tool::River | Tool::Ripple => self.water_tool_options(ui),
+                Tool::Move | Tool::Turn | Tool::Resize | Tool::Knife => self.model_tool_options(ui),
             }
             ui.separator();
             ui.label(RichText::new("Settings are in the Inspector.").weak());
@@ -619,9 +697,12 @@ impl EditorApp {
                 Tool::Plants => self.plants_section(ui),
                 _ => self.paint_panel(ui),
             },
+            Mode::Materials if self.textures.open => self.texture_inspector(ui, frame),
             Mode::Materials => self.material_inspector(ui, frame),
+            Mode::Model => self.model_inspector(ui),
             Mode::SkyWeather => self.weather_section(ui),
             Mode::Characters => self.character_inspector(ui),
+            Mode::Effects => self.effects_inspector(ui),
             Mode::Animate => self.timeline_inspector(ui),
         }
         ui.separator();

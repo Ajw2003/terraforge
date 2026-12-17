@@ -390,6 +390,8 @@ pub struct ViewportRenderer {
     objects: InstanceSet,
     ghosts: InstanceSet,
     model: Option<GpuMesh>,
+    /// Models made in Model mode, all in one buffer, world space.
+    built_models: Option<GpuMesh>,
     /// Node-graph materials on object meshes.
     materials: materials::ObjectMaterials,
     /// Lakes and rivers, drawn last.
@@ -752,6 +754,7 @@ impl ViewportRenderer {
             objects: InstanceSet::default(),
             ghosts: InstanceSet::default(),
             model: None,
+            built_models: None,
             water: WaterRenderer::new(device),
         }
     }
@@ -968,6 +971,34 @@ impl ViewportRenderer {
         self.model = None;
     }
 
+    /// Replace the models made in Model mode (all of them in one buffer,
+    /// positions in world space). Pass nothing to hide them.
+    pub fn set_built_models(
+        &mut self,
+        device: &wgpu::Device,
+        vertices: &[ModelVertex],
+        indices: &[u32],
+    ) {
+        if vertices.is_empty() || indices.is_empty() {
+            self.built_models = None;
+            return;
+        }
+        self.built_models = Some(GpuMesh {
+            vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("built model vertices"),
+                contents: bytemuck::cast_slice(vertices),
+                usage: wgpu::BufferUsages::VERTEX,
+            }),
+            indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("built model indices"),
+                contents: bytemuck::cast_slice(indices),
+                usage: wgpu::BufferUsages::INDEX,
+            }),
+            index_count: indices.len() as u32,
+            vertex_count: vertices.len(),
+        });
+    }
+
     /// Replace every plant. `plants` is grouped by kind as `ranges` says.
     pub fn set_plants(
         &mut self,
@@ -1122,7 +1153,7 @@ impl ViewportRenderer {
             self.ghosts.draw(&mut pass, &self.object_meshes, |_| true);
             pass.set_pipeline(&self.plant_ghost_pipeline);
             self.plant_preview.draw(&mut pass, &self.plant_meshes);
-            if let Some(mesh) = &self.model {
+            for mesh in [&self.model, &self.built_models].into_iter().flatten() {
                 pass.set_pipeline(&self.model_pipeline);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);

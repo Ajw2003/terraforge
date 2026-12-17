@@ -1,0 +1,1074 @@
+//! Model mode: build and change models the Blender way.
+//!
+//! All shape work is in `tf_model`; this module keeps the models in the
+//! editor, records every step in the one undo history, and connects the
+//! Tool shelf, Inspector and 3D view to it.
+
+mod keys;
+pub use keys::take_tab;
+mod panels;
+mod view;
+
+use crate::app::EditorApp;
+use crate::history::Snapshot;
+use std::collections::BTreeSet;
+use tf_core::glam::{Mat4, Quat, Vec2, Vec3};
+use tf_model::check::Finding;
+use tf_model::clipboard::{self, ModelClip, SettingsPick};
+use tf_model::ops::{self, KnifePoint};
+use tf_model::{ElementMode, Mesh, MeshSelection, Model, ModelList, Primitive};
+
+/// Everything in Model mode that undo and redo bring back.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ModelDoc {
+    pub list: ModelList,
+    /// The model the Inspector shows and Edit shape works on.
+    pub active: Option<u64>,
+    /// Models picked in Whole models.
+    pub picked: BTreeSet<u64>,
+    /// Editing the active model's points, edges and faces.
+    pub editing: bool,
+    pub element: ElementMode,
+    /// Picked points, edges and faces of the active model.
+    pub sel: MeshSelection,
+    /// What Copy took in Model mode.
+    pub clip: Option<ModelClip>,
+}
+
+impl ModelDoc {
+    pub fn active_model(&self) -> Option<&Model> {
+        self.active.and_then(|id| self.list.get(id))
+    }
+
+    /// Change the active model's shape with an edit tool. The tool gets the
+    /// shape and what is picked, and returns what to pick next.
+    pub fn edit(
+        &mut self,
+        f: impl FnOnce(&mut Mesh, &MeshSelection) -> Result<MeshSelection, String>,
+    ) -> Result<(), String> {
+        let id = self.active.ok_or("Pick a model first.")?;
+        let model = self.list.get_mut(id).ok_or("Pick a model first.")?;
+        let next = f(&mut model.mesh, &self.sel)?;
+        self.sel = next.flushed(&model.mesh, self.element);
+        Ok(())
+    }
+
+    /// Picked models, the active one first.
+    pub fn picked_ids(&self) -> Vec<u64> {
+        let mut ids: Vec<u64> = self
+            .active
+            .filter(|a| self.picked.contains(a))
+            .into_iter()
+            .collect();
+        ids.extend(
+            self.picked
+                .iter()
+                .copied()
+                .filter(|&i| Some(i) != self.active),
+        );
+        ids
+    }
+}
+
+/// Which axis Move, Turn and Resize keep to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Axis {
+    /// Move along the screen; turn around the view; resize evenly.
+    #[default]
+    Free,
+    X,
+    Y,
+    Z,
+}
+
+impl Axis {
+    pub const ALL: [Axis; 4] = [Axis::Free, Axis::X, Axis::Y, Axis::Z];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Axis::Free => "Free",
+            Axis::X => "X (red)",
+            Axis::Y => "Y (up)",
+            Axis::Z => "Z (blue)",
+        }
+    }
+
+    pub fn vector(self) -> Option<Vec3> {
+        match self {
+            Axis::Free => None,
+            Axis::X => Some(Vec3::X),
+            Axis::Y => Some(Vec3::Y),
+            Axis::Z => Some(Vec3::Z),
+        }
+    }
+}
+
+/// An edit tool with amounts, shown as a preview until Apply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpKind {
+    Extrude,
+    ExtrudeEach,
+    Inset,
+    Bevel,
+    LoopCut,
+    Subdivide,
+    MergeByDistance,
+}
+
+impl OpKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            OpKind::Extrude => "Extrude",
+            OpKind::ExtrudeEach => "Extrude each face",
+            OpKind::Inset => "Inset",
+            OpKind::Bevel => "Bevel",
+            OpKind::LoopCut => "Loop cut",
+            OpKind::Subdivide => "Subdivide",
+            OpKind::MergeByDistance => "Merge points that touch",
+        }
+    }
+
+    pub fn history_label(self) -> &'static str {
+        match self {
+            OpKind::Extrude => "Extruded",
+            OpKind::ExtrudeEach => "Extruded each face",
+            OpKind::Inset => "Inset faces",
+            OpKind::Bevel => "Bevelled edges",
+            OpKind::LoopCut => "Loop cut",
+            OpKind::Subdivide => "Subdivided",
+            OpKind::MergeByDistance => "Merged points that touch",
+        }
+    }
+
+    /// What the amount means, with its unit.
+    pub fn amount_label(self) -> Option<&'static str> {
+        match self {
+            OpKind::Extrude | OpKind::ExtrudeEach => Some("Distance (m)"),
+            OpKind::Inset => Some("Width (m)"),
+            OpKind::Bevel => Some("Width (m)"),
+            OpKind::LoopCut => Some("Slide (-1 to 1)"),
+            OpKind::MergeByDistance => Some("Closer than (m)"),
+            OpKind::Subdivide => None,
+        }
+    }
+
+    pub fn count_label(self) -> Option<&'static str> {
+        match self {
+            OpKind::Bevel => Some("Steps (1 is a flat cut)"),
+            OpKind::LoopCut => Some("Number of cuts"),
+            OpKind::Subdivide => Some("Number of cuts"),
+            _ => None,
+        }
+    }
+}
+
+/// A tool waiting for Apply or Cancel. The shape shown is `before` with the
+/// tool run on it, redone each time a setting changes.
+#[derive(Clone, Debug)]
+pub struct Pending {
+    pub kind: OpKind,
+    pub before: ModelDoc,
+    pub amount: f32,
+    pub count: u32,
+    /// Inset: each face on its own.
+    pub each: bool,
+    /// Result of the last run: what it made, or why it could not.
+    pub outcome: Result<String, String>,
+}
+
+/// A Move, Turn or Resize drag in progress.
+#[derive(Clone, Debug)]
+pub struct Drag {
+    pub before: ModelDoc,
+    /// World point everything moves, turns and sizes around.
+    pub pivot: Vec3,
+    pub total: Vec2,
+}
+
+/// Model mode's own state that is not part of undo.
+pub struct ModelState {
+    pub doc: ModelDoc,
+    /// The doc as last recorded in the history, to spot Inspector edits.
+    committed: ModelDoc,
+    /// Bumped on every change, so the 3D view re-uploads.
+    pub generation: u64,
+    uploaded: Option<u64>,
+    cache_generation: Option<u64>,
+    /// Finished shapes in world space, by model id.
+    cache: Vec<(u64, Mesh)>,
+    pub pending: Option<Pending>,
+    pub drag: Option<Drag>,
+    pub box_from: Option<egui::Pos2>,
+    /// Knife points clicked so far, with where they are in the world.
+    pub knife: Vec<(KnifePoint, Vec3)>,
+    pub axis: Axis,
+    pub see_through: bool,
+    pub shape_choice: usize,
+    pub pick: SettingsPick,
+    pub findings: Option<Vec<Finding>>,
+    pub slot_choice: u16,
+    pub auto_smooth_angle: f32,
+    /// Shape of the 3D view, for placing new models in the middle of it.
+    pub view_aspect: f32,
+    pub show_uvs: bool,
+    /// Tab was pressed in the 3D view (taken out before egui moves focus).
+    pub tab_pressed: bool,
+}
+
+use eframe::egui;
+
+impl Default for ModelState {
+    fn default() -> Self {
+        Self {
+            doc: ModelDoc::default(),
+            committed: ModelDoc::default(),
+            generation: 1,
+            uploaded: None,
+            cache_generation: None,
+            cache: Vec::new(),
+            pending: None,
+            drag: None,
+            box_from: None,
+            knife: Vec::new(),
+            axis: Axis::Free,
+            see_through: false,
+            shape_choice: 0,
+            pick: SettingsPick::default(),
+            findings: None,
+            slot_choice: 0,
+            auto_smooth_angle: 30.0,
+            view_aspect: 1.6,
+            show_uvs: true,
+            tab_pressed: false,
+        }
+    }
+}
+
+impl ModelState {
+    pub fn touch(&mut self) {
+        self.generation += 1;
+        self.findings = None;
+    }
+
+    /// Finished shapes (modifiers applied) in world space, for drawing,
+    /// picking and export. Hidden models are left out.
+    pub fn world_meshes(&mut self) -> &[(u64, Mesh)] {
+        if self.cache_generation != Some(self.generation) {
+            self.cache = self
+                .doc
+                .list
+                .models
+                .iter()
+                .filter(|m| m.visible)
+                .filter_map(|m| {
+                    let mut mesh = self.doc.list.evaluated(m.id)?;
+                    mesh.transform(m.transform.matrix());
+                    Some((m.id, mesh))
+                })
+                .collect();
+            self.cache_generation = Some(self.generation);
+        }
+        &self.cache
+    }
+
+    pub fn world_mesh(&mut self, id: u64) -> Option<&Mesh> {
+        self.world_meshes()
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, m)| m)
+    }
+
+    /// After undo, redo or loading: the doc is new, so nothing is pending.
+    pub fn reset_after_history(&mut self) {
+        self.pending = None;
+        self.drag = None;
+        self.knife.clear();
+        self.committed = self.doc.clone();
+        self.touch();
+    }
+}
+
+/// Amounts a tool starts with, scaled to the model so the preview is visible.
+fn start_amount(kind: OpKind, size: f32) -> f32 {
+    let s = size.max(0.01);
+    match kind {
+        OpKind::Extrude | OpKind::ExtrudeEach => (s * 0.25).clamp(0.01, 5.0),
+        OpKind::Inset => (s * 0.08).clamp(0.005, 1.0),
+        OpKind::Bevel => (s * 0.05).clamp(0.002, 0.5),
+        OpKind::LoopCut => 0.0,
+        OpKind::MergeByDistance => 0.001,
+        OpKind::Subdivide => 0.0,
+    }
+}
+
+fn start_count(kind: OpKind) -> u32 {
+    match kind {
+        OpKind::Bevel => 1,
+        OpKind::LoopCut | OpKind::Subdivide => 1,
+        _ => 0,
+    }
+}
+
+/// Run a previewed tool on `doc` (a copy of `before`).
+fn run_pending(p: &Pending, doc: &mut ModelDoc) -> Result<String, String> {
+    let faces_before = doc.active_model().map_or(0, |m| m.mesh.faces.len());
+    let verts_before = doc.active_model().map_or(0, |m| m.mesh.positions.len());
+    let (amount, count, each) = (p.amount, p.count, p.each);
+    let e = |r: ops::EditResult| r.map_err(|e| e.0);
+    match p.kind {
+        OpKind::Extrude => doc.edit(|m, s| e(ops::extrude(m, s, amount)))?,
+        OpKind::ExtrudeEach => doc.edit(|m, s| {
+            if s.faces.is_empty() {
+                return Err("Pick faces to extrude first.".into());
+            }
+            e(ops::extrude_individual(m, &s.faces, amount))
+        })?,
+        OpKind::Inset => doc.edit(|m, s| e(ops::inset(m, &s.faces, amount, each)))?,
+        OpKind::Bevel => doc.edit(|m, s| {
+            if s.edges.is_empty() {
+                return Err("Pick edges to bevel first.".into());
+            }
+            e(ops::bevel(m, &s.edges, amount, count.max(1)))
+        })?,
+        OpKind::LoopCut => doc.edit(|m, s| {
+            let Some(&edge) = s.edges.iter().next() else {
+                return Err("Pick one edge. The cut goes around the model across it.".into());
+            };
+            e(ops::loop_cut(
+                m,
+                edge,
+                count.max(1),
+                amount.clamp(-1.0, 1.0),
+            ))
+        })?,
+        OpKind::Subdivide => doc.edit(|m, s| e(ops::subdivide(m, s, count.max(1))))?,
+        OpKind::MergeByDistance => {
+            let mut merged = 0;
+            doc.edit(|m, s| {
+                let only = (!s.verts.is_empty()).then_some(&s.verts);
+                merged = ops::merge_by_distance(m, only, amount.max(0.0));
+                Ok(MeshSelection::default())
+            })?;
+            return Ok(match merged {
+                0 => "No points are that close.".into(),
+                1 => "Merges 1 point.".into(),
+                n => format!("Merges {n} points."),
+            });
+        }
+    }
+    let m = doc.active_model().ok_or("Pick a model first.")?;
+    let faces = m.mesh.faces.len() as i64 - faces_before as i64;
+    let verts = m.mesh.positions.len() as i64 - verts_before as i64;
+    if faces == 0 && verts == 0 {
+        return Err(match p.kind {
+            OpKind::Inset if !each => {
+                "These faces have no outside edge to inset from. Tick Each face on its own.".into()
+            }
+            _ => "This makes no change with what is picked.".into(),
+        });
+    }
+    Ok(format!(
+        "Adds {} faces and {} points.",
+        faces.max(0),
+        verts.max(0)
+    ))
+}
+
+impl EditorApp {
+    /// Do one recorded step on the models. Nothing is recorded if it fails
+    /// or changes nothing.
+    pub fn model_step(&mut self, label: &str, f: impl FnOnce(&mut ModelDoc) -> Result<(), String>) {
+        if self.models.pending.is_some() {
+            self.message = "Apply or cancel the preview first (Enter or Esc).".into();
+            return;
+        }
+        let before = self.models.doc.clone();
+        match f(&mut self.models.doc) {
+            Ok(()) if self.models.doc != before => {
+                self.history.push(label, Snapshot::models(before));
+                self.models.committed = self.models.doc.clone();
+                self.models.touch();
+                self.message = format!("{label}. Ctrl+Z undoes it.");
+            }
+            Ok(()) => self.message = "Nothing changed.".into(),
+            Err(why) => {
+                self.models.doc = before;
+                self.message = why;
+            }
+        }
+    }
+
+    /// Record Inspector edits (names, settings, modifier sliders) once the
+    /// mouse is let go, so one slider drag is one undo step.
+    pub fn commit_model_edits(&mut self, ctx: &egui::Context) {
+        let s = &mut self.models;
+        if s.pending.is_some() || s.drag.is_some() || ctx.input(|i| i.pointer.any_down()) {
+            return;
+        }
+        if s.doc != s.committed {
+            let before = std::mem::replace(&mut s.committed, s.doc.clone());
+            self.history
+                .push("Changed model settings", Snapshot::models(before));
+            self.message = "Changed model settings. Ctrl+Z undoes it.".into();
+        }
+    }
+
+    /// Start a tool that shows a preview first.
+    pub fn start_model_op(&mut self, kind: OpKind) {
+        if self.models.pending.is_some() {
+            self.message = "Apply or cancel the preview first (Enter or Esc).".into();
+            return;
+        }
+        let doc = &self.models.doc;
+        let Some(model) = doc.active_model() else {
+            self.message = "Pick a model first.".into();
+            return;
+        };
+        if !doc.editing {
+            self.message = format!(
+                "{} works on parts of a model. Press Edit shape (Tab) first.",
+                kind.label()
+            );
+            return;
+        }
+        let size = model
+            .mesh
+            .bounds()
+            .map_or(1.0, |(lo, hi)| (hi - lo).length());
+        let mut p = Pending {
+            kind,
+            before: doc.clone(),
+            amount: start_amount(kind, size),
+            count: start_count(kind),
+            each: false,
+            outcome: Ok(String::new()),
+        };
+        let mut next = p.before.clone();
+        p.outcome = run_pending(&p, &mut next);
+        match &p.outcome {
+            Ok(_) => {
+                self.models.doc = next;
+                self.message = format!(
+                    "Preview: {}. Change the settings in the Inspector, then Apply (Enter) or Cancel (Esc).",
+                    kind.label()
+                );
+                self.models.pending = Some(p);
+                self.models.touch();
+            }
+            Err(why) => self.message = why.clone(),
+        }
+    }
+
+    /// Run the previewed tool again after a setting changed.
+    pub fn rerun_model_op(&mut self) {
+        let Some(p) = &mut self.models.pending else {
+            return;
+        };
+        let mut next = p.before.clone();
+        p.outcome = run_pending(p, &mut next);
+        self.models.doc = match p.outcome {
+            Ok(_) => next,
+            Err(_) => p.before.clone(),
+        };
+        self.models.touch();
+    }
+
+    pub fn apply_model_op(&mut self) {
+        let Some(p) = self.models.pending.take() else {
+            return;
+        };
+        if p.outcome.is_err() || self.models.doc == p.before {
+            self.models.doc = p.before;
+            self.message = "Nothing changed.".into();
+        } else {
+            let label = p.kind.history_label();
+            self.history.push(label, Snapshot::models(p.before));
+            self.message = format!("{label}. Ctrl+Z undoes it.");
+        }
+        self.models.committed = self.models.doc.clone();
+        self.models.touch();
+    }
+
+    pub fn cancel_model_op(&mut self) {
+        if let Some(p) = self.models.pending.take() {
+            self.models.doc = p.before;
+            self.models.touch();
+            self.message = "Cancelled. Nothing changed.".into();
+        }
+    }
+
+    /// Where a new model goes: the ground in the middle of the view, or the
+    /// middle of the terrain.
+    fn new_model_spot(&self) -> Vec3 {
+        let ray = self
+            .camera
+            .screen_ray(Vec2::splat(0.5), self.models.view_aspect);
+        if let Some(hit) = self.terrain.raycast(&ray, self.camera.far.min(300.0)) {
+            return hit;
+        }
+        let size = self.terrain.size();
+        let (x, z) = (size.x * 0.5, size.y * 0.5);
+        Vec3::new(x, self.terrain.sample(x, z), z)
+    }
+
+    pub fn add_shape(&mut self, name: &str, shape: Primitive) {
+        let spot = self.new_model_spot();
+        let mesh = shape.build();
+        // Stand the shape on the ground.
+        let lift = mesh.bounds().map_or(0.0, |(lo, _)| -lo.y);
+        let label = format!("Added a {}", name.to_lowercase());
+        self.model_step(&label, |doc| {
+            let mut model = Model::new(&clipboard::unique_name(name, &doc.list.names()), mesh);
+            model.transform.translation = spot + Vec3::Y * lift;
+            let id = doc.list.add(model);
+            doc.active = Some(id);
+            doc.picked = [id].into_iter().collect();
+            doc.editing = false;
+            doc.sel = MeshSelection::default();
+            Ok(())
+        });
+    }
+
+    pub fn toggle_edit_shape(&mut self) {
+        if self.models.doc.active.is_none() {
+            self.message = "Pick a model first, then Edit shape.".into();
+            return;
+        }
+        let editing = !self.models.doc.editing;
+        self.models.knife.clear();
+        let label = if editing {
+            "Started editing the shape"
+        } else {
+            "Back to whole models"
+        };
+        self.model_step(label, |doc| {
+            doc.editing = editing;
+            if editing && let Some(id) = doc.active {
+                doc.picked.insert(id);
+            }
+            Ok(())
+        });
+    }
+
+    pub fn set_element_mode(&mut self, mode: ElementMode) {
+        self.model_step(&format!("Picking {}", mode.label().to_lowercase()), |doc| {
+            doc.element = mode;
+            if let Some(m) = doc.active.and_then(|id| doc.list.get(id)) {
+                doc.sel = doc.sel.flushed(&m.mesh, mode);
+            }
+            Ok(())
+        });
+    }
+
+    /// Change what is picked in Edit shape, as one History line.
+    pub fn model_select(
+        &mut self,
+        f: impl FnOnce(&Mesh, &MeshSelection, ElementMode) -> MeshSelection,
+    ) {
+        let Some(model) = self.models.doc.active_model() else {
+            self.message = "Pick a model first.".into();
+            return;
+        };
+        let next = f(&model.mesh, &self.models.doc.sel, self.models.doc.element);
+        let words = describe_sel(&next, self.models.doc.element);
+        self.model_step(&format!("Picked {words}"), |doc| {
+            doc.sel = next;
+            Ok(())
+        });
+    }
+
+    /// Run an edit tool with no settings straight away.
+    pub fn model_edit(
+        &mut self,
+        label: &str,
+        f: impl FnOnce(&mut Mesh, &MeshSelection) -> ops::EditResult,
+    ) {
+        if !self.models.doc.editing {
+            self.message = "This works on parts of a model. Press Edit shape (Tab) first.".into();
+            return;
+        }
+        self.model_step(label, |doc| doc.edit(|m, s| f(m, s).map_err(|e| e.0)));
+    }
+
+    pub fn delete_models(&mut self) {
+        let ids = self.models.doc.picked_ids();
+        if ids.is_empty() {
+            self.message = "Pick models to delete first.".into();
+            return;
+        }
+        let label = if ids.len() == 1 {
+            "Deleted a model".to_string()
+        } else {
+            format!("Deleted {} models", ids.len())
+        };
+        self.model_step(&label, |doc| {
+            for id in &ids {
+                doc.list.remove(*id);
+            }
+            doc.picked.clear();
+            doc.active = None;
+            doc.editing = false;
+            doc.sel = MeshSelection::default();
+            Ok(())
+        });
+    }
+
+    pub fn duplicate_models(&mut self) {
+        let doc = &self.models.doc;
+        let copied: Vec<Model> = doc
+            .picked_ids()
+            .iter()
+            .filter_map(|&id| doc.list.get(id).cloned())
+            .collect();
+        if copied.is_empty() {
+            self.message = "Pick models to duplicate first.".into();
+            return;
+        }
+        self.add_models("Duplicated", copied);
+        if self.models.pending.is_none() {
+            self.tool = crate::app::Tool::Move;
+        }
+    }
+
+    fn add_models(&mut self, verb: &str, copied: Vec<Model>) {
+        let n = copied.len();
+        let label = if n == 1 {
+            format!("{verb} a model")
+        } else {
+            format!("{verb} {n} models")
+        };
+        self.model_step(&label, |doc| {
+            let new = clipboard::paste_models(&copied, Vec3::ZERO, &doc.list.names());
+            doc.picked.clear();
+            for m in new {
+                let id = doc.list.add(m);
+                doc.picked.insert(id);
+                doc.active = Some(id);
+            }
+            doc.editing = false;
+            doc.sel = MeshSelection::default();
+            Ok(())
+        });
+    }
+
+    /// Ctrl+C in Model mode: picked parts in Edit shape, otherwise whole models.
+    pub fn model_copy(&mut self, ctx: &egui::Context) {
+        let doc = &self.models.doc;
+        let clip = if doc.editing {
+            doc.active_model()
+                .and_then(|m| clipboard::copy_geometry(&m.mesh, &doc.sel, m.transform.matrix()))
+        } else {
+            let models: Vec<&Model> = doc
+                .picked_ids()
+                .iter()
+                .filter_map(|&id| doc.list.get(id))
+                .collect();
+            clipboard::copy_models(&models)
+        };
+        let Some(clip) = clip else {
+            self.message = "Nothing is picked, so nothing was copied.".into();
+            return;
+        };
+        let what = clip.describe();
+        self.model_step(&format!("Copied {what}"), |doc| {
+            doc.clip = Some(clip);
+            Ok(())
+        });
+        // Something must be on the system clipboard, or Ctrl+V never arrives.
+        ctx.copy_text(format!("TerraForge: {what}"));
+    }
+
+    /// Ctrl+V in Model mode. Parts land where they were copied from in the
+    /// world, even in another model; models land on top of the originals.
+    pub fn model_paste(&mut self) {
+        let Some(clip) = self.models.doc.clip.clone() else {
+            self.message =
+                "Nothing has been copied in Model mode yet. Pick something and press Ctrl+C."
+                    .into();
+            return;
+        };
+        match clip {
+            ModelClip::Geometry(part) => {
+                if !self.models.doc.editing {
+                    self.message = "Copied parts go into a model. Pick a model and press Edit shape (Tab), then paste.".into();
+                    return;
+                }
+                let what = ModelClip::Geometry(part.clone()).describe();
+                self.model_step(&format!("Pasted {what}"), |doc| {
+                    let id = doc.active.ok_or("Pick a model first.")?;
+                    let m = doc.list.get_mut(id).ok_or("Pick a model first.")?;
+                    let world = m.transform.matrix();
+                    let sel = clipboard::paste_geometry(&mut m.mesh, &part, world);
+                    doc.sel = sel.flushed(&m.mesh, doc.element);
+                    Ok(())
+                });
+                self.tool = crate::app::Tool::Move;
+            }
+            ModelClip::Models(models) => {
+                self.add_models("Pasted", models);
+                self.tool = crate::app::Tool::Move;
+            }
+            ModelClip::Settings(_) => self.paste_settings(),
+        }
+    }
+
+    pub fn copy_settings(&mut self) {
+        let Some(m) = self.models.doc.active_model() else {
+            self.message = "Pick the model to copy settings from first.".into();
+            return;
+        };
+        let copied = clipboard::CopiedSettings::take(m, self.models.pick);
+        let what = copied.describe();
+        self.model_step(&format!("Copied {what}"), |doc| {
+            doc.clip = Some(ModelClip::Settings(copied));
+            Ok(())
+        });
+    }
+
+    pub fn paste_settings(&mut self) {
+        let Some(ModelClip::Settings(copied)) = self.models.doc.clip.clone() else {
+            self.message = "Copy settings from a model first.".into();
+            return;
+        };
+        let ids = self.models.doc.picked_ids();
+        if ids.is_empty() {
+            self.message = "Pick the models to paste the settings onto.".into();
+            return;
+        }
+        let n = ids.len();
+        self.model_step(
+            &format!("Pasted settings onto {}", plural(n, "model")),
+            |doc| {
+                for id in ids {
+                    if let Some(m) = doc.list.get_mut(id) {
+                        copied.apply_to(m);
+                    }
+                }
+                Ok(())
+            },
+        );
+    }
+
+    /// Join the other picked models into the active one (Blender's Ctrl+J).
+    pub fn join_models(&mut self) {
+        let ids = self.models.doc.picked_ids();
+        if ids.len() < 2 {
+            self.message =
+                "Pick two or more models. The others join the last one you picked.".into();
+            return;
+        }
+        let label = format!("Joined {} models", ids.len());
+        self.model_step(&label, |doc| {
+            let target = doc.active.ok_or("Pick a model first.")?;
+            let to_local = doc
+                .list
+                .get(target)
+                .ok_or("Pick a model first.")?
+                .transform
+                .matrix()
+                .inverse();
+            for id in ids.iter().copied().filter(|&i| i != target) {
+                let Some(other) = doc.list.remove(id) else {
+                    continue;
+                };
+                let mut part = other.mesh.clone();
+                part.transform(to_local * other.transform.matrix());
+                if let Some(t) = doc.list.get_mut(target) {
+                    t.mesh.append(&part);
+                }
+            }
+            doc.picked = [target].into_iter().collect();
+            Ok(())
+        });
+    }
+
+    /// Bake every switched-on modifier into the shape.
+    pub fn apply_all_modifiers(&mut self) {
+        self.model_step("Applied the modifiers", |doc| {
+            let id = doc.active.ok_or("Pick a model first.")?;
+            let mesh = doc.list.evaluated(id).ok_or("Pick a model first.")?;
+            let m = doc.list.get_mut(id).ok_or("Pick a model first.")?;
+            if m.modifiers.iter().all(|s| !s.enabled) {
+                return Err("This model has no switched-on modifiers to apply.".into());
+            }
+            m.mesh = mesh;
+            m.modifiers.retain(|s| !s.enabled);
+            doc.sel = MeshSelection::default();
+            Ok(())
+        });
+    }
+
+    /// Write the picked models (or all) as a .glb, or .obj with `obj`.
+    pub fn export_models(&mut self, obj: bool) {
+        let ids: Vec<u64> = {
+            let picked = self.models.doc.picked_ids();
+            if picked.is_empty() {
+                self.models.doc.list.models.iter().map(|m| m.id).collect()
+            } else {
+                picked
+            }
+        };
+        if ids.is_empty() {
+            self.message = "There are no models to export yet. Add a shape first.".into();
+            return;
+        }
+        let list = &self.models.doc.list;
+        let finished: Vec<(String, Mesh, tf_model::Transform)> = ids
+            .iter()
+            .filter_map(|&id| {
+                Some((
+                    list.get(id)?.name.clone(),
+                    list.evaluated(id)?,
+                    list.get(id)?.transform,
+                ))
+            })
+            .collect();
+        let objects: Vec<tf_model::export::ExportObject> = finished
+            .iter()
+            .map(|(name, mesh, t)| tf_model::export::ExportObject {
+                name,
+                mesh,
+                transform: *t,
+            })
+            .collect();
+        let base = if objects.len() == 1 {
+            file_name(objects[0].name)
+        } else {
+            "models".to_string()
+        };
+        let dir = std::env::current_dir().unwrap_or_default().join("exports");
+        let result = std::fs::create_dir_all(&dir).and_then(|_| {
+            if obj {
+                let (text, mtl) = tf_model::export::to_obj(&objects, &format!("{base}.mtl"));
+                std::fs::write(dir.join(format!("{base}.mtl")), mtl)?;
+                std::fs::write(dir.join(format!("{base}.obj")), text)?;
+                Ok(format!(
+                    "Saved {}. OBJ keeps shapes, UVs and colours; use .glb for Unity.",
+                    dir.join(format!("{base}.obj")).display()
+                ))
+            } else {
+                let (bytes, summary) = tf_model::export::to_glb(&objects);
+                let path = dir.join(format!("{base}.glb"));
+                std::fs::write(&path, bytes)?;
+                Ok(summary.message(&path.display().to_string()))
+            }
+        });
+        self.message = match result {
+            Ok(m) => m,
+            Err(e) => {
+                let text = format!("Could not save the models: {e}");
+                self.notices.push(text.clone());
+                text
+            }
+        };
+    }
+
+    /// F in Model mode: show the picked models, or all.
+    pub fn frame_models(&mut self) {
+        let ids = self.models.doc.picked_ids();
+        let editing = self.models.doc.editing;
+        let sel_world: Option<(Vec3, Vec3)> = editing
+            .then(|| {
+                let m = self.models.doc.active_model()?;
+                let world = m.transform.matrix();
+                bounds_of(
+                    self.models
+                        .doc
+                        .sel
+                        .verts
+                        .iter()
+                        .map(|&v| world.transform_point3(m.mesh.positions[v as usize])),
+                )
+            })
+            .flatten();
+        let boxes = sel_world.or_else(|| {
+            let meshes = self.models.world_meshes();
+            bounds_of(
+                meshes
+                    .iter()
+                    .filter(|(id, _)| ids.is_empty() || ids.contains(id))
+                    .flat_map(|(_, m)| m.positions.iter().copied()),
+            )
+        });
+        match boxes {
+            Some((lo, hi)) => {
+                let pad = (hi - lo).max(Vec3::splat(0.5)) * 0.15;
+                self.camera.frame(lo - pad, hi + pad);
+                self.message = "Moved the camera to show the models.".into();
+            }
+            None => self.frame_terrain(),
+        }
+    }
+
+    /// World centre of what Move, Turn and Resize act on.
+    pub fn model_pivot(&mut self) -> Option<Vec3> {
+        let doc = &self.models.doc;
+        if doc.editing {
+            let m = doc.active_model()?;
+            let world = m.transform.matrix();
+            let (lo, hi) = bounds_of(
+                doc.sel
+                    .verts
+                    .iter()
+                    .map(|&v| world.transform_point3(m.mesh.positions[v as usize])),
+            )?;
+            Some((lo + hi) * 0.5)
+        } else {
+            let ids = doc.picked_ids();
+            if ids.is_empty() {
+                return None;
+            }
+            let ts: Vec<Vec3> = ids
+                .iter()
+                .filter_map(|&id| doc.list.get(id))
+                .map(|m| m.transform.translation)
+                .collect();
+            Some(ts.iter().copied().sum::<Vec3>() / ts.len().max(1) as f32)
+        }
+    }
+
+    /// Put `op` (a world-space change around nothing in particular) onto
+    /// what is picked, starting from `before`.
+    pub fn transform_picked(&mut self, before: &ModelDoc, op: Mat4, turn: Quat, size: Vec3) {
+        let mut doc = before.clone();
+        if doc.editing {
+            if let Some(id) = doc.active
+                && let Some(m) = doc.list.get_mut(id)
+            {
+                let world = m.transform.matrix();
+                let local = world.inverse() * op * world;
+                ops::transform_verts(&mut m.mesh, &doc.sel.verts, local);
+            }
+        } else {
+            for id in doc.picked_ids() {
+                if let Some(m) = doc.list.get_mut(id) {
+                    m.transform.translation = op.transform_point3(m.transform.translation);
+                    m.transform.rotation = (turn * m.transform.rotation).normalize();
+                    m.transform.scale *= size;
+                }
+            }
+        }
+        self.models.doc = doc;
+        self.models.touch();
+    }
+}
+
+pub fn plural(n: usize, word: &str) -> String {
+    if n == 1 {
+        format!("1 {word}")
+    } else {
+        format!("{n} {word}s")
+    }
+}
+
+/// "3 faces", "nothing" and so on, for the History and status bar.
+pub fn describe_sel(sel: &MeshSelection, mode: ElementMode) -> String {
+    let n = match mode {
+        ElementMode::Vertex => sel.verts.len(),
+        ElementMode::Edge => sel.edges.len(),
+        ElementMode::Face => sel.faces.len(),
+    };
+    let word = match mode {
+        ElementMode::Vertex => "point",
+        ElementMode::Edge => "edge",
+        ElementMode::Face => "face",
+    };
+    if n == 0 {
+        "nothing".into()
+    } else {
+        plural(n, word)
+    }
+}
+
+pub fn bounds_of(points: impl Iterator<Item = Vec3>) -> Option<(Vec3, Vec3)> {
+    let mut any = false;
+    let (lo, hi) = points.fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| {
+        any = true;
+        (lo.min(p), hi.max(p))
+    });
+    any.then_some((lo, hi))
+}
+
+fn file_name(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn doc_with_cube() -> ModelDoc {
+        let mut doc = ModelDoc::default();
+        let id = doc
+            .list
+            .add(Model::new("Cube", tf_model::primitives::cube(1.0)));
+        doc.active = Some(id);
+        doc.picked.insert(id);
+        doc.editing = true;
+        doc.element = ElementMode::Face;
+        doc
+    }
+
+    #[test]
+    fn preview_reruns_from_before() {
+        let mut doc = doc_with_cube();
+        let top = (0..6u32)
+            .find(|&f| doc.active_model().unwrap().mesh.face_normal(f).y > 0.9)
+            .unwrap();
+        doc.sel = MeshSelection::from_faces(&doc.active_model().unwrap().mesh, [top]);
+        let mut p = Pending {
+            kind: OpKind::Extrude,
+            before: doc.clone(),
+            amount: 0.5,
+            count: 0,
+            each: false,
+            outcome: Ok(String::new()),
+        };
+        let mut a = p.before.clone();
+        assert!(run_pending(&p, &mut a).is_ok());
+        p.amount = 1.0;
+        let mut b = p.before.clone();
+        run_pending(&p, &mut b).unwrap();
+        // Running again starts from the same shape, so the face count matches.
+        let fa = a.active_model().unwrap().mesh.faces.len();
+        let fb = b.active_model().unwrap().mesh.faces.len();
+        assert_eq!(fa, fb);
+        assert_eq!(fa, 10);
+        let (_, hi) = b.active_model().unwrap().mesh.bounds().unwrap();
+        assert!((hi.y - 1.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn tool_without_picked_parts_says_why() {
+        let doc = doc_with_cube();
+        let p = Pending {
+            kind: OpKind::Bevel,
+            before: doc.clone(),
+            amount: 0.1,
+            count: 1,
+            each: false,
+            outcome: Ok(String::new()),
+        };
+        let mut d = doc.clone();
+        let err = run_pending(&p, &mut d).unwrap_err();
+        assert!(err.contains("Pick edges"));
+    }
+
+    #[test]
+    fn picked_ids_put_active_first() {
+        let mut doc = ModelDoc::default();
+        let a = doc.list.add(Model::new("A", Mesh::default()));
+        let b = doc.list.add(Model::new("B", Mesh::default()));
+        doc.picked = [a, b].into_iter().collect();
+        doc.active = Some(b);
+        assert_eq!(doc.picked_ids(), vec![b, a]);
+    }
+}
