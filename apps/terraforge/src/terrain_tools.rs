@@ -679,6 +679,9 @@ impl EditorApp {
     }
 
     pub fn status_hint(&self) -> &'static str {
+        if self.mode == crate::layout::Mode::Model {
+            return self.model_hint();
+        }
         match self.tool {
             Tool::Look if self.mode == crate::layout::Mode::Characters => {
                 "Right mouse + W A S D: fly   Middle mouse: slide   F: whole character"
@@ -704,6 +707,7 @@ impl EditorApp {
                 "Left mouse: pick or drag a bone   Right mouse + W A S D: fly   Space: play"
             }
             Tool::Select => self.select_hint(),
+            Tool::Move | Tool::Turn | Tool::Resize | Tool::Knife => self.model_hint(),
         }
     }
 }

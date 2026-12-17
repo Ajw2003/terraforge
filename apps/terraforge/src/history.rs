@@ -1,4 +1,5 @@
 use crate::characters::CharacterDoc;
+use crate::modeling::ModelDoc;
 use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
 use tf_terrain::{Heightmap, PaintLayers};
@@ -26,6 +27,8 @@ pub struct Snapshot {
     pub selection: Option<Selection>,
     /// What Copy held (`Some(None)`: nothing had been copied).
     pub clipboard: Option<Option<Clipboard>>,
+    /// Model mode: models, what is picked and what Copy holds there.
+    pub models: Option<Box<ModelDoc>>,
 }
 
 impl Snapshot {
@@ -78,6 +81,13 @@ impl Snapshot {
         }
     }
 
+    pub fn models(doc: ModelDoc) -> Self {
+        Self {
+            models: Some(Box::new(doc)),
+            ..Default::default()
+        }
+    }
+
     pub fn characters(doc: CharacterDoc) -> Self {
         Self {
             characters: Some(Box::new(doc)),
@@ -105,6 +115,7 @@ impl Snapshot {
             weather: self.weather.is_some(),
             selection: self.selection.is_some(),
             clipboard: self.clipboard.is_some(),
+            models: self.models.is_some(),
         }
     }
 
@@ -130,6 +141,9 @@ impl Snapshot {
             clipboard: self
                 .clipboard
                 .map(|c| std::mem::replace(scene.clipboard, c)),
+            models: self
+                .models
+                .map(|m| Box::new(std::mem::replace(scene.models, *m))),
         }
     }
 }
@@ -144,6 +158,7 @@ pub struct SceneParts<'a> {
     pub weather: &'a mut WeatherSettings,
     pub selection: &'a mut Selection,
     pub clipboard: &'a mut Option<Clipboard>,
+    pub models: &'a mut ModelDoc,
 }
 
 /// Which parts an undo or redo changed, so the editor refreshes only those.
@@ -159,6 +174,8 @@ pub struct Changed {
     pub weather: bool,
     pub selection: bool,
     pub clipboard: bool,
+    /// Model mode changed.
+    pub models: bool,
 }
 
 /// Undo/redo of scene changes. Each entry keeps the parts of the scene
@@ -256,6 +273,7 @@ mod tests {
         w: WeatherSettings,
         sel: Selection,
         clip: Option<Clipboard>,
+        models: ModelDoc,
     }
 
     impl Scene {
@@ -269,6 +287,7 @@ mod tests {
                 w: WeatherSettings::default(),
                 sel: Selection::default(),
                 clip: None,
+                models: ModelDoc::default(),
             }
         }
 
@@ -282,6 +301,7 @@ mod tests {
                 weather: &mut self.w,
                 selection: &mut self.sel,
                 clipboard: &mut self.clip,
+                models: &mut self.models,
             }
         }
     }
@@ -480,5 +500,21 @@ mod tests {
         let mut s = Scene::new(3.0);
         assert_eq!(h.undo(s.parts()), None);
         assert_eq!(s.h, hm(3.0));
+    }
+
+    #[test]
+    fn model_changes_undo_and_redo() {
+        let mut h = History::default();
+        let mut s = Scene::new(0.0);
+        h.push("Added a cube", Snapshot::models(s.models.clone()));
+        s.models.list.add(tf_model::Model::new(
+            "Cube",
+            tf_model::Primitive::Cube { size: 2.0 }.build(),
+        ));
+        let (_, changed) = h.undo(s.parts()).unwrap();
+        assert!(changed.models && !changed.heights);
+        assert!(s.models.list.models.is_empty());
+        h.redo(s.parts()).unwrap();
+        assert_eq!(s.models.list.names(), ["Cube"]);
     }
 }

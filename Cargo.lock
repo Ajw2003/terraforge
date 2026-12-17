@@ -2909,6 +2909,7 @@ dependencies = [
  "tf_anim",
  "tf_assets",
  "tf_core",
+ "tf_model",
  "tf_render",
  "tf_scatter",
  "tf_select",

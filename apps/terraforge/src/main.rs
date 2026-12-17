@@ -9,6 +9,7 @@ mod guide;
 mod history;
 mod layout;
 mod left_off;
+mod modeling;
 mod scatter;
 mod select_tool;
 mod settings;

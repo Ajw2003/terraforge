@@ -25,7 +25,11 @@ impl EditorApp {
 
         self.camera_input(ui, &response, dt);
         self.sculpt_input(ui, &response, aspect, dt);
-        self.select_input(ui, &response, aspect);
+        if self.mode == crate::layout::Mode::Model {
+            self.model_input(ui, &response, aspect);
+        } else {
+            self.select_input(ui, &response, aspect);
+        }
         self.scatter_input(ui, &response);
         self.advance_playback(ui, dt);
         self.character_input(ui, &response);
@@ -40,6 +44,10 @@ impl EditorApp {
 
         // Upload, render, show.
         let frame_settings = self.frame_settings(aspect);
+        if self.renderer.is_none() {
+            self.renderer = Some(ViewportRenderer::new(&rs.device));
+        }
+        self.upload_models(&rs.device);
         let renderer = self
             .renderer
             .get_or_insert_with(|| ViewportRenderer::new(&rs.device));
@@ -87,8 +95,12 @@ impl EditorApp {
         }
         self.draw_character_overlay(ui, rect);
         self.draw_selection(ui, rect, aspect);
+        self.draw_model_overlay(ui, rect, aspect);
 
-        if self.tool != Tool::Look && self.hover_hit.is_some() {
+        if self.tool != Tool::Look
+            && self.hover_hit.is_some()
+            && self.mode != crate::layout::Mode::Model
+        {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }
         self.preview_strip(ui, rect);
@@ -341,7 +353,14 @@ impl EditorApp {
                 WeatherView::Moving | WeatherView::Still => Precipitation::Shown,
             },
             brush: self.hover_hit.and_then(|h| match self.tool {
-                Tool::Look | Tool::Markers | Tool::Pose | Tool::Select => None,
+                Tool::Look
+                | Tool::Markers
+                | Tool::Pose
+                | Tool::Select
+                | Tool::Move
+                | Tool::Turn
+                | Tool::Resize
+                | Tool::Knife => None,
                 Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),
                 Tool::Paint => Some((h.x, h.z, self.paint_brush.radius)),
                 Tool::Scatter | Tool::Erase => Some((h.x, h.z, self.scatter.brush.radius)),

@@ -38,6 +38,14 @@ pub enum Tool {
     Pose,
     /// Drag a box to pick things and ground, then copy and paste them.
     Select,
+    /// Model mode: drag picked models or parts.
+    Move,
+    /// Model mode: turn picked models or parts.
+    Turn,
+    /// Model mode: resize picked models or parts.
+    Resize,
+    /// Model mode: cut new edges across faces.
+    Knife,
 }
 
 impl Tool {
@@ -51,6 +59,10 @@ impl Tool {
             Self::Scatter => "Scatter objects",
             Self::Erase => "Erase objects",
             Self::Select => "Select",
+            Self::Move => "Move",
+            Self::Turn => "Turn",
+            Self::Resize => "Resize",
+            Self::Knife => "Knife",
         }
     }
 
@@ -66,6 +78,10 @@ impl Tool {
             Self::Scatter => "Paint Library objects onto the ground with the left mouse button.",
             Self::Erase => "Remove placed objects under the circle with the left mouse button.",
             Self::Select => "Drag a box to pick things and ground, then copy and paste them.",
+            Self::Move => "Drag in the view to move what is picked. Key: G",
+            Self::Turn => "Drag in the view to turn what is picked around its middle. Key: R",
+            Self::Resize => "Drag in the view to make what is picked bigger or smaller. Key: S",
+            Self::Knife => "Click points on edges to draw a cut, then press Enter. Key: K",
         }
     }
 
@@ -75,7 +91,10 @@ impl Tool {
             Self::Sculpt | Self::Markers | Self::Select => "2",
             Self::Paint | Self::Pose => "3",
             Self::Scatter => "4",
-            Self::Erase => "5",
+            Self::Erase | Self::Resize => "5",
+            Self::Move => "3",
+            Self::Turn => "4",
+            Self::Knife => "6",
         }
     }
 }
@@ -168,6 +187,8 @@ pub struct EditorApp {
     /// What Copy took, ready to paste.
     pub clipboard: Option<Clipboard>,
     pub select: SelectTool,
+    /// Model mode: models, edit tools and their previews.
+    pub models: crate::modeling::ModelState,
 }
 
 impl EditorApp {
@@ -223,6 +244,7 @@ impl EditorApp {
             selection: Selection::default(),
             clipboard: None,
             select: SelectTool::default(),
+            models: Default::default(),
         };
         // A model file given on the command line (or by "Open with" on
         // Windows) is brought in straight away.
@@ -246,6 +268,9 @@ impl EditorApp {
         if self.preview.is_some() {
             self.cancel_preview();
         }
+        self.cancel_model_op();
+        self.finish_model_drag();
+        self.models.knife.clear();
     }
 
     /// Change mode. Only the Tool shelf and Inspector contents change.
@@ -306,6 +331,7 @@ impl EditorApp {
             weather: &mut self.weather,
             selection: &mut self.selection,
             clipboard: &mut self.clipboard,
+            models: &mut self.models.doc,
         };
         let done = if back {
             self.history.undo(parts)
@@ -343,6 +369,9 @@ impl EditorApp {
         if changed.pools {
             let n = self.scatter.pools.len();
             self.scatter.active_pool = self.scatter.active_pool.min(n.saturating_sub(1));
+        }
+        if changed.models {
+            self.models.reset_after_history();
         }
         if changed.clipboard && self.clipboard.is_none() {
             self.select.pasting = false;
@@ -480,7 +509,11 @@ impl EditorApp {
         } else if u {
             self.undo();
         }
-        self.select_shortcuts(ctx);
+        if self.mode == Mode::Model {
+            self.model_shortcuts(ctx);
+        } else {
+            self.select_shortcuts(ctx);
+        }
 
         if let Some(path) = crate::terrain_tools::dropped_heightmap(ctx) {
             self.import_heightmap_file(&path);
@@ -515,6 +548,7 @@ impl EditorApp {
                 (Key::Num3, "3"),
                 (Key::Num4, "4"),
                 (Key::Num5, "5"),
+                (Key::Num6, "6"),
             ] {
                 if !i.key_pressed(key) {
                     continue;
@@ -548,7 +582,9 @@ impl EditorApp {
             self.cancel_ramp();
         }
         if ctx.input(|i| i.key_pressed(Key::F)) {
-            if self.mode == Mode::Characters && self.chars.doc.character.is_some() {
+            if self.mode == Mode::Model {
+                self.frame_models();
+            } else if self.mode == Mode::Characters && self.chars.doc.character.is_some() {
                 self.frame_character();
             } else {
                 self.frame_terrain();
@@ -565,6 +601,12 @@ impl EditorApp {
 }
 
 impl eframe::App for EditorApp {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        if self.mode == Mode::Model && crate::modeling::take_tab(ctx, raw_input) {
+            self.models.tab_pressed = true;
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         if self.applied_settings.as_ref() != Some(&self.settings) {
             theme::apply(ui.ctx(), &self.settings);
@@ -575,6 +617,7 @@ impl eframe::App for EditorApp {
 
         self.layout(ui, frame);
         self.commit_weather_change(ui.ctx());
+        self.commit_model_edits(ui.ctx());
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

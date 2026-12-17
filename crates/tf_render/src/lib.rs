@@ -220,6 +220,8 @@ pub struct ViewportRenderer {
     objects: InstanceSet,
     ghosts: InstanceSet,
     model: Option<GpuMesh>,
+    /// Models made in Model mode, all in one buffer, world space.
+    built_models: Option<GpuMesh>,
 }
 
 impl ViewportRenderer {
@@ -494,6 +496,7 @@ impl ViewportRenderer {
             objects: InstanceSet::default(),
             ghosts: InstanceSet::default(),
             model: None,
+            built_models: None,
         }
     }
 
@@ -669,6 +672,34 @@ impl ViewportRenderer {
         self.model = None;
     }
 
+    /// Replace the models made in Model mode (all of them in one buffer,
+    /// positions in world space). Pass nothing to hide them.
+    pub fn set_built_models(
+        &mut self,
+        device: &wgpu::Device,
+        vertices: &[ModelVertex],
+        indices: &[u32],
+    ) {
+        if vertices.is_empty() || indices.is_empty() {
+            self.built_models = None;
+            return;
+        }
+        self.built_models = Some(GpuMesh {
+            vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("built model vertices"),
+                contents: bytemuck::cast_slice(vertices),
+                usage: wgpu::BufferUsages::VERTEX,
+            }),
+            indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("built model indices"),
+                contents: bytemuck::cast_slice(indices),
+                usage: wgpu::BufferUsages::INDEX,
+            }),
+            index_count: indices.len() as u32,
+            vertex_count: vertices.len(),
+        });
+    }
+
     /// Draw one frame into the offscreen image.
     pub fn render(&self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &FrameSettings) {
         let Some(target) = &self.target else { return };
@@ -721,7 +752,7 @@ impl ViewportRenderer {
             self.objects.draw(&mut pass, &self.object_meshes);
             pass.set_pipeline(&self.ghost_pipeline);
             self.ghosts.draw(&mut pass, &self.object_meshes);
-            if let Some(mesh) = &self.model {
+            for mesh in [&self.model, &self.built_models].into_iter().flatten() {
                 pass.set_pipeline(&self.model_pipeline);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);

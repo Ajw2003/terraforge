@@ -90,6 +90,15 @@ first: the brightest value becomes that height.
    its `_color.png` texture, then use Unity's Terrain Toolbox (Terrain Tools
    package) **Import Splatmaps**. The colours then match TerraForge's view.
 
+## Models (props, buildings)
+
+Open **Model** at the top and add a shape in the Inspector. Press **Edit
+shape** (Tab) to extrude, inset, bevel, cut and lay out UVs; add modifiers
+such as Mirror and Bevel under **Whole models**. Tools with amounts show a
+preview first, and every step can be undone. **File > Export models for
+Unity (.glb)** saves them in `exports/`. Help > Guides > **Make a game
+prop** walks through it, and docs/MODELING.md lists every tool and key.
+
 ## Characters and rigging
 
 Open **Characters and Rigging** at the top, then follow the Guide on the right.

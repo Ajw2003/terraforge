@@ -26,6 +26,8 @@ pub enum Mode {
     Scene,
     #[default]
     Terrain,
+    /// Build props and buildings from shapes, as in Blender.
+    Model,
     PaintScatter,
     SkyWeather,
     Characters,
@@ -33,9 +35,10 @@ pub enum Mode {
 }
 
 impl Mode {
-    pub const ALL: [Mode; 6] = [
+    pub const ALL: [Mode; 7] = [
         Self::Scene,
         Self::Terrain,
+        Self::Model,
         Self::PaintScatter,
         Self::SkyWeather,
         Self::Characters,
@@ -46,6 +49,7 @@ impl Mode {
         match self {
             Self::Scene => "Scene",
             Self::Terrain => "Terrain",
+            Self::Model => "Model",
             Self::PaintScatter => "Paint and Scatter",
             Self::SkyWeather => "Sky and Weather",
             Self::Characters => "Characters and Rigging",
@@ -59,6 +63,9 @@ impl Mode {
                 "Look at the whole scene and change the object you pick in the Scene list."
             }
             Self::Terrain => "Shape the ground.",
+            Self::Model => {
+                "Build props, buildings and other models from shapes, then export them for Unity."
+            }
             Self::PaintScatter => {
                 "Paint ground materials and spread objects such as trees and rocks."
             }
@@ -73,6 +80,14 @@ impl Mode {
         match self {
             Self::Scene => &[Tool::Look, Tool::Select],
             Self::Terrain => &[Tool::Look, Tool::Sculpt],
+            Self::Model => &[
+                Tool::Look,
+                Tool::Select,
+                Tool::Move,
+                Tool::Turn,
+                Tool::Resize,
+                Tool::Knife,
+            ],
             Self::PaintScatter => &[Tool::Look, Tool::Paint, Tool::Scatter, Tool::Erase],
             Self::Characters => &[Tool::Look, Tool::Markers, Tool::Pose],
             _ => &[Tool::Look],
@@ -85,6 +100,7 @@ impl Mode {
             Self::Animate => Some("Keyframes and camera tracks are not built yet."),
             Self::Scene
             | Self::Terrain
+            | Self::Model
             | Self::PaintScatter
             | Self::SkyWeather
             | Self::Characters => None,
@@ -265,6 +281,18 @@ impl EditorApp {
                 {
                     self.export_character();
                 }
+                if ui
+                    .add_enabled(
+                        !self.models.doc.list.models.is_empty(),
+                        egui::Button::new("Export models for Unity (.glb)"),
+                    )
+                    .on_hover_text(
+                        "Saves the picked models (or all) from Model mode, with modifiers applied.",
+                    )
+                    .clicked()
+                {
+                    self.export_models(false);
+                }
                 ui.separator();
                 if ui.button("Quit").clicked() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
@@ -285,6 +313,9 @@ impl EditorApp {
                 }
             });
             ui.menu_button("View", |ui| {
+                if self.mode == Mode::Model && ui.button("Show picked models   F").clicked() {
+                    self.frame_models();
+                }
                 if ui.button("Show whole terrain   F").clicked() {
                     self.frame_terrain();
                 }
@@ -347,6 +378,10 @@ impl EditorApp {
             .default_size(220.0)
             .size_range(120.0..=600.0)
             .show(ui, |ui| {
+                if self.mode == Mode::Model {
+                    egui::ScrollArea::vertical().show(ui, |ui| self.model_list(ui));
+                    return;
+                }
                 ui.label(RichText::new("Scene list").strong());
                 for item in SceneItem::ALL {
                     let row = egui::Button::selectable(self.selected == item, item.label())
@@ -367,6 +402,7 @@ impl EditorApp {
             ui.label(RichText::new(self.tool.label()).strong());
             ui.separator();
             match self.tool {
+                _ if self.mode == Mode::Model => self.model_tool_options(ui),
                 Tool::Look => {
                     ui.label("Only moves the camera. Nothing in the scene changes.");
                 }
@@ -389,6 +425,7 @@ impl EditorApp {
                 Tool::Select => {
                     ui.label("Drag a box over the view. Shift adds, Ctrl takes away.");
                 }
+                Tool::Move | Tool::Turn | Tool::Resize | Tool::Knife => self.model_tool_options(ui),
             }
             ui.separator();
             ui.label(RichText::new("Settings are in the Inspector.").weak());
@@ -518,6 +555,7 @@ impl EditorApp {
                 Tool::Scatter | Tool::Erase => self.scatter_options(ui),
                 _ => self.paint_panel(ui),
             },
+            Mode::Model => self.model_inspector(ui),
             Mode::SkyWeather => self.weather_section(ui),
             Mode::Characters => self.character_inspector(ui),
             Mode::Animate => {}

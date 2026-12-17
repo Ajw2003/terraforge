@@ -42,8 +42,40 @@ pub const NEW_TERRAIN: GuideDef = GuideDef {
     ],
 };
 
+pub const GAME_PROP: GuideDef = GuideDef {
+    id: "game_prop",
+    title: "Make a game prop",
+    result: "A low-poly model with a UV map and materials, saved as a .glb file that Unity can read.",
+    steps: &[
+        Step {
+            name: "Start from a shape",
+            how: "Pick Model at the top. In the Inspector, choose a shape under Add a shape (a cube is a good start for most props) and press Add.",
+        },
+        Step {
+            name: "Edit the shape",
+            how: "Press Edit shape (Tab). Pick faces with the Select tool, then use Extrude, Inset, Bevel and Loop cut in the Inspector. Each one shows a preview: set the amount, then press Apply.",
+        },
+        Step {
+            name: "Mirror and round off",
+            how: "Back in Whole models, add a Mirror modifier to build one half only, and a Bevel modifier for soft edges. Modifiers change nothing until you apply them.",
+        },
+        Step {
+            name: "Give it materials",
+            how: "Add a material slot per colour or texture. In Edit shape, pick faces and press Give picked faces this material.",
+        },
+        Step {
+            name: "Lay out the UV map",
+            how: "In Edit shape, press Smart project, or mark seams on edges and press Unwrap. The UV map square shows the result and how much it stretches.",
+        },
+        Step {
+            name: "Check and export",
+            how: "Press Check this model and fix what it finds. Then press Export for Unity (.glb). The bottom bar says where the file went; drag it into Unity's Assets.",
+        },
+    ],
+};
+
 /// Every guide, in the order the Help menu lists them.
-pub const ALL: [&GuideDef; 1] = [&NEW_TERRAIN];
+pub const ALL: [&GuideDef; 2] = [&NEW_TERRAIN, &GAME_PROP];
 
 pub fn find(id: &str) -> Option<&'static GuideDef> {
     ALL.into_iter().find(|g| g.id == id)
