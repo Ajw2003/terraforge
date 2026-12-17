@@ -1,6 +1,6 @@
 # Render images: icons, card art, sprite sheets and store images
 
-Scene mode has a **Render images** tool (key 3). It saves PNG pictures of what is in a
+Scene mode has a **Render images** tool (key 4). It saves PNG pictures of what is in a
 TerraForge scene, for 2D use in Unity: item icons, card art, sprite sheets and store images.
 The scene is never changed, so there is nothing to undo.
 
