@@ -225,7 +225,9 @@ impl EditorApp {
             );
         }
         let longest = (self.fx.effect.duration + self.fx.effect.longest_life()).clamp(0.5, 20.0);
-        let mut t = self.fx.sim.time;
+        // Rounded and kept in range here, so the slider has nothing to fix
+        // and only reports a change when someone moves it.
+        let mut t = (self.fx.sim.time.min(longest) * 10.0).round() / 10.0;
         if crate::app::labeled(
             ui,
             "Moment (seconds)",
