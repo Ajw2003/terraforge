@@ -2,6 +2,7 @@
 
 use crate::app::{EditorApp, PlantStroke, Stroke, Tool};
 use crate::history::Snapshot;
+use crate::material_uses::character_key;
 use crate::settings::WeatherView;
 use crate::terrain_tools::Preview;
 use eframe::egui::{self, Key, PointerButton, RichText, Sense};
@@ -14,6 +15,10 @@ const LOOK_RADIANS_PER_POINT: f32 = 0.004;
 
 impl EditorApp {
     pub fn viewport(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if self.mode == crate::layout::Mode::Effects {
+            self.effects_view(ui);
+            return;
+        }
         let rect = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(rect, Sense::click_and_drag());
         let Some(rs) = frame.wgpu_render_state() else {
@@ -24,14 +29,22 @@ impl EditorApp {
         let dt = ui.input(|i| i.stable_dt).min(0.1);
 
         self.camera_input(ui, &response, dt);
+        let flying = response.dragged_by(PointerButton::Secondary)
+            || response.dragged_by(PointerButton::Middle);
+        self.timeline_frame(ui, dt, flying);
         self.sculpt_input(ui, &response, aspect, dt);
-        self.select_input(ui, &response, aspect);
+        if self.mode == crate::layout::Mode::Model {
+            self.model_input(ui, &response, aspect);
+        } else {
+            self.select_input(ui, &response, aspect);
+        }
         self.scatter_input(ui, &response);
+        self.library_drop_input(ui, &response, aspect);
         self.plants_input(ui, &response, dt);
         self.water_input(ui, &response, aspect);
         self.advance_playback(ui, dt);
         self.character_input(ui, &response);
-        let character_offset = self.character_offset();
+        let character_placement = self.character_placement();
 
         // Weather moves only when allowed; otherwise its clock stands still.
         if self.settings.weather_moves() {
@@ -42,6 +55,10 @@ impl EditorApp {
 
         // Upload, render, show.
         let frame_settings = self.frame_settings(aspect);
+        if self.renderer.is_none() {
+            self.renderer = Some(ViewportRenderer::new(&rs.device));
+        }
+        self.upload_models(&rs.device);
         if let Some(mut r) = self.renderer.take() {
             let terrain_moved = self.mesh_rebuild || self.vertices_dirty;
             self.upload_water(&mut r, &rs.device, &rs.queue, terrain_moved);
@@ -64,8 +81,40 @@ impl EditorApp {
         };
         self.scatter
             .upload(renderer, &rs.device, &rs.queue, ground, terrain_moved);
-        self.chars
-            .upload(renderer, character_offset, &rs.device, &rs.queue);
+        let problems = self.materials.upload_to_objects(
+            &self.scatter.library,
+            renderer,
+            &rs.device,
+            &rs.queue,
+        );
+        self.notices.extend(problems);
+        let mut problems = Vec::new();
+        let character_material = match &self.chars.doc.character {
+            Some(ch) => {
+                let what = ch.name.clone();
+                self.materials
+                    .scene_for(&character_key(&what), &what, &mut problems)
+            }
+            None => None,
+        };
+        if let Some(problem) = self.chars.upload(
+            renderer,
+            character_placement,
+            &rs.device,
+            &rs.queue,
+            character_material,
+        ) {
+            problems.push(problem);
+        }
+        let paint = crate::terrain_tools::shown(&self.terrain, &self.paint, &self.preview).1;
+        problems.extend(self.materials.upload_ground(
+            paint,
+            renderer,
+            &rs.device,
+            &rs.queue,
+            terrain_moved,
+        ));
+        self.notices.extend(problems);
         // Plants stand on the shown ground too.
         if self.foliage_cache.rebuild(&self.foliage, ground) {
             let (plants, ranges) = self.foliage_cache.gather();
@@ -107,9 +156,16 @@ impl EditorApp {
             ui.painter().image(id, rect, uv, egui::Color32::WHITE);
         }
         self.draw_character_overlay(ui, rect);
+        self.render_step(ui.ctx(), &rs.device, &rs.queue);
         self.draw_selection(ui, rect, aspect);
+        self.draw_model_overlay(ui, rect, aspect);
+        self.draw_camera_markers(ui, rect, aspect);
+        self.shot_strip(ui, rect);
 
-        if self.tool != Tool::Look && self.hover_hit.is_some() {
+        if self.tool != Tool::Look
+            && self.hover_hit.is_some()
+            && self.mode != crate::layout::Mode::Model
+        {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }
         self.preview_strip(ui, rect);
@@ -418,32 +474,62 @@ impl EditorApp {
     }
 
     fn frame_settings(&self, aspect: f32) -> FrameSettings {
-        let weather = WeatherState::compute(&self.weather, self.weather_clock);
+        self.scene_frame(
+            &self.camera,
+            &self.shown_weather(),
+            self.shown_clock(),
+            aspect,
+            true,
+        )
+    }
+
+    /// What the renderer needs to draw the scene from `camera` with
+    /// `weather` at `clock` seconds. `overlays`: brush rings, markers and
+    /// the grid, and the view setting that hides rain and snow (all off for
+    /// render out, so a movie always shows the weather).
+    pub fn scene_frame(
+        &self,
+        camera: &tf_core::FlyCamera,
+        weather: &tf_weather::WeatherSettings,
+        clock: f32,
+        aspect: f32,
+        overlays: bool,
+    ) -> FrameSettings {
+        let weather = WeatherState::compute(weather, clock);
         let (_, max_h) = self.terrain.range();
         FrameSettings {
-            view_proj: self.camera.view_projection(aspect),
-            camera_pos: self.camera.position,
+            view_proj: camera.view_projection(aspect),
+            camera_pos: camera.position,
             weather: weather.uniforms(),
             precipitation: match self.settings.weather_view {
-                WeatherView::Hidden => Precipitation::Hidden,
-                WeatherView::Moving | WeatherView::Still => Precipitation::Shown,
+                WeatherView::Hidden if overlays => Precipitation::Hidden,
+                _ => Precipitation::Shown,
             },
-            brush: self.hover_hit.and_then(|h| match self.tool {
-                Tool::Look
-                | Tool::Markers
-                | Tool::Pose
-                | Tool::Select
-                | Tool::Lake
-                | Tool::Ripple
-                | Tool::RenderImages => None,
-                Tool::River => Some((h.x, h.z, self.water.river_width * 0.5)),
-                Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),
-                Tool::Paint => Some((h.x, h.z, self.paint_brush.radius)),
-                Tool::Scatter | Tool::Erase => Some((h.x, h.z, self.scatter.brush.radius)),
-                Tool::Plants => Some((h.x, h.z, self.plant_brush.radius)),
-            }),
-            plant_preview_removes: self.plant_preview_removes,
+            brush: self
+                .hover_hit
+                .filter(|_| overlays)
+                .and_then(|h| match self.tool {
+                    Tool::Look
+                    | Tool::Markers
+                    | Tool::Pose
+                    | Tool::Select
+                    | Tool::Lake
+                    | Tool::Ripple
+                    | Tool::Move
+                    | Tool::Turn
+                    | Tool::Resize
+                    | Tool::Knife
+                    | Tool::Prepare
+                    | Tool::RenderImages => None,
+                    Tool::River => Some((h.x, h.z, self.water.river_width * 0.5)),
+                    Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),
+                    Tool::Paint => Some((h.x, h.z, self.paint_brush.radius)),
+                    Tool::Scatter | Tool::Erase => Some((h.x, h.z, self.scatter.brush.radius)),
+                    Tool::Plants => Some((h.x, h.z, self.plant_brush.radius)),
+                }),
+            plant_preview_removes: overlays && self.plant_preview_removes,
             marker: match self.tool {
+                _ if !overlays => None,
                 Tool::River => self
                     .water
                     .river_points
@@ -454,7 +540,11 @@ impl EditorApp {
                     .filter(|_| self.tool == Tool::Sculpt)
                     .map(|s| (s.x, s.z, self.brush.radius)),
             },
-            grid_spacing: if self.settings.show_grid { 10.0 } else { 0.0 },
+            grid_spacing: if overlays && self.settings.show_grid {
+                10.0
+            } else {
+                0.0
+            },
             max_height: max_h.max(1.0),
         }
     }

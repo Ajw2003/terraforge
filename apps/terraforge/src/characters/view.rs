@@ -9,7 +9,7 @@ use eframe::egui::{self, Align2, Color32, FontId, PointerButton, Pos2, Rect, Str
 use tf_anim::{Character, Pose, Skeleton, ik};
 use tf_core::FlyCamera;
 use tf_core::glam::{Mat4, Vec2, Vec3};
-use tf_render::{ModelVertex, ViewportRenderer, wgpu};
+use tf_render::{MaterialMeshVertex, ModelVertex, SceneMaterial, ViewportRenderer, wgpu};
 
 /// How close, in screen points, the mouse must be to pick a dot or bone.
 const PICK_RADIUS: f32 = 12.0;
@@ -32,8 +32,13 @@ pub(crate) struct Uploaded {
     pose: Option<Pose>,
     /// Some when weight colours are shown: the picked bone, if any.
     weights: Option<Option<usize>>,
-    offset: Vec3,
+    placement: Mat4,
+    /// The material it is drawn with, by its key.
+    material: Option<u64>,
 }
+
+/// The 3D view's id for the character's material mesh.
+const CHARACTER_MESH: u64 = 1 << 62;
 
 /// Calm colours for "which bone moves this part". Muted so none shouts.
 const BONE_COLOURS: [[f32; 3]; 8] = [
@@ -70,75 +75,145 @@ fn vertex_colours(ch: &Character, weights: Option<Option<usize>>) -> Vec<[f32; 3
 
 impl CharacterState {
     /// Send the model to the GPU, posed, if anything changed since last time.
+    /// Draws it with `material` if one is given, except while weight
+    /// colours are shown. Returns a problem to show, if the material could
+    /// not be used.
     pub fn upload(
         &mut self,
         renderer: &mut ViewportRenderer,
-        offset: Vec3,
+        placement: Mat4,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-    ) {
+        material: Option<&SceneMaterial>,
+    ) -> Option<String> {
         let Some(ch) = self.doc.character.clone() else {
             if self.uploaded.take().is_some() {
                 renderer.clear_model();
+                renderer.remove_material_mesh(CHARACTER_MESH);
             }
-            return;
+            return None;
         };
         let pose = self.view_pose();
         let weights = (self.show_weights && ch.is_rigged()).then_some(self.selected_bone);
+        self.send(renderer, placement, device, queue, material, pose, weights)
+    }
+
+    /// Send the model in `pose` (None: its rest shape) and its own colours,
+    /// for a saved picture. The 3D view sends its own pose again next frame,
+    /// because what was sent no longer matches it.
+    pub fn upload_pose(
+        &mut self,
+        renderer: &mut ViewportRenderer,
+        placement: Mat4,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        material: Option<&SceneMaterial>,
+        pose: Option<Pose>,
+    ) -> Option<String> {
+        self.send(renderer, placement, device, queue, material, pose, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn send(
+        &mut self,
+        renderer: &mut ViewportRenderer,
+        placement: Mat4,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        material: Option<&SceneMaterial>,
+        pose: Option<Pose>,
+        weights: Option<Option<usize>>,
+    ) -> Option<String> {
+        let ch = self.doc.character.clone()?;
+        let material = material.filter(|_| weights.is_none());
         let now = Uploaded {
             generation: self.generation,
             pose,
             weights,
-            offset,
+            placement,
+            material: material.map(|m| m.key),
         };
         if self.uploaded.as_ref() == Some(&now) {
-            return;
+            return None;
         }
         let new_shape = self
             .uploaded
             .as_ref()
-            .is_none_or(|u| u.generation != now.generation);
-        let vertices = model_vertices(&ch, now.pose.as_ref(), weights, offset);
+            .is_none_or(|u| u.generation != now.generation || u.material != now.material);
+        let (positions, normals) = ch.deformed(now.pose.as_ref());
+        let mut problem = None;
+        if let Some(material) = material {
+            let unwrap = match &self.box_unwrap {
+                Some((g, u)) if *g == self.generation => u.clone(),
+                _ => {
+                    let rest: Vec<[f32; 3]> =
+                        ch.mesh.positions.iter().map(|p| p.to_array()).collect();
+                    let u = std::sync::Arc::new(tf_material::box_unwrap(&rest, &ch.mesh.indices));
+                    self.box_unwrap = Some((self.generation, u.clone()));
+                    u
+                }
+            };
+            let colours = vertex_colours(&ch, None);
+            let vertices: Vec<MaterialMeshVertex> = unwrap
+                .source
+                .iter()
+                .zip(&unwrap.uvs)
+                .map(|(&i, uv)| {
+                    let i = i as usize;
+                    MaterialMeshVertex {
+                        position: placement.transform_point3(positions[i]).to_array(),
+                        normal: placement
+                            .transform_vector3(normals[i])
+                            .normalize_or_zero()
+                            .to_array(),
+                        color: colours.get(i).copied().unwrap_or([1.0; 3]),
+                        uv: *uv,
+                        ..Default::default()
+                    }
+                })
+                .collect();
+            let sent = !new_shape
+                && renderer.update_material_mesh_vertices(queue, CHARACTER_MESH, &vertices);
+            if !sent
+                && let Err(e) = renderer.set_material_mesh(
+                    device,
+                    queue,
+                    CHARACTER_MESH,
+                    &vertices,
+                    &unwrap.indices,
+                    material,
+                )
+            {
+                // Show it in its own colours, and say why once: `now` keeps
+                // the material's key, so this is not tried again every frame.
+                problem = Some(format!("The character's material cannot be shown: {e}"));
+            } else {
+                renderer.clear_model();
+                self.uploaded = Some(now);
+                return None;
+            }
+        }
+        renderer.remove_material_mesh(CHARACTER_MESH);
+        let colours = vertex_colours(&ch, weights);
+        let vertices: Vec<ModelVertex> = positions
+            .iter()
+            .zip(&normals)
+            .zip(&colours)
+            .map(|((p, n), c)| ModelVertex {
+                position: placement.transform_point3(*p).to_array(),
+                normal: placement
+                    .transform_vector3(*n)
+                    .normalize_or_zero()
+                    .to_array(),
+                color: *c,
+            })
+            .collect();
         if new_shape || !renderer.update_model_vertices(queue, &vertices) {
             renderer.set_model(device, &vertices, &ch.mesh.indices);
         }
         self.uploaded = Some(now);
+        problem
     }
-}
-
-impl CharacterState {
-    /// The model in `pose`, moved by `offset`, in its own colours. For
-    /// saved pictures, which draw it in several poses one after another.
-    pub fn posed_vertices(&self, pose: Option<&Pose>, offset: Vec3) -> Option<Vec<ModelVertex>> {
-        let ch = self.doc.character.as_ref()?;
-        Some(model_vertices(ch, pose, None, offset))
-    }
-
-    /// Forget what the 3D view was sent, so the next frame sends the model
-    /// again. Call after drawing the model in other poses.
-    pub fn forget_upload(&mut self) {
-        self.uploaded = None;
-    }
-}
-
-fn model_vertices(
-    ch: &Character,
-    pose: Option<&Pose>,
-    weights: Option<Option<usize>>,
-    offset: Vec3,
-) -> Vec<ModelVertex> {
-    let (positions, normals) = ch.deformed(pose);
-    let colours = vertex_colours(ch, weights);
-    positions
-        .iter()
-        .zip(&normals)
-        .zip(&colours)
-        .map(|((p, n), c)| ModelVertex {
-            position: (*p + offset).to_array(),
-            normal: n.to_array(),
-            color: *c,
-        })
-        .collect()
 }
 
 /// Turns world points into screen points and back.

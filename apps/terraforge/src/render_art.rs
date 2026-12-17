@@ -347,8 +347,9 @@ struct FrameJob {
     frame: FrameSettings,
     parts: DrawParts,
     objects: Option<Vec<(u32, Vec<InstanceData>)>>,
-    /// Draw the character in this pose (None: its rest shape).
-    pose: Option<Option<Pose>>,
+    /// Draw the character in this pose (None: its rest shape), placed by
+    /// the matrix.
+    character: Option<(Option<Pose>, Mat4)>,
 }
 
 /// One picture to make: a single frame, or a sheet of frames.
@@ -1012,25 +1013,26 @@ impl EditorApp {
             return Ok(true);
         };
         let f = &shot.frames[job.frame];
-        if let Some(pose) = &f.pose {
-            let offset = self.character_offset();
-            let vertices = self
-                .chars
-                .posed_vertices(pose.as_ref(), offset)
-                .ok_or("The character was removed.")?;
-            if !renderer.update_model_vertices(queue, &vertices) {
-                let indices = &self
-                    .chars
-                    .doc
-                    .character
-                    .as_ref()
-                    .ok_or("The character was removed.")?
-                    .mesh
-                    .indices;
-                renderer.set_model(device, &vertices, indices);
+        if let Some((pose, at)) = &f.character {
+            let mut problems = Vec::new();
+            let material = match &self.chars.doc.character {
+                Some(ch) => {
+                    let what = ch.name.clone();
+                    self.materials.scene_for(
+                        &crate::material_uses::character_key(&what),
+                        &what,
+                        &mut problems,
+                    )
+                }
+                None => return Err("The character was removed.".into()),
+            };
+            if let Some(p) =
+                self.chars
+                    .upload_pose(renderer, *at, device, queue, material, pose.clone())
+            {
+                problems.push(p);
             }
-            // The 3D view sends its own pose again next frame.
-            self.chars.forget_upload();
+            self.notices.extend(problems);
         }
         let (w, h) = shot.frame_size;
         let k = shot.smoothing;
@@ -1146,7 +1148,7 @@ impl EditorApp {
                         frame: self.view_frame(w as f32 / h as f32, self.weather_clock),
                         parts,
                         objects: None,
-                        pose: self.scene_character_pose(),
+                        character: self.scene_character(),
                     }],
                     grid: None,
                     pivot: [0.5, 0.5],
@@ -1289,7 +1291,12 @@ impl EditorApp {
                 frame: self.subject_frame(&view, framing::eye_direction(s.camera_angle())),
                 parts: subject_parts(s, subject.character),
                 objects: subject.objects.clone(),
-                pose: subject.character.then(|| self.chars.view_pose()),
+                character: subject.character.then(|| {
+                    (
+                        self.chars.view_pose(),
+                        Mat4::from_translation(self.character_offset()),
+                    )
+                }),
             }],
             grid: None,
             pivot: if kind == Kind::Icon {
@@ -1363,7 +1370,7 @@ impl EditorApp {
                     frame,
                     parts,
                     objects: None,
-                    pose: Some(Some(p)),
+                    character: Some((Some(p), Mat4::from_translation(offset))),
                 })
                 .collect(),
             grid: Some(grid),
@@ -1401,7 +1408,7 @@ impl EditorApp {
                     frame: self.view_frame(1.0, self.weather_clock + t),
                     parts,
                     objects: None,
-                    pose: self.scene_character_pose(),
+                    character: self.scene_character(),
                 })
                 .collect(),
             grid: Some(grid),
@@ -1416,12 +1423,12 @@ impl EditorApp {
 
     /// The character as the 3D view shows it, but in its own colours: the
     /// view may be showing which bone moves each part.
-    fn scene_character_pose(&self) -> Option<Option<Pose>> {
+    fn scene_character(&self) -> Option<(Option<Pose>, Mat4)> {
         self.chars
             .doc
             .character
             .is_some()
-            .then(|| self.chars.view_pose())
+            .then(|| (self.chars.view_pose(), self.character_placement()))
     }
 
     /// The 3D view's camera at `aspect`, with the weather at `seconds`.
@@ -1797,7 +1804,7 @@ mod tests {
             },
             parts: DrawParts::NONE,
             objects: None,
-            pose: None,
+            character: None,
         };
         let shot = Shot {
             file: "hero_walk_side_sheet.png".into(),

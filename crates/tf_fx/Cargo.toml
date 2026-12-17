@@ -1,0 +1,13 @@
+[package]
+name = "tf_fx"
+description = "Visual effects for TerraForge: particle emitters, forces, presets, effect files and Unity Particle System export"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tf_core.workspace = true
+glam = { workspace = true, features = ["serde"] }
+serde.workspace = true
+serde_json.workspace = true
+png = "0.18.1"

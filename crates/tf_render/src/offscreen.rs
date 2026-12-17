@@ -1,11 +1,12 @@
 //! Renders that are saved to files rather than shown: icons, sprite sheet
-//! frames, stills and video frames. They use a second image, so the view
-//! keeps its own picture, and they read the result back to the CPU.
+//! frames, stills and the timeline's movie frames (`render_image`). They use
+//! a second image, so the view keeps its own picture, and they read the
+//! result back to the CPU.
 //!
 //! One frame is drawn the same way as the view, so a saved picture always
 //! has the scene's current look. [`DrawParts`] picks what is in it.
 
-use crate::{FrameSettings, InstanceData, Target, ViewportRenderer};
+use crate::{FrameSettings, InstanceData, Target, ViewportRenderer, read_back};
 
 /// Which parts of the scene a frame draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,34 +103,27 @@ impl ViewportRenderer {
             ));
         }
         let size = (width, height);
-        if self.offscreen.as_ref().is_none_or(|t| t.size != size) {
-            self.offscreen = Some(Target::new(device, size, "offscreen"));
+        if self.export_target.as_ref().is_none_or(|t| t.size != size) {
+            self.export_target = Some(Target::new(device, size));
         }
         if let Some(batches) = only_objects {
             let mut set = std::mem::take(&mut self.isolated);
             set.upload(device, queue, batches);
             self.isolated = set;
         }
+        let target = self.export_target.take().expect("made above");
+        // The water looks through copies of this image, not the view's.
         let water = parts.water && self.water.has_bodies();
-        let target = self.offscreen.as_ref().expect("made above");
         if water {
-            self.water.bind_targets(
-                device,
-                &self.weather_uniforms,
-                &target.color_copy.create_view(&Default::default()),
-                &target.depth_copy.create_view(&Default::default()),
-            );
+            self.bind_water_to(device, &target);
         }
         let isolated = only_objects.map(|_| &self.isolated);
-        self.draw_frame(device, queue, target, frame, parts, isolated);
-        let rgba = read_texture(device, queue, &target.color, size);
-        if water && let Some(view) = &self.target {
-            self.water.bind_targets(
-                device,
-                &self.weather_uniforms,
-                &view.color_copy.create_view(&Default::default()),
-                &view.depth_copy.create_view(&Default::default()),
-            );
+        self.draw_into(&target, device, queue, frame, parts, isolated);
+        let rgba = read_back(device, queue, &target.color, size);
+        self.export_target = Some(target);
+        if water && let Some(view) = self.target.take() {
+            self.bind_water_to(device, &view);
+            self.target = Some(view);
         }
         Ok(OffscreenImage {
             width,
@@ -141,72 +135,9 @@ impl ViewportRenderer {
     /// Free the second image. Big stills use a lot of graphics memory, so
     /// call this once a batch of saved pictures is done.
     pub fn release_offscreen(&mut self) {
-        self.offscreen = None;
+        self.export_target = None;
         self.isolated = Default::default();
     }
-}
-
-/// Copy a `Rgba8` texture of `size` to the CPU and wait for it. Rows come
-/// back tightly packed, from the top.
-pub fn read_texture(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    texture: &wgpu::Texture,
-    (width, height): (u32, u32),
-) -> Result<Vec<u8>, String> {
-    // The GPU copies whole rows of a multiple of 256 bytes.
-    let tight = width * 4;
-    let row =
-        tight.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("picture read back"),
-        size: u64::from(row) * u64::from(height),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("picture read back"),
-    });
-    encoder.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: Some(height),
-            },
-        },
-        wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-    );
-    queue.submit([encoder.finish()]);
-    let slice = buffer.slice(..);
-    let (send, receive) = std::sync::mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |r| {
-        let _ = send.send(r);
-    });
-    device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(|e| format!("The graphics card did not finish the picture: {e}"))?;
-    receive
-        .recv()
-        .map_err(|e| e.to_string())?
-        .map_err(|e| format!("Could not read the picture back: {e}"))?;
-    let data = slice
-        .get_mapped_range()
-        .map_err(|e| format!("Could not read the picture back: {e}"))?;
-    let mut pixels = Vec::with_capacity((tight * height) as usize);
-    for y in 0..height as usize {
-        let start = y * row as usize;
-        pixels.extend_from_slice(&data[start..start + tight as usize]);
-    }
-    drop(data);
-    buffer.unmap();
-    Ok(pixels)
 }
 
 #[cfg(test)]

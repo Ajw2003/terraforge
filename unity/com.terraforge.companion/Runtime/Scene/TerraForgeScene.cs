@@ -36,6 +36,9 @@ namespace TerraForge
 
         public List<AssetInfo> assets = new List<AssetInfo>();
 
+        [Tooltip("TerraForge node-graph materials, by asset id. Objects of that asset use it, also new ones from the brush.")]
+        public List<AssetMaterial> materials = new List<AssetMaterial>();
+
         [Tooltip("The largest object id read or made so far. New objects get the next one.")]
         public long lastObjectId;
 
@@ -50,6 +53,15 @@ namespace TerraForge
             if (groundTexture != null)
                 DestroyImmediate(groundTexture);
             groundTexture = null;
+        }
+
+        /// <summary>The TerraForge material chosen for an asset, or null.</summary>
+        public Material MaterialFor(string assetId)
+        {
+            foreach (var m in materials)
+                if (m.asset == assetId && m.material != null)
+                    return m.material;
+            return null;
         }
 
         // ---------- TerraForge-space lookups ----------
@@ -151,5 +163,12 @@ namespace TerraForge
         public Color color = Color.gray;
         [HideInInspector] public string file = "";
         [HideInInspector] public byte[] weights = new byte[0];
+    }
+
+    [Serializable]
+    public class AssetMaterial
+    {
+        public string asset = "";
+        public Material material;
     }
 }

@@ -67,9 +67,11 @@ pub struct Scatter {
     pub preview: Preview,
     /// Placements changed: the renderer needs them again.
     pub objects_dirty: bool,
+    /// Objects the Timeline shows somewhere else (Animate mode and render
+    /// out). Only the view uses these; the placements stay as they are.
+    pub timeline_moves: Vec<Instance>,
     /// Object meshes the renderer has not received yet.
     pending_meshes: Vec<AssetId>,
-    drawer_filter: Option<Category>,
     thumbnails: HashMap<AssetId, egui::TextureHandle>,
 }
 
@@ -103,14 +105,14 @@ impl Scatter {
             stroke: None,
             preview: Preview::None,
             objects_dirty: true,
-            drawer_filter: None,
+            timeline_moves: Vec::new(),
             thumbnails: HashMap::new(),
         };
         let problem = scatter.load_models_folder();
         (scatter, problem)
     }
 
-    fn models_dir() -> PathBuf {
+    pub fn models_dir() -> PathBuf {
         std::env::current_dir().unwrap_or_default().join(MODELS_DIR)
     }
 
@@ -142,6 +144,14 @@ impl Scatter {
         self.pending_meshes.push(id);
         self.thumbnails.remove(&id);
         Ok(id)
+    }
+
+    /// An object's mesh changed (clean-up applied or taken off): send it to
+    /// the 3D view again and make a new picture.
+    pub fn mesh_changed(&mut self, id: AssetId) {
+        self.pending_meshes.push(id);
+        self.thumbnails.remove(&id);
+        self.objects_dirty = true;
     }
 
     /// The object "One object" places: the last one picked.
@@ -296,7 +306,12 @@ impl Scatter {
         }
         if s.objects_dirty || (terrain_moved && !s.placements.is_empty()) {
             s.objects_dirty = false;
-            let batches = batch(s.placements.iter(), terrain, [0.0; 4]);
+            let moves = &s.timeline_moves;
+            let shown = s
+                .placements
+                .iter()
+                .map(|i| moves.iter().find(|m| m.id == i.id).unwrap_or(i));
+            let batches = batch(shown, terrain, [0.0; 4]);
             renderer.set_objects(device, queue, &batches);
         }
         let ghosts = match &s.preview {
@@ -461,29 +476,18 @@ impl EditorApp {
 
     /// The Library drawer: every placeable object as a picture with its name.
     pub fn library_drawer(&mut self, ui: &mut egui::Ui) {
+        self.sync_library_meshes();
         ui.horizontal(|ui| {
             ui.label(RichText::new("Library").strong()).on_hover_text(
-                "Library\nObjects you can paint into the scene with the Scatter objects tool.",
+                "Library\nObjects you can paint into the scene with the Scatter objects tool, or drag onto the ground. Right-click one for more.",
             );
             ui.label(RichText::new(format!("{} objects", self.scatter.library.len())).weak());
         });
-        ui.horizontal_wrapped(|ui| {
-            let f = &mut self.scatter.drawer_filter;
-            ui.selectable_value(f, None, "All");
-            for c in Category::ALL {
-                ui.selectable_value(f, Some(c), c.label());
-            }
-        });
+        self.library_filter_bar(ui);
         ui.separator();
 
-        let filter = self.scatter.drawer_filter;
-        let ids: Vec<AssetId> = self
-            .scatter
-            .library
-            .iter()
-            .filter(|a| filter.is_none_or(|c| a.category == c))
-            .map(|a| a.id)
-            .collect();
+        let filter = self.lib.filter.category;
+        let ids = self.library_shown();
         let mut clicked = None;
         egui::ScrollArea::vertical()
             .id_salt("library_scroll")
@@ -496,6 +500,9 @@ impl EditorApp {
                         }
                     }
                 });
+                if ids.is_empty() {
+                    ui.label(RichText::new("Nothing matches. Press Clear above to see every object.").weak());
+                }
                 if filter.is_none_or(|c| c == Category::MyModels) {
                     ui.add_space(6.0);
                     ui.label(
@@ -532,7 +539,17 @@ impl EditorApp {
         let asset = self.scatter.library.get(id)?;
         let selected = self.scatter.highlighted.contains(&id);
         let current = self.scatter.current() == Some(id);
-        let (rect, response) = ui.allocate_exact_size(TILE, Sense::click());
+        let favourite = self
+            .lib
+            .catalog
+            .get(&asset.key)
+            .is_some_and(|i| i.favourite);
+        let (rect, response) = ui.allocate_exact_size(TILE, Sense::click_and_drag());
+        // Drag a tile onto the ground to place one.
+        response.dnd_set_drag_payload(id);
+        if response.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
         response.widget_info(|| {
             egui::WidgetInfo::selected(egui::Role::Button, true, selected, &asset.name)
         });
@@ -575,6 +592,15 @@ impl EditorApp {
         painter.galley(text_pos, galley, text_color);
         // A small corner mark on the object "One object" places, so the state
         // is visible and does not rely on colour alone.
+        if favourite {
+            painter.text(
+                egui::pos2(rect.max.x - 5.0, rect.min.y + 3.0),
+                egui::Align2::RIGHT_TOP,
+                "fav",
+                egui::FontId::proportional(12.0),
+                text_color,
+            );
+        }
         if current && self.scatter.highlighted.len() > 1 {
             painter.text(
                 rect.min + egui::vec2(5.0, 3.0),
@@ -586,9 +612,25 @@ impl EditorApp {
         }
         let desc = asset.description.clone();
         let name = asset.name.clone();
+        let mut sorted = String::new();
+        if let Some(info) = self.lib.catalog.get(&asset.key) {
+            if favourite {
+                sorted.push_str("Favourite. ");
+            }
+            if !info.folder.is_empty() {
+                sorted.push_str(&format!("Folder: {}. ", info.folder));
+            }
+            if !info.tags.is_empty() {
+                sorted.push_str(&format!("Tags: {}. ", info.tags.join(", ")));
+            }
+            if !sorted.is_empty() {
+                sorted.insert(0, '\n');
+            }
+        }
         let response = response.on_hover_text(format!(
-            "{name}\n{desc}\nClick: use only this. Ctrl+click: add it to the highlighted set, or take it out."
+            "{name}\n{desc}{sorted}\nClick: use only this. Ctrl+click: add it to the highlighted set, or take it out. Drag it onto the ground to place one. Right-click for more."
         ));
+        response.context_menu(|ui| self.library_tile_menu(ui, id));
         response
             .clicked()
             .then(|| ui.input(|i| i.modifiers.command || i.modifiers.ctrl))
@@ -615,7 +657,8 @@ impl EditorApp {
             // The Render images tool pictures the highlighted objects.
             return;
         }
-        if !matches!(self.tool, Tool::Scatter | Tool::Erase) {
+        // Prepare models shows the picked object; the scatter tools place it.
+        if !matches!(self.tool, Tool::Scatter | Tool::Erase | Tool::Prepare) {
             self.tool = Tool::Scatter;
             self.message
                 .push_str(" Switched to Scatter objects: paint with the left mouse button.");
@@ -645,7 +688,10 @@ impl EditorApp {
             }
         }
         if let Some(&last) = added.last() {
-            self.scatter.drawer_filter = Some(Category::MyModels);
+            self.lib.filter = tf_assets::LibraryFilter {
+                category: Some(Category::MyModels),
+                ..Default::default()
+            };
             self.pick_object(last, false);
         }
         let names: Vec<String> = added

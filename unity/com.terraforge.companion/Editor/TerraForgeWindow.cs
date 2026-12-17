@@ -23,7 +23,8 @@ namespace TerraForge.EditorTools
     /// </summary>
     public class TerraForgeWindow : EditorWindow
     {
-        enum Tab { Scene, SkyAndWeather, Objects, Plants, GroundPaint, Settings }
+        // New tabs go at the end, so the tabs people know never move.
+        enum Tab { Scene, SkyAndWeather, Objects, Plants, GroundPaint, Settings, Library }
 
         static readonly GUIContent[] TabLabels =
         {
@@ -33,6 +34,7 @@ namespace TerraForge.EditorTools
             new GUIContent("Plants", "Paint grass and small plants on or off with a brush in the Scene view."),
             new GUIContent("Ground paint", "Paint the ground's colour layers (grass, dirt, rock) with a brush."),
             new GUIContent("Settings", "Reduce motion and other settings for this window."),
+            new GUIContent("Library", "Models sent from TerraForge's Library, made into prefabs with detail levels (LOD Group)."),
         };
 
         static readonly string[] Guides =
@@ -43,6 +45,7 @@ namespace TerraForge.EditorTools
             "Pick a plant, then drag on the ground. Shift + drag thins plants out. Esc stops the brush.",
             "Pick a layer, then drag on the ground. Shift + drag takes it away. Esc stops the brush.",
             "Settings are kept for every Unity project on this computer.",
+            "In TerraForge, use Prepare models > Send to Unity. The prefabs are made here by themselves.",
         };
 
         Tab tab;
@@ -53,6 +56,12 @@ namespace TerraForge.EditorTools
         string folderOutside = "";
         ImportPlan importPlan;
         SavePlan savePlan;
+        DefaultAsset timelineFolderAsset;
+        string timelineFolderOutside = "";
+        TimelinePlan timelinePlan;
+        string materialsFile = "";
+        string materialsProblem;
+        List<MaterialImporter.ExportMaterial> materialMatches;
         string status = "Ready.";
 
         public static bool ReduceMotion
@@ -118,6 +127,7 @@ namespace TerraForge.EditorTools
                 case Tab.Plants: PlantsTab(scene); break;
                 case Tab.GroundPaint: GroundTab(scene); break;
                 case Tab.Settings: SettingsTab(); break;
+                case Tab.Library: LibraryTab(); break;
             }
             EditorGUILayout.EndScrollView();
 
@@ -215,6 +225,9 @@ namespace TerraForge.EditorTools
             }
 
             EditorGUILayout.Space(12);
+            TimelineSection();
+
+            EditorGUILayout.Space(12);
             Header("Save your Unity changes back to TerraForge");
             if (scene == null)
             {
@@ -246,6 +259,63 @@ namespace TerraForge.EditorTools
                         status = "Saved your changes to the TerraForge export folder.";
                         savePlan = null;
                     }
+                }
+            }
+        }
+
+        void TimelineSection()
+        {
+            Header("Bring a TerraForge timeline into Unity");
+            EditorGUI.BeginChangeCheck();
+            timelineFolderAsset = (DefaultAsset)EditorGUILayout.ObjectField(
+                new GUIContent("Timeline folder", "The folder TerraForge's Export timeline for Unity made (it holds timeline.json). Import the scene above first, so moving objects find their object."),
+                timelineFolderAsset, typeof(DefaultAsset), false);
+            if (EditorGUI.EndChangeCheck())
+            {
+                timelineFolderOutside = "";
+                timelinePlan = null;
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Label(timelineFolderOutside, EditorStyles.miniLabel);
+                if (GUILayout.Button(new GUIContent("Choose a folder outside the project…", "Pick a timeline folder that is not inside this Unity project. Character files are copied into Assets/TerraForge/Timelines."), GUILayout.Width(230)))
+                {
+                    string picked = EditorUtility.OpenFolderPanel("TerraForge timeline folder", timelineFolderOutside, "");
+                    if (!string.IsNullOrEmpty(picked))
+                    {
+                        timelineFolderOutside = picked;
+                        timelineFolderAsset = null;
+                        timelinePlan = null;
+                    }
+                }
+            }
+            string folder = timelineFolderAsset != null ? AssetDatabase.GetAssetPath(timelineFolderAsset) : timelineFolderOutside;
+            if (string.IsNullOrEmpty(folder))
+                return;
+            if (GUILayout.Button(new GUIContent("Check what this timeline will make", "Reads timeline.json and lists the tracks the import will make. Changes nothing.")))
+                timelinePlan = TimelineImporter.Plan(folder);
+            if (timelinePlan == null)
+                return;
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                foreach (var line in timelinePlan.willMake)
+                    EditorGUILayout.LabelField("• " + line, EditorStyles.wordWrappedLabel);
+                foreach (var line in timelinePlan.skipped)
+                    EditorGUILayout.LabelField("• Left out: " + line, EditorStyles.wordWrappedLabel);
+                foreach (var p in timelinePlan.problems)
+                    Warning("Problem: " + p);
+                if (timelinePlan.replaces != null)
+                    EditorGUILayout.LabelField("This replaces the timeline of the same name already in this Unity scene.", EditorStyles.wordWrappedLabel);
+                EditorGUILayout.LabelField("You can undo this with Ctrl+Z. The Timeline file itself stays in Assets/TerraForge/Timelines.", EditorStyles.wordWrappedMiniLabel);
+            }
+            using (new EditorGUI.DisabledScope(!timelinePlan.CanImport))
+            {
+                if (GUILayout.Button(new GUIContent(timelinePlan.replaces != null ? "Replace with this timeline" : "Import timeline", "Makes the Unity Timeline and its cameras in the open Unity scene. Open Window > Sequencing > Timeline to play or scrub it."), GUILayout.Height(28)))
+                {
+                    var director = TimelineImporter.Import(timelinePlan);
+                    status = $"Imported the timeline {timelinePlan.file.name}. Select it and open Window > Sequencing > Timeline to play it. You can undo this.";
+                    timelinePlan = null;
+                    Selection.activeGameObject = director.gameObject;
                 }
             }
         }
@@ -391,6 +461,62 @@ namespace TerraForge.EditorTools
                 }
                 status = $"Put {picked.Count} objects on the ground. You can undo this.";
             }
+
+            Header("Materials from TerraForge");
+            foreach (var m in scene.materials.Where(m => m.material != null))
+                EditorGUILayout.LabelField($"• {AssetLabel(scene, m.asset)}: {m.material.name}", EditorStyles.wordWrappedMiniLabel);
+            if (GUILayout.Button(new GUIContent("Check materials in an objects export…", "Pick the objects.json that TerraForge's Export objects for Unity made. Lists which objects get which material. Changes nothing.")))
+            {
+                string picked = EditorUtility.OpenFilePanel("objects.json from TerraForge", "", "json");
+                if (!string.IsNullOrEmpty(picked))
+                {
+                    materialsFile = picked;
+                    materialMatches = MaterialImporter.FromObjectsExport(scene, picked, out materialsProblem);
+                }
+            }
+            if (materialMatches != null)
+            {
+                using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+                {
+                    if (materialsProblem != null)
+                        Warning("Problem: " + materialsProblem);
+                    else if (materialMatches.Count == 0)
+                        EditorGUILayout.LabelField("No object in this export has a material.", EditorStyles.wordWrappedLabel);
+                    foreach (var m in materialMatches)
+                    {
+                        if (m.matchedAsset != null)
+                            EditorGUILayout.LabelField($"• {m.material.name} on every {AssetLabel(scene, m.matchedAsset)}", EditorStyles.wordWrappedLabel);
+                        else
+                            EditorGUILayout.LabelField($"• {m.material.name}: left out, this scene has no \"{m.name}\"", EditorStyles.wordWrappedLabel);
+                    }
+                    EditorGUILayout.LabelField("You can undo this with Ctrl+Z.", EditorStyles.wordWrappedMiniLabel);
+                }
+                using (new EditorGUI.DisabledScope(materialMatches.All(m => m.matchedAsset == null)))
+                {
+                    if (GUILayout.Button(new GUIContent("Use these materials", "Makes each Unity material from TerraForge's export and puts it on the objects listed above, and on new ones you spread later."), GUILayout.Height(28)))
+                    {
+                        string baseFolder = Path.GetDirectoryName(materialsFile);
+                        int objects = 0, used = 0;
+                        foreach (var m in materialMatches.Where(m => m.matchedAsset != null))
+                        {
+                            Material mat = MaterialImporter.Load(baseFolder, m.material);
+                            if (mat == null) continue;
+                            objects += MaterialImporter.Assign(scene, m.matchedAsset, mat);
+                            used++;
+                        }
+                        status = used > 0
+                            ? $"Used {used} TerraForge materials on {objects} objects. You can undo this."
+                            : "No material could be made. The Notices list says why.";
+                        materialMatches = null;
+                    }
+                }
+            }
+        }
+
+        static string AssetLabel(TerraForgeScene scene, string id)
+        {
+            AssetInfo a = scene.FindAsset(id);
+            return a != null && !string.IsNullOrEmpty(a.name) ? a.name : id;
         }
 
         // ---------- Plants ----------
@@ -496,6 +622,58 @@ namespace TerraForge.EditorTools
                 if (weather != null && rm)
                     WeatherBridge.SetHoldStill(weather, true);
             }
+        }
+
+        // ---------- Library ----------
+
+        LibraryPlan libraryPlan;
+
+        void LibraryTab()
+        {
+            if (!string.IsNullOrEmpty(LibraryImporter.LastResult))
+            {
+                status = LibraryImporter.LastResult;
+                LibraryImporter.LastResult = "";
+                libraryPlan = null;
+            }
+            libraryPlan ??= LibraryImporter.Plan();
+            Header("Models from TerraForge");
+            EditorGUILayout.LabelField($"Folder: {LibraryImporter.Folder}", EditorStyles.wordWrappedMiniLabel);
+            if (libraryPlan.manifest != null)
+            {
+                EditorGUILayout.LabelField($"{libraryPlan.manifest.assets.Length} models. Each gets a prefab with a LOD Group beside its .glb files.", EditorStyles.wordWrappedLabel);
+                foreach (var line in libraryPlan.willMake)
+                    EditorGUILayout.LabelField("• " + line, EditorStyles.wordWrappedMiniLabel);
+            }
+            foreach (var p in libraryPlan.problems)
+                Warning(p);
+
+            EditorGUILayout.Space(6);
+            bool auto = EditorGUILayout.Toggle(new GUIContent("Make prefabs by themselves",
+                "On: each time TerraForge sends models, their prefabs are made or updated here straight away. Off: press the button below."), LibraryImporter.BuildByItself);
+            if (auto != LibraryImporter.BuildByItself)
+            {
+                LibraryImporter.BuildByItself = auto;
+                status = auto ? "Prefabs are made by themselves when models arrive." : "Prefabs are made only when you press the button.";
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUI.enabled = libraryPlan.CanBuild;
+                if (GUILayout.Button(new GUIContent("Make prefabs now", "Makes or updates one prefab per model listed above. Only files in the Library folder change.")))
+                {
+                    int n = LibraryImporter.Build(libraryPlan);
+                    status = LibraryImporter.LastResult;
+                    LibraryImporter.LastResult = "";
+                    libraryPlan = null;
+                    if (n > 0)
+                        EditorGUIUtility.PingObject(AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(LibraryImporter.Folder));
+                }
+                GUI.enabled = true;
+                if (GUILayout.Button(new GUIContent("Check again", "Reads the list TerraForge sent again.")))
+                    libraryPlan = null;
+            }
+            EditorGUILayout.Space(4);
+            EditorGUILayout.LabelField("Tip: tags from TerraForge become asset labels, so typing l:pirate in the Project window finds those models.", EditorStyles.wordWrappedMiniLabel);
         }
 
         // ---------- small helpers ----------
