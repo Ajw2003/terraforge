@@ -1,0 +1,17 @@
+{
+  "name": "com.terraforge.companion",
+  "displayName": "TerraForge Companion",
+  "version": "0.1.0",
+  "unity": "2022.3",
+  "description": "Brings TerraForge scenes into Unity (URP) so they look the same, and lets you keep editing sky, weather, objects, plants and ground paint in Unity, then save back to TerraForge.",
+  "dependencies": {
+    "com.unity.render-pipelines.universal": "14.0.8"
+  },
+  "samples": [
+    {
+      "displayName": "Test scene",
+      "description": "A small TerraForge export with a tall marker at the +X, +Z corner, a few objects, grass and weather. Use it to check that nothing comes out mirrored.",
+      "path": "Samples~/TestScene"
+    }
+  ]
+}

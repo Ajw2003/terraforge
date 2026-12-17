@@ -7,6 +7,7 @@
 
 use crate::app::{EditorApp, Tool};
 use crate::history::Snapshot;
+use crate::layout::Mode;
 use eframe::egui::{self, PointerButton, Pos2, RichText, Stroke};
 use tf_core::glam::{Vec2, Vec3};
 use tf_select::{
@@ -71,7 +72,7 @@ pub struct SelectTool {
 impl EditorApp {
     /// Every system with selectable things. Add yours here.
     fn item_sources(&self) -> Vec<&dyn SceneItems> {
-        Vec::new()
+        vec![&self.scatter.placements]
     }
 
     /// The same as `item_sources`, for pasting. Add yours here too.
@@ -79,18 +80,27 @@ impl EditorApp {
         &mut self,
         f: impl FnOnce(&mut Heightmap, &mut PaintLayers, &mut [&mut dyn SceneItems]) -> R,
     ) -> R {
-        let Self { terrain, paint, .. } = self;
-        f(terrain, paint, &mut [])
+        let Self {
+            terrain,
+            paint,
+            scatter,
+            ..
+        } = self;
+        f(terrain, paint, &mut [&mut scatter.placements])
     }
 
-    /// Undo snapshots of everything a paste can change. Systems with
-    /// pasteable things add their own snapshot here.
-    fn snapshot_for_paste(&self, clip: &Clipboard) -> Vec<Snapshot> {
-        let mut parts = vec![Snapshot::Selection(self.selection.clone())];
+    /// One undo snapshot of everything a paste can change. Systems with
+    /// pasteable things add their own part here.
+    fn snapshot_for_paste(&self, clip: &Clipboard) -> Snapshot {
+        let mut before = Snapshot::selection(self.selection.clone());
         if clip.ground.is_some() {
-            parts.push(Snapshot::both(self.terrain.clone(), self.paint.clone()));
+            before.heights = Some(self.terrain.clone());
+            before.paint = Some(self.paint.clone());
         }
-        parts
+        if !clip.items.is_empty() {
+            before.objects = Some(self.scatter.placements.clone());
+        }
+        before
     }
 
     fn item_positions(&self) -> Vec<(ItemId, Vec3)> {
@@ -115,7 +125,7 @@ impl EditorApp {
             return;
         }
         let old = std::mem::replace(&mut self.selection, new);
-        self.history.push(label.clone(), Snapshot::Selection(old));
+        self.history.push(label.clone(), Snapshot::selection(old));
         self.message = format!("{label}. Ctrl+Z undoes it.");
     }
 
@@ -139,7 +149,7 @@ impl EditorApp {
         let what = clip.describe();
         let old = self.clipboard.replace(clip);
         self.history
-            .push(format!("Copied {what}"), Snapshot::Clipboard(old));
+            .push(format!("Copied {what}"), Snapshot::clipboard(old));
         self.message = format!("Copied {what}. Ctrl+V pastes it.");
         // Text on the system clipboard, so Ctrl+V reaches the editor.
         ctx.copy_text(format!("TerraForge: {what}"));
@@ -150,17 +160,18 @@ impl EditorApp {
             self.message = "Apply or cancel the preview first (Enter or Esc).".into();
             return;
         }
-        match &self.clipboard {
+        match self.clipboard.as_ref().map(|c| c.describe()) {
             None => {
                 self.message =
                     "Nothing has been copied yet. Select something and press Ctrl+C first.".into()
             }
-            Some(clip) => {
+            Some(what) => {
+                // Paste lives with the Select tool in Scene mode.
+                self.set_mode(Mode::Scene);
                 self.tool = Tool::Select;
                 self.select.pasting = true;
                 self.message = format!(
-                    "Pasting {}. Click on the ground to place it. Esc cancels. You can undo this.",
-                    clip.describe()
+                    "Pasting {what}. Click on the ground to place it. Esc cancels. You can undo this."
                 );
             }
         }
@@ -184,11 +195,14 @@ impl EditorApp {
         });
         let what = clip.describe();
         self.selection = result.selection;
-        self.history
-            .push(format!("Pasted {what}"), Snapshot::Many(before));
+        self.history.push(format!("Pasted {what}"), before);
         if clip.ground.is_some() {
             tf_terrain::update_vertices(&self.terrain, &self.paint, &mut self.mesh.vertices);
             self.vertices_dirty = true;
+        }
+        if clip.ground.is_some() || !clip.items.is_empty() {
+            // Objects stand on the ground, so pasted ground moves them too.
+            self.scatter.objects_dirty = true;
         }
         self.select.pasting = false;
         self.message = format!("Pasted {what}. It is selected now. Ctrl+Z undoes it.");
@@ -525,7 +539,11 @@ impl EditorApp {
         }
         // Esc first cancels a terrain preview or half-built ramp (see
         // handle_shortcuts); only then does it reach selecting.
-        if esc && self.preview.is_none() && self.ramp_start.is_none() {
+        if esc
+            && self.preview.is_none()
+            && self.ramp_start.is_none()
+            && self.chars.preview.is_none()
+        {
             if self.select.pasting {
                 self.cancel_paste();
             } else if self.tool == Tool::Select {

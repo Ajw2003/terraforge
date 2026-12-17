@@ -2,11 +2,13 @@
 
 use crate::app::{EditorApp, Stroke, Tool};
 use crate::history::Snapshot;
+use crate::settings::WeatherView;
 use crate::terrain_tools::Preview;
 use eframe::egui::{self, Key, PointerButton, RichText, Sense};
 use tf_core::glam::{Vec2, Vec3};
-use tf_render::{FrameSettings, ViewportRenderer};
+use tf_render::{FrameSettings, Precipitation, ViewportRenderer};
 use tf_terrain::{BrushMode, Ramp};
+use tf_weather::WeatherState;
 
 const LOOK_RADIANS_PER_POINT: f32 = 0.004;
 
@@ -22,28 +24,41 @@ impl EditorApp {
         let dt = ui.input(|i| i.stable_dt).min(0.1);
 
         self.camera_input(ui, &response, dt);
-        self.hover_hit = response.hover_pos().and_then(|p| {
-            let uv = Vec2::new(
-                (p.x - rect.min.x) / rect.width(),
-                (p.y - rect.min.y) / rect.height(),
-            );
-            let ray = self.camera.screen_ray(uv, aspect);
-            self.terrain.raycast(&ray, self.camera.far)
-        });
+        self.sculpt_input(ui, &response, aspect, dt);
         self.select_input(ui, &response, aspect);
-        self.sculpt_input(ui, &response, dt);
+        self.scatter_input(ui, &response);
+        self.advance_playback(ui, dt);
+        self.character_input(ui, &response);
+        let character_offset = self.character_offset();
+
+        // Weather moves only when allowed; otherwise its clock stands still.
+        if self.settings.weather_moves() {
+            self.weather_clock += dt;
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(33));
+        }
 
         // Upload, render, show.
         let frame_settings = self.frame_settings(aspect);
         let renderer = self
             .renderer
             .get_or_insert_with(|| ViewportRenderer::new(&rs.device));
+        let terrain_moved = self.mesh_rebuild || self.vertices_dirty;
         if std::mem::take(&mut self.mesh_rebuild) {
             renderer.set_terrain(&rs.device, &self.mesh);
             self.vertices_dirty = false;
         } else if std::mem::take(&mut self.vertices_dirty) {
             renderer.update_terrain_vertices(&rs.queue, &self.mesh.vertices);
         }
+        // Objects stand on the ground that is shown, so they follow a preview too.
+        let ground = match &self.preview {
+            Some(p) => p.heights.as_ref().unwrap_or(&self.terrain),
+            None => &self.terrain,
+        };
+        self.scatter
+            .upload(renderer, &rs.device, &rs.queue, ground, terrain_moved);
+        self.chars
+            .upload(renderer, character_offset, &rs.device, &rs.queue);
         let ppp = ui.ctx().pixels_per_point();
         let (w, h) = ((rect.width() * ppp) as u32, (rect.height() * ppp) as u32);
         if renderer.resize(&rs.device, w, h) {
@@ -70,6 +85,7 @@ impl EditorApp {
             let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
             ui.painter().image(id, rect, uv, egui::Color32::WHITE);
         }
+        self.draw_character_overlay(ui, rect);
         self.draw_selection(ui, rect, aspect);
 
         if self.tool != Tool::Look && self.hover_hit.is_some() {
@@ -153,7 +169,17 @@ impl EditorApp {
         }
     }
 
-    fn sculpt_input(&mut self, ui: &egui::Ui, response: &egui::Response, dt: f32) {
+    fn sculpt_input(&mut self, ui: &egui::Ui, response: &egui::Response, aspect: f32, dt: f32) {
+        let rect = response.rect;
+        self.hover_hit = response.hover_pos().and_then(|p| {
+            let uv = Vec2::new(
+                (p.x - rect.min.x) / rect.width(),
+                (p.y - rect.min.y) / rect.height(),
+            );
+            let ray = self.camera.screen_ray(uv, aspect);
+            self.terrain.raycast(&ray, self.camera.far)
+        });
+
         if self.tool == Tool::Sculpt && self.brush.mode == BrushMode::Ramp {
             self.finish_stroke();
             self.ramp_input(response);
@@ -304,27 +330,21 @@ impl EditorApp {
     }
 
     fn frame_settings(&self, aspect: f32) -> FrameSettings {
-        let elev = self.env.sun_height.to_radians();
-        let turn = self.env.sun_turn.to_radians();
-        let sun_dir = Vec3::new(elev.cos() * turn.sin(), elev.sin(), elev.cos() * turn.cos());
-        // Low sun: warmer light and a warmer horizon.
-        let low = 1.0 - (self.env.sun_height / 45.0).clamp(0.0, 1.0);
-        let sun_color = Vec3::new(1.0, 0.96, 0.9).lerp(Vec3::new(1.0, 0.7, 0.45), low) * 1.1;
-        let horizon = Vec3::new(0.72, 0.79, 0.86).lerp(Vec3::new(0.88, 0.70, 0.55), low);
-        let sky_top = Vec3::new(0.30, 0.50, 0.78).lerp(Vec3::new(0.32, 0.40, 0.62), low);
+        let weather = WeatherState::compute(&self.weather, self.weather_clock);
         let (_, max_h) = self.terrain.range();
         FrameSettings {
             view_proj: self.camera.view_projection(aspect),
             camera_pos: self.camera.position,
-            sun_dir,
-            sun_color,
-            horizon_color: horizon,
-            sky_top_color: sky_top,
-            fog_density: self.env.haze * self.env.haze * 0.01,
+            weather: weather.uniforms(),
+            precipitation: match self.settings.weather_view {
+                WeatherView::Hidden => Precipitation::Hidden,
+                WeatherView::Moving | WeatherView::Still => Precipitation::Shown,
+            },
             brush: self.hover_hit.and_then(|h| match self.tool {
-                Tool::Look | Tool::Select => None,
+                Tool::Look | Tool::Markers | Tool::Pose | Tool::Select => None,
                 Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),
                 Tool::Paint => Some((h.x, h.z, self.paint_brush.radius)),
+                Tool::Scatter | Tool::Erase => Some((h.x, h.z, self.scatter.brush.radius)),
             }),
             marker: self
                 .ramp_start

@@ -17,8 +17,8 @@ mod mesh;
 mod ramp;
 
 pub use brush::{Brush, BrushMode, Falloff};
-pub use erosion::{WaterErosion, erode_with_water};
-pub use export::{RawExport, encode_png8, to_png16, to_raw16};
+pub use erosion::{ErosionReport, ErosionSettings, SPIKE_LIMIT, erode_terrain, spike_fix};
+pub use export::{RawExport, encode_png8, file_to_grid, to_png16, to_raw16};
 pub use generate::add_hills;
 pub use heightmap::Heightmap;
 pub use import::{ByteOrder, ImportError, ImportSettings, from_raw16, import_heightmap};

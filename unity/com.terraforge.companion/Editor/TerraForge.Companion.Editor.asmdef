@@ -1,0 +1,9 @@
+{
+    "name": "TerraForge.Companion.Editor",
+    "rootNamespace": "TerraForge.EditorTools",
+    "references": ["TerraForge.Companion"],
+    "includePlatforms": ["Editor"],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "autoReferenced": true
+}

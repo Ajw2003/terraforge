@@ -11,19 +11,19 @@ copies with the trees on it.
 
 | Do this | What happens |
 |---|---|
-| Pick **Select** in Tools, or press **4** | Left drag now draws a selection box. |
+| In **Scene** mode, pick **Select** in the Tool shelf, or press **2** | Left drag now draws a selection box. |
 | Drag a box over the 3D view | Selects what you can see inside the box: things, and the ground under it. Ground hidden behind a hill is left out. |
 | **Shift** + drag | Adds to the selection. |
 | **Ctrl** + drag | Takes away from the selection. |
 | Click empty ground | Selects nothing. |
 | **Drag selects** in the panel | Things and ground (default), Things only, or Ground only. |
 | **Ctrl+C** or **Copy** | Copies what is selected. |
-| **Ctrl+V** or **Paste** | The copy follows the mouse as an orange tint and outline. Click the ground to place it; **Esc** stops. |
+| **Ctrl+V** or **Paste** | Switches to Scene mode's Select tool. The copy follows the mouse as an orange tint and outline. Click the ground to place it; **Esc** stops. |
 | **Esc** (not pasting) | Selects nothing. |
 
 Every select, copy and paste is one line in History, and Ctrl+Z undoes it.
-The pasted copy becomes the selection, shown in blue. The status bar always
-says what is selected, for example "Selected: 12 objects and a ground area
+The pasted copy becomes the selection, shown in blue. While something is
+selected, the status bar says what, for example "Selected: 12 objects and a ground area
 of 34 x 20 m".
 
 Pasted ground has two settings:
@@ -45,8 +45,10 @@ pasting wait: apply or cancel the preview first.
 
 ```
 crates/tf_select                 selection, box picking, ground copy, clipboard (no UI, tested)
+crates/tf_scatter/src/select.rs  placed objects (trees, rocks, your models) as selectable things
 apps/terraforge/src/select_tool.rs   the Select tool: input, drawing, panel, shortcuts
-apps/terraforge/src/history.rs   one undo list: Snapshot::{Terrain { heights, paint }, Selection, Clipboard, Many}
+apps/terraforge/src/history.rs   one undo list: Snapshot has selection and clipboard fields
+                                 beside heights, paint, objects, characters and weather
 ```
 
 ## Making your things selectable
@@ -65,8 +67,9 @@ impl SceneItems for MyThings {
 - Ids must stay the same while a thing exists (a counter, not a list index).
 - `copy` returns world x, z and your own data (`Payload` is `Arc<dyn Any + Send + Sync>`);
   `paste` gets the new x, z and the same data back, adds the things and returns their new ids.
-- Add your list to `item_sources` and `item_sources_mut` in `select_tool.rs`, and your undo
-  snapshot to `snapshot_for_paste`, so one Ctrl+Z takes a whole paste back.
+- Add your list to `item_sources` and `item_sources_mut` in `select_tool.rs`, and your part
+  of the undo snapshot (a field on `history::Snapshot`) to `snapshot_for_paste`, so one Ctrl+Z
+  takes a whole paste back.
 
 ## Not done yet
 

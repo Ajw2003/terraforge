@@ -1,0 +1,11 @@
+[package]
+name = "tf_scatter"
+description = "Scatter brushes for TerraForge: place, size, pick and erase many objects on the ground"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tf_core.workspace = true
+tf_terrain.workspace = true
+tf_select.workspace = true

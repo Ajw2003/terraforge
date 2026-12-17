@@ -22,6 +22,7 @@ pub fn apply(ctx: &egui::Context, s: &Settings) {
     style.spacing.interact_size.y = 28.0;
     style.spacing.slider_width = 160.0;
     style.animation_time = if s.reduce_motion { 0.0 } else { 0.08 };
+    style.interaction.tooltip_delay = s.hover_speed.delay();
     style.text_styles = [
         (TextStyle::Heading, FontId::proportional(19.0)),
         (TextStyle::Body, FontId::proportional(15.0)),
@@ -33,16 +34,31 @@ pub fn apply(ctx: &egui::Context, s: &Settings) {
     ctx.set_global_style(style);
 }
 
+/// Colours from the interface spec (docs/UI-RULES.md): one calm grey for
+/// every panel, one soft blue accent, text at well over 4.5:1 contrast.
 fn calm_dark() -> egui::Visuals {
     let mut v = egui::Visuals::dark();
-    let accent = Color32::from_rgb(86, 140, 150);
-    v.panel_fill = Color32::from_rgb(34, 36, 38);
-    v.window_fill = Color32::from_rgb(38, 40, 42);
-    v.extreme_bg_color = Color32::from_rgb(24, 25, 27);
+    let background = Color32::from_rgb(0x1E, 0x21, 0x26);
+    let panel = Color32::from_rgb(0x26, 0x2A, 0x30);
+    let raised = Color32::from_rgb(0x2E, 0x33, 0x3A);
+    let border = Color32::from_rgb(0x3A, 0x40, 0x48);
+    let text = Color32::from_rgb(0xE6, 0xE8, 0xEB);
+    let accent = Color32::from_rgb(0x6F, 0xA8, 0xDC);
+    v.panel_fill = panel;
+    v.window_fill = panel;
+    v.extreme_bg_color = background;
+    v.faint_bg_color = raised;
     v.selection.bg_fill = accent;
-    v.selection.stroke = Stroke::new(1.0, Color32::WHITE);
-    v.hyperlink_color = Color32::from_rgb(140, 190, 200);
-    v.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(210, 210, 205);
+    // Dark words on the accent, so selected buttons stay easy to read.
+    v.selection.stroke = Stroke::new(1.0, background);
+    v.hyperlink_color = accent;
+    v.window_stroke = Stroke::new(1.0, border);
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, border);
+    v.widgets.noninteractive.fg_stroke.color = text;
+    // Slider rails and checkbox boxes, a step lighter than buttons so they show.
+    v.widgets.inactive.bg_fill = border;
+    v.widgets.inactive.weak_bg_fill = raised;
+    v.widgets.inactive.fg_stroke.color = text;
     v
 }
 
