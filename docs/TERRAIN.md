@@ -91,8 +91,9 @@ read `terrain.json` and nothing else needs guessing:
 | `heightmap.raw` | 16-bit little-endian, `resolution` x `resolution`, row 0 = TerraForge's near edge (z = 0), column 0 = highest x. 0 = `position.y`, 65535 = `position.y + size.height` |
 | `heightmap.png` | The same heights as a 16-bit greyscale PNG |
 | `splatmap_N.png` | RGBA, `alphamap.resolution` square (Unity's control texture size, a power of two). Layer 1 = red of image 0, layer 5 = red of image 1. Every texel adds up to 255 |
-| `layer_N_Name_color.png` | 8 x 8 flat colour (sRGB). Use as the Terrain Layer's diffuse texture, tile size 2 x 2, metallic 0, smoothness 0 |
+| `layer_N_Name_color.png` | 8 x 8 flat colour (sRGB), or 256 x 256 for a layer that uses a node material. Use as the Terrain Layer's diffuse texture, tile size 2 x 2, metallic 0, smoothness 0 |
 | `layer_N_Name_mask.png` | One layer as greyscale, same size as the splat maps |
+| `layer_N_Name_normal.png`, `layer_N_Name_maskmap.png` | Only for a layer that uses a node material (see below) |
 | `unity-import.txt` | The same steps for doing it by hand |
 
 TerraForge is right-handed and Unity is left-handed, so the export maps
@@ -109,3 +110,26 @@ reads the PNGs through Texture2D reverses the rows.) This mapping is not yet
 checked inside Unity. The viewport
 blends layer colours in linear space the way Unity's terrain shader does, so
 the ground colours match; sun, sky and fog come from the weather export.
+
+### Layers that use a node material
+
+A paint layer can use a material from Materials mode (**Use this material
+on > Ground layers**). In the 3D view the material repeats every 2 metres,
+with texture position `-world.xz / 2`. Unity terrain layers cannot run a
+custom shader, so the export works out one repeat on the CPU
+(`tf_material::bake_tile`, 256 x 256) and the layer's entry in
+`terrain.json` gains:
+
+- `material`: the material's name.
+- `texture`: the base colour (sRGB).
+- `normalMap`: tangent space, red along the picture's width, green toward
+  its top, which is Unity's convention. Not sRGB.
+- `maskMap`: Unity's layout, red metallic, green occlusion (always 1), blue
+  height (always 0.5), alpha smoothness (1 - roughness). Not sRGB.
+- `tileOffset`: `[-width, 0]` in metres. With the terrain at x = `-width`
+  and tile size 2 x 2, this makes Unity's repeat line up with TerraForge's.
+
+Nodes that read the world position, surface direction, view direction or
+time are worked out for one spot at time 0, and glow and opacity are left
+out. The export lists the layers this happens to. Not yet checked inside
+Unity.

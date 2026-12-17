@@ -1,6 +1,6 @@
 //! Characters written as .glb read back the same way.
 
-use tf_anim::export::{CURRENT_POSE_CLIP, to_glb};
+use tf_anim::export::{CURRENT_POSE_CLIP, GlbExtras, to_glb, to_glb_with, with_points_cut};
 use tf_anim::import::from_gltf_bytes;
 use tf_anim::library;
 use tf_anim::rig::{FitOptions, fit_markers};
@@ -103,4 +103,45 @@ fn unrigged_model_exports_shape_only() {
     assert_eq!(back.mesh.vertex_count(), ch.mesh.vertex_count());
     assert!(back.skeleton.is_none());
     assert!(back.clips.is_empty());
+}
+
+/// The JSON part of a .glb file.
+fn glb_json(bytes: &[u8]) -> serde_json::Value {
+    let len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    serde_json::from_slice(&bytes[20..20 + len]).unwrap()
+}
+
+#[test]
+fn cut_character_carries_texture_positions_and_its_material() {
+    let ch = rigged_person();
+    // Give every triangle points of its own, as the material's box
+    // projection does.
+    let source: Vec<u32> = ch.mesh.indices.clone();
+    let indices: Vec<u32> = (0..source.len() as u32).collect();
+    let cut = with_points_cut(&ch, &source, &indices);
+    assert_eq!(cut.mesh.vertex_count(), source.len());
+    assert_eq!(cut.skin.as_ref().unwrap().weights.len(), source.len());
+    let uvs: Vec<[f32; 2]> = (0..source.len()).map(|i| [i as f32 * 0.01, 0.5]).collect();
+    let extras = GlbExtras {
+        uvs: Some(&uvs),
+        material: Some((
+            "Skin".into(),
+            serde_json::json!({ "terraforge_material": "Skin" }),
+        )),
+    };
+    let bytes = to_glb_with(&cut, None, &extras);
+    let json = glb_json(&bytes);
+    let prim = &json["meshes"][0]["primitives"][0];
+    assert!(prim["attributes"]["TEXCOORD_0"].is_number());
+    assert_eq!(json["materials"][0]["name"], "Skin");
+    assert_eq!(
+        json["materials"][0]["extras"]["terraforge_material"],
+        "Skin"
+    );
+
+    let back = from_gltf_bytes(&bytes, "Person")
+        .expect("reads back")
+        .character;
+    assert_eq!(back.mesh.vertex_count(), source.len());
+    assert!(back.is_rigged());
 }
