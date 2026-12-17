@@ -1442,6 +1442,9 @@ impl EditorApp {
                 WeatherView::Hidden => Precipitation::Hidden,
                 WeatherView::Moving | WeatherView::Still => Precipitation::Shown,
             },
+            // The 3D view as it looks now, so with the scene's look.
+            look: self.look.uniforms(1080),
+            look_overlay: self.look.needs_overlay(),
             ..self.art_frame_base()
         }
     }
@@ -1473,6 +1476,9 @@ impl EditorApp {
             plant_preview_removes: false,
             grid_spacing: 0.0,
             max_height: max_h.max(1.0),
+            // No painted look: its paper would cover the see-through edges.
+            look: Default::default(),
+            look_overlay: false,
         }
     }
 }
@@ -1801,6 +1807,8 @@ mod tests {
                 plant_preview_removes: false,
                 grid_spacing: 0.0,
                 max_height: 1.0,
+                look: Default::default(),
+                look_overlay: false,
             },
             parts: DrawParts::NONE,
             objects: None,

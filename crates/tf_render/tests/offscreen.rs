@@ -23,6 +23,8 @@ fn frame(view_proj: Mat4, eye: Vec3) -> FrameSettings {
         plant_preview_removes: false,
         grid_spacing: 0.0,
         max_height: 1.0,
+        look: Default::default(),
+        look_overlay: false,
     }
 }
 
