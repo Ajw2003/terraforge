@@ -332,6 +332,38 @@ impl EditorApp {
         self.weather_committed = self.weather;
     }
 
+    /// Write the weather to `exports/weather.json`.
+    pub fn export_weather(&mut self) {
+        let dir = std::env::current_dir().unwrap_or_default().join("exports");
+        let path = dir.join("weather.json");
+        let text = tf_weather::export::to_json(&self.weather);
+        self.message = match std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, text))
+        {
+            Ok(()) => format!(
+                "Saved {}. In Unity, the TerraForge package reads it as the scene's weather.",
+                path.display()
+            ),
+            Err(e) => format!("Could not save {}: {e}", path.display()),
+        };
+    }
+
+    /// Replace the weather with a `weather.json` file, as one undo step.
+    pub fn load_weather(&mut self, path: &std::path::Path) {
+        let loaded = std::fs::read_to_string(path)
+            .map_err(|e| e.to_string())
+            .and_then(|t| tf_weather::export::from_json(&t));
+        match loaded {
+            Ok(w) => {
+                self.history
+                    .push("Loaded weather", Snapshot::weather(self.weather));
+                self.weather = w;
+                self.weather_committed = w;
+                self.message = "Loaded the weather. Ctrl+Z undoes it.".into();
+            }
+            Err(e) => self.message = format!("Could not read {}: {e}", path.display()),
+        }
+    }
+
     /// Record a weather change in the history once the mouse is let go, so
     /// one slider drag is one undo step.
     fn commit_weather_change(&mut self, ctx: &egui::Context) {

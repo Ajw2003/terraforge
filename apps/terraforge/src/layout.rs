@@ -227,6 +227,25 @@ impl EditorApp {
                     self.export_terrain();
                 }
                 if ui
+                    .button("Export weather for Unity (weather.json)")
+                    .on_hover_text(
+                        "Time of day, sky and weather, for the TerraForge package in Unity.",
+                    )
+                    .clicked()
+                {
+                    self.export_weather();
+                }
+                if ui
+                    .button("Load weather (weather.json)")
+                    .on_hover_text("For example weather changed in Unity. You can undo it.")
+                    .clicked()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Weather", &["json"])
+                        .pick_file()
+                {
+                    self.load_weather(&path);
+                }
+                if ui
                     .button("Export placed objects for Unity")
                     .on_hover_text(
                         "Saves every placed object, its model and your pools to the exports/unity_objects folder.",

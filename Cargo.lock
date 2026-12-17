@@ -2981,6 +2981,7 @@ dependencies = [
  "bytemuck",
  "naga",
  "serde",
+ "serde_json",
  "tf_core",
 ]
 
