@@ -1,5 +1,6 @@
 // TerraForge's ground: the colour from the paint layers, made wet or snowy by the weather,
-// lit by the sun or moon under the clouds, with TerraForge's fog (export-notes.md, section 7).
+// lit by the sun or moon under the clouds, with TerraForge's fog (export-notes.md, section 7),
+// and the scene look when a TerraForgeLook is on ("Painted and stylised looks").
 // The importer sets it as the Unity Terrain's material (materialTemplate, drawInstanced off).
 Shader "TerraForge/Ground"
 {
@@ -14,6 +15,7 @@ Shader "TerraForge/Ground"
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         #include "TerraForgeWeather.hlsl"
+        #include "Packages/com.terraforge.companion/Runtime/Look/Shaders/TerraForgeLook.hlsl"
 
         TEXTURE2D(_GroundColor);
         SAMPLER(sampler_GroundColor);
@@ -60,7 +62,7 @@ Shader "TerraForge/Ground"
                 float3 albedo = SAMPLE_TEXTURE2D(_GroundColor, sampler_GroundColor, i.uv).rgb;
                 float3 world = tf_from_unity(i.positionWS);
                 float3 n = normalize(tf_from_unity(i.normalWS));
-                return float4(tf_shade(albedo, n, world, tf_camera_pos()), 1.0);
+                return float4(tf_shade_look(albedo, n, world, tf_camera_pos()), 1.0);
             }
             ENDHLSL
         }

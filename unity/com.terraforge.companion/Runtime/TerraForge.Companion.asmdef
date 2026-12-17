@@ -1,7 +1,10 @@
 {
     "name": "TerraForge.Companion",
     "rootNamespace": "TerraForge",
-    "references": [],
+    "references": [
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime"
+    ],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

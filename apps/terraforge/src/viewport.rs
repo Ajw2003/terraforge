@@ -2,6 +2,7 @@
 
 use crate::app::{EditorApp, PlantStroke, Stroke, Tool};
 use crate::history::Snapshot;
+use crate::material_uses::character_key;
 use crate::settings::WeatherView;
 use crate::terrain_tools::Preview;
 use eframe::egui::{self, Key, PointerButton, RichText, Sense};
@@ -38,6 +39,7 @@ impl EditorApp {
             self.select_input(ui, &response, aspect);
         }
         self.scatter_input(ui, &response);
+        self.library_drop_input(ui, &response, aspect);
         self.plants_input(ui, &response, dt);
         self.water_input(ui, &response, aspect);
         self.advance_playback(ui, dt);
@@ -86,8 +88,33 @@ impl EditorApp {
             &rs.queue,
         );
         self.notices.extend(problems);
-        self.chars
-            .upload(renderer, character_placement, &rs.device, &rs.queue);
+        let mut problems = Vec::new();
+        let character_material = match &self.chars.doc.character {
+            Some(ch) => {
+                let what = ch.name.clone();
+                self.materials
+                    .scene_for(&character_key(&what), &what, &mut problems)
+            }
+            None => None,
+        };
+        if let Some(problem) = self.chars.upload(
+            renderer,
+            character_placement,
+            &rs.device,
+            &rs.queue,
+            character_material,
+        ) {
+            problems.push(problem);
+        }
+        let paint = crate::terrain_tools::shown(&self.terrain, &self.paint, &self.preview).1;
+        problems.extend(self.materials.upload_ground(
+            paint,
+            renderer,
+            &rs.device,
+            &rs.queue,
+            terrain_moved,
+        ));
+        self.notices.extend(problems);
         // Plants stand on the shown ground too.
         if self.foliage_cache.rebuild(&self.foliage, ground) {
             let (plants, ranges) = self.foliage_cache.gather();
@@ -122,6 +149,8 @@ impl EditorApp {
             }
         }
         renderer.render(&rs.device, &rs.queue, &frame_settings);
+        // Pictures being saved are drawn after the view, into their own image.
+        self.step_art_job(ui.ctx(), &rs.device, &rs.queue);
         if let Some(id) = self.texture {
             let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
             ui.painter().image(id, rect, uv, egui::Color32::WHITE);
@@ -200,9 +229,14 @@ impl EditorApp {
             }
             ui.ctx().request_repaint(); // keep moving while keys are held
         }
+        // In Model mode the wheel and middle drag scale with how far away
+        // the models are, so a 1 m prop is as easy to work on as a hill.
+        let model_dist = (self.mode == crate::layout::Mode::Model)
+            .then(|| self.model_view_distance())
+            .flatten();
         if response.dragged_by(PointerButton::Middle) {
             let d = response.drag_delta();
-            let scale = self.camera.speed * 0.01;
+            let scale = model_dist.map_or(self.camera.speed * 0.01, |dist| dist * 0.0015);
             self.camera.pan(Vec2::new(-d.x, d.y) * scale);
         }
         if response.hovered() {
@@ -212,6 +246,10 @@ impl EditorApp {
                     // Unreal-style: the wheel changes fly speed while looking.
                     self.camera.speed =
                         (self.camera.speed * 1.1f32.powf(scroll / 50.0)).clamp(2.0, 500.0);
+                } else if let Some(dist) = model_dist {
+                    // Each wheel step goes about 15% of the way to the models.
+                    let step = dist * (1.0 - 0.85f32.powf(scroll / 50.0));
+                    self.camera.dolly(step.min(dist - 0.05));
                 } else {
                     self.camera.dolly(scroll * 0.02 * self.camera.speed);
                 }
@@ -468,6 +506,12 @@ impl EditorApp {
     ) -> FrameSettings {
         let weather = WeatherState::compute(weather, clock);
         let (_, max_h) = self.terrain.range();
+        // Render out always uses the scene's own look, never a preview.
+        let look = if overlays {
+            self.shown_look()
+        } else {
+            self.look.clone()
+        };
         FrameSettings {
             view_proj: camera.view_projection(aspect),
             camera_pos: camera.position,
@@ -489,7 +533,9 @@ impl EditorApp {
                     | Tool::Move
                     | Tool::Turn
                     | Tool::Resize
-                    | Tool::Knife => None,
+                    | Tool::Knife
+                    | Tool::Prepare
+                    | Tool::RenderImages => None,
                     Tool::River => Some((h.x, h.z, self.water.river_width * 0.5)),
                     Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),
                     Tool::Paint => Some((h.x, h.z, self.paint_brush.radius)),
@@ -515,6 +561,8 @@ impl EditorApp {
                 0.0
             },
             max_height: max_h.max(1.0),
+            look: look.uniforms(1080),
+            look_overlay: look.needs_overlay(),
         }
     }
 }

@@ -101,6 +101,8 @@ fn main() {
                 plant_preview_removes: false,
                 grid_spacing: 0.0,
                 max_height: max_h.max(1.0),
+                look: Default::default(),
+                look_overlay: false,
             };
             renderer.render(&device, &queue, &frame_settings);
             let path = format!("{out}/{name}_{frame}.png");

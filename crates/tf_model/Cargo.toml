@@ -14,3 +14,5 @@ serde_json.workspace = true
 [dev-dependencies]
 # Reads the exported .glb back in the tests, to prove other tools can open it.
 gltf = { version = "1.4", default-features = false, features = ["utils", "names", "extras"] }
+# Reads the exported .fbx back in the tests with TerraForge's own FBX reader.
+tf_anim.workspace = true

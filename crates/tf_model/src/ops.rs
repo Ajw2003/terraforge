@@ -1170,6 +1170,24 @@ pub fn edge_chains(edges: &BTreeSet<Edge>) -> Vec<(Vec<u32>, bool)> {
     out
 }
 
+/// Fill every closed hole in the mesh with one face each. Returns how
+/// many holes were filled.
+pub fn fill_holes(mesh: &mut Mesh) -> usize {
+    let rims = edge_chains(&crate::check::open_edges(mesh));
+    let mut filled = 0;
+    for (chain, closed) in rims {
+        if !closed || chain.len() < 3 {
+            continue;
+        }
+        let edges = (0..chain.len()).map(|i| Edge::new(chain[i], chain[(i + 1) % chain.len()]));
+        let sel = MeshSelection::from_edges(mesh, edges);
+        if fill(mesh, &sel).is_ok() {
+            filled += 1;
+        }
+    }
+    filled
+}
+
 /// Fill a hole: make a face from a loop of picked edges, or from picked
 /// points. Two points make an edge.
 pub fn fill(mesh: &mut Mesh, sel: &MeshSelection) -> EditResult {
@@ -1695,6 +1713,23 @@ pub fn points_normal(mesh: &Mesh, verts: &[u32]) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fill_holes_closes_a_cube_with_two_faces_gone() {
+        let mut m = crate::primitives::cube(1.0);
+        // Take away one face and the face opposite it (no shared corners).
+        let first = m.faces.remove(0);
+        let opposite = m
+            .faces
+            .iter()
+            .position(|f| f.verts.iter().all(|v| !first.verts.contains(v)))
+            .unwrap();
+        m.faces.remove(opposite);
+        assert_eq!(crate::check::open_edges(&m).len(), 8);
+        assert_eq!(fill_holes(&mut m), 2);
+        assert!(crate::check::open_edges(&m).is_empty());
+        assert!(crate::check::check_mesh(&m).is_empty());
+    }
     use crate::check::{check_mesh, signed_volume};
     use crate::primitives::{cube, grid};
 

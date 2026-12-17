@@ -291,6 +291,11 @@ pub fn generate(material: &Material, lang: Lang) -> Result<Generated, CodegenErr
                     PinDefault::Value(_) => e.lit(node.kind.input_value(i), want),
                     PinDefault::MeshUv => e.conv("s.uv", ValueType::Vec2, want),
                     PinDefault::FlatNormal => e.lit([0.0, 0.0, 1.0], want),
+                    PinDefault::SurfaceLight => e.conv(
+                        "tfl_light_amount(s.world_normal, s.light_dir, 0.0)",
+                        ValueType::Float,
+                        want,
+                    ),
                 },
             }
         };
@@ -472,6 +477,54 @@ pub fn generate(material: &Material, lang: Lang) -> Result<Generated, CodegenErr
                 };
                 set!(0, format!("{}({c}, {grey}, {})", e.mix(), input(1)));
             }
+            Op::LightOnSurface => {
+                set!(
+                    0,
+                    format!(
+                        "tfl_light_amount(s.world_normal, s.light_dir, {})",
+                        input(0)
+                    )
+                );
+                set!(1, "s.light_color".into());
+            }
+            Op::ToonSteps => set!(
+                0,
+                format!("tfl_toon({}, {}, {})", input(0), input(1), input(2))
+            ),
+            Op::Hatching => set!(
+                0,
+                format!(
+                    "tfl_hatch({}, {} * {}, {}, {})",
+                    input(0),
+                    input(1),
+                    input(2),
+                    input(3),
+                    input(4)
+                )
+            ),
+            Op::PaperGrain => set!(
+                0,
+                format!("tfl_paper({} * {}, {})", input(0), input(1), input(2))
+            ),
+            Op::InkEdge => set!(
+                0,
+                format!(
+                    "tfl_ink_edge(s.world_normal, s.view_dir, {}, {})",
+                    input(0),
+                    input(1)
+                )
+            ),
+            Op::PaintedRamp => set!(
+                0,
+                format!(
+                    "tfl_ramp3({}, {}, {}, {}, {})",
+                    input(0),
+                    input(1),
+                    input(2),
+                    input(3),
+                    input(4)
+                )
+            ),
         }
     }
 
@@ -523,6 +576,29 @@ fn setting_nodes(material: &Material, used: &BTreeSet<NodeId>) -> Vec<NodeId> {
         .collect()
 }
 
+/// True when the material uses a painted or ink node, which call the
+/// `tfl_` helpers from `tf_look` (stylise.wgsl, TerraForgeStylise.hlsl).
+pub fn uses_painted_nodes(material: &Material) -> bool {
+    let used = used_nodes(material);
+    material.graph.nodes().iter().any(|n| {
+        used.contains(&n.id)
+            && (matches!(
+                n.kind.op,
+                Op::LightOnSurface
+                    | Op::ToonSteps
+                    | Op::Hatching
+                    | Op::PaperGrain
+                    | Op::InkEdge
+                    | Op::PaintedRamp
+            ) || n
+                .kind
+                .op
+                .inputs()
+                .iter()
+                .any(|i| i.default == PinDefault::SurfaceLight))
+    })
+}
+
 /// Helper functions every generated WGSL function may call.
 pub const WGSL_HELPERS: &str = r#"
 struct SurfaceIn {
@@ -532,6 +608,9 @@ struct SurfaceIn {
     view_dir: vec3<f32>,
     vertex_color: vec3<f32>,
     time: f32,
+    // Toward the sun, and its colour with shadows (for the painted nodes).
+    light_dir: vec3<f32>,
+    light_color: vec3<f32>,
 };
 
 struct Surface {
@@ -599,6 +678,8 @@ struct TFSurfaceIn
     float3 view_dir;
     float3 vertex_color;
     float time;
+    float3 light_dir;     // toward the sun, TerraForge space
+    float3 light_color;   // the sun's colour, with shadows in the lit pass
 };
 
 struct TFSurface

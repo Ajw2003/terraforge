@@ -52,6 +52,8 @@ pub enum PinDefault {
     MeshUv,
     /// A flat surface: the normal pointing straight out (0, 0, 1).
     FlatNormal,
+    /// How much light reaches this point of the surface (0 in shadow, 1 lit).
+    SurfaceLight,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -175,6 +177,17 @@ pub enum Op {
     SoftStep,
     Dot,
     Desaturate,
+    /// How much sun reaches the surface, and the sun's colour.
+    LightOnSurface,
+    /// Light in a few flat bands (toon or cel shading).
+    ToonSteps,
+    /// Pen lines that get denser where the light is low.
+    Hatching,
+    PaperGrain,
+    /// A dark line where the surface turns away from the camera.
+    InkEdge,
+    /// Shadow, middle and light colours chosen by the light.
+    PaintedRamp,
 }
 
 /// One node in a material graph: what it does plus the values its inputs
@@ -229,6 +242,7 @@ pub enum Group {
     Inputs,
     Maths,
     Surface,
+    Painted,
 }
 
 impl Group {
@@ -237,6 +251,7 @@ impl Group {
             Self::Inputs => "Values and pictures",
             Self::Maths => "Maths and mixing",
             Self::Surface => "Surface and scene",
+            Self::Painted => "Painted and ink",
         }
     }
 }
@@ -348,6 +363,12 @@ impl Op {
             e(Op::WorldPosition, Surface, true),
             e(Op::WorldNormal, Surface, true),
             e(Op::ViewDirection, Surface, true),
+            e(Op::LightOnSurface, Painted, true),
+            e(Op::PaintedRamp, Painted, true),
+            e(Op::ToonSteps, Painted, true),
+            e(Op::Hatching, Painted, true),
+            e(Op::InkEdge, Painted, true),
+            e(Op::PaperGrain, Painted, true),
         ]
     }
 
@@ -394,6 +415,12 @@ impl Op {
             Op::SoftStep => "Soft step",
             Op::Dot => "Dot product",
             Op::Desaturate => "Remove colour",
+            Op::LightOnSurface => "Light on surface",
+            Op::ToonSteps => "Light in bands (toon)",
+            Op::Hatching => "Hatching",
+            Op::PaperGrain => "Paper grain",
+            Op::InkEdge => "Ink outline (edge line)",
+            Op::PaintedRamp => "Painted colours by light",
         }
     }
 
@@ -468,6 +495,24 @@ impl Op {
                 "How much two directions point the same way: 1 same, 0 at right angles, -1 opposite."
             }
             Op::Desaturate => "Moves a colour toward grey. Amount 1 is fully grey.",
+            Op::LightOnSurface => {
+                "How much sunlight reaches the surface: 0 in shade, 1 facing the sun. Cloud and object shadows included in Unity."
+            }
+            Op::ToonSteps => {
+                "Turns smooth light into a few flat bands, like a cartoon. Feed it Light on surface."
+            }
+            Op::Hatching => {
+                "Pen lines drawn across the surface: none where it is bright, crossing lines where it is dark. 1 is ink."
+            }
+            Op::PaperGrain => {
+                "The texture of rough paper, around 1. Multiply a colour by it to make it look printed."
+            }
+            Op::InkEdge => {
+                "1 where the surface turns away from the camera, for a drawn outline on the object itself."
+            }
+            Op::PaintedRamp => {
+                "Picks a shadow, middle or light colour by how lit the surface is, for painted shading. Set the material's Lighting to Painted."
+            }
         }
     }
 
@@ -601,6 +646,101 @@ impl Op {
             ip("Amount", "0 keeps the colour, 1 is fully grey.", F, f(1.0)),
         ];
         const IMAGE: [InputInfo; 1] = [UV_IN];
+        const LIGHT_IN: InputInfo = ip(
+            "Light",
+            "How lit the point is, 0 to 1. Empty uses the light on the surface.",
+            F,
+            PinDefault::SurfaceLight,
+        );
+        const LIGHT_ON: [InputInfo; 1] = [ip(
+            "Wrap",
+            "0 is a hard day-night line; higher lets light wrap round to the shaded side, for soft things like skin and leaves.",
+            F,
+            f(0.0),
+        )];
+        const TOON: [InputInfo; 3] = [
+            LIGHT_IN,
+            ip("Bands", "How many flat bands of light.", F, f(3.0)),
+            ip(
+                "Softness",
+                "0 is a hard edge between bands, 1 is very soft.",
+                F,
+                f(0.1),
+            ),
+        ];
+        const HATCH: [InputInfo; 5] = [
+            LIGHT_IN,
+            UV_IN,
+            ip(
+                "Lines across",
+                "How many lines fit across the texture.",
+                F,
+                f(40.0),
+            ),
+            ip(
+                "Line width",
+                "How thick each line is, as a share of the gap.",
+                F,
+                f(0.35),
+            ),
+            ip(
+                "Angle",
+                "Direction of the first lines, in degrees.",
+                F,
+                f(45.0),
+            ),
+        ];
+        const PAPER: [InputInfo; 3] = [
+            UV_IN,
+            ip(
+                "Size",
+                "How many grains fit across the texture.",
+                F,
+                f(60.0),
+            ),
+            ip("Strength", "How rough the paper looks.", F, f(0.3)),
+        ];
+        const INK: [InputInfo; 2] = [
+            ip(
+                "Thickness",
+                "How far in from the edge the line reaches, 0 to 1.",
+                F,
+                f(0.3),
+            ),
+            ip(
+                "Softness",
+                "0 is a hard line, higher fades it in.",
+                F,
+                f(0.1),
+            ),
+        ];
+        const RAMP: [InputInfo; 5] = [
+            LIGHT_IN,
+            ip(
+                "Shadow colour",
+                "Colour in shade.",
+                V3,
+                PinDefault::Value([0.16, 0.18, 0.32]),
+            ),
+            ip(
+                "Middle colour",
+                "Colour half lit.",
+                V3,
+                PinDefault::Value([0.5, 0.42, 0.36]),
+            ),
+            ip(
+                "Light colour",
+                "Colour in full light.",
+                V3,
+                PinDefault::Value([1.0, 0.88, 0.7]),
+            ),
+            ip(
+                "Hardness",
+                "0 blends smoothly between the colours, 1 gives three flat bands.",
+                F,
+                f(0.7),
+            ),
+        ];
         match self {
             Op::Output => &OUTPUT,
             Op::Image { .. } => &IMAGE,
@@ -620,6 +760,12 @@ impl Op {
             Op::SoftStep => &SOFT,
             Op::Dot => &DOT,
             Op::Desaturate => &DESAT,
+            Op::LightOnSurface => &LIGHT_ON,
+            Op::ToonSteps => &TOON,
+            Op::Hatching => &HATCH,
+            Op::PaperGrain => &PAPER,
+            Op::InkEdge => &INK,
+            Op::PaintedRamp => &RAMP,
             Op::Number { .. }
             | Op::Colour { .. }
             | Op::TexturePosition { .. }
@@ -656,6 +802,14 @@ impl Op {
         ];
         const V3_OUT: [OutputInfo; 1] = [op_("Result", "Three numbers.", V3)];
         const SLIDE: [OutputInfo; 1] = [op_("UV", "The moving texture position.", V2)];
+        const LIGHT: [OutputInfo; 2] = [
+            op_("Amount", "0 in shade, 1 facing the sun.", F),
+            op_("Light colour", "The sun's colour and brightness.", V3),
+        ];
+        const BANDS: [OutputInfo; 1] = [op_("Light", "The light, in flat bands.", F)];
+        const INK_OUT: [OutputInfo; 1] = [op_("Ink", "0 is paper, 1 is ink.", F)];
+        const GRAIN: [OutputInfo; 1] = [op_("Grain", "Around 1: brighter and darker specks.", F)];
+        const RAMP_OUT: [OutputInfo; 1] = [op_("Colour", "The painted colour.", V3)];
         match self {
             Op::Output => &[],
             Op::Number { .. } => &NUMBER,
@@ -672,6 +826,11 @@ impl Op {
             | Op::VertexColour
             | Op::Desaturate => &V3_OUT,
             Op::Slide => &SLIDE,
+            Op::LightOnSurface => &LIGHT,
+            Op::ToonSteps => &BANDS,
+            Op::Hatching | Op::InkEdge => &INK_OUT,
+            Op::PaperGrain => &GRAIN,
+            Op::PaintedRamp => &RAMP_OUT,
             Op::Maths(_) | Op::Single(_) | Op::Blend | Op::Clamp | Op::Step | Op::SoftStep => {
                 &OUT_RESULT
             }

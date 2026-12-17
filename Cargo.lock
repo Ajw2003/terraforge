@@ -2913,11 +2913,13 @@ dependencies = [
  "serde",
  "serde_json",
  "tf_anim",
+ "tf_art",
  "tf_assets",
  "tf_core",
  "tf_foliage",
  "tf_fx",
  "tf_graph",
+ "tf_look",
  "tf_material",
  "tf_model",
  "tf_movie",
@@ -2925,6 +2927,7 @@ dependencies = [
  "tf_scatter",
  "tf_select",
  "tf_terrain",
+ "tf_texture",
  "tf_timeline",
  "tf_water",
  "tf_weather",
@@ -2944,11 +2947,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "tf_art"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "serde",
+ "serde_json",
+ "tf_core",
+]
+
+[[package]]
 name = "tf_assets"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
  "gltf",
+ "serde",
+ "serde_json",
  "tf_core",
 ]
 
@@ -2992,6 +3007,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tf_look"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "naga",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "tf_material"
 version = "0.1.0"
 dependencies = [
@@ -3003,6 +3028,7 @@ dependencies = [
  "serde_json",
  "tf_core",
  "tf_graph",
+ "tf_look",
  "wgpu",
 ]
 
@@ -3014,6 +3040,7 @@ dependencies = [
  "gltf",
  "serde",
  "serde_json",
+ "tf_anim",
 ]
 
 [[package]]
@@ -3035,6 +3062,7 @@ dependencies = [
  "tf_assets",
  "tf_core",
  "tf_foliage",
+ "tf_look",
  "tf_material",
  "tf_terrain",
  "tf_water",
@@ -3066,6 +3094,17 @@ dependencies = [
  "bytemuck",
  "png",
  "tf_core",
+]
+
+[[package]]
+name = "tf_texture"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "ron",
+ "serde",
+ "serde_json",
+ "tf_graph",
 ]
 
 [[package]]

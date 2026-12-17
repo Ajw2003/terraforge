@@ -6,16 +6,19 @@ use bytemuck::{Pod, Zeroable};
 use tf_assets::{MeshData, ObjectVertex};
 use tf_core::glam::{Mat4, Vec3, Vec4};
 use tf_foliage::{FoliageInstance, FoliageVertex, KindRanges, PlantKind};
+use tf_look::LookUniforms;
 use tf_terrain::{TerrainMesh, TerrainVertex};
 use tf_weather::WeatherUniforms;
 use wgpu::util::DeviceExt;
 
 mod materials;
-pub use materials::object_material_shader;
+pub use materials::{MaterialMeshVertex, object_material_shader};
 pub use tf_material::SceneMaterial;
 pub use wgpu;
 
+mod offscreen;
 mod water;
+pub use offscreen::{DrawParts, OffscreenImage};
 pub use water::{WaterFrameUniforms, WaterRenderer};
 
 pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -33,11 +36,16 @@ const FOLIAGE_SHADER: &str = include_str!("shaders/foliage.wgsl");
 pub const MAX_RAIN_DROPS: u32 = 12_000;
 pub const MAX_SNOWFLAKES: u32 = 8_000;
 
-/// The scene, object and plant shaders with the shared weather and sway code in front.
+/// The scene, object and plant shaders with the shared weather, look and
+/// sway code in front.
 fn shader_source() -> String {
     format!(
-        "{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
         tf_weather::WGSL,
+        tf_look::STYLISE_WGSL,
+        tf_look::LOOK_STRUCT_WGSL,
+        "@group(0) @binding(2) var<uniform> look: Look;",
+        tf_look::SCENE_WGSL,
         SCENE_SHADER,
         tf_foliage::SWAY_WGSL,
         FOLIAGE_SHADER
@@ -75,6 +83,12 @@ pub struct FrameSettings {
     /// World units between grid lines; 0 hides the grid.
     pub grid_spacing: f32,
     pub max_height: f32,
+    /// The scene look (light bands, colours, lines, paper), from
+    /// `LookSettings::uniforms`. All zero draws the scene as it is.
+    pub look: LookUniforms,
+    /// Draw the look's lines, hatching and paper over the picture
+    /// (`LookSettings::needs_overlay`).
+    pub look_overlay: bool,
 }
 
 impl From<&FrameSettings> for SceneUniforms {
@@ -377,7 +391,11 @@ pub struct ViewportRenderer {
     plant_preview: PlantSet,
     uniforms: wgpu::Buffer,
     weather_uniforms: wgpu::Buffer,
+    look_uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
+    /// Draws hatching, paper and ink outlines over the picture.
+    post_pipeline: wgpu::RenderPipeline,
+    post_layout: wgpu::BindGroupLayout,
     target: Option<Target>,
     /// A second image for render out, so rendering a movie never resizes
     /// the image the editor shows.
@@ -396,6 +414,8 @@ pub struct ViewportRenderer {
     materials: materials::ObjectMaterials,
     /// Lakes and rivers, drawn last.
     pub water: WaterRenderer,
+    /// Objects drawn instead of the placed ones in an offscreen render.
+    isolated: InstanceSet,
 }
 
 impl ViewportRenderer {
@@ -416,6 +436,12 @@ impl ViewportRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let look_uniforms = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("look uniforms"),
+            size: std::mem::size_of::<LookUniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let uniform_entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -428,7 +454,7 @@ impl ViewportRenderer {
         };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("scene layout"),
-            entries: &[uniform_entry(0), uniform_entry(1)],
+            entries: &[uniform_entry(0), uniform_entry(1), uniform_entry(2)],
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scene bind group"),
@@ -442,8 +468,13 @@ impl ViewportRenderer {
                     binding: 1,
                     resource: weather_uniforms.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: look_uniforms.as_entire_binding(),
+                },
             ],
         });
+        let (post_pipeline, post_layout) = post_pipeline(device);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("scene pipeline layout"),
             bind_group_layouts: &[Some(&layout)],
@@ -744,7 +775,10 @@ impl ViewportRenderer {
             plant_preview: PlantSet::default(),
             uniforms,
             weather_uniforms,
+            look_uniforms,
             bind_group,
+            post_pipeline,
+            post_layout,
             target: None,
             export_target: None,
             terrain: None,
@@ -756,6 +790,7 @@ impl ViewportRenderer {
             model: None,
             built_models: None,
             water: WaterRenderer::new(device),
+            isolated: InstanceSet::default(),
         }
     }
 
@@ -851,6 +886,60 @@ impl ViewportRenderer {
 
     pub fn has_object_material(&self, index: u32) -> bool {
         self.materials.has(index)
+    }
+
+    /// Draw a whole mesh with a node-graph material: a character, a
+    /// modelled mesh, anything shown once. `id` is yours; a second call
+    /// with the same id replaces the mesh. Vertices are in world space, as
+    /// shown. A material whose shader does not compile is refused with the
+    /// reason, and nothing changes.
+    pub fn set_material_mesh(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u64,
+        vertices: &[MaterialMeshVertex],
+        indices: &[u32],
+        material: &SceneMaterial,
+    ) -> Result<(), String> {
+        self.materials
+            .set_mesh(device, queue, id, vertices, indices, material)
+    }
+
+    /// Move mesh `id`'s points (posing, animation). Returns false if there
+    /// is no such mesh or the count differs; then call `set_material_mesh`.
+    pub fn update_material_mesh_vertices(
+        &self,
+        queue: &wgpu::Queue,
+        id: u64,
+        vertices: &[MaterialMeshVertex],
+    ) -> bool {
+        self.materials.update_mesh_vertices(queue, id, vertices)
+    }
+
+    pub fn remove_material_mesh(&mut self, id: u64) {
+        self.materials.remove_mesh(id);
+    }
+
+    pub fn has_material_mesh(&self, id: u64) -> bool {
+        self.materials.has_mesh(id)
+    }
+
+    /// Ground layers drawn with a material, in order, each with its cover:
+    /// one byte per ground grid point (`width` x `depth`, rows from z = 0),
+    /// from `tf_terrain::PaintLayers::material_cover`. Replaces the earlier
+    /// list; pass none to show the plain ground. Returns the reasons for any
+    /// layer that could not be drawn.
+    pub fn set_ground_materials(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        width: u32,
+        depth: u32,
+        layers: &[(&SceneMaterial, &[u8])],
+    ) -> Vec<String> {
+        self.materials
+            .set_ground(device, queue, width, depth, layers)
     }
 
     pub fn has_object_mesh(&self, index: u32) -> bool {
@@ -969,10 +1058,10 @@ impl ViewportRenderer {
         }
     }
 
-    /// Draw one frame into the offscreen image.
+    /// Draw one frame into the view's image.
     pub fn render(&self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &FrameSettings) {
         if let Some(target) = &self.target {
-            self.draw_into(target, device, queue, frame);
+            self.draw_into(target, device, queue, frame, DrawParts::VIEW, None);
         }
     }
 
@@ -988,25 +1077,13 @@ impl ViewportRenderer {
         height: u32,
     ) -> Result<Vec<u8>, String> {
         let size = (width.max(1), height.max(1));
-        if self.export_target.as_ref().is_none_or(|t| t.size != size) {
-            self.export_target = Some(Target::new(device, size));
-        }
-        let target = self.export_target.take().expect("just made");
-        // The water looks through copies of this image, not the editor's.
-        self.bind_water_to(device, &target);
-        self.draw_into(&target, device, queue, frame);
-        let pixels = read_back(device, queue, &target.color, size);
-        self.export_target = Some(target);
-        if let Some(t) = self.target.take() {
-            self.bind_water_to(device, &t);
-            self.target = Some(t);
-        }
-        pixels
+        self.render_offscreen(device, queue, frame, size, DrawParts::VIEW, None)
+            .map(|image| image.rgba)
     }
 
     /// Let go of the render out image.
     pub fn drop_export_image(&mut self) {
-        self.export_target = None;
+        self.release_offscreen();
     }
 
     fn bind_water_to(&mut self, device: &wgpu::Device, target: &Target) {
@@ -1018,22 +1095,36 @@ impl ViewportRenderer {
         );
     }
 
+    /// Record and submit one frame into `target`. `parts` says what to draw;
+    /// `isolated`, when set, is drawn instead of the placed objects.
+    #[allow(clippy::too_many_arguments)]
     fn draw_into(
         &self,
         target: &Target,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         frame: &FrameSettings,
+        parts: DrawParts,
+        isolated: Option<&InstanceSet>,
     ) {
         queue.write_buffer(
             &self.uniforms,
             0,
             bytemuck::bytes_of(&SceneUniforms::from(frame)),
         );
-        let (rain_drops, snowflakes) = frame.precipitation_counts();
+        let (rain_drops, snowflakes) = if parts.falling {
+            frame.precipitation_counts()
+        } else {
+            (0, 0)
+        };
+        let water = parts.water && self.water.has_bodies();
         let mut weather = frame.weather;
         weather.time[1] = rain_drops as f32;
         queue.write_buffer(&self.weather_uniforms, 0, bytemuck::bytes_of(&weather));
+        let mut look = frame.look;
+        // Lines are measured in pixels of a 1080-high picture, whatever this one is.
+        look.frame[0] = 1080.0 / target.size.1 as f32;
+        queue.write_buffer(&self.look_uniforms, 0, bytemuck::bytes_of(&look));
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("viewport"),
         });
@@ -1045,7 +1136,12 @@ impl ViewportRenderer {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        // Without the sky, the background stays see-through.
+                        load: wgpu::LoadOp::Clear(if parts.sky {
+                            wgpu::Color::BLACK
+                        } else {
+                            wgpu::Color::TRANSPARENT
+                        }),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -1063,58 +1159,148 @@ impl ViewportRenderer {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.bind_group, &[]);
-            pass.set_pipeline(&self.sky_pipeline);
-            pass.draw(0..3, 0..1);
-            if let Some(mesh) = &self.terrain {
+            if parts.sky {
+                pass.set_pipeline(&self.sky_pipeline);
+                pass.draw(0..3, 0..1);
+            }
+            if let Some(mesh) = self.terrain.as_ref().filter(|_| parts.terrain) {
                 pass.set_pipeline(&self.terrain_pipeline);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+                // Ground layers that use a material, over the ground.
+                self.materials.draw_ground(&mut pass, mesh.index_count);
             }
-            pass.set_pipeline(&self.object_pipeline);
-            self.objects
-                .draw(&mut pass, &self.object_meshes, |m| !self.materials.has(m));
-            // Solid materials first, then see-through ones over them.
-            for see_through in [false, true] {
-                for &(mesh, _, _) in &self.objects.ranges {
-                    let Some((pipeline, bind, blend)) = self.materials.for_mesh(mesh) else {
-                        continue;
-                    };
-                    if blend != see_through {
-                        continue;
+            if let Some(objects) = isolated.or(parts.objects.then_some(&self.objects)) {
+                pass.set_pipeline(&self.object_pipeline);
+                objects.draw(&mut pass, &self.object_meshes, |m| !self.materials.has(m));
+                // Solid materials first, then see-through ones over them.
+                for see_through in [false, true] {
+                    for &(mesh, _, _) in &objects.ranges {
+                        let Some((pipeline, bind, blend)) = self.materials.for_mesh(mesh) else {
+                            continue;
+                        };
+                        if blend != see_through {
+                            continue;
+                        }
+                        pass.set_pipeline(pipeline);
+                        pass.set_bind_group(1, bind, &[]);
+                        objects.draw(&mut pass, &self.object_meshes, |m| m == mesh);
                     }
-                    pass.set_pipeline(pipeline);
-                    pass.set_bind_group(1, bind, &[]);
-                    self.objects
-                        .draw(&mut pass, &self.object_meshes, |m| m == mesh);
                 }
             }
-            pass.set_pipeline(&self.plant_pipeline);
-            self.plants.draw(&mut pass, &self.plant_meshes);
-            pass.set_pipeline(&self.ghost_pipeline);
-            self.ghosts.draw(&mut pass, &self.object_meshes, |_| true);
-            pass.set_pipeline(&self.plant_ghost_pipeline);
-            self.plant_preview.draw(&mut pass, &self.plant_meshes);
-            for mesh in [&self.model, &self.built_models].into_iter().flatten() {
+            // Whole meshes with a material: for now, the character.
+            if parts.character {
+                self.materials.draw_meshes(&mut pass, false);
+                self.materials.draw_meshes(&mut pass, true);
+            }
+            if parts.plants {
+                pass.set_pipeline(&self.plant_pipeline);
+                self.plants.draw(&mut pass, &self.plant_meshes);
+            }
+            if parts.previews {
+                pass.set_pipeline(&self.ghost_pipeline);
+                self.ghosts.draw(&mut pass, &self.object_meshes, |_| true);
+                pass.set_pipeline(&self.plant_ghost_pipeline);
+                self.plant_preview.draw(&mut pass, &self.plant_meshes);
+            }
+            let character = self.model.as_ref().filter(|_| parts.character);
+            let built = self
+                .built_models
+                .as_ref()
+                .filter(|_| parts.objects && isolated.is_none());
+            for mesh in [character, built].into_iter().flatten() {
                 pass.set_pipeline(&self.model_pipeline);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
             // With water in view, rain and snow come after it (see draw_water).
-            if rain_drops + snowflakes > 0 && !self.water.has_bodies() {
+            if rain_drops + snowflakes > 0 && !water {
                 pass.set_pipeline(&self.precip_pipeline);
                 pass.draw(0..6, 0..rain_drops + snowflakes);
             }
         }
-        if self.water.has_bodies() {
+        if water {
             self.draw_water(queue, &mut encoder, target, frame, rain_drops + snowflakes);
+        }
+        if frame.look_overlay && look.a[0] > 0.5 {
+            self.draw_look(device, &mut encoder, target);
         }
         queue.submit([encoder.finish()]);
     }
 }
 
 impl ViewportRenderer {
+    /// Copy the finished picture and its depth (into the water's copies,
+    /// which are free again by now), then draw it back with the look's
+    /// hatching, paper and ink outlines.
+    fn draw_look(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &Target,
+    ) {
+        // Made each time: the copies belong to whichever image is drawn
+        // (the editor's or render out's), and this is one small object.
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("look pass bind group"),
+            layout: &self.post_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.uniforms.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: self.look_uniforms.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(
+                        &target.color_copy.create_view(&Default::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(
+                        &target.depth_copy.create_view(&Default::default()),
+                    ),
+                },
+            ],
+        });
+        let extent = wgpu::Extent3d {
+            width: target.size.0,
+            height: target.size.1,
+            depth_or_array_layers: 1,
+        };
+        for (from, to) in [
+            (&target.color, &target.color_copy),
+            (&target.depth, &target.depth_copy),
+        ] {
+            encoder.copy_texture_to_texture(from.as_image_copy(), to.as_image_copy(), extent);
+        }
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("look pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target.color_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.post_pipeline);
+        pass.set_bind_group(0, &bind_group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
     /// Copy the picture and its depth, then draw the water over it, then
     /// the falling rain and snow so drops show in front of the water.
     fn draw_water(
@@ -1151,7 +1337,8 @@ impl ViewportRenderer {
                 view: &target.depth_view,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Discard,
+                    // Kept for the look pass's outlines.
+                    store: wgpu::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),
@@ -1168,12 +1355,80 @@ impl ViewportRenderer {
     }
 }
 
+/// The look pass: reads the scene picture and its depth, writes the final picture.
+fn post_pipeline(device: &wgpu::Device) -> (wgpu::RenderPipeline, wgpu::BindGroupLayout) {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("look pass shader"),
+        source: wgpu::ShaderSource::Wgsl(tf_look::post_shader().into()),
+    });
+    let buffer = |binding| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    };
+    let texture = |binding, sample_type| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type,
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    };
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("look pass layout"),
+        entries: &[
+            buffer(0),
+            buffer(1),
+            texture(2, wgpu::TextureSampleType::Float { filterable: false }),
+            texture(3, wgpu::TextureSampleType::Depth),
+        ],
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("look pass pipeline layout"),
+        bind_group_layouts: &[Some(&layout)],
+        immediate_size: 0,
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("look pass"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_post"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_post"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: COLOR_FORMAT,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+    (pipeline, layout)
+}
+
 fn vertex_bytes(vertices: &[TerrainVertex]) -> &[u8] {
     bytemuck::cast_slice(vertices)
 }
 
 /// Copy a texture into memory. Waits for the GPU.
-fn read_back(
+pub(crate) fn read_back(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
@@ -1286,6 +1541,43 @@ mod tests {
                 panic!("{surface:?}: object material WGSL does not compile:\n{e}");
             }
         }
+    }
+
+    /// A painted material with painted nodes still compiles on placed
+    /// objects, where the shared look helpers come from the scene shader.
+    #[test]
+    fn painted_object_material_validates() {
+        use tf_material::tf_graph::{InPin, OutPin};
+        use tf_material::{ImageStore, Lighting, MatNode, Material, Op};
+        let mut m = Material::new("painted");
+        m.lighting = Lighting::Painted;
+        let out = m.output();
+        let ramp = m.graph.add(MatNode::new(Op::PaintedRamp), [-300.0, 0.0]);
+        let light = m.graph.add(MatNode::new(Op::LightOnSurface), [-600.0, 0.0]);
+        m.graph
+            .connect(
+                OutPin {
+                    node: light,
+                    pin: 0,
+                },
+                InPin { node: ramp, pin: 0 },
+            )
+            .expect("link");
+        m.graph
+            .connect(OutPin { node: ramp, pin: 0 }, InPin { node: out, pin: 0 })
+            .expect("link");
+        let scene = tf_material::scene_material(&m, &mut ImageStore::default()).unwrap();
+        assert!(scene.painted);
+        let src = object_material_shader(&scene);
+        if let Err(e) = tf_material::wgsl::validate(&src) {
+            panic!("painted object material WGSL does not compile:\n{e}");
+        }
+        assert!(src.contains("const TF_PAINTED: bool = true;"));
+    }
+
+    #[test]
+    fn look_post_shader_validates() {
+        tf_material::wgsl::validate(&tf_look::post_shader()).expect("look pass WGSL");
     }
 
     #[test]

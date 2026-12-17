@@ -118,6 +118,14 @@ and checks every bone position of every clip.
   Channels: translation, rotation, scale per bone, as keyed. Samplers `LINEAR` or `STEP`.
   `extras.loop` (bool) and `extras.length` (seconds) per animation. glTF has no loop flag, so the
   importer has to read `extras.loop` and set the clip's loop time itself.
+- With a node material (**Use this material on > Character** in Materials mode): the points are
+  cut apart where the sides of the box projection meet (`tf_anim::export::with_points_cut`, skin
+  weights copied), `TEXCOORD_0` holds the box-projected texture positions made on the rest shape
+  ((0, 0) at the picture's top-left, one repeat per metre), and the material is named after the node
+  material, with `extras.terraforge_material` (its file name without `.tfmat`) and
+  `extras.unity_shader`. The material's Unity shader and pictures go into `exports/materials/<name>/`
+  (`exports/timeline_<shot>/materials/` for the Timeline export). Put that material on the model in
+  Unity with **Box UV** off.
 - `Current pose`: when the character's pose differs from its rest pose, one more animation with that
   name holds it (two identical keys, 1/30 s apart, no loop). That is how a posed character shows up
   posed in Unity.

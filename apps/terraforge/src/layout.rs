@@ -90,7 +90,7 @@ impl Mode {
     /// The tools this mode puts in the Tool shelf.
     pub fn tools(self) -> &'static [Tool] {
         match self {
-            Self::Scene => &[Tool::Look, Tool::Select],
+            Self::Scene => &[Tool::Look, Tool::Select, Tool::Prepare, Tool::RenderImages],
             Self::Terrain => &[
                 Tool::Look,
                 Tool::Sculpt,
@@ -193,7 +193,9 @@ impl EditorApp {
             egui::Panel::top("tool_options")
                 .exact_size(TOP_BAR_HEIGHT)
                 .show(ui, |ui| {
-                    if self.mode == Mode::Materials {
+                    if self.mode == Mode::Materials && self.textures.open {
+                        self.texture_tool_options(ui);
+                    } else if self.mode == Mode::Materials {
                         self.material_tool_options(ui);
                     } else {
                         self.tool_options(ui);
@@ -201,7 +203,9 @@ impl EditorApp {
                 });
             egui::CentralPanel::no_frame().show(ui, |ui| {
                 // Materials mode shows its node graph where the 3D view is.
-                if self.mode == Mode::Materials {
+                if self.mode == Mode::Materials && self.textures.open {
+                    self.texture_canvas(ui);
+                } else if self.mode == Mode::Materials {
                     self.material_canvas(ui);
                 } else {
                     self.viewport(ui, frame);
@@ -311,6 +315,25 @@ impl EditorApp {
                     self.load_weather(&path);
                 }
                 if ui
+                    .button("Export look for Unity (look.json)")
+                    .on_hover_text(
+                        "The scene look (outlines, hatching, paper, light bands), for the TerraForge package in Unity.",
+                    )
+                    .clicked()
+                {
+                    self.export_look();
+                }
+                if ui
+                    .button("Load look (look.json)")
+                    .on_hover_text("A look saved from TerraForge or Unity. You can undo it.")
+                    .clicked()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Look", &["json"])
+                        .pick_file()
+                {
+                    self.load_look(&path);
+                }
+                if ui
                     .button("Export placed objects for Unity")
                     .on_hover_text(
                         "Saves every placed object, its model and your pools to the exports/unity_objects folder.",
@@ -341,14 +364,14 @@ impl EditorApp {
                 if ui
                     .add_enabled(
                         !self.models.doc.list.models.is_empty(),
-                        egui::Button::new("Export models for Unity (.glb)"),
+                        egui::Button::new("Export models for Unity (.fbx)"),
                     )
                     .on_hover_text(
                         "Saves the picked models (or all) from Model mode, with modifiers applied.",
                     )
                     .clicked()
                 {
-                    self.export_models(false);
+                    self.export_models(crate::modeling::ExportFormat::Fbx);
                 }
                 if ui
                     .button("Export timeline for Unity")
@@ -451,7 +474,11 @@ impl EditorApp {
     fn tool_shelf(&mut self, ui: &mut egui::Ui) {
         ui.add_space(4.0);
         if self.mode == Mode::Materials {
-            self.material_shelf(ui);
+            if self.textures.open {
+                self.texture_shelf(ui);
+            } else {
+                self.material_shelf(ui);
+            }
             return;
         }
         ui.label(RichText::new("Tools").strong());
@@ -506,7 +533,9 @@ impl EditorApp {
                 }
             });
         egui::CentralPanel::default_margins().show(ui, |ui| {
-            if self.mode == Mode::Materials {
+            if self.mode == Mode::Materials && self.textures.open {
+                self.texture_library(ui);
+            } else if self.mode == Mode::Materials {
                 self.material_library(ui);
             } else {
                 self.library_drawer(ui);
@@ -551,8 +580,14 @@ impl EditorApp {
                 Tool::Select => {
                     ui.label("Drag a box over the view. Shift adds, Ctrl takes away.");
                 }
+                Tool::Prepare => {
+                    ui.label("Click a model in the Library to prepare it. Ctrl+click picks more to send to Unity.");
+                }
                 Tool::Lake | Tool::River | Tool::Ripple => self.water_tool_options(ui),
                 Tool::Move | Tool::Turn | Tool::Resize | Tool::Knife => self.model_tool_options(ui),
+                Tool::RenderImages => {
+                    ui.label("Pick what to make in the Inspector. Preview it there, then save.");
+                }
             }
             ui.separator();
             ui.label(RichText::new("Settings are in the Inspector.").weak());
@@ -667,9 +702,12 @@ impl EditorApp {
         }
         match self.mode {
             Mode::Scene if self.tool == Tool::Select => self.selection_panel(ui),
+            Mode::Scene if self.tool == Tool::Prepare => self.library_inspector(ui),
+            Mode::Scene if self.tool == Tool::RenderImages => self.render_art_panel(ui, frame),
             Mode::Scene => match self.selected {
                 SceneItem::Terrain => self.terrain_inspector(ui),
                 SceneItem::SkyAndWeather => self.weather_section(ui),
+                SceneItem::Look => self.look_section(ui),
                 SceneItem::Water(id) => self.water_inspector(ui, id),
             },
             Mode::Terrain if matches!(self.tool, Tool::Lake | Tool::River | Tool::Ripple) => {
@@ -687,6 +725,7 @@ impl EditorApp {
                 Tool::Plants => self.plants_section(ui),
                 _ => self.paint_panel(ui),
             },
+            Mode::Materials if self.textures.open => self.texture_inspector(ui, frame),
             Mode::Materials => self.material_inspector(ui, frame),
             Mode::Model => self.model_inspector(ui),
             Mode::SkyWeather => self.weather_section(ui),

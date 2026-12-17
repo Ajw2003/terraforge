@@ -54,7 +54,7 @@ impl MeshData {
 }
 
 /// Builds low-poly meshes out of flat-shaded triangles.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct MeshBuilder {
     mesh: MeshData,
 }

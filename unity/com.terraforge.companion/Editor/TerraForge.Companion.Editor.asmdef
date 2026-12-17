@@ -1,9 +1,16 @@
 {
     "name": "TerraForge.Companion.Editor",
     "rootNamespace": "TerraForge.EditorTools",
-    "references": ["TerraForge.Companion"],
+    "references": ["TerraForge.Companion", "Unity.Timeline", "Unity.2D.Sprite.Editor"],
     "includePlatforms": ["Editor"],
     "excludePlatforms": [],
     "allowUnsafeCode": false,
-    "autoReferenced": true
+    "autoReferenced": true,
+    "versionDefines": [
+        {
+            "name": "com.unity.2d.sprite",
+            "expression": "1.0.0",
+            "define": "TERRAFORGE_2D_SPRITE"
+        }
+    ]
 }

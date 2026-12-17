@@ -240,10 +240,25 @@ pub fn edge_loop(mesh: &Mesh, start: Edge) -> Vec<Edge> {
     let nb = mesh.vertex_neighbours();
     let mut out = vec![start];
     let mut seen: BTreeSet<Edge> = [start].into_iter().collect();
+    // An edge on the rim of a hole picks the whole rim, as in Blender.
+    let on_rim = |e: Edge| ef.get(&e).is_some_and(|f| f.len() == 1);
+    let rim = on_rim(start);
+    let rim_next = |prev: u32, cur: u32| {
+        let next: Vec<u32> = nb[cur as usize]
+            .iter()
+            .copied()
+            .filter(|&n| n != prev && on_rim(Edge::new(cur, n)))
+            .collect();
+        (next.len() == 1).then(|| next[0])
+    };
     // Walk from each end.
     for (from, at) in [(start.0, start.1), (start.1, start.0)] {
         let (mut prev, mut cur) = (from, at);
-        while let Some(next) = loop_next(mesh, &ef, &nb, prev, cur) {
+        while let Some(next) = if rim {
+            rim_next(prev, cur)
+        } else {
+            loop_next(mesh, &ef, &nb, prev, cur)
+        } {
             let e = Edge::new(cur, next);
             if !seen.insert(e) {
                 break;
@@ -447,5 +462,13 @@ mod tests {
         // Edge between vertex 6 and 7 is in row 1, inside the grid.
         let l = edge_loop(&m, Edge::new(6, 7));
         assert_eq!(l.len(), 4);
+    }
+
+    #[test]
+    fn loop_on_a_rim_edge_picks_the_whole_rim() {
+        let m = primitives::grid(4.0, 4, 4);
+        // Vertices 0 and 1 sit on the outer edge of the 5 by 5 grid.
+        let l = edge_loop(&m, Edge::new(0, 1));
+        assert_eq!(l.len(), 16);
     }
 }
