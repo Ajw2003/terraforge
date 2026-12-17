@@ -12,12 +12,15 @@ rust-version = "1.95"
 tf_core = { path = "crates/tf_core" }
 tf_terrain = { path = "crates/tf_terrain" }
 tf_render = { path = "crates/tf_render" }
+tf_graph = { path = "crates/tf_graph" }
+tf_material = { path = "crates/tf_material" }
 tf_select = { path = "crates/tf_select" }
 tf_weather = { path = "crates/tf_weather" }
 tf_assets = { path = "crates/tf_assets" }
 tf_scatter = { path = "crates/tf_scatter" }
 tf_anim = { path = "crates/tf_anim" }
 tf_model = { path = "crates/tf_model" }
+tf_foliage = { path = "crates/tf_foliage" }
 glam = { version = "0.30", features = ["bytemuck"] }
 bytemuck = { version = "1", features = ["derive"] }
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "persistence", "x11", "wayland"] }
@@ -26,4 +29,8 @@ serde_json = "1"
 egui-wgpu = "0.38"
 
 [profile.dev.package."*"]
+opt-level = 2
+
+# Plant building runs every brush stroke; keep it quick in debug builds too.
+[profile.dev.package.tf_foliage]
 opt-level = 2

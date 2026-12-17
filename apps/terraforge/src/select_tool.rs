@@ -199,6 +199,8 @@ impl EditorApp {
         if clip.ground.is_some() {
             tf_terrain::update_vertices(&self.terrain, &self.paint, &mut self.mesh.vertices);
             self.vertices_dirty = true;
+            // Plants stand on the ground, so they follow the pasted heights.
+            self.foliage_cache.mark_all();
         }
         if clip.ground.is_some() || !clip.items.is_empty() {
             // Objects stand on the ground, so pasted ground moves them too.
