@@ -42,6 +42,59 @@ pub fn to_raw16(hm: &Heightmap) -> RawExport {
     }
 }
 
+/// Heights packed into 0..=65535 the same way as [`to_raw16`], as a
+/// 16-bit greyscale PNG (top row = far edge, +Z). Unity, Unreal, Godot
+/// and image editors read these.
+pub fn to_png16(hm: &Heightmap) -> Result<Vec<u8>, png::EncodingError> {
+    let raw = to_raw16(hm);
+    // PNG stores 16-bit samples big-endian.
+    let be: Vec<u8> = raw
+        .bytes
+        .chunks_exact(2)
+        .flat_map(|b| [b[1], b[0]])
+        .collect();
+    encode_png(
+        &be,
+        hm.width(),
+        hm.depth(),
+        png::ColorType::Grayscale,
+        png::BitDepth::Sixteen,
+    )
+}
+
+/// Encode 8-bit pixels (`Grayscale` or `Rgba`) as a PNG file.
+pub fn encode_png8(
+    pixels: &[u8],
+    width: usize,
+    height: usize,
+    rgba: bool,
+) -> Result<Vec<u8>, png::EncodingError> {
+    let color = if rgba {
+        png::ColorType::Rgba
+    } else {
+        png::ColorType::Grayscale
+    };
+    encode_png(pixels, width, height, color, png::BitDepth::Eight)
+}
+
+fn encode_png(
+    data: &[u8],
+    width: usize,
+    height: usize,
+    color: png::ColorType,
+    depth: png::BitDepth,
+) -> Result<Vec<u8>, png::EncodingError> {
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut out, width as u32, height as u32);
+        enc.set_color(color);
+        enc.set_depth(depth);
+        let mut writer = enc.write_header()?;
+        writer.write_image_data(data)?;
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -61,6 +114,26 @@ mod tests {
             .collect();
         // Row z=1 first: (0,1)=0.0 -> 13107, (1,1)=8.0 -> 65535; then z=0.
         assert_eq!(vals, vec![13107, 65535, 0, 13107]);
+    }
+
+    #[test]
+    fn png16_round_trips_through_import() {
+        let mut hm = Heightmap::flat(4, 3, 1.0);
+        hm.set(3, 2, 10.0);
+        hm.set(1, 0, 5.0);
+        let png = to_png16(&hm).unwrap();
+        let back = crate::import_heightmap(
+            &png,
+            &crate::ImportSettings {
+                height_range: 10.0,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!((back.width(), back.depth()), (4, 3));
+        assert!((back.get(3, 2) - 10.0).abs() < 1e-3);
+        assert!((back.get(1, 0) - 5.0).abs() < 1e-3);
+        assert_eq!(back.get(0, 0), 0.0);
     }
 
     #[test]

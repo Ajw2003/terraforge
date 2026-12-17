@@ -26,6 +26,7 @@ pub struct SceneUniforms {
     pub sky_top: [f32; 4],
     pub brush: [f32; 4],
     pub misc: [f32; 4],
+    pub marker: [f32; 4],
 }
 
 /// Plain settings the editor fills in; turned into [`SceneUniforms`].
@@ -40,6 +41,9 @@ pub struct FrameSettings {
     pub fog_density: f32,
     /// (x, z, radius) of the brush outline, or None to hide it.
     pub brush: Option<(f32, f32, f32)>,
+    /// (x, z, radius) of a second, fixed ring, such as where a ramp
+    /// starts. None hides it.
+    pub marker: Option<(f32, f32, f32)>,
     /// World units between grid lines; 0 hides the grid.
     pub grid_spacing: f32,
     pub max_height: f32,
@@ -47,7 +51,7 @@ pub struct FrameSettings {
 
 impl From<&FrameSettings> for SceneUniforms {
     fn from(f: &FrameSettings) -> Self {
-        let brush = match f.brush {
+        let ring = |r: Option<(f32, f32, f32)>| match r {
             Some((x, z, r)) => [x, z, r, 1.0],
             None => [0.0; 4],
         };
@@ -59,7 +63,8 @@ impl From<&FrameSettings> for SceneUniforms {
             sun_color: f.sun_color.extend(1.0).to_array(),
             fog: f.horizon_color.extend(f.fog_density).to_array(),
             sky_top: f.sky_top_color.extend(1.0).to_array(),
-            brush,
+            brush: ring(f.brush),
+            marker: ring(f.marker),
             misc: Vec4::new(f.grid_spacing, f.max_height, 0.0, 0.0).to_array(),
         }
     }
@@ -164,7 +169,7 @@ impl ViewportRenderer {
         let vertex_layout = wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<TerrainVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4],
         };
         let terrain_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("terrain"),
@@ -359,12 +364,12 @@ mod tests {
 
     #[test]
     fn uniforms_match_shader_size() {
-        // 2 mat4 (128 bytes) + 7 vec4 (112 bytes).
-        assert_eq!(std::mem::size_of::<SceneUniforms>(), 240);
+        // 2 mat4 (128 bytes) + 8 vec4 (128 bytes).
+        assert_eq!(std::mem::size_of::<SceneUniforms>(), 256);
     }
 
     #[test]
     fn vertex_has_no_padding() {
-        assert_eq!(std::mem::size_of::<TerrainVertex>(), 24);
+        assert_eq!(std::mem::size_of::<TerrainVertex>(), 40);
     }
 }

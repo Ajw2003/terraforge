@@ -1,20 +1,22 @@
 use crate::history::History;
 use crate::settings::{Detail, Settings, Theme};
+use crate::terrain_tools::{Preview, TerrainToolState};
 use crate::theme;
 use eframe::egui::{self, RichText};
 use tf_core::FlyCamera;
 use tf_core::glam::Vec3;
 use tf_render::ViewportRenderer;
-use tf_terrain::{Brush, BrushMode, Falloff, Heightmap, TerrainMesh};
+use tf_terrain::{Brush, Heightmap, PaintBrush, PaintLayers, TerrainMesh};
 
 /// Point counts offered for new terrains. Unity needs 2^n + 1.
 pub const TERRAIN_SIZES: [usize; 4] = [129, 257, 513, 1025];
-const HILL_HEIGHT: f32 = 30.0;
+pub const HILL_HEIGHT: f32 = 30.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
     Look,
     Sculpt,
+    Paint,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,11 +46,11 @@ impl Default for Environment {
     }
 }
 
-/// A sculpt stroke in progress: from mouse press to release.
+/// A sculpt or paint stroke in progress: from mouse press to release.
 pub struct Stroke {
-    pub before: Heightmap,
+    pub before: crate::history::Snapshot,
     pub flatten_to: f32,
-    pub label: &'static str,
+    pub label: String,
     pub changed: bool,
 }
 
@@ -57,6 +59,8 @@ pub struct EditorApp {
     applied_settings: Option<Settings>,
     pub camera: FlyCamera,
     pub terrain: Heightmap,
+    /// Which ground material covers each point. Always the same size as `terrain`.
+    pub paint: PaintLayers,
     pub mesh: TerrainMesh,
     /// Whole mesh must be re-sent to the GPU (new size, undo, new terrain).
     pub mesh_rebuild: bool,
@@ -65,10 +69,16 @@ pub struct EditorApp {
     pub history: History,
     pub tool: Tool,
     pub brush: Brush,
+    pub paint_brush: PaintBrush,
     pub stroke: Option<Stroke>,
+    /// Where a ramp starts, after the first click with the Ramp brush.
+    pub ramp_start: Option<Vec3>,
+    /// A big change shown before it is applied (ramp, import, new terrain...).
+    pub preview: Option<Preview>,
+    pub tool_state: TerrainToolState,
     pub env: Environment,
     right_tab: RightTab,
-    new_size: usize,
+    pub new_size: usize,
     /// Last thing that happened, shown in the bottom bar until replaced.
     pub message: String,
     pub renderer: Option<ViewportRenderer>,
@@ -84,20 +94,27 @@ impl EditorApp {
             .and_then(|s| eframe::get_value(s, eframe::APP_KEY))
             .unwrap_or_default();
         let terrain = hilly_terrain(257);
+        let mut paint = PaintLayers::for_heightmap(&terrain);
+        paint.auto_paint(&terrain);
         let mut camera = FlyCamera::default();
         frame_camera(&mut camera, &terrain);
         Self {
             settings,
             applied_settings: None,
             camera,
-            mesh: tf_terrain::build_mesh(&terrain),
+            mesh: tf_terrain::build_mesh(&terrain, &paint),
             terrain,
+            paint,
             mesh_rebuild: true,
             vertices_dirty: false,
             history: History::default(),
             tool: Tool::Sculpt,
             brush: Brush::default(),
+            paint_brush: PaintBrush::default(),
             stroke: None,
+            ramp_start: None,
+            preview: None,
+            tool_state: TerrainToolState::default(),
             env: Environment::default(),
             right_tab: RightTab::Environment,
             new_size: 257,
@@ -108,22 +125,24 @@ impl EditorApp {
         }
     }
 
-    /// Replace the whole terrain as one undoable step.
-    fn replace_terrain(&mut self, label: &str, new: Heightmap) {
-        let before = std::mem::replace(&mut self.terrain, new);
-        self.history.push(label, before);
-        self.terrain_changed_shape();
-        frame_camera(&mut self.camera, &self.terrain);
-        self.message = format!("{label}. You can undo this with Ctrl+Z.");
-    }
-
+    /// Rebuild the whole mesh from what is shown (the preview, if any).
     pub fn terrain_changed_shape(&mut self) {
-        self.mesh = tf_terrain::build_mesh(&self.terrain);
+        self.mesh = tf_terrain::build_mesh(self.shown_heights(), self.shown_paint());
         self.mesh_rebuild = true;
     }
 
+    /// Before undo or redo: drop any preview or half-built ramp, so the
+    /// history only ever swaps the real terrain.
+    fn clear_unfinished(&mut self) {
+        self.ramp_start = None;
+        if self.preview.is_some() {
+            self.cancel_preview();
+        }
+    }
+
     pub fn undo(&mut self) {
-        match self.history.undo(&mut self.terrain) {
+        self.clear_unfinished();
+        match self.history.undo(&mut self.terrain, &mut self.paint) {
             Some(label) => {
                 self.terrain_changed_shape();
                 self.message = format!("Undid: {label}.");
@@ -133,33 +152,14 @@ impl EditorApp {
     }
 
     pub fn redo(&mut self) {
-        match self.history.redo(&mut self.terrain) {
+        self.clear_unfinished();
+        match self.history.redo(&mut self.terrain, &mut self.paint) {
             Some(label) => {
                 self.terrain_changed_shape();
                 self.message = format!("Redid: {label}.");
             }
             None => self.message = "Nothing to redo.".into(),
         }
-    }
-
-    fn export_raw(&mut self) {
-        let raw = tf_terrain::to_raw16(&self.terrain);
-        let dir = std::env::current_dir().unwrap_or_default().join("exports");
-        let path = dir.join(format!("terrain_{}x{}.raw", raw.width, raw.depth));
-        let result = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, &raw.bytes));
-        let size = self.terrain.size();
-        self.message = match result {
-            Ok(()) => format!(
-                "Saved {}. In Unity: Import Raw, Depth 16 bit, Byte Order Windows, \
-                 Resolution {}, Terrain Size {} x {:.1} x {}.",
-                path.display(),
-                raw.width,
-                size.x,
-                raw.max_height - raw.min_height,
-                size.y
-            ),
-            Err(e) => format!("Could not save {}: {e}", path.display()),
-        };
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
@@ -181,6 +181,24 @@ impl EditorApp {
             self.undo();
         }
 
+        if let Some(path) = crate::terrain_tools::dropped_heightmap(ctx) {
+            self.import_heightmap_file(&path);
+        }
+        // Enter applies a preview; Esc cancels it or a half-built ramp.
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            if self.ramp_start.is_some() {
+                self.cancel_ramp();
+            } else {
+                self.cancel_preview();
+            }
+        }
+        if !ctx.egui_wants_keyboard_input()
+            && ctx.input(|i| i.key_pressed(Key::Enter))
+            && self.preview.as_ref().is_some_and(|p| !p.from_ramp)
+        {
+            self.apply_preview();
+        }
+
         if ctx.egui_wants_keyboard_input() || ctx.input(|i| i.pointer.secondary_down()) {
             return; // typing in a field, or flying with WASD
         }
@@ -191,13 +209,24 @@ impl EditorApp {
             if i.key_pressed(Key::Num2) {
                 self.tool = Tool::Sculpt;
             }
+            if i.key_pressed(Key::Num3) {
+                self.tool = Tool::Paint;
+            }
+            let radius = if self.tool == Tool::Paint {
+                &mut self.paint_brush.radius
+            } else {
+                &mut self.brush.radius
+            };
             if i.key_pressed(Key::OpenBracket) {
-                self.brush.radius = (self.brush.radius / 1.2).max(1.0);
+                *radius = (*radius / 1.2).max(1.0);
             }
             if i.key_pressed(Key::CloseBracket) {
-                self.brush.radius = (self.brush.radius * 1.2).min(128.0);
+                *radius = (*radius * 1.2).min(128.0);
             }
         });
+        if self.tool != Tool::Sculpt {
+            self.cancel_ramp();
+        }
         if ctx.input(|i| i.key_pressed(Key::F)) {
             frame_camera(&mut self.camera, &self.terrain);
             self.message = "Moved the camera to show the whole terrain.".into();
@@ -207,8 +236,22 @@ impl EditorApp {
     fn menu_bar(&mut self, ui: &mut egui::Ui) {
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button("File", |ui| {
-                if ui.button("Export heightmap for Unity (.raw)").clicked() {
-                    self.export_raw();
+                if ui
+                    .button("Import heightmap (.raw or .png)")
+                    .on_hover_text("Shows the file as a preview first. You can undo it.")
+                    .clicked()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Heightmap", &["raw", "r16", "png"])
+                        .pick_file()
+                {
+                    self.import_heightmap_file(&path);
+                }
+                if ui
+                    .button("Export terrain for Unity")
+                    .on_hover_text("Heightmap, paint layers and a note with the Unity settings.")
+                    .clicked()
+                {
+                    self.export_terrain();
                 }
                 ui.separator();
                 if ui.button("Quit").clicked() {
@@ -262,6 +305,14 @@ impl EditorApp {
                 "Shape the terrain with the left mouse button.",
             );
         });
+        tool_button(
+            ui,
+            &mut self.tool,
+            Tool::Paint,
+            "Paint ground",
+            "3",
+            "Paint grass, dirt, rock or sand onto the terrain with the left mouse button.",
+        );
         ui.separator();
 
         match self.tool {
@@ -269,53 +320,8 @@ impl EditorApp {
                 ui.label(RichText::new("Camera").strong());
                 ui.label("Right mouse + W A S D: fly.\nQ / E: down / up.\nMiddle mouse: slide.\nWheel: move forward or back.\nF: show the whole terrain.");
             }
-            Tool::Sculpt => {
-                ui.label(RichText::new("Brush").strong());
-                egui::Grid::new("brush_modes")
-                    .num_columns(2)
-                    .show(ui, |ui| {
-                        for (i, mode) in BrushMode::ALL.into_iter().enumerate() {
-                            let selected = self.brush.mode == mode;
-                            let button = egui::Button::selectable(selected, mode.label())
-                                .min_size(egui::vec2(110.0, 30.0));
-                            if ui.add(button).on_hover_text(mode.help()).clicked() {
-                                self.brush.mode = mode;
-                            }
-                            if i % 2 == 1 {
-                                ui.end_row();
-                            }
-                        }
-                    });
-                // Always visible, so the effect never has to be remembered.
-                ui.label(RichText::new(self.brush.mode.help()).italics());
-                if matches!(self.brush.mode, BrushMode::Raise | BrushMode::Lower) {
-                    ui.label(RichText::new("Hold Shift to do the opposite.").small());
-                }
-                ui.add_space(4.0);
-                labeled(
-                    ui,
-                    "Size (m)",
-                    egui::Slider::new(&mut self.brush.radius, 1.0..=128.0).logarithmic(true),
-                )
-                .on_hover_text(
-                    "Width of the circle, from its centre to its edge. Keys [ and ] change it too.",
-                );
-                labeled(
-                    ui,
-                    "Strength",
-                    egui::Slider::new(&mut self.brush.strength, 0.5..=40.0).logarithmic(true),
-                )
-                .on_hover_text("How fast the ground changes while you hold the mouse button.");
-                if self.settings.detail == Detail::Full {
-                    ui.horizontal(|ui| {
-                        ui.label("Edge:")
-                            .on_hover_text("How the effect fades toward the edge of the circle.");
-                        for f in Falloff::ALL {
-                            ui.selectable_value(&mut self.brush.falloff, f, f.label());
-                        }
-                    });
-                }
-            }
+            Tool::Sculpt => self.sculpt_panel(ui),
+            Tool::Paint => self.paint_panel(ui),
         }
 
         ui.separator();
@@ -383,54 +389,7 @@ impl EditorApp {
             .on_hover_text("How much far-away land fades into the sky colour.");
 
         ui.separator();
-        ui.label(RichText::new("Terrain").strong());
-        let size = self.terrain.size();
-        ui.label(format!(
-            "{} x {} points, {} x {} m.",
-            self.terrain.width(),
-            self.terrain.depth(),
-            size.x,
-            size.y
-        ));
-        if self.settings.detail == Detail::Full {
-            {
-                ui.label("New terrain size");
-                egui::ComboBox::from_id_salt("new_size")
-            }
-            .selected_text(format!("{0} x {0}", self.new_size))
-            .show_ui(ui, |ui| {
-                for n in TERRAIN_SIZES {
-                    ui.selectable_value(&mut self.new_size, n, format!("{n} x {n}"));
-                }
-            });
-        }
-        let new_size = if self.settings.detail == Detail::Full {
-            self.new_size
-        } else {
-            self.terrain.width()
-        };
-        ui.horizontal(|ui| {
-            if ui
-                .button("New flat terrain")
-                .on_hover_text("Replaces the terrain. You can undo it.")
-                .clicked()
-            {
-                self.replace_terrain("New flat terrain", Heightmap::flat(new_size, new_size, 1.0));
-            }
-            if ui
-                .button("New hilly terrain")
-                .on_hover_text("Replaces the terrain with fresh hills. You can undo it.")
-                .clicked()
-            {
-                let seed = (ui.input(|i| i.time) * 1000.0) as u32;
-                let mut hm = Heightmap::flat(new_size, new_size, 1.0);
-                tf_terrain::add_hills(&mut hm, seed, HILL_HEIGHT);
-                self.replace_terrain("New hilly terrain", hm);
-            }
-        });
-        if ui.button("Export heightmap for Unity (.raw)").clicked() {
-            self.export_raw();
-        }
+        self.terrain_inspector(ui);
 
         ui.separator();
         ui.label(RichText::new("Coming next").strong());
@@ -497,22 +456,10 @@ impl EditorApp {
 
     fn status_bar(&self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            let tool = match self.tool {
-                Tool::Look => "Look around".to_string(),
-                Tool::Sculpt => format!("Sculpt: {}", self.brush.mode.label()),
-            };
-            ui.label(RichText::new(tool).strong());
+            ui.label(RichText::new(self.status_tool_name()).strong());
             if self.settings.show_hints {
                 ui.separator();
-                let hint = match self.tool {
-                    Tool::Look => {
-                        "Right mouse + W A S D: fly   Middle mouse: slide   F: whole terrain"
-                    }
-                    Tool::Sculpt => {
-                        "Left mouse: sculpt   Right mouse + W A S D: fly   [ ]: brush size"
-                    }
-                };
-                ui.label(hint);
+                ui.label(self.status_hint());
             }
             ui.separator();
             ui.label(&self.message);
@@ -592,7 +539,7 @@ pub fn frame_camera(camera: &mut FlyCamera, terrain: &Heightmap) {
 }
 
 /// A setting name on its own line, then its slider, so long names never get cut off.
-fn labeled(ui: &mut egui::Ui, label: &str, slider: egui::Slider<'_>) -> egui::Response {
+pub fn labeled(ui: &mut egui::Ui, label: &str, slider: egui::Slider<'_>) -> egui::Response {
     ui.label(label);
     ui.add(slider)
 }
