@@ -3,7 +3,8 @@
 //! TerraForge (WGSL) and Unity URP (HLSL).
 //!
 //! The graph itself lives in `tf_graph`, which the texture maker reuses.
-//! The editor UI lives in the app (`apps/terraforge/src/material_ui.rs`).
+//! The editor UI lives in the app (`apps/terraforge/src/materials.rs`, with
+//! the reusable graph canvas in `graph_view.rs`).
 //! How other tools use materials: /docs/MATERIALS.md.
 
 pub mod codegen;
