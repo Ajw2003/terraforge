@@ -32,7 +32,7 @@ pub(crate) struct Uploaded {
     pose: Option<Pose>,
     /// Some when weight colours are shown: the picked bone, if any.
     weights: Option<Option<usize>>,
-    offset: Vec3,
+    placement: Mat4,
     /// The material it is drawn with, by its key.
     material: Option<u64>,
 }
@@ -81,7 +81,7 @@ impl CharacterState {
     pub fn upload(
         &mut self,
         renderer: &mut ViewportRenderer,
-        offset: Vec3,
+        placement: Mat4,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         material: Option<&SceneMaterial>,
@@ -100,7 +100,7 @@ impl CharacterState {
             generation: self.generation,
             pose,
             weights,
-            offset,
+            placement,
             material: material.map(|m| m.key),
         };
         if self.uploaded.as_ref() == Some(&now) {
@@ -131,8 +131,11 @@ impl CharacterState {
                 .map(|(&i, uv)| {
                     let i = i as usize;
                     MaterialMeshVertex {
-                        position: (positions[i] + offset).to_array(),
-                        normal: normals[i].to_array(),
+                        position: placement.transform_point3(positions[i]).to_array(),
+                        normal: placement
+                            .transform_vector3(normals[i])
+                            .normalize_or_zero()
+                            .to_array(),
                         color: colours.get(i).copied().unwrap_or([1.0; 3]),
                         uv: *uv,
                         ..Default::default()
@@ -167,8 +170,11 @@ impl CharacterState {
             .zip(&normals)
             .zip(&colours)
             .map(|((p, n), c)| ModelVertex {
-                position: (*p + offset).to_array(),
-                normal: n.to_array(),
+                position: placement.transform_point3(*p).to_array(),
+                normal: placement
+                    .transform_vector3(*n)
+                    .normalize_or_zero()
+                    .to_array(),
                 color: *c,
             })
             .collect();

@@ -10,6 +10,7 @@ use crate::select_tool::SelectTool;
 use crate::settings::Settings;
 use crate::terrain_tools::{Preview, TerrainToolState};
 use crate::theme;
+use crate::timeline::TimelineState;
 use eframe::egui;
 use tf_core::FlyCamera;
 use tf_core::glam::Vec3;
@@ -165,6 +166,8 @@ pub struct EditorApp {
     pub history: History,
     /// Characters and Rigging mode.
     pub chars: CharacterState,
+    /// Animate mode: the sequence, the play head and render out.
+    pub tl: TimelineState,
     pub tool: Tool,
     pub brush: Brush,
     pub paint_brush: PaintBrush,
@@ -246,6 +249,7 @@ impl EditorApp {
             vertices_dirty: false,
             history: History::default(),
             chars: CharacterState::default(),
+            tl: TimelineState::default(),
             tool: Tool::Sculpt,
             brush: Brush::default(),
             paint_brush: PaintBrush::default(),
@@ -383,6 +387,7 @@ impl EditorApp {
             material_uses: &mut self.materials.uses.map,
             selection: &mut self.selection,
             clipboard: &mut self.clipboard,
+            timeline: &mut self.tl.seq,
             water: &mut self.water.doc,
         };
         let done = if back {
@@ -429,6 +434,9 @@ impl EditorApp {
         self.weather_committed = self.weather;
         if changed.materials {
             self.materials.after_undo();
+        }
+        if changed.timeline {
+            self.timeline_restored();
         }
         if changed.material_uses
             && let Err(e) = self.materials.uses.after_undo()
@@ -565,6 +573,17 @@ impl EditorApp {
         }
     }
 
+    /// The node material the character uses, if any.
+    pub fn character_material(&self, ch: &tf_anim::Character) -> Option<tf_material::Material> {
+        self.materials
+            .uses
+            .material_for(
+                &self.materials.library,
+                &crate::material_uses::character_key(&ch.name),
+            )
+            .map(|e| e.material.clone())
+    }
+
     /// Write the character as a .glb file that Unity can read.
     pub fn export_character(&mut self) {
         let Some(ch) = self.chars.doc.character.clone() else {
@@ -573,46 +592,9 @@ impl EditorApp {
         };
         let dir = std::env::current_dir().unwrap_or_default().join("exports");
         let pose = self.chars.doc.pose.as_ref();
-        let material = self
-            .materials
-            .uses
-            .material_for(
-                &self.materials.library,
-                &crate::material_uses::character_key(&ch.name),
-            )
-            .map(|e| e.material.clone());
-        let mut material_problem = None;
-        let bytes = match &material {
-            // With a material: cut the points apart the same way the 3D view
-            // does, so each side of the box projection gets its own texture
-            // positions, and name the material for Unity.
-            Some(m) => {
-                let rest: Vec<[f32; 3]> = ch.mesh.positions.iter().map(|p| p.to_array()).collect();
-                let unwrap = tf_material::box_unwrap(&rest, &ch.mesh.indices);
-                let cut = tf_anim::export::with_points_cut(&ch, &unwrap.source, &unwrap.indices);
-                let stem = tf_material::material::file_stem(&m.name);
-                let extras = tf_anim::export::GlbExtras {
-                    uvs: Some(&unwrap.uvs),
-                    material: Some((
-                        m.name.clone(),
-                        serde_json::json!({
-                            "terraforge_material": stem,
-                            "unity_shader": tf_material::urp::shader_name(m),
-                            "unity_folder": format!("materials/{stem}"),
-                        }),
-                    )),
-                };
-                match tf_material::export::export_unity(m, &dir.join("materials")) {
-                    Ok(report) => {
-                        material_problem =
-                            report.problems.first().map(|p| format!("{}: {p}", m.name))
-                    }
-                    Err(e) => material_problem = Some(format!("{}: {e}", m.name)),
-                }
-                tf_anim::export::to_glb_with(&cut, pose, &extras)
-            }
-            None => tf_anim::export::to_glb(&ch, pose),
-        };
+        let material = self.character_material(&ch);
+        let (bytes, material_problems) =
+            character_glb(&ch, pose, material.as_ref(), &dir.join("materials"));
         let file: String = ch
             .name
             .chars()
@@ -639,9 +621,7 @@ impl EditorApp {
                         tf_material::material::file_stem(&m.name)
                     ));
                 }
-                if let Some(p) = material_problem {
-                    self.notices.push(p);
-                }
+                self.notices.extend(material_problems);
                 text
             }
             Err(e) => {
@@ -757,6 +737,43 @@ impl EditorApp {
         if self.mode == Mode::Characters && ctx.input(|i| i.key_pressed(Key::Space)) {
             self.toggle_playing();
         }
+        if self.mode == Mode::Animate {
+            self.timeline_keys(ctx);
+        }
+    }
+
+    /// Animate mode keys: Space plays, arrows step a frame, Home and End
+    /// jump, K keys the camera, Delete removes what is picked.
+    fn timeline_keys(&mut self, ctx: &egui::Context) {
+        use egui::Key;
+        let pressed = |k| ctx.input(|i| i.key_pressed(k));
+        if pressed(Key::Space) {
+            self.toggle_play();
+        }
+        if pressed(Key::ArrowLeft) {
+            self.step_frames(-1);
+        }
+        if pressed(Key::ArrowRight) {
+            self.step_frames(1);
+        }
+        if pressed(Key::Home) {
+            self.seek(0.0);
+        }
+        if pressed(Key::End) {
+            self.seek(self.tl.seq.length);
+        }
+        if pressed(Key::K) {
+            match self.focus_camera() {
+                Some(id) => self.key_camera(id),
+                None => {
+                    self.message =
+                        "There is no camera track to key. Add one in the Inspector.".into()
+                }
+            }
+        }
+        if pressed(Key::Delete) && self.tl.picked.is_some() {
+            self.remove_picked();
+        }
     }
 
     pub fn weather_section(&mut self, ui: &mut egui::Ui) {
@@ -815,4 +832,42 @@ pub fn frame_camera(camera: &mut FlyCamera, terrain: &Heightmap) {
 pub fn labeled(ui: &mut egui::Ui, label: &str, slider: egui::Slider<'_>) -> egui::Response {
     ui.label(label);
     ui.add(slider)
+}
+
+/// The character as a .glb file. With a node `material`, its points are cut
+/// apart the same way the 3D view does, so each side of the box projection
+/// gets texture positions of its own, the model's material is named after
+/// it, and the material's Unity files go into `materials_dir`. Returns the
+/// file and problems with the material that did not stop the export.
+pub fn character_glb(
+    ch: &tf_anim::Character,
+    pose: Option<&tf_anim::Pose>,
+    material: Option<&tf_material::Material>,
+    materials_dir: &std::path::Path,
+) -> (Vec<u8>, Vec<String>) {
+    let Some(m) = material else {
+        return (tf_anim::export::to_glb(ch, pose), Vec::new());
+    };
+    let rest: Vec<[f32; 3]> = ch.mesh.positions.iter().map(|p| p.to_array()).collect();
+    let unwrap = tf_material::box_unwrap(&rest, &ch.mesh.indices);
+    let cut = tf_anim::export::with_points_cut(ch, &unwrap.source, &unwrap.indices);
+    let extras = tf_anim::export::GlbExtras {
+        uvs: Some(&unwrap.uvs),
+        material: Some((
+            m.name.clone(),
+            serde_json::json!({
+                "terraforge_material": tf_material::material::file_stem(&m.name),
+                "unity_shader": tf_material::urp::shader_name(m),
+            }),
+        )),
+    };
+    let problems = match tf_material::export::export_unity(m, materials_dir) {
+        Ok(report) => report
+            .problems
+            .iter()
+            .map(|p| format!("{}: {p}", m.name))
+            .collect(),
+        Err(e) => vec![format!("{}: {e}", m.name)],
+    };
+    (tf_anim::export::to_glb_with(&cut, pose, &extras), problems)
 }

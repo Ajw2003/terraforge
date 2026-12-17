@@ -5,6 +5,7 @@ use tf_foliage::{FoliageCache, FoliageDiff, FoliageMap};
 use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
 use tf_terrain::{Heightmap, PaintLayers};
+use tf_timeline::Sequence;
 use tf_water::WaterDoc;
 use tf_weather::WeatherSettings;
 
@@ -36,6 +37,8 @@ pub struct Snapshot {
     pub selection: Option<Selection>,
     /// What Copy held (`Some(None)`: nothing had been copied).
     pub clipboard: Option<Option<Clipboard>>,
+    /// Animate mode: the whole sequence (keys and clips are small).
+    pub timeline: Option<Box<Sequence>>,
     /// Lakes and rivers.
     pub water: Option<WaterDoc>,
 }
@@ -111,6 +114,13 @@ impl Snapshot {
         }
     }
 
+    pub fn timeline(seq: Sequence) -> Self {
+        Self {
+            timeline: Some(Box::new(seq)),
+            ..Default::default()
+        }
+    }
+
     pub fn water(w: WaterDoc) -> Self {
         Self {
             water: Some(w),
@@ -148,6 +158,7 @@ impl Snapshot {
             material_uses: self.material_uses.is_some(),
             selection: self.selection.is_some(),
             clipboard: self.clipboard.is_some(),
+            timeline: self.timeline.is_some(),
             water: self.water.is_some(),
         }
     }
@@ -186,6 +197,9 @@ impl Snapshot {
             clipboard: self
                 .clipboard
                 .map(|c| std::mem::replace(scene.clipboard, c)),
+            timeline: self
+                .timeline
+                .map(|t| Box::new(std::mem::replace(scene.timeline, *t))),
             water: self.water.map(|w| {
                 let old = std::mem::replace(scene.water, w);
                 // As with objects: ids only go up.
@@ -211,6 +225,7 @@ pub struct SceneParts<'a> {
     pub material_uses: &'a mut MaterialUses,
     pub selection: &'a mut Selection,
     pub clipboard: &'a mut Option<Clipboard>,
+    pub timeline: &'a mut Sequence,
     pub water: &'a mut WaterDoc,
 }
 
@@ -233,6 +248,8 @@ pub struct Changed {
     pub material_uses: bool,
     pub selection: bool,
     pub clipboard: bool,
+    /// The Timeline (Animate mode) changed.
+    pub timeline: bool,
     /// Lakes and rivers changed.
     pub water: bool,
 }
@@ -336,6 +353,7 @@ mod tests {
         uses: MaterialUses,
         sel: Selection,
         clip: Option<Clipboard>,
+        t: Sequence,
         water: WaterDoc,
     }
 
@@ -354,6 +372,7 @@ mod tests {
                 uses: MaterialUses::new(),
                 sel: Selection::default(),
                 clip: None,
+                t: Sequence::default(),
                 water: WaterDoc::default(),
             }
         }
@@ -372,6 +391,7 @@ mod tests {
                 material_uses: &mut self.uses,
                 selection: &mut self.sel,
                 clipboard: &mut self.clip,
+                timeline: &mut self.t,
                 water: &mut self.water,
             }
         }
@@ -604,6 +624,21 @@ mod tests {
         let (_, changed) = h.undo(s.parts()).unwrap();
         assert!(changed.pools);
         assert!(s.pools.is_empty());
+    }
+
+    #[test]
+    fn timeline_steps_leave_everything_else_alone() {
+        let mut h = History::default();
+        let mut s = Scene::new(4.0);
+        h.push("Made the shot longer", Snapshot::timeline(s.t.clone()));
+        s.t.length = 20.0;
+        let (label, changed) = h.undo(s.parts()).unwrap();
+        assert_eq!(label, "Made the shot longer");
+        assert!(changed.timeline && !changed.heights && !changed.characters && !changed.weather);
+        assert_eq!(s.t.length, 10.0);
+        h.redo(s.parts());
+        assert_eq!(s.t.length, 20.0);
+        assert_eq!(s.h, hm(4.0));
     }
 
     #[test]

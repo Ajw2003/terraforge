@@ -17,7 +17,7 @@ use tf_anim::rig::{FitOptions, MarkerId};
 use tf_anim::samples::Sample;
 use tf_anim::weights::WeightOptions;
 use tf_anim::{BodyType, Character, Markers, Pose, Skeleton};
-use tf_core::glam::Vec3;
+use tf_core::glam::{Mat4, Quat, Vec3};
 
 /// The steps of the rigging guide, in order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -235,6 +235,19 @@ pub struct CharacterState {
     /// Box-projected texture positions for the character's rest shape, made
     /// once per shape (`generation`), for drawing it with a material.
     pub(crate) box_unwrap: Option<(u64, std::sync::Arc<tf_material::BoxUnwrap>)>,
+    /// Set by the Timeline in Animate mode (and while rendering): the pose
+    /// and place it gives the character at the play head.
+    pub timeline: Option<TimelineShow>,
+}
+
+/// How the Timeline shows the character at one moment.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TimelineShow {
+    /// None when no clips play: the character keeps its edited pose.
+    pub pose: Option<Pose>,
+    /// None when the character has no place track: it stands where the
+    /// Characters mode shows it.
+    pub place: Option<tf_timeline::Place>,
 }
 
 impl Default for CharacterState {
@@ -261,6 +274,7 @@ impl Default for CharacterState {
             notes: Vec::new(),
             uploaded: None,
             box_unwrap: None,
+            timeline: None,
         }
     }
 }
@@ -295,6 +309,11 @@ impl CharacterState {
     /// the pose being edited.
     pub fn view_pose(&self) -> Option<Pose> {
         let skel = self.doc.skeleton()?;
+        if let Some(pose) = self.timeline.as_ref().and_then(|t| t.pose.as_ref())
+            && pose.local.len() == skel.len()
+        {
+            return Some(pose.clone());
+        }
         if let Some(Preview::Pose { pose, .. }) = &self.preview {
             return Some(pose.clone());
         }
@@ -309,6 +328,16 @@ impl CharacterState {
                 .unwrap_or_else(|| Pose::rest(skel)),
         )
     }
+}
+
+/// Model space to world space for a Timeline place: the model's own origin
+/// (its feet) goes to `position`, turned about +Y and scaled.
+pub fn place_matrix(p: &tf_timeline::Place) -> Mat4 {
+    Mat4::from_scale_rotation_translation(
+        Vec3::splat(p.size.max(0.001)),
+        Quat::from_rotation_y(p.turn.to_radians()),
+        p.position,
+    )
 }
 
 /// The natural body type for each practice model.
@@ -538,6 +567,15 @@ impl EditorApp {
         let (x, z) = (size.x * 0.5, size.y * 0.5);
         let ground = Vec3::new(x, self.terrain.sample(x, z), z);
         ground - Vec3::new((lo.x + hi.x) * 0.5, lo.y, (lo.z + hi.z) * 0.5)
+    }
+
+    /// Model space to world space for drawing: the Timeline's place when it
+    /// gives one, else standing on the middle of the terrain.
+    pub fn character_placement(&self) -> Mat4 {
+        match self.chars.timeline.as_ref().and_then(|t| t.place) {
+            Some(p) => place_matrix(&p),
+            None => Mat4::from_translation(self.character_offset()),
+        }
     }
 
     /// Move the camera so the character fills the view, seen from the front.
