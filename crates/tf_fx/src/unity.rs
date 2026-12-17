@@ -405,7 +405,7 @@ fn system(effect: &Effect, e: &Emitter, notes: &mut Vec<String>) -> UnitySystem 
     }
     if e.water.ripple.is_some() {
         note(
-            "ripples are sent through TerraForgeEffect.RippleRequested for the water package to answer.",
+            "asks for a ripple where its particles reach the water: TerraForgeEffect.RippleRequested is raised, and the TerraForge water (TerraForgeRipples) gets the ripple when it is in the project.",
         );
     }
 
@@ -754,5 +754,35 @@ mod tests {
         assert_eq!(back, describe(&fx));
         assert!(text.contains("\"startOn\"") && text.contains("\"type\": \"Collision\""));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The Unity companion reads the export with JsonUtility, which silently
+    /// skips a field it does not know, so every name must match a C# field.
+    #[test]
+    fn every_field_has_a_twin_in_the_unity_package() {
+        const CS: &str =
+            include_str!("../../../unity/com.terraforge.companion/Runtime/Effects/EffectFile.cs");
+        fn walk(v: &serde_json::Value, missing: &mut Vec<String>) {
+            match v {
+                serde_json::Value::Object(map) => {
+                    for (key, value) in map {
+                        if !CS.contains(&format!(" {key} =")) && !CS.contains(&format!(" {key};")) {
+                            missing.push(key.clone());
+                        }
+                        walk(value, missing);
+                    }
+                }
+                serde_json::Value::Array(items) => items.iter().for_each(|i| walk(i, missing)),
+                _ => {}
+            }
+        }
+        let mut missing = Vec::new();
+        for preset in Preset::ALL {
+            let value = serde_json::to_value(describe(&preset.effect())).unwrap();
+            walk(&value, &mut missing);
+        }
+        missing.sort();
+        missing.dedup();
+        assert!(missing.is_empty(), "no C# field for {missing:?}");
     }
 }

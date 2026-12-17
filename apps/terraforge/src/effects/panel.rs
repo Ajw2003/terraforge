@@ -14,6 +14,12 @@ use tf_fx::{
 impl EditorApp {
     pub fn effects_inspector(&mut self, ui: &mut egui::Ui) {
         let full = self.settings.detail == Detail::Full;
+        let materials: Vec<String> = self
+            .materials
+            .library
+            .iter()
+            .map(|m| m.material.name.clone())
+            .collect();
 
         ui.label(RichText::new("Start from a preset").strong());
         ui.label(
@@ -51,9 +57,11 @@ impl EditorApp {
         ui.label(RichText::new("Effect").strong());
         ui.horizontal(|ui| {
             ui.label("Name");
-            ui.text_edit_singleline(&mut effect.name);
+            ui.add(
+                egui::TextEdit::singleline(&mut effect.name).desired_width(ui.available_width()),
+            );
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut effect.repeats, false, "Plays once")
                 .on_hover_text("For hits, splashes and spells that end.");
             ui.selectable_value(&mut effect.repeats, true, "Repeats")
@@ -82,7 +90,7 @@ impl EditorApp {
                     "A paper backdrop, for the painted ink look. Only changes the preview.",
                 );
             ui.label("Turn the whole effect (degrees)");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.add(
                     egui::DragValue::new(&mut effect.turn.x)
                         .prefix("Tip ")
@@ -99,7 +107,7 @@ impl EditorApp {
                         .speed(1.0),
                 );
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Random seed");
                 ui.add(egui::DragValue::new(&mut effect.seed));
             })
@@ -127,7 +135,7 @@ impl EditorApp {
             fx.selected = i;
         }
         let mut remove = false;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui
                 .button("Add emitter")
                 .on_hover_text("A plain emitter, to shape yourself.")
@@ -166,7 +174,7 @@ impl EditorApp {
         let names: Vec<String> = effect.emitters.iter().map(|e| e.name.clone()).collect();
         let selected = fx.selected.min(effect.emitters.len().saturating_sub(1));
         if let Some(e) = effect.emitters.get_mut(selected) {
-            emitter_settings(ui, e, selected, &names, full);
+            emitter_settings(ui, e, selected, &names, &materials, full);
         }
 
         ui.separator();
@@ -199,7 +207,7 @@ impl EditorApp {
 
     fn play_controls(&mut self, ui: &mut egui::Ui) {
         ui.label(RichText::new("Preview").strong());
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let label = if self.fx.playing { "Pause" } else { "Play" };
             if ui.button(label).on_hover_text("Key: Space").clicked() {
                 self.toggle_effect_playing();
@@ -245,7 +253,7 @@ fn range_row(
     limits: std::ops::RangeInclusive<f32>,
     speed: f32,
 ) {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label(label);
         ui.add(
             egui::DragValue::new(&mut r.min)
@@ -289,7 +297,7 @@ fn gradient_editor(ui: &mut egui::Ui, id: &str, g: &mut Gradient, full: bool) {
     });
     if !full {
         // A row of colour swatches, birth to death.
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for k in g.keys.iter_mut() {
                 colour_button(ui, &mut k.1);
             }
@@ -323,11 +331,18 @@ fn gradient_editor(ui: &mut egui::Ui, id: &str, g: &mut Gradient, full: bool) {
     g.tidy();
 }
 
-fn emitter_settings(ui: &mut egui::Ui, e: &mut Emitter, me: usize, names: &[String], full: bool) {
+fn emitter_settings(
+    ui: &mut egui::Ui,
+    e: &mut Emitter,
+    me: usize,
+    names: &[String],
+    materials: &[String],
+    full: bool,
+) {
     ui.label(RichText::new(format!("Emitter: {}", e.name)).strong());
     ui.horizontal(|ui| {
         ui.label("Name");
-        ui.text_edit_singleline(&mut e.name);
+        ui.add(egui::TextEdit::singleline(&mut e.name).desired_width(ui.available_width()));
     });
 
     // ---- When and how many ----
@@ -344,7 +359,9 @@ fn emitter_settings(ui: &mut egui::Ui, e: &mut Emitter, me: usize, names: &[Stri
         crate::app::labeled(
             ui,
             "Particles each second",
-            egui::Slider::new(&mut e.spawn.rate, 0.0..=500.0).logarithmic(true),
+            egui::Slider::new(&mut e.spawn.rate, 0.0..=500.0)
+                .logarithmic(true)
+                .max_decimals(1),
         );
         if full {
             crate::app::labeled(
@@ -377,7 +394,7 @@ fn emitter_settings(ui: &mut egui::Ui, e: &mut Emitter, me: usize, names: &[Stri
     range_row(ui, "Life (s)", &mut e.start.lifetime, 0.02..=30.0, 0.02);
     range_row(ui, "Speed (m/s)", &mut e.start.speed, 0.0..=60.0, 0.05);
     range_row(ui, "Size (m)", &mut e.start.size, 0.001..=20.0, 0.01);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label("Colour, picked between");
         colour_button(ui, &mut e.start.colour[0]);
         colour_button(ui, &mut e.start.colour[1]);
@@ -435,7 +452,7 @@ fn emitter_settings(ui: &mut egui::Ui, e: &mut Emitter, me: usize, names: &[Stri
     }
 
     // ---- Look ----
-    look(ui, e, me, full);
+    look(ui, e, me, materials, full);
 
     if full {
         egui::CollapsingHeader::new("Trail")
@@ -450,13 +467,13 @@ fn emitter_settings(ui: &mut egui::Ui, e: &mut Emitter, me: usize, names: &[Stri
         egui::CollapsingHeader::new("More")
             .id_salt(("fx_more", me))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.selectable_value(&mut e.space, Space::World, "Stay where made")
                         .on_hover_text("Smoke stays behind a moving torch.");
                     ui.selectable_value(&mut e.space, Space::Follow, "Move with the effect")
                         .on_hover_text("An aura moves with its character.");
                 });
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label("Most particles at once");
                     ui.add(
                         egui::DragValue::new(&mut e.max_particles)
@@ -477,7 +494,7 @@ fn emitter_settings(ui: &mut egui::Ui, e: &mut Emitter, me: usize, names: &[Stri
 fn bursts(ui: &mut egui::Ui, list: &mut Vec<Burst>, full: bool) {
     let mut remove = None;
     for (i, b) in list.iter_mut().enumerate() {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Burst of");
             ui.add(egui::DragValue::new(&mut b.count.min).range(0..=2000));
             ui.label("to");
@@ -499,7 +516,7 @@ fn bursts(ui: &mut egui::Ui, list: &mut Vec<Burst>, full: bool) {
             std::mem::swap(&mut b.count.min, &mut b.count.max);
         }
         if full {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Fires");
                 ui.add(egui::DragValue::new(&mut b.repeat).range(0..=100))
                     .on_hover_text("0 keeps firing for as long as the effect plays.");
@@ -555,7 +572,7 @@ fn shape_size(ui: &mut egui::Ui, shape: &mut Shape, full: bool) {
             );
         }
         Shape::Box { size } => {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Size (m)");
                 for v in [&mut size.x, &mut size.y, &mut size.z] {
                     ui.add(egui::DragValue::new(v).range(0.0..=50.0).speed(0.02));
@@ -605,7 +622,7 @@ fn forces(ui: &mut egui::Ui, e: &mut Emitter) {
         });
     }
     if let Some(a) = &mut f.attract {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Point (m from the centre)");
             ui.add(
                 egui::DragValue::new(&mut a.point.x)
@@ -638,7 +655,7 @@ fn forces(ui: &mut egui::Ui, e: &mut Emitter) {
     }
 }
 
-fn look(ui: &mut egui::Ui, e: &mut Emitter, me: usize, full: bool) {
+fn look(ui: &mut egui::Ui, e: &mut Emitter, me: usize, materials: &[String], full: bool) {
     ui.label("Looks like");
     let current = match &e.look.kind {
         Look::Sprite(sheet) => match &sheet.picture {
@@ -706,7 +723,7 @@ fn look(ui: &mut egui::Ui, e: &mut Emitter, me: usize, full: bool) {
         return;
     }
     if let Look::Sprite(sheet) = &mut e.look.kind {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Flip book grid");
             ui.add(
                 egui::DragValue::new(&mut sheet.columns)
@@ -731,12 +748,29 @@ fn look(ui: &mut egui::Ui, e: &mut Emitter, me: usize, full: bool) {
             );
         }
     }
-    ui.horizontal(|ui| {
+    let shown = if e.look.material.is_empty() {
+        "Plain".to_string()
+    } else {
+        e.look.material.clone()
+    };
+    ui.horizontal_wrapped(|ui| {
         ui.label("Material");
-        ui.text_edit_singleline(&mut e.look.material);
+        egui::ComboBox::from_id_salt(("fx_material", me))
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut e.look.material, String::new(), "Plain");
+                for name in materials {
+                    ui.selectable_value(&mut e.look.material, name.clone(), name);
+                }
+                // A name from a file whose material is not in this library.
+                if !e.look.material.is_empty() && !materials.contains(&e.look.material) {
+                    let missing = format!("{} (not in Materials)", e.look.material);
+                    ui.label(RichText::new(missing).weak());
+                }
+            });
     })
     .response
-    .on_hover_text("A material from the material editor, by name. Unity uses it; the preview shows the plain look.");
+    .on_hover_text("A material from Materials mode, by name. Unity uses it; the preview here shows the plain look.");
 }
 
 fn trail(ui: &mut egui::Ui, e: &mut Emitter, id: &str) {
@@ -769,7 +803,7 @@ fn water(ui: &mut egui::Ui, e: &mut Emitter) {
     if !w.notice {
         return;
     }
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.selectable_value(&mut w.vanish, true, "Vanish");
         ui.selectable_value(&mut w.vanish, false, "Bounce");
     });
@@ -810,7 +844,7 @@ fn sub_emitters(ui: &mut egui::Ui, e: &mut Emitter, me: usize, names: &[String])
     );
     let mut remove = None;
     for (i, s) in e.sub_emitters.iter_mut().enumerate() {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             egui::ComboBox::from_id_salt(("fx_sub_when", me, i))
                 .selected_text(s.when.label())
                 .show_ui(ui, |ui| {
@@ -822,7 +856,7 @@ fn sub_emitters(ui: &mut egui::Ui, e: &mut Emitter, me: usize, names: &[String])
                 remove = Some(i);
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("start");
             egui::ComboBox::from_id_salt(("fx_sub_which", me, i))
                 .selected_text(names.get(s.emitter).map_or("(missing)", |n| n.as_str()))
