@@ -15,6 +15,7 @@ mod library_ui;
 mod look_ui;
 mod material_uses;
 mod materials;
+mod mode_panels;
 mod modeling;
 mod plants_ui;
 mod render_art;
