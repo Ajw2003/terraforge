@@ -91,6 +91,7 @@ crates/tf_core         rays, camera, shared math
 crates/tf_terrain      heightmap, sculpt and paint brushes, erosion, paint layers, terrain mesh, hills, import and export
 crates/tf_render       wgpu renderer: draws the 3D view into an image
 crates/tf_select       one selection and clipboard for things and ground (docs/SELECTION.md)
+crates/tf_model        polygon modeling: meshes, edit tools, modifiers, UVs, checks, glTF and OBJ export
 crates/tf_weather      time of day, sun and moon, sky, clouds, fog, rain, snow, wind
 ```
 
