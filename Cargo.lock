@@ -2911,6 +2911,7 @@ dependencies = [
  "tf_core",
  "tf_render",
  "tf_scatter",
+ "tf_select",
  "tf_terrain",
  "tf_weather",
 ]
@@ -2959,6 +2960,15 @@ dependencies = [
 
 [[package]]
 name = "tf_scatter"
+version = "0.1.0"
+dependencies = [
+ "tf_core",
+ "tf_select",
+ "tf_terrain",
+]
+
+[[package]]
+name = "tf_select"
 version = "0.1.0"
 dependencies = [
  "tf_core",

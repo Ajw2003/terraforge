@@ -79,14 +79,20 @@ impl EditorApp {
     pub fn apply_preview(&mut self) {
         let Some(p) = self.preview.take() else { return };
         let old_size = (self.terrain.width(), self.terrain.depth());
-        let before = Snapshot {
+        let mut before = Snapshot {
             heights: p.heights.map(|h| std::mem::replace(&mut self.terrain, h)),
             paint: p.paint.map(|x| std::mem::replace(&mut self.paint, x)),
             ..Default::default()
         };
+        let resized = old_size != (self.terrain.width(), self.terrain.depth());
+        // Selected ground belongs to the old size of terrain, so it is let go.
+        if resized && self.selection.ground.is_some() {
+            before.selection = Some(self.selection.clone());
+            self.selection.ground = None;
+        }
         self.history.push(&p.label, before);
         self.terrain_changed_shape();
-        if old_size != (self.terrain.width(), self.terrain.depth()) {
+        if resized {
             crate::app::frame_camera(&mut self.camera, &self.terrain);
         }
         self.message = format!("{}. Ctrl+Z undoes it.", p.label);
@@ -667,6 +673,7 @@ impl EditorApp {
                 "Paint: {}",
                 self.paint.layers()[self.paint_brush.layer].name
             ),
+            Tool::Select if self.select.pasting => "Select: pasting".into(),
             other => other.label().into(),
         }
     }
@@ -696,6 +703,7 @@ impl EditorApp {
             Tool::Pose => {
                 "Left mouse: pick or drag a bone   Right mouse + W A S D: fly   Space: play"
             }
+            Tool::Select => self.select_hint(),
         }
     }
 }

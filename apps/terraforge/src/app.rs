@@ -4,6 +4,7 @@ use crate::history::{Changed, History, SceneParts, Snapshot};
 use crate::layout::{LayoutState, Mode};
 use crate::left_off::{self, LeftOff};
 use crate::scatter::Scatter;
+use crate::select_tool::SelectTool;
 use crate::settings::Settings;
 use crate::terrain_tools::{Preview, TerrainToolState};
 use crate::theme;
@@ -11,6 +12,7 @@ use eframe::egui;
 use tf_core::FlyCamera;
 use tf_core::glam::Vec3;
 use tf_render::ViewportRenderer;
+use tf_select::{Clipboard, Selection};
 use tf_terrain::{Brush, Heightmap, PaintBrush, PaintLayers, TerrainMesh};
 use tf_weather::WeatherSettings;
 
@@ -34,6 +36,8 @@ pub enum Tool {
     Markers,
     /// Click and drag bones to pose a character.
     Pose,
+    /// Drag a box to pick things and ground, then copy and paste them.
+    Select,
 }
 
 impl Tool {
@@ -46,6 +50,7 @@ impl Tool {
             Self::Pose => "Pose bones",
             Self::Scatter => "Scatter objects",
             Self::Erase => "Erase objects",
+            Self::Select => "Select",
         }
     }
 
@@ -60,13 +65,14 @@ impl Tool {
             Self::Pose => "Click a bone to pick it. Drag a hand or foot to make it reach.",
             Self::Scatter => "Paint Library objects onto the ground with the left mouse button.",
             Self::Erase => "Remove placed objects under the circle with the left mouse button.",
+            Self::Select => "Drag a box to pick things and ground, then copy and paste them.",
         }
     }
 
     pub fn key(self) -> &'static str {
         match self {
             Self::Look => "1",
-            Self::Sculpt | Self::Markers => "2",
+            Self::Sculpt | Self::Markers | Self::Select => "2",
             Self::Paint | Self::Pose => "3",
             Self::Scatter => "4",
             Self::Erase => "5",
@@ -157,6 +163,11 @@ pub struct EditorApp {
     pub hover_hit: Option<Vec3>,
     /// The Library drawer, placed objects and the scatter brush.
     pub scatter: Scatter,
+    /// What is selected: things and an area of ground.
+    pub selection: Selection,
+    /// What Copy took, ready to paste.
+    pub clipboard: Option<Clipboard>,
+    pub select: SelectTool,
 }
 
 impl EditorApp {
@@ -209,6 +220,9 @@ impl EditorApp {
             texture: None,
             hover_hit: None,
             scatter,
+            selection: Selection::default(),
+            clipboard: None,
+            select: SelectTool::default(),
         };
         // A model file given on the command line (or by "Open with" on
         // Windows) is brought in straight away.
@@ -290,6 +304,8 @@ impl EditorApp {
             pools: &mut self.scatter.pools,
             characters: &mut doc,
             weather: &mut self.weather,
+            selection: &mut self.selection,
+            clipboard: &mut self.clipboard,
         };
         let done = if back {
             self.history.undo(parts)
@@ -327,6 +343,9 @@ impl EditorApp {
         if changed.pools {
             let n = self.scatter.pools.len();
             self.scatter.active_pool = self.scatter.active_pool.min(n.saturating_sub(1));
+        }
+        if changed.clipboard && self.clipboard.is_none() {
+            self.select.pasting = false;
         }
         // Weather is already in the history, so don't record it a second time.
         self.weather_committed = self.weather;
@@ -461,6 +480,7 @@ impl EditorApp {
         } else if u {
             self.undo();
         }
+        self.select_shortcuts(ctx);
 
         if let Some(path) = crate::terrain_tools::dropped_heightmap(ctx) {
             self.import_heightmap_file(&path);

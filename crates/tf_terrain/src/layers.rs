@@ -196,6 +196,31 @@ impl PaintLayers {
         c
     }
 
+    /// Every layer's weight at a grid point, as stored: they add up to
+    /// `u16::MAX`. Used to copy paint from one place to another.
+    pub fn point_weights(&self, x: usize, z: usize) -> Vec<u16> {
+        let i = z * self.width + x;
+        self.weights.iter().map(|w| w[i]).collect()
+    }
+
+    /// Move a grid point's weights toward `target` (one weight per layer,
+    /// adding up to `u16::MAX`) by `amount`, 0..=1. Returns whether anything
+    /// changed.
+    pub fn blend_point_toward(&mut self, x: usize, z: usize, target: &[u16], amount: f32) -> bool {
+        assert_eq!(target.len(), self.layers.len(), "one weight per layer");
+        let i = z * self.width + x;
+        let a = amount.clamp(0.0, 1.0);
+        let mut changed = false;
+        for (w, &t) in self.weights.iter_mut().zip(target) {
+            let old = w[i] as f32;
+            let q = (old + (t as f32 - old) * a).round() as u16;
+            changed |= w[i] != q;
+            w[i] = q;
+        }
+        self.fix_sum(i);
+        changed
+    }
+
     /// Paint for one frame of a stroke. `spacing` is the heightmap's spacing.
     /// Returns the changed grid area `(x0, z0, x1, z1)`, or `None` if nothing changed.
     pub fn paint(
@@ -462,6 +487,24 @@ fn srgb_to_linear(c: u8) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copy_point_weights_to_another_point() {
+        let mut p = PaintLayers::new(3, 1, default_layers());
+        p.blend_point(0, 2, 0.6, false);
+        let w = p.point_weights(0, 0);
+        assert_eq!(w.iter().map(|&v| v as u32).sum::<u32>(), u16::MAX as u32);
+        assert!(p.blend_point_toward(2, 0, &w, 1.0));
+        assert_eq!(p.point_weights(2, 0), w);
+        // Half way: the first layer keeps about half of what it gives up.
+        p.blend_point_toward(1, 0, &w, 0.5);
+        let half = p.weight(0, 1, 0);
+        assert!(
+            (half - (1.0 + p.weight(0, 0, 0)) / 2.0).abs() < 1e-3,
+            "{half}"
+        );
+        assert!(!p.blend_point_toward(2, 0, &w, 1.0));
+    }
     use crate::add_hills;
 
     fn sums_are_full(p: &PaintLayers) -> bool {
