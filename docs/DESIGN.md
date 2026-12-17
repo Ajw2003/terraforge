@@ -136,7 +136,9 @@ frames to disk for cinematics.
 |---|---|---|---|
 | 16-bit `.raw` heightmap | in and out | Unity Terrain "Import Raw" / "Export Raw" | Built |
 | 16-bit PNG heightmap | in and out (8-bit in too) | Any engine, image editors | Built |
-| glTF 2.0 (`.glb`) | in and out | Models, scenes, skinned characters, animation. Unity reads it with the glTFast package. | Planned (M2, M5, M7) |
+| glTF 2.0 (`.glb`, `.gltf`) | in and out | Models, scenes, skinned characters, animation. Unity reads it with the glTFast package. | Characters: built (M5). Scenes: planned (M2, M7) |
+| FBX binary (`.fbx`) | in | Model shape only; skeletons and animations from FBX are not read yet (auto-rig instead) | Built (shape) |
+| OBJ (`.obj`) | in | Model shape | Built |
 | Splat / layer masks (PNG) | out | Terrain paint layers for Unity and others | Built |
 | `terrain.json` + layer colour PNGs | out | Lets a Unity import script rebuild the terrain exactly (see docs/TERRAIN.md) | Built |
 | Image sequence (PNG) | out | Cinematics; turn into video with any editor | Planned (M7) |
@@ -168,6 +170,11 @@ Each milestone ends with something you can use. Order can change.
 - **M5 Characters and rigging:** import skinned glTF characters; auto-rig
   templates for two-legged, four-legged and simple chain creatures; bone
   handles; simple IK; a pose library.
+  Built so far: glTF/GLB with skeletons and clips, FBX and OBJ shapes; a
+  7-step guide; auto-rig for two legs (Unity Humanoid bone names), four legs,
+  bendy chains and stiff objects; automatic skin weights; drag a hand or foot
+  and the limb follows; ready-made and saved poses; clip playback; export as
+  .glb for Unity. See docs/CHARACTERS.md.
 - **M6 Timeline:** tracks for camera, objects, characters, weather and time
   of day; keyframes with easing curves; camera cuts; scrubbing and playback.
 - **M7 Export and render:** glTF export of whole scenes and animations;
