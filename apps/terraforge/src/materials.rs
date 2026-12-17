@@ -14,6 +14,7 @@
 use crate::app::EditorApp;
 use crate::graph_view::{self, GraphEvent, GraphLook, GraphView, PinLook};
 use crate::history::Snapshot;
+use crate::material_uses::UsesState;
 use crate::settings::Detail;
 use eframe::egui::{self, Color32, RichText};
 use std::collections::HashMap;
@@ -74,6 +75,8 @@ pub struct MaterialsState {
     gpu_texture: Option<egui::TextureId>,
     /// Files that could not be read when TerraForge started.
     pub load_problems: Vec<String>,
+    /// Which placed objects use which material.
+    pub uses: UsesState,
 }
 
 impl MaterialsState {
@@ -88,6 +91,8 @@ impl MaterialsState {
                 Err(e) => load_problems.push(format!("Could not read {}: {e}", file.display())),
             }
         }
+        let (uses, uses_problem) = UsesState::load(&folder);
+        load_problems.extend(uses_problem);
         let fresh = library.is_empty();
         if fresh {
             library.push(MaterialEntry::new_in(&folder, "First material"));
@@ -109,6 +114,7 @@ impl MaterialsState {
             gpu: None,
             gpu_texture: None,
             load_problems,
+            uses,
         };
         // Save the starter material straight away, without a History line.
         if fresh {
@@ -617,6 +623,8 @@ impl EditorApp {
             }
         }
         ui.separator();
+        self.material_uses_section(ui);
+        ui.separator();
         self.material_export_section(ui);
     }
 
@@ -693,13 +701,6 @@ impl EditorApp {
         if material.moves() && reduce_motion {
             ui.label(RichText::new("Moving parts are paused because Reduce motion is on.").weak());
         }
-        ui.label(
-            RichText::new(
-                "Showing materials on scene objects comes with placed objects (Scene mode).",
-            )
-            .small()
-            .weak(),
-        );
     }
 
     fn material_settings(&mut self, ui: &mut egui::Ui) {
@@ -783,7 +784,7 @@ impl EditorApp {
             }
             Op::Colour { rgb, unity_setting } => {
                 ui.label("Colour");
-                if ui.color_edit_button_rgb(rgb).changed() {
+                if colour_button(ui, rgb) {
                     label = Some(format!("Changed {title}"));
                 }
                 if unity_setting_ui(ui, unity_setting, "Colour") {
@@ -916,7 +917,7 @@ impl EditorApp {
             let mut v = node.kind.input_value(i);
             ui.label(info.name).on_hover_text(info.help);
             let changed = if info.ty == PinType::Fixed(ValueType::Vec3) {
-                ui.color_edit_button_rgb(&mut v).changed()
+                colour_button(ui, &mut v)
             } else {
                 ui.horizontal(|ui| {
                     let mut any = false;
@@ -1111,6 +1112,19 @@ impl EditorApp {
     }
 }
 
+/// A colour button that changes `rgb` only when someone picks a colour.
+/// egui's button turns the value into hue and back every frame, which moves
+/// it a tiny bit even when nobody touches it; written straight into the
+/// material, that would add a stray "Changed material" step to History.
+fn colour_button(ui: &mut egui::Ui, rgb: &mut [f32; 3]) -> bool {
+    let mut edit = *rgb;
+    let changed = ui.color_edit_button_rgb(&mut edit).changed();
+    if changed {
+        *rgb = edit;
+    }
+    changed
+}
+
 /// "Editable in Unity" and the setting's name. Returns true if changed.
 fn unity_setting_ui(ui: &mut egui::Ui, setting: &mut Option<String>, default: &str) -> bool {
     let mut on = setting.is_some();
@@ -1128,4 +1142,27 @@ fn unity_setting_ui(ui: &mut egui::Ui, setting: &mut Option<String>, default: &s
         changed |= ui.text_edit_singleline(name).changed();
     }
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::colour_button;
+    use eframe::egui;
+
+    /// Showing a colour button without touching it must leave the colour
+    /// exactly as it was, or History gets a stray step.
+    #[test]
+    fn colour_button_leaves_untouched_colour_alone() {
+        let ctx = egui::Context::default();
+        // egui's own button turns this into [0.729, 0.45800015, 0.187].
+        let start = [0.729, 0.458, 0.187];
+        let mut rgb = start;
+        for _ in 0..3 {
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                assert!(!colour_button(ui, &mut rgb));
+            });
+            out.textures_delta.clear();
+        }
+        assert_eq!(rgb, start);
+    }
 }

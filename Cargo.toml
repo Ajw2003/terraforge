@@ -19,8 +19,12 @@ tf_weather = { path = "crates/tf_weather" }
 tf_assets = { path = "crates/tf_assets" }
 tf_scatter = { path = "crates/tf_scatter" }
 tf_anim = { path = "crates/tf_anim" }
+tf_fx = { path = "crates/tf_fx" }
+tf_timeline = { path = "crates/tf_timeline" }
+tf_movie = { path = "crates/tf_movie" }
 tf_model = { path = "crates/tf_model" }
 tf_foliage = { path = "crates/tf_foliage" }
+tf_water = { path = "crates/tf_water" }
 glam = { version = "0.30", features = ["bytemuck"] }
 bytemuck = { version = "1", features = ["derive"] }
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "persistence", "x11", "wayland"] }

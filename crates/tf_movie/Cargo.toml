@@ -1,0 +1,11 @@
+[package]
+name = "tf_movie"
+description = "Writes rendered frames as an image sequence or a video for TerraForge render out"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+png = "0.18.1"
+# Pure Rust JPEG encoder for the built-in AVI writer (no install needed).
+jpeg-encoder = "0.7"

@@ -67,6 +67,9 @@ pub struct Scatter {
     pub preview: Preview,
     /// Placements changed: the renderer needs them again.
     pub objects_dirty: bool,
+    /// Objects the Timeline shows somewhere else (Animate mode and render
+    /// out). Only the view uses these; the placements stay as they are.
+    pub timeline_moves: Vec<Instance>,
     /// Object meshes the renderer has not received yet.
     pending_meshes: Vec<AssetId>,
     thumbnails: HashMap<AssetId, egui::TextureHandle>,
@@ -102,6 +105,7 @@ impl Scatter {
             stroke: None,
             preview: Preview::None,
             objects_dirty: true,
+            timeline_moves: Vec::new(),
             thumbnails: HashMap::new(),
         };
         let problem = scatter.load_models_folder();
@@ -302,7 +306,12 @@ impl Scatter {
         }
         if s.objects_dirty || (terrain_moved && !s.placements.is_empty()) {
             s.objects_dirty = false;
-            let batches = batch(s.placements.iter(), terrain, [0.0; 4]);
+            let moves = &s.timeline_moves;
+            let shown = s
+                .placements
+                .iter()
+                .map(|i| moves.iter().find(|m| m.id == i.id).unwrap_or(i));
+            let batches = batch(shown, terrain, [0.0; 4]);
             renderer.set_objects(device, queue, &batches);
         }
         let ghosts = match &s.preview {

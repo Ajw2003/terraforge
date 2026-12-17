@@ -24,6 +24,10 @@ pub struct Manifest {
     pub surface: String,
     pub two_sided: bool,
     pub cutout_level: f32,
+    /// Shader toggle that turns on box-projected texture coordinates. Set it
+    /// to 1 (and enable the keyword `_TF_BOX_UV`) on objects exported from
+    /// TerraForge, which have no texture coordinates of their own.
+    pub box_uv_toggle: String,
     pub textures: Vec<ManifestTexture>,
     pub numbers: Vec<ManifestNumber>,
     pub colours: Vec<ManifestColour>,
@@ -84,6 +88,7 @@ pub fn manifest(material: &Material, files: &HashMap<String, String>) -> Result<
         .into(),
         two_sided: material.two_sided,
         cutout_level: material.cutout_level,
+        box_uv_toggle: "_TFBoxUV".into(),
         textures: images
             .iter()
             .map(|s| ManifestTexture {
@@ -229,6 +234,12 @@ fn readme(m: &Manifest) -> String {
         "Right-click in the Project window > Create > Material. In its Inspector set Shader to \"{}\".",
         m.shader
     ));
+    steps.push(
+        "For objects exported from TerraForge (Export objects for Unity), tick \"Box-projected texture \
+         coordinates (TerraForge objects)\" on the material, because those models have no texture \
+         coordinates of their own. Leave it unticked for models that have them."
+            .into(),
+    );
     if !pictures.is_empty() {
         let mut step = String::from("Drag each picture onto its slot:");
         for t in &pictures {
