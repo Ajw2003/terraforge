@@ -419,32 +419,48 @@ impl Op {
                     "A times B. Multiplying a colour by a number makes it darker (below 1) or brighter (above 1)."
                 }
                 MathOp::Divide => "A divided by B.",
-                MathOp::Power => "A to the power of B. Makes gradients sharper (B above 1) or softer.",
+                MathOp::Power => {
+                    "A to the power of B. Makes gradients sharper (B above 1) or softer."
+                }
                 MathOp::Min => "The smaller of A and B.",
                 MathOp::Max => "The larger of A and B.",
             },
             Op::Single(u) => match u {
-                UnaryOp::OneMinus => "1 minus the value. Turns black into white and white into black.",
+                UnaryOp::OneMinus => {
+                    "1 minus the value. Turns black into white and white into black."
+                }
                 UnaryOp::Absolute => "Makes negative numbers positive.",
                 UnaryOp::Sine => "A smooth wave between -1 and 1. Feed it Time to make a pulse.",
-                UnaryOp::Fraction => "Keeps only the part after the decimal point, so values repeat from 0 to 1.",
+                UnaryOp::Fraction => {
+                    "Keeps only the part after the decimal point, so values repeat from 0 to 1."
+                }
                 UnaryOp::Floor => "Rounds down to a whole number.",
                 UnaryOp::Negate => "Turns plus into minus and minus into plus.",
                 UnaryOp::Normalize => "Keeps the direction but makes the length exactly 1.",
                 UnaryOp::Saturate => "Anything below 0 becomes 0 and anything above 1 becomes 1.",
             },
-            Op::Blend => "Mixes A and B. Amount 0 gives A, 1 gives B, 0.5 gives half of each (lerp).",
+            Op::Blend => {
+                "Mixes A and B. Amount 0 gives A, 1 gives B, 0.5 gives half of each (lerp)."
+            }
             Op::Fresnel => {
                 "1 at the edges of an object, where the surface turns away from the camera, and 0 where it faces you."
             }
             Op::Split => "Takes the three parts of a colour or direction apart.",
             Op::Combine => "Puts three numbers together into a colour or direction.",
-            Op::Slide => "Moves a texture position steadily over time (panner), for flowing water or scrolling.",
-            Op::Noise => "Soft, cloudy grey patterns between 0 and 1. Size sets how many clouds fit across.",
+            Op::Slide => {
+                "Moves a texture position steadily over time (panner), for flowing water or scrolling."
+            }
+            Op::Noise => {
+                "Soft, cloudy grey patterns between 0 and 1. Size sets how many clouds fit across."
+            }
             Op::WorldPosition => "Where the point is in the scene, in metres.",
-            Op::WorldNormal => "Which way the surface faces in the scene (its normal). Up is (0, 1, 0).",
+            Op::WorldNormal => {
+                "Which way the surface faces in the scene (its normal). Up is (0, 1, 0)."
+            }
             Op::ViewDirection => "Direction from the surface to the camera.",
-            Op::VertexColour => "Colour painted on the mesh's corners (vertex colour). White if the mesh has none.",
+            Op::VertexColour => {
+                "Colour painted on the mesh's corners (vertex colour). White if the mesh has none."
+            }
             Op::Clamp => "Keeps the value between Lowest and Highest.",
             Op::Step => "0 below Edge, 1 at or above Edge. A sharp cut.",
             Op::SoftStep => "0 below Start, 1 above End, and a smooth ramp between (smoothstep).",
@@ -463,7 +479,12 @@ impl Op {
                 V3,
                 PinDefault::Value([0.8, 0.8, 0.8]),
             ),
-            ip("Metallic", "0 for most things, 1 for bare metal.", F, f(0.0)),
+            ip(
+                "Metallic",
+                "0 for most things, 1 for bare metal.",
+                F,
+                f(0.0),
+            ),
             ip(
                 "Roughness",
                 "0 is a sharp mirror shine, 1 is matte like chalk.",
@@ -523,7 +544,12 @@ impl Op {
             F,
             f(5.0),
         )];
-        const SPLIT: [InputInfo; 1] = [ip("Colour", "The colour or direction to split.", V3, f(0.0))];
+        const SPLIT: [InputInfo; 1] = [ip(
+            "Colour",
+            "The colour or direction to split.",
+            V3,
+            f(0.0),
+        )];
         const COMBINE: [InputInfo; 3] = [
             ip("R", "Red, or x.", F, f(0.0)),
             ip("G", "Green, or y.", F, f(0.0)),
@@ -557,8 +583,18 @@ impl Op {
             ip("Value", "The value to compare.", ANY, f(0.5)),
         ];
         const DOT: [InputInfo; 2] = [
-            ip("A", "First direction.", V3, PinDefault::Value([0.0, 1.0, 0.0])),
-            ip("B", "Second direction.", V3, PinDefault::Value([0.0, 1.0, 0.0])),
+            ip(
+                "A",
+                "First direction.",
+                V3,
+                PinDefault::Value([0.0, 1.0, 0.0]),
+            ),
+            ip(
+                "B",
+                "Second direction.",
+                V3,
+                PinDefault::Value([0.0, 1.0, 0.0]),
+            ),
         ];
         const DESAT: [InputInfo; 2] = [
             ip("Colour", "The colour to change.", V3, f(0.5)),
@@ -604,7 +640,11 @@ impl Op {
                 "The picture's colour at this point. For a normal map: the bump direction, ready for the Normal input.",
                 V3,
             ),
-            op_("Alpha", "The picture's see-through channel (1 if it has none).", F),
+            op_(
+                "Alpha",
+                "The picture's see-through channel (1 if it has none).",
+                F,
+            ),
         ];
         const UV: [OutputInfo; 1] = [op_("UV", "Texture position.", V2)];
         const TIME: [OutputInfo; 1] = [op_("Seconds", "Seconds, times Speed.", F)];
@@ -632,12 +672,9 @@ impl Op {
             | Op::VertexColour
             | Op::Desaturate => &V3_OUT,
             Op::Slide => &SLIDE,
-            Op::Maths(_)
-            | Op::Single(_)
-            | Op::Blend
-            | Op::Clamp
-            | Op::Step
-            | Op::SoftStep => &OUT_RESULT,
+            Op::Maths(_) | Op::Single(_) | Op::Blend | Op::Clamp | Op::Step | Op::SoftStep => {
+                &OUT_RESULT
+            }
         }
     }
 
@@ -669,6 +706,9 @@ mod tests {
     #[test]
     fn small_default_set() {
         let basic = Op::catalogue().iter().filter(|c| !c.advanced).count();
-        assert!(basic <= 12, "the starting list should stay short, has {basic}");
+        assert!(
+            basic <= 12,
+            "the starting list should stay short, has {basic}"
+        );
     }
 }

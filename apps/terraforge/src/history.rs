@@ -1,13 +1,16 @@
+use crate::materials::MaterialEntry;
 use tf_terrain::{Heightmap, PaintLayers};
 
 const MAX_STEPS: usize = 50;
 
-/// The parts of the terrain a change touched, as they were before it.
+/// The parts of the project a change touched, as they were before it.
 /// Only what changed is kept, so paint strokes do not store heights.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
     pub heights: Option<Heightmap>,
     pub paint: Option<PaintLayers>,
+    /// The whole material library (materials are small).
+    pub materials: Option<Vec<MaterialEntry>>,
 }
 
 impl Snapshot {
@@ -15,6 +18,7 @@ impl Snapshot {
         Self {
             heights: Some(h),
             paint: None,
+            materials: None,
         }
     }
 
@@ -22,6 +26,7 @@ impl Snapshot {
         Self {
             heights: None,
             paint: Some(p),
+            materials: None,
         }
     }
 
@@ -30,19 +35,38 @@ impl Snapshot {
         Self {
             heights: Some(h),
             paint: Some(p),
+            materials: None,
         }
     }
 
-    /// Put this snapshot into the terrain and return what it replaced.
-    fn swap_into(self, heights: &mut Heightmap, paint: &mut PaintLayers) -> Self {
+    pub fn materials(m: Vec<MaterialEntry>) -> Self {
         Self {
-            heights: self.heights.map(|h| std::mem::replace(heights, h)),
-            paint: self.paint.map(|p| std::mem::replace(paint, p)),
+            heights: None,
+            paint: None,
+            materials: Some(m),
+        }
+    }
+
+    /// Put this snapshot into the project and return what it replaced.
+    fn swap_into(self, parts: Parts<'_>) -> Self {
+        Self {
+            heights: self.heights.map(|h| std::mem::replace(parts.heights, h)),
+            paint: self.paint.map(|p| std::mem::replace(parts.paint, p)),
+            materials: self
+                .materials
+                .map(|m| std::mem::replace(parts.materials, m)),
         }
     }
 }
 
-/// Undo/redo of terrain changes. Each entry keeps the parts of the terrain
+/// Everything undo can change.
+pub struct Parts<'a> {
+    pub heights: &'a mut Heightmap,
+    pub paint: &'a mut PaintLayers,
+    pub materials: &'a mut Vec<MaterialEntry>,
+}
+
+/// Undo/redo of terrain and material changes. Each entry keeps the parts of the terrain
 /// a change touched as they were before it, plus a plain name for the change.
 #[derive(Default)]
 pub struct History {
@@ -61,17 +85,17 @@ impl History {
     }
 
     /// Step back. Returns the name of the undone change.
-    pub fn undo(&mut self, heights: &mut Heightmap, paint: &mut PaintLayers) -> Option<String> {
+    pub fn undo(&mut self, parts: Parts<'_>) -> Option<String> {
         let (label, before) = self.undo.pop()?;
-        let after = before.swap_into(heights, paint);
+        let after = before.swap_into(parts);
         self.redo.push((label.clone(), after));
         Some(label)
     }
 
     /// Step forward again. Returns the name of the redone change.
-    pub fn redo(&mut self, heights: &mut Heightmap, paint: &mut PaintLayers) -> Option<String> {
+    pub fn redo(&mut self, parts: Parts<'_>) -> Option<String> {
         let (label, after) = self.redo.pop()?;
-        let before = after.swap_into(heights, paint);
+        let before = after.swap_into(parts);
         self.undo.push((label.clone(), before));
         Some(label)
     }
@@ -105,6 +129,42 @@ mod tests {
         m
     }
 
+    fn parts<'a>(heights: &'a mut Heightmap, paint: &'a mut PaintLayers) -> Parts<'a> {
+        Parts {
+            heights,
+            paint,
+            materials: Box::leak(Box::default()),
+        }
+    }
+
+    #[test]
+    fn material_undo_leaves_terrain_alone() {
+        let mut h = History::default();
+        let (mut cur, mut p) = (hm(1.0), paint(0));
+        let mut mats = vec![crate::materials::MaterialEntry::new_in(
+            std::path::Path::new("m"),
+            "Bark",
+        )];
+        h.push("Added node", Snapshot::materials(mats.clone()));
+        mats[0].material.name = "Moss".into();
+        let undo = |h: &mut History, m: &mut Vec<_>, c: &mut Heightmap, p: &mut PaintLayers| {
+            h.undo(Parts {
+                heights: c,
+                paint: p,
+                materials: m,
+            })
+        };
+        assert!(undo(&mut h, &mut mats, &mut cur, &mut p).is_some());
+        assert_eq!(mats[0].material.name, "Bark");
+        assert_eq!(cur, hm(1.0));
+        h.redo(Parts {
+            heights: &mut cur,
+            paint: &mut p,
+            materials: &mut mats,
+        });
+        assert_eq!(mats[0].material.name, "Moss");
+    }
+
     fn paint(layer: usize) -> PaintLayers {
         let mut p = PaintLayers::for_heightmap(&hm(0.0));
         p.fill(layer);
@@ -118,9 +178,9 @@ mod tests {
         let mut p = paint(0);
         h.push("Raise", Snapshot::heights(cur.clone()));
         cur = hm(2.0);
-        assert_eq!(h.undo(&mut cur, &mut p).as_deref(), Some("Raise"));
+        assert_eq!(h.undo(parts(&mut cur, &mut p)).as_deref(), Some("Raise"));
         assert_eq!(cur, hm(1.0));
-        assert_eq!(h.redo(&mut cur, &mut p).as_deref(), Some("Raise"));
+        assert_eq!(h.redo(parts(&mut cur, &mut p)).as_deref(), Some("Raise"));
         assert_eq!(cur, hm(2.0));
         assert!(!h.can_redo());
     }
@@ -132,10 +192,10 @@ mod tests {
         let mut p = paint(0);
         h.push("Painted Rock", Snapshot::paint(p.clone()));
         p = paint(2);
-        h.undo(&mut cur, &mut p);
+        h.undo(parts(&mut cur, &mut p));
         assert_eq!(p, paint(0));
         assert_eq!(cur, hm(5.0));
-        h.redo(&mut cur, &mut p);
+        h.redo(parts(&mut cur, &mut p));
         assert_eq!(p, paint(2));
     }
 
@@ -145,9 +205,9 @@ mod tests {
         let (mut cur, mut p) = (hm(1.0), paint(0));
         h.push("Imported", Snapshot::both(cur.clone(), p.clone()));
         (cur, p) = (hm(9.0), paint(3));
-        h.undo(&mut cur, &mut p);
+        h.undo(parts(&mut cur, &mut p));
         assert_eq!((cur.clone(), p.clone()), (hm(1.0), paint(0)));
-        h.redo(&mut cur, &mut p);
+        h.redo(parts(&mut cur, &mut p));
         assert_eq!((cur, p), (hm(9.0), paint(3)));
     }
 
@@ -156,7 +216,7 @@ mod tests {
         let mut h = History::default();
         let (mut cur, mut p) = (hm(0.0), paint(0));
         h.push("A", Snapshot::heights(cur.clone()));
-        h.undo(&mut cur, &mut p);
+        h.undo(parts(&mut cur, &mut p));
         h.push("B", Snapshot::heights(cur.clone()));
         assert!(!h.can_redo());
     }
@@ -175,7 +235,7 @@ mod tests {
     fn empty_history_does_nothing() {
         let mut h = History::default();
         let (mut cur, mut p) = (hm(3.0), paint(0));
-        assert_eq!(h.undo(&mut cur, &mut p), None);
+        assert_eq!(h.undo(parts(&mut cur, &mut p)), None);
         assert_eq!(cur, hm(3.0));
     }
 }

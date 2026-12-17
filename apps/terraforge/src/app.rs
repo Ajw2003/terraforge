@@ -1,7 +1,8 @@
 use crate::guide::{GuideDef, RunningGuide};
-use crate::history::History;
+use crate::history::{History, Parts};
 use crate::layout::{LayoutState, Mode};
 use crate::left_off::{self, LeftOff};
+use crate::materials::MaterialsState;
 use crate::settings::Settings;
 use crate::terrain_tools::{Preview, TerrainToolState};
 use crate::theme;
@@ -146,6 +147,8 @@ pub struct EditorApp {
     pub message: String,
     pub renderer: Option<ViewportRenderer>,
     pub texture: Option<egui::TextureId>,
+    /// The material library and the Materials mode editor.
+    pub materials: MaterialsState,
     /// Where the brush would land, if the mouse is over the terrain.
     pub hover_hit: Option<Vec3>,
 }
@@ -192,6 +195,11 @@ impl EditorApp {
             message: "Ready. Hold the right mouse button and use W A S D to fly around.".into(),
             renderer: None,
             texture: None,
+            materials: MaterialsState::load(
+                std::env::current_dir()
+                    .unwrap_or_default()
+                    .join("materials"),
+            ),
             hover_hit: None,
         }
     }
@@ -249,8 +257,15 @@ impl EditorApp {
 
     pub fn undo(&mut self) {
         self.clear_unfinished();
-        match self.history.undo(&mut self.terrain, &mut self.paint) {
+        self.flush_material_edits();
+        let parts = Parts {
+            heights: &mut self.terrain,
+            paint: &mut self.paint,
+            materials: &mut self.materials.library,
+        };
+        match self.history.undo(parts) {
             Some(label) => {
+                self.materials.after_undo();
                 self.terrain_changed_shape();
                 self.message = format!("Undid: {label}.");
             }
@@ -260,8 +275,15 @@ impl EditorApp {
 
     pub fn redo(&mut self) {
         self.clear_unfinished();
-        match self.history.redo(&mut self.terrain, &mut self.paint) {
+        self.flush_material_edits();
+        let parts = Parts {
+            heights: &mut self.terrain,
+            paint: &mut self.paint,
+            materials: &mut self.materials.library,
+        };
+        match self.history.redo(parts) {
             Some(label) => {
+                self.materials.after_undo();
                 self.terrain_changed_shape();
                 self.message = format!("Redid: {label}.");
             }
@@ -288,6 +310,11 @@ impl EditorApp {
             self.undo();
         }
 
+        if self.mode == Mode::Materials {
+            // Pictures go to the material; the terrain keys below do not apply.
+            self.material_dropped_files(ctx);
+            return;
+        }
         if let Some(path) = crate::terrain_tools::dropped_heightmap(ctx) {
             self.import_heightmap_file(&path);
         }
@@ -374,6 +401,7 @@ impl eframe::App for EditorApp {
         self.handle_shortcuts(ui.ctx());
 
         self.layout(ui, frame);
+        self.commit_material_edits(ui.ctx());
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

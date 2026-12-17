@@ -18,7 +18,11 @@ pub fn value_noise(p: [f32; 2]) -> f32 {
     let u = f.map(|t| t * t * (3.0 - 2.0 * t));
     let h = |x: f32, y: f32| hash12([i[0] + x, i[1] + y]);
     let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
-    lerp(lerp(h(0.0, 0.0), h(1.0, 0.0), u[0]), lerp(h(0.0, 1.0), h(1.0, 1.0), u[0]), u[1])
+    lerp(
+        lerp(h(0.0, 0.0), h(1.0, 0.0), u[0]),
+        lerp(h(0.0, 1.0), h(1.0, 1.0), u[0]),
+        u[1],
+    )
 }
 
 /// Four layers of value noise, 0..1.

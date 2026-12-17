@@ -1,7 +1,7 @@
 //! "Export for Unity": one folder per material with the URP shader, the
 //! pictures it reads, and a small JSON file that says how to set them up.
-//! The Unity companion package reads the JSON to build the Unity material;
-//! README.txt has the same steps by hand.
+//! The JSON lists the same settings so a Unity-side tool can build the
+//! material by itself; README.txt has the steps by hand.
 
 use crate::codegen::{self, UnitySetting};
 use crate::image::linear_to_srgb;
@@ -137,7 +137,8 @@ pub fn export_unity(material: &Material, root: &Path) -> Result<ExportReport, St
     std::fs::create_dir_all(&textures_dir)
         .map_err(|e| format!("Could not make {}: {e}", textures_dir.display()))?;
     let write = |path: PathBuf, bytes: &[u8]| -> Result<PathBuf, String> {
-        std::fs::write(&path, bytes).map_err(|e| format!("Could not save {}: {e}", path.display()))?;
+        std::fs::write(&path, bytes)
+            .map_err(|e| format!("Could not save {}: {e}", path.display()))?;
         Ok(path)
     };
 
@@ -148,7 +149,10 @@ pub fn export_unity(material: &Material, root: &Path) -> Result<ExportReport, St
     let mut by_property: HashMap<String, String> = HashMap::new();
     for slot in &images {
         if slot.path.is_empty() {
-            problems.push(format!("The image \"{}\" has no picture chosen.", slot.label));
+            problems.push(format!(
+                "The image \"{}\" has no picture chosen.",
+                slot.label
+            ));
             continue;
         }
         if let Some(name) = copied.get(&slot.path) {
@@ -179,10 +183,19 @@ pub fn export_unity(material: &Material, root: &Path) -> Result<ExportReport, St
     }
 
     let manifest = manifest(material, &by_property)?;
-    files.push(write(folder.join(format!("{stem}.shader")), shader.as_bytes())?);
+    files.push(write(
+        folder.join(format!("{stem}.shader")),
+        shader.as_bytes(),
+    )?);
     let json = serde_json::to_string_pretty(&manifest).expect("manifest serialises");
-    files.push(write(folder.join(format!("{stem}.tfmaterial.json")), json.as_bytes())?);
-    files.push(write(folder.join("README.txt"), readme(&manifest).as_bytes())?);
+    files.push(write(
+        folder.join(format!("{stem}.tfmaterial.json")),
+        json.as_bytes(),
+    )?);
+    files.push(write(
+        folder.join("README.txt"),
+        readme(&manifest).as_bytes(),
+    )?);
     Ok(ExportReport {
         folder,
         files,
@@ -191,50 +204,61 @@ pub fn export_unity(material: &Material, root: &Path) -> Result<ExportReport, St
 }
 
 fn readme(m: &Manifest) -> String {
-    let mut s = format!(
-        "Material \"{}\" from TerraForge, for Unity's Universal Render Pipeline (URP).\n\n\
-         With the TerraForge companion package, drop this folder into Assets and it builds the material for you.\n\n\
-         By hand:\n\
-         1. Copy this whole folder into your Unity project's Assets folder.\n\
-         2. Project Settings > Player > Color Space: Linear.\n\
-         3. Set up each picture in Textures (click it, change the Inspector, press Apply):\n",
-        m.name
-    );
-    for t in &m.textures {
-        if t.file.is_empty() {
-            continue;
+    let pictures: Vec<_> = m.textures.iter().filter(|t| !t.file.is_empty()).collect();
+    let mut steps: Vec<String> = vec![
+        "Copy this whole folder into your Unity project's Assets folder.".into(),
+        "Project Settings > Player > Color Space: Linear.".into(),
+    ];
+    if !pictures.is_empty() {
+        let mut step = String::from(
+            "Set up each picture in Textures (click it, change the Inspector, press Apply):",
+        );
+        for t in &pictures {
+            let how = if t.normal_map {
+                "Texture Type: Normal map"
+            } else if t.srgb {
+                "Texture Type: Default, sRGB (Color Texture): ticked"
+            } else {
+                "Texture Type: Default, sRGB (Color Texture): NOT ticked"
+            };
+            step.push_str(&format!("\n   - {}: {how}", t.file));
         }
-        let how = if t.normal_map {
-            "Texture Type: Normal map"
-        } else if t.srgb {
-            "Texture Type: Default, sRGB (Color Texture): ticked"
-        } else {
-            "Texture Type: Default, sRGB (Color Texture): NOT ticked"
-        };
-        s.push_str(&format!("   - {}: {how}\n", t.file));
+        steps.push(step);
     }
-    s.push_str(&format!(
-        "4. Right-click in the Project window > Create > Material. In its Inspector set Shader to \"{}\".\n\
-         5. Drag each picture onto its slot:\n",
+    steps.push(format!(
+        "Right-click in the Project window > Create > Material. In its Inspector set Shader to \"{}\".",
         m.shader
     ));
-    for t in &m.textures {
-        if !t.file.is_empty() {
-            s.push_str(&format!("   - {} : {}\n", t.label, t.file));
+    if !pictures.is_empty() {
+        let mut step = String::from("Drag each picture onto its slot:");
+        for t in &pictures {
+            step.push_str(&format!("\n   - {} : {}", t.label, t.file));
         }
+        steps.push(step);
     }
     if !m.numbers.is_empty() || !m.colours.is_empty() {
-        s.push_str("6. The material also has these settings you can change in Unity:\n");
+        let mut step =
+            String::from("The material also has these settings you can change in Unity:");
         for n in &m.numbers {
-            s.push_str(&format!("   - {} (starts at {})\n", n.label, n.value));
+            step.push_str(&format!("\n   - {} (starts at {})", n.label, n.value));
         }
         for c in &m.colours {
-            s.push_str(&format!("   - {} (colour)\n", c.label));
+            step.push_str(&format!("\n   - {} (colour)", c.label));
         }
+        steps.push(step);
+    }
+    let mut s = format!(
+        "Material \"{}\" from TerraForge, for Unity's Universal Render Pipeline (URP).\n\n\
+         Steps in Unity:\n",
+        m.name
+    );
+    for (i, step) in steps.iter().enumerate() {
+        s.push_str(&format!("{}. {step}\n", i + 1));
     }
     s.push_str(
         "\nThe shader file is made by TerraForge. Change the material in TerraForge and export again; \
-         edits made to the .shader file are replaced on the next export.\n",
+         edits made to the .shader file are replaced on the next export.\n\n\
+         The .tfmaterial.json file lists the same settings for tools that set up the material automatically.\n",
     );
     s
 }

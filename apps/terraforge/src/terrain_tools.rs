@@ -82,6 +82,7 @@ impl EditorApp {
         let before = Snapshot {
             heights: p.heights.map(|h| std::mem::replace(&mut self.terrain, h)),
             paint: p.paint.map(|x| std::mem::replace(&mut self.paint, x)),
+            materials: None,
         };
         self.history.push(&p.label, before);
         self.terrain_changed_shape();
@@ -659,6 +660,9 @@ impl EditorApp {
     }
 
     pub fn status_tool_name(&self) -> String {
+        if self.mode == crate::layout::Mode::Materials {
+            return format!("Material: {}", self.materials.material().name);
+        }
         match self.tool {
             Tool::Look => "Look around".into(),
             Tool::Sculpt => format!("Sculpt: {}", self.brush.mode.label()),
@@ -670,6 +674,9 @@ impl EditorApp {
     }
 
     pub fn status_hint(&self) -> &'static str {
+        if self.mode == crate::layout::Mode::Materials {
+            return "Drag title: move node   Drag dot to dot: link   Drag empty space: move view   Wheel: zoom   Delete: remove   F: whole graph";
+        }
         match self.tool {
             Tool::Look => "Right mouse + W A S D: fly   Middle mouse: slide   F: whole terrain",
             Tool::Sculpt if self.brush.mode == BrushMode::Ramp => {

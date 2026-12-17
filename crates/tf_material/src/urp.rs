@@ -19,7 +19,9 @@ pub fn shader_name(material: &Material) -> String {
 }
 
 fn quote(s: &str) -> String {
-    s.chars().filter(|c| !matches!(c, '"' | '\\' | '\n' | '\r')).collect()
+    s.chars()
+        .filter(|c| !matches!(c, '"' | '\\' | '\n' | '\r'))
+        .collect()
 }
 
 /// The whole `.shader` file.
@@ -41,8 +43,17 @@ pub fn urp_shader(material: &Material) -> Result<String, CodegenError> {
             ImageUse::NormalMap => ("[Normal][NoScaleOffset] ", "bump"),
             ImageUse::Colour | ImageUse::Data => ("[NoScaleOffset] ", "white"),
         };
-        writeln!(props, "        {attr}{property} (\"{}\", 2D) = \"{default}\" {{}}", quote(label)).unwrap();
-        writeln!(textures, "        TEXTURE2D({property}); SAMPLER(sampler{property});").unwrap();
+        writeln!(
+            props,
+            "        {attr}{property} (\"{}\", 2D) = \"{default}\" {{}}",
+            quote(label)
+        )
+        .unwrap();
+        writeln!(
+            textures,
+            "        TEXTURE2D({property}); SAMPLER(sampler{property});"
+        )
+        .unwrap();
     }
     for s in &g.settings {
         match s {
@@ -51,7 +62,13 @@ pub fn urp_shader(material: &Material) -> Result<String, CodegenError> {
                 label,
                 value,
             } => {
-                writeln!(props, "        {property} (\"{}\", Float) = {}", quote(label), num(*value)).unwrap();
+                writeln!(
+                    props,
+                    "        {property} (\"{}\", Float) = {}",
+                    quote(label),
+                    num(*value)
+                )
+                .unwrap();
                 writeln!(cbuffer, "            float {property};").unwrap();
             }
             UnitySetting::Colour {
@@ -98,13 +115,21 @@ pub fn urp_shader(material: &Material) -> Result<String, CodegenError> {
     } else {
         ("Blend One Zero", "ZWrite On")
     };
-    let cull = if material.two_sided { "Cull Off" } else { "Cull Back" };
+    let cull = if material.two_sided {
+        "Cull Off"
+    } else {
+        "Cull Back"
+    };
     let clip = if cutout {
         "                clip(m.opacity - _Cutoff);\n"
     } else {
         ""
     };
-    let alpha = if see_through { "saturate(m.opacity)" } else { "1.0" };
+    let alpha = if see_through {
+        "saturate(m.opacity)"
+    } else {
+        "1.0"
+    };
     let flip_back = if material.two_sided {
         "                normalWS = IS_FRONT_VFACE(face, true, false) ? normalWS : -normalWS;\n"
     } else {
@@ -451,13 +476,23 @@ Shader "{shader}"
 fn num(x: f32) -> String {
     let x = if x.is_finite() { x } else { 0.0 };
     let s = format!("{x:?}");
-    if s.contains('.') || s.contains('e') { s } else { format!("{s}.0") }
+    if s.contains('.') || s.contains('e') {
+        s
+    } else {
+        format!("{s}.0")
+    }
 }
 
 fn indent(text: &str, spaces: usize) -> String {
     let pad = " ".repeat(spaces);
     text.lines()
-        .map(|l| if l.is_empty() { String::new() } else { format!("{pad}{l}") })
+        .map(|l| {
+            if l.is_empty() {
+                String::new()
+            } else {
+                format!("{pad}{l}")
+            }
+        })
         .collect::<Vec<_>>()
         .join("\n")
         + "\n"

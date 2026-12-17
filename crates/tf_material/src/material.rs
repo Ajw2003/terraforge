@@ -34,7 +34,9 @@ impl SurfaceMode {
     pub fn help(self) -> &'static str {
         match self {
             Self::Solid => "Fully solid. Opacity is ignored. The fastest to draw.",
-            Self::SeeThrough => "Blends with what is behind it, using Opacity. For glass, water and smoke.",
+            Self::SeeThrough => {
+                "Blends with what is behind it, using Opacity. For glass, water and smoke."
+            }
             Self::CutOut => {
                 "Each point is either solid or gone: gone where Opacity is below the cut-out level. For leaves, grass and fences."
             }
@@ -74,7 +76,13 @@ impl Material {
             [-260.0, 0.0],
         );
         graph
-            .connect(OutPin { node: colour, pin: 0 }, InPin { node: out, pin: 0 })
+            .connect(
+                OutPin {
+                    node: colour,
+                    pin: 0,
+                },
+                InPin { node: out, pin: 0 },
+            )
             .expect("fresh nodes link");
         Self {
             name: name.to_string(),
@@ -120,14 +128,18 @@ impl Material {
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| format!("Could not make {}: {e}", dir.display()))?;
+            std::fs::create_dir_all(dir)
+                .map_err(|e| format!("Could not make {}: {e}", dir.display()))?;
         }
-        std::fs::write(path, self.to_text()).map_err(|e| format!("Could not save {}: {e}", path.display()))
+        std::fs::write(path, self.to_text())
+            .map_err(|e| format!("Could not save {}: {e}", path.display()))
     }
 
     pub fn load(path: &Path) -> Result<Self, String> {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
-        Self::from_text(&text).map_err(|e| format!("{} is not a material file: {e}", path.display()))
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+        Self::from_text(&text)
+            .map_err(|e| format!("{} is not a material file: {e}", path.display()))
     }
 }
 
@@ -136,7 +148,13 @@ pub fn file_stem(name: &str) -> String {
     let s: String = name
         .trim()
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     if s.is_empty() { "material".into() } else { s }
 }

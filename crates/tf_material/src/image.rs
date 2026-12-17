@@ -16,7 +16,8 @@ pub struct ImageData {
 
 impl ImageData {
     pub fn load(path: &Path) -> Result<Self, String> {
-        let img = image::open(path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+        let img =
+            image::open(path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
         let rgba = img.to_rgba8();
         Ok(Self {
             width: rgba.width(),
@@ -39,7 +40,12 @@ impl ImageData {
         let h = self.height as i64;
         let (x, y) = (x.rem_euclid(w), y.rem_euclid(h));
         let i = ((y * w + x) * 4) as usize;
-        [self.rgba[i], self.rgba[i + 1], self.rgba[i + 2], self.rgba[i + 3]]
+        [
+            self.rgba[i],
+            self.rgba[i + 1],
+            self.rgba[i + 2],
+            self.rgba[i + 3],
+        ]
     }
 
     /// Read at texture position `uv` (0,0 = top-left), repeating, with
@@ -171,7 +177,10 @@ mod tests {
         let a = img.sample([0.25, 0.5], ImageUse::Colour);
         assert!((a[0] - 1.0).abs() < 1e-6);
         // Repeats: 1.25 is the same place as 0.25.
-        assert_eq!(img.sample([1.25, 0.5], ImageUse::Data), img.sample([0.25, 0.5], ImageUse::Data));
+        assert_eq!(
+            img.sample([1.25, 0.5], ImageUse::Data),
+            img.sample([0.25, 0.5], ImageUse::Data)
+        );
         // Halfway between white and black, decoded as sRGB, is linear 0.5.
         let mid = img.sample([0.5, 0.5], ImageUse::Colour);
         assert!((mid[0] - 0.5).abs() < 1e-6);

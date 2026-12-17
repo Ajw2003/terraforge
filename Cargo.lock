@@ -2836,6 +2836,8 @@ dependencies = [
  "rfd",
  "serde",
  "tf_core",
+ "tf_graph",
+ "tf_material",
  "tf_render",
  "tf_terrain",
 ]

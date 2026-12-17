@@ -42,8 +42,11 @@ pub fn auto_arrange<K: NodeKind>(
         return;
     }
     let anchor_before = anchor.and_then(|a| graph.node(a)).map(|n| n.pos);
-    let sizes: BTreeMap<NodeId, [f32; 2]> =
-        graph.nodes().iter().map(|n| (n.id, size(&n.kind))).collect();
+    let sizes: BTreeMap<NodeId, [f32; 2]> = graph
+        .nodes()
+        .iter()
+        .map(|n| (n.id, size(&n.kind)))
+        .collect();
 
     // Column 0 is on the right (nodes that feed nothing). A node sits one
     // column left of the furthest-left node it feeds.
@@ -186,30 +189,52 @@ mod tests {
             let b = g.add(t(0, 1), [0.0, 0.0]);
             g.connect(OutPin { node: b, pin: 0 }, InPin { node: a, pin: 0 })
                 .unwrap();
-            g.connect(OutPin { node: a, pin: 0 }, InPin { node: output, pin: i })
-                .unwrap();
+            g.connect(
+                OutPin { node: a, pin: 0 },
+                InPin {
+                    node: output,
+                    pin: i,
+                },
+            )
+            .unwrap();
             feeders.push((a, b));
         }
         let loose = g.add(t(0, 1), [0.0, 0.0]);
         let size = [120.0, 80.0];
         auto_arrange(&mut g, |_| size, ArrangeSpacing::default(), Some(output));
 
-        assert_eq!(g.node(output).unwrap().pos, [500.0, 100.0], "anchor stays put");
+        assert_eq!(
+            g.node(output).unwrap().pos,
+            [500.0, 100.0],
+            "anchor stays put"
+        );
         for l in g.links() {
             let from = g.node(l.from.node).unwrap().pos;
             let to = g.node(l.to.node).unwrap().pos;
             assert!(from[0] + size[0] <= to[0], "links go left to right");
         }
         let loose_x = g.node(loose).unwrap().pos[0];
-        assert!(g.nodes().iter().all(|n| n.id == loose || n.pos[0] > loose_x));
+        assert!(
+            g.nodes()
+                .iter()
+                .all(|n| n.id == loose || n.pos[0] > loose_x)
+        );
         let nodes = g.nodes();
         for (i, a) in nodes.iter().enumerate() {
             for b in &nodes[i + 1..] {
-                assert!(!overlaps(a.pos, b.pos, size), "{:?} overlaps {:?}", a.id, b.id);
+                assert!(
+                    !overlaps(a.pos, b.pos, size),
+                    "{:?} overlaps {:?}",
+                    a.id,
+                    b.id
+                );
             }
         }
         // Feeders keep the order of the pins they feed.
-        let ys: Vec<f32> = feeders.iter().map(|(a, _)| g.node(*a).unwrap().pos[1]).collect();
+        let ys: Vec<f32> = feeders
+            .iter()
+            .map(|(a, _)| g.node(*a).unwrap().pos[1])
+            .collect();
         assert!(ys.windows(2).all(|w| w[0] < w[1]));
     }
 

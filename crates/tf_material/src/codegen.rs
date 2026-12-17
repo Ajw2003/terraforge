@@ -39,9 +39,17 @@ pub struct ImageSlot {
 /// A Number or Colour the user marked "Editable in Unity".
 #[derive(Clone, Debug, PartialEq)]
 pub enum UnitySetting {
-    Number { property: String, label: String, value: f32 },
+    Number {
+        property: String,
+        label: String,
+        value: f32,
+    },
     /// `rgb` is linear.
-    Colour { property: String, label: String, rgb: [f32; 3] },
+    Colour {
+        property: String,
+        label: String,
+        rgb: [f32; 3],
+    },
 }
 
 impl UnitySetting {
@@ -76,7 +84,9 @@ impl CodegenError {
 }
 
 /// Names Unity already uses; settings get a number added if they clash.
-const RESERVED: [&str; 6] = ["_Cutoff", "_Time", "_Surface", "_Cull", "_Color", "_MainTex"];
+const RESERVED: [&str; 6] = [
+    "_Cutoff", "_Time", "_Surface", "_Cull", "_Color", "_MainTex",
+];
 
 /// A Unity property name from a plain name: `_` then letters and digits.
 pub fn property_name(label: &str, fallback: &str, taken: &mut HashSet<String>) -> String {
@@ -193,7 +203,11 @@ impl Emit {
     fn num(x: f32) -> String {
         let x = if x.is_finite() { x } else { 0.0 };
         let s = format!("{x:?}");
-        if s.contains('.') || s.contains('e') { s } else { format!("{s}.0") }
+        if s.contains('.') || s.contains('e') {
+            s
+        } else {
+            format!("{s}.0")
+        }
     }
 
     fn lit(&self, v: [f32; 3], t: ValueType) -> String {
@@ -299,7 +313,14 @@ pub fn generate(material: &Material, lang: Lang) -> Result<Generated, CodegenErr
         };
         match op {
             Op::Output => {
-                let names = ["base_color", "metallic", "roughness", "normal", "emissive", "opacity"];
+                let names = [
+                    "base_color",
+                    "metallic",
+                    "roughness",
+                    "normal",
+                    "emissive",
+                    "opacity",
+                ];
                 for (k, name) in names.iter().enumerate() {
                     writeln!(output_lines, "    o.{name} = {};", input(k)).expect("string");
                 }
@@ -318,8 +339,13 @@ pub fn generate(material: &Material, lang: Lang) -> Result<Generated, CodegenErr
                 };
                 set!(0, expr);
             }
-            Op::Image { usage, strength, .. } => {
-                let slot = images.iter().position(|s| s.node == id).expect("image has a slot");
+            Op::Image {
+                usage, strength, ..
+            } => {
+                let slot = images
+                    .iter()
+                    .position(|s| s.node == id)
+                    .expect("image has a slot");
                 let uv = input(0);
                 let sample = match lang {
                     Lang::Wgsl => format!("textureSample(tf_image_{slot}, tf_sampler, {uv})"),
@@ -336,7 +362,10 @@ pub fn generate(material: &Material, lang: Lang) -> Result<Generated, CodegenErr
                 e.decl(&mut body, &s, t4, &sample);
                 match usage {
                     ImageUse::NormalMap => {
-                        set!(0, format!("tf_unpack_normal({s}, {})", Emit::num(*strength)));
+                        set!(
+                            0,
+                            format!("tf_unpack_normal({s}, {})", Emit::num(*strength))
+                        );
                         set!(1, "1.0".into());
                     }
                     _ => {
@@ -390,7 +419,10 @@ pub fn generate(material: &Material, lang: Lang) -> Result<Generated, CodegenErr
                     },
                 );
             }
-            Op::Blend => set!(0, format!("{}({}, {}, {})", e.mix(), input(0), input(1), input(2))),
+            Op::Blend => set!(
+                0,
+                format!("{}({}, {}, {})", e.mix(), input(0), input(1), input(2))
+            ),
             Op::Fresnel => set!(
                 0,
                 format!(
@@ -406,7 +438,13 @@ pub fn generate(material: &Material, lang: Lang) -> Result<Generated, CodegenErr
             }
             Op::Combine => set!(
                 0,
-                format!("{}({}, {}, {})", e.ty(ValueType::Vec3), input(0), input(1), input(2)),
+                format!(
+                    "{}({}, {}, {})",
+                    e.ty(ValueType::Vec3),
+                    input(0),
+                    input(1),
+                    input(2)
+                ),
             ),
             Op::Slide => set!(0, format!("({} + {} * s.time)", input(0), input(1))),
             Op::Noise => set!(0, format!("tf_noise({} * {})", input(0), input(1))),
@@ -414,9 +452,15 @@ pub fn generate(material: &Material, lang: Lang) -> Result<Generated, CodegenErr
             Op::WorldNormal => set!(0, "s.world_normal".into()),
             Op::ViewDirection => set!(0, "s.view_dir".into()),
             Op::VertexColour => set!(0, "s.vertex_color".into()),
-            Op::Clamp => set!(0, format!("clamp({}, {}, {})", input(0), input(1), input(2))),
+            Op::Clamp => set!(
+                0,
+                format!("clamp({}, {}, {})", input(0), input(1), input(2))
+            ),
             Op::Step => set!(0, format!("step({}, {})", input(0), input(1))),
-            Op::SoftStep => set!(0, format!("smoothstep({}, {}, {})", input(0), input(1), input(2))),
+            Op::SoftStep => set!(
+                0,
+                format!("smoothstep({}, {}, {})", input(0), input(1), input(2))
+            ),
             Op::Dot => set!(0, format!("dot({}, {})", input(0), input(1))),
             Op::Desaturate => {
                 let c = input(0);
@@ -465,7 +509,15 @@ fn setting_nodes(material: &Material, used: &BTreeSet<NodeId>) -> Vec<NodeId> {
         .filter(|id| {
             matches!(
                 material.graph.node(*id).map(|n| &n.kind.op),
-                Some(Op::Number { unity_setting: Some(_), .. } | Op::Colour { unity_setting: Some(_), .. })
+                Some(
+                    Op::Number {
+                        unity_setting: Some(_),
+                        ..
+                    } | Op::Colour {
+                        unity_setting: Some(_),
+                        ..
+                    }
+                )
             )
         })
         .collect()

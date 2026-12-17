@@ -8,7 +8,13 @@ use tf_graph::{InPin, NodeId, OutPin};
 
 fn wire(m: &mut Material, from: NodeId, pin: usize, to: NodeId, to_pin: usize) {
     m.graph
-        .connect(OutPin { node: from, pin }, InPin { node: to, pin: to_pin })
+        .connect(
+            OutPin { node: from, pin },
+            InPin {
+                node: to,
+                pin: to_pin,
+            },
+        )
         .expect("connect");
 }
 
@@ -23,7 +29,11 @@ fn check(m: &Material, what: &str) {
         hlsl.matches('}').count(),
         "{what}: unbalanced braces in the Unity shader"
     );
-    assert_eq!(hlsl.matches('(').count(), hlsl.matches(')').count(), "{what}: unbalanced brackets");
+    assert_eq!(
+        hlsl.matches('(').count(),
+        hlsl.matches(')').count(),
+        "{what}: unbalanced brackets"
+    );
 }
 
 /// Every node, with every output wired into every material output, makes a
@@ -38,7 +48,10 @@ fn every_node_compiles_into_every_output() {
                 let out = m.output();
                 let n = m.graph.add(MatNode::new(op.clone()), [-200.0, 0.0]);
                 wire(&mut m, n, pin, out, target);
-                check(&m, &format!("{} output {pin} into output {target}", op.title()));
+                check(
+                    &m,
+                    &format!("{} output {pin} into output {target}", op.title()),
+                );
             }
         }
     }
@@ -92,14 +105,24 @@ fn image(path: &str, usage: ImageUse) -> Op {
 
 #[test]
 fn surface_modes_and_two_sided_compile() {
-    for surface in [SurfaceMode::Solid, SurfaceMode::SeeThrough, SurfaceMode::CutOut] {
+    for surface in [
+        SurfaceMode::Solid,
+        SurfaceMode::SeeThrough,
+        SurfaceMode::CutOut,
+    ] {
         for two_sided in [false, true] {
             let mut m = Material::new("modes");
             m.surface = surface;
             m.two_sided = two_sided;
             let out = m.output();
-            let img = m.graph.add(MatNode::new(image("a.png", ImageUse::Colour)), [-300.0, 0.0]);
-            let nrm = m.graph.add(MatNode::new(image("n.png", ImageUse::NormalMap)), [-300.0, 200.0]);
+            let img = m.graph.add(
+                MatNode::new(image("a.png", ImageUse::Colour)),
+                [-300.0, 0.0],
+            );
+            let nrm = m.graph.add(
+                MatNode::new(image("n.png", ImageUse::NormalMap)),
+                [-300.0, 200.0],
+            );
             wire(&mut m, img, 0, out, 0);
             wire(&mut m, img, 1, out, 5);
             wire(&mut m, nrm, 0, out, 3);
@@ -108,7 +131,10 @@ fn surface_modes_and_two_sided_compile() {
             assert!(hlsl.contains("[Normal][NoScaleOffset]"));
             assert_eq!(hlsl.contains("_Cutoff (\""), surface == SurfaceMode::CutOut);
             assert_eq!(hlsl.contains("Cull Off"), two_sided);
-            assert_eq!(hlsl.contains("Blend SrcAlpha OneMinusSrcAlpha"), surface == SurfaceMode::SeeThrough);
+            assert_eq!(
+                hlsl.contains("Blend SrcAlpha OneMinusSrcAlpha"),
+                surface == SurfaceMode::SeeThrough
+            );
         }
     }
 }
@@ -119,8 +145,16 @@ fn unity_shader_has_the_passes_urp_needs() {
     m.output();
     let hlsl = urp::urp_shader(&m).unwrap();
     assert!(hlsl.contains("\nShader \"TerraForge/Mossy rock\"\n"));
-    for pass in ["UniversalForward", "ShadowCaster", "DepthOnly", "DepthNormals"] {
-        assert!(hlsl.contains(&format!("\"LightMode\" = \"{pass}\"")), "missing {pass}");
+    for pass in [
+        "UniversalForward",
+        "ShadowCaster",
+        "DepthOnly",
+        "DepthNormals",
+    ] {
+        assert!(
+            hlsl.contains(&format!("\"LightMode\" = \"{pass}\"")),
+            "missing {pass}"
+        );
     }
     assert!(hlsl.contains("CBUFFER_START(UnityPerMaterial)"));
     // The starter colour is a Unity setting, so it shows in the Inspector.
@@ -141,7 +175,10 @@ fn unity_setting_names_never_clash() {
             [-200.0, i as f32 * 80.0],
         );
         if let Some(prev) = last {
-            let add = m.graph.add(MatNode::new(Op::Maths(crate::nodes::MathOp::Add)), [-100.0, 0.0]);
+            let add = m.graph.add(
+                MatNode::new(Op::Maths(crate::nodes::MathOp::Add)),
+                [-100.0, 0.0],
+            );
             wire(&mut m, prev, 0, add, 0);
             wire(&mut m, n, 0, add, 1);
             last = Some(add);
@@ -177,7 +214,10 @@ fn too_many_images_is_explained() {
         prev = Some(match prev {
             None => img,
             Some(p) => {
-                let add = m.graph.add(MatNode::new(Op::Maths(crate::nodes::MathOp::Add)), [-200.0, 0.0]);
+                let add = m.graph.add(
+                    MatNode::new(Op::Maths(crate::nodes::MathOp::Add)),
+                    [-200.0, 0.0],
+                );
                 wire(&mut m, p, 0, add, 0);
                 wire(&mut m, img, 0, add, 1);
                 add
@@ -194,7 +234,10 @@ fn too_many_images_is_explained() {
 fn unused_nodes_stay_out_of_the_shader() {
     let mut m = Material::new("tidy");
     m.output();
-    m.graph.add(MatNode::new(image("loose.png", ImageUse::Colour)), [-300.0, 300.0]);
+    m.graph.add(
+        MatNode::new(image("loose.png", ImageUse::Colour)),
+        [-300.0, 300.0],
+    );
     let g = codegen::generate(&m, Lang::Hlsl).unwrap();
     assert!(g.images.is_empty());
 }
@@ -216,7 +259,10 @@ fn export_writes_a_folder_unity_can_use() {
         [-300.0, 0.0],
     );
     let missing = m.graph.add(
-        MatNode::new(image(dir.join("gone.png").to_str().unwrap(), ImageUse::NormalMap)),
+        MatNode::new(image(
+            dir.join("gone.png").to_str().unwrap(),
+            ImageUse::NormalMap,
+        )),
         [-300.0, 200.0],
     );
     wire(&mut m, img, 0, out, 0);
@@ -229,8 +275,10 @@ fn export_writes_a_folder_unity_can_use() {
     assert!(folder.join("Old_bark.shader").exists());
     assert!(folder.join("README.txt").exists());
     assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
-    let json: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(folder.join("Old_bark.tfmaterial.json")).unwrap()).unwrap();
+    let json: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(folder.join("Old_bark.tfmaterial.json")).unwrap(),
+    )
+    .unwrap();
     assert_eq!(json["format"], 1);
     assert_eq!(json["shader"], "TerraForge/Old bark");
     let textures = json["textures"].as_array().unwrap();
@@ -260,7 +308,10 @@ fn mip_chain_ends_at_one_pixel_and_keeps_colour() {
 /// available, so the few Unity names the function uses are stubbed.
 #[test]
 fn unity_surface_function_compiles_with_glslang() {
-    let Ok(probe) = std::process::Command::new("glslangValidator").arg("--version").output() else {
+    let Ok(probe) = std::process::Command::new("glslangValidator")
+        .arg("--version")
+        .output()
+    else {
         eprintln!("glslangValidator not installed; skipped");
         return;
     };
@@ -308,8 +359,12 @@ fn unity_surface_function_compiles_with_glslang() {
         }
         for s in &g.settings {
             match s {
-                codegen::UnitySetting::Number { property, .. } => src += &format!("float {property};\n"),
-                codegen::UnitySetting::Colour { property, .. } => src += &format!("float4 {property};\n"),
+                codegen::UnitySetting::Number { property, .. } => {
+                    src += &format!("float {property};\n")
+                }
+                codegen::UnitySetting::Colour { property, .. } => {
+                    src += &format!("float4 {property};\n")
+                }
             }
         }
         src += crate::codegen::HLSL_HELPERS;

@@ -57,7 +57,11 @@ pub fn sphere(cols: u32, rows: u32) -> PreviewMesh {
         for i in 0..=cols {
             let u = i as f32 / cols as f32;
             let phi = u * TAU;
-            let p = [theta.sin() * phi.sin(), theta.cos(), theta.sin() * phi.cos()];
+            let p = [
+                theta.sin() * phi.sin(),
+                theta.cos(),
+                theta.sin() * phi.cos(),
+            ];
             let t = [phi.cos(), 0.0, -phi.sin()];
             m.vertices.push(v(p, p, t, [u, vv]));
         }
@@ -94,14 +98,15 @@ pub fn cube(h: f32) -> PreviewMesh {
     m
 }
 
-/// A flat square facing the camera (+Z), 2 x 2 metres.
-pub fn plane() -> PreviewMesh {
+/// A flat square facing the camera (+Z), reaching `h` from the middle to
+/// each edge.
+pub fn plane(h: f32) -> PreviewMesh {
     let mut m = PreviewMesh::default();
     for row in 0..=1 {
         for col in 0..=1 {
             let (u, vv) = (col as f32, row as f32);
             m.vertices.push(v(
-                [u * 2.0 - 1.0, 1.0 - vv * 2.0, 0.0],
+                [(u * 2.0 - 1.0) * h, (1.0 - vv * 2.0) * h, 0.0],
                 [0.0, 0.0, 1.0],
                 [1.0, 0.0, 0.0],
                 [u, vv],
@@ -120,7 +125,11 @@ mod tests {
         [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
     }
     fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-        [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
     }
     fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
         a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -159,6 +168,6 @@ mod tests {
     fn shapes_face_out_with_upright_pictures() {
         check(&sphere(32, 16));
         check(&cube(0.75));
-        check(&plane());
+        check(&plane(0.8));
     }
 }

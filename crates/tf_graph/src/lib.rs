@@ -293,9 +293,15 @@ mod tests {
         let a = g.add(t(1, 1), [0.0; 2]);
         let b = g.add(t(1, 1), [0.0; 2]);
         g.connect(out(a, 0), inp(b, 0)).unwrap();
-        assert_eq!(g.connect(out(b, 0), inp(a, 0)), Err(ConnectError::WouldLoop));
+        assert_eq!(
+            g.connect(out(b, 0), inp(a, 0)),
+            Err(ConnectError::WouldLoop)
+        );
         assert_eq!(g.connect(out(a, 0), inp(a, 0)), Err(ConnectError::SameNode));
-        assert_eq!(g.connect(out(a, 3), inp(b, 0)), Err(ConnectError::NoSuchPin));
+        assert_eq!(
+            g.connect(out(a, 3), inp(b, 0)),
+            Err(ConnectError::NoSuchPin)
+        );
         assert_eq!(
             g.connect(out(NodeId(99), 0), inp(b, 0)),
             Err(ConnectError::NoSuchNode)

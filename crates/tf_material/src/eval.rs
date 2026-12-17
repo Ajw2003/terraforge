@@ -8,8 +8,8 @@
 
 use crate::image::{ImageStore, linear_to_srgb};
 use crate::material::Material;
-use crate::noise;
 use crate::nodes::{ImageUse, MathOp, Op, PinDefault, UnaryOp, ValueType};
+use crate::noise;
 use crate::types::Types;
 use std::collections::BTreeMap;
 use tf_graph::{InPin, NodeId};
@@ -39,7 +39,11 @@ impl Swatch {
             for v in c {
                 let v = if v.is_finite() { v } else { 0.0 };
                 // Signed values are already display values, not light.
-                let s = if signed { v.clamp(0.0, 1.0) } else { linear_to_srgb(v) };
+                let s = if signed {
+                    v.clamp(0.0, 1.0)
+                } else {
+                    linear_to_srgb(v)
+                };
                 out.push((s * 255.0 + 0.5) as u8);
             }
             out.push(255);
@@ -93,7 +97,9 @@ pub fn evaluate(material: &Material, size: usize, time: f32, images: &mut ImageS
     let graph = &material.graph;
     let types = Types::resolve(graph);
     let n = size * size;
-    let geo: Vec<Geometry> = (0..n).map(|i| Geometry::swatch(i % size, i / size, size, time)).collect();
+    let geo: Vec<Geometry> = (0..n)
+        .map(|i| Geometry::swatch(i % size, i / size, size, time))
+        .collect();
     let mut out: Previews = BTreeMap::new();
 
     for id in graph.order() {
@@ -296,7 +302,11 @@ fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
 }
 
 fn unpack_normal(s: [f32; 4], strength: f32) -> [f32; 3] {
-    let n = [(s[0] * 2.0 - 1.0) * strength, (s[1] * 2.0 - 1.0) * strength, s[2] * 2.0 - 1.0];
+    let n = [
+        (s[0] * 2.0 - 1.0) * strength,
+        (s[1] * 2.0 - 1.0) * strength,
+        s[2] * 2.0 - 1.0,
+    ];
     normalize(n, ValueType::Vec3)
 }
 
@@ -321,9 +331,27 @@ mod tests {
             }),
             [0.0; 2],
         );
-        let mul = m.graph.add(MatNode::new(Op::Maths(MathOp::Multiply)), [0.0; 2]);
-        m.graph.connect(OutPin { node: colour, pin: 0 }, InPin { node: mul, pin: 0 }).unwrap();
-        m.graph.connect(OutPin { node: number, pin: 0 }, InPin { node: mul, pin: 1 }).unwrap();
+        let mul = m
+            .graph
+            .add(MatNode::new(Op::Maths(MathOp::Multiply)), [0.0; 2]);
+        m.graph
+            .connect(
+                OutPin {
+                    node: colour,
+                    pin: 0,
+                },
+                InPin { node: mul, pin: 0 },
+            )
+            .unwrap();
+        m.graph
+            .connect(
+                OutPin {
+                    node: number,
+                    pin: 0,
+                },
+                InPin { node: mul, pin: 1 },
+            )
+            .unwrap();
         let p = evaluate(&m, 4, 0.0, &mut ImageStore::default());
         let s = &p[&mul][0];
         assert_eq!(s.ty, ValueType::Vec3, "a colour times a number is a colour");

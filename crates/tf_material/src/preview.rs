@@ -15,6 +15,7 @@ use wgpu::util::DeviceExt;
 
 pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+const DISPLAY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PreviewShape {
@@ -96,7 +97,11 @@ impl FrameUniforms {
             SurfaceMode::SeeThrough => 1.0,
             SurfaceMode::CutOut => 2.0,
         };
-        let checker = if material.surface == SurfaceMode::Solid { 0.0 } else { 1.0 };
+        let checker = if material.surface == SurfaceMode::Solid {
+            0.0
+        } else {
+            1.0
+        };
         Self {
             view_proj: (proj * look).to_cols_array_2d(),
             camera_pos: eye.extend(view.time).to_array(),
@@ -119,7 +124,11 @@ struct GpuMesh {
 }
 
 struct Target {
+    /// Drawn into as sRGB, so lighting maths stays linear.
     color_view: wgpu::TextureView,
+    /// The same pixels read as plain bytes, for egui, which expects
+    /// textures that are not sRGB-aware.
+    display_view: wgpu::TextureView,
     depth_view: wgpu::TextureView,
     size: (u32, u32),
 }
@@ -230,7 +239,8 @@ impl MaterialPreview {
 
         // The background never changes, so it uses a shader of its own made
         // from the plain starting material.
-        let (bg_src, _) = wgsl::preview_shader(&Material::new("background")).expect("starter material");
+        let (bg_src, _) =
+            wgsl::preview_shader(&Material::new("background")).expect("starter material");
         let bg_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("material preview background"),
             source: wgpu::ShaderSource::Wgsl(bg_src.into()),
@@ -280,7 +290,12 @@ impl MaterialPreview {
             }),
             count: m.indices.len() as u32,
         };
-        let meshes = [upload(mesh::sphere(64, 32)), upload(mesh::cube(0.72)), upload(mesh::plane())];
+        let meshes = [
+            upload(mesh::sphere(64, 32)),
+            // Sized so each shape fits the frame as the ball does.
+            upload(mesh::cube(0.58)),
+            upload(mesh::plane(0.8)),
+        ];
 
         let mut defaults = HashMap::new();
         defaults.insert(
@@ -293,7 +308,12 @@ impl MaterialPreview {
         );
         defaults.insert(
             ImageUse::NormalMap,
-            upload_image(device, queue, &ImageData::solid([128, 128, 255, 255]), ImageUse::NormalMap),
+            upload_image(
+                device,
+                queue,
+                &ImageData::solid([128, 128, 255, 255]),
+                ImageUse::NormalMap,
+            ),
         );
 
         Self {
@@ -326,33 +346,39 @@ impl MaterialPreview {
             height: size.1,
             depth_or_array_layers: 1,
         };
-        let make = |format, usage| {
-            device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some("material preview target"),
-                    size: extent,
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage,
-                    view_formats: &[],
-                })
-                .create_view(&Default::default())
+        let make = |format, usage, view_formats: &[wgpu::TextureFormat]| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("material preview target"),
+                size: extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats,
+            })
         };
+        let color = make(
+            COLOR_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            &[DISPLAY_FORMAT],
+        );
+        let depth = make(DEPTH_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT, &[]);
         self.target = Some(Target {
-            color_view: make(
-                COLOR_FORMAT,
-                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            ),
-            depth_view: make(DEPTH_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT),
+            color_view: color.create_view(&Default::default()),
+            display_view: color.create_view(&wgpu::TextureViewDescriptor {
+                format: Some(DISPLAY_FORMAT),
+                ..Default::default()
+            }),
+            depth_view: depth.create_view(&Default::default()),
             size,
         });
         true
     }
 
-    pub fn color_view(&self) -> Option<&wgpu::TextureView> {
-        self.target.as_ref().map(|t| &t.color_view)
+    /// The finished picture, for `egui_wgpu::Renderer::register_native_texture`.
+    pub fn display_view(&self) -> Option<&wgpu::TextureView> {
+        self.target.as_ref().map(|t| &t.display_view)
     }
 
     /// Get the material ready to draw: build its shader if the graph changed
@@ -399,7 +425,8 @@ impl MaterialPreview {
             self.images_generation = images.generation;
         }
         let slots = &self.compiled.as_ref().expect("just compiled").images;
-        let key: Vec<(String, ImageUse)> = slots.iter().map(|s| (s.path.clone(), s.usage)).collect();
+        let key: Vec<(String, ImageUse)> =
+            slots.iter().map(|s| (s.path.clone(), s.usage)).collect();
         for (path, usage) in &key {
             if !path.is_empty()
                 && !self.images.contains_key(&(path.clone(), *usage))
@@ -442,7 +469,11 @@ impl MaterialPreview {
         }
     }
 
-    fn pipeline(&mut self, device: &wgpu::Device, variant: Variant) -> Option<&wgpu::RenderPipeline> {
+    fn pipeline(
+        &mut self,
+        device: &wgpu::Device,
+        variant: Variant,
+    ) -> Option<&wgpu::RenderPipeline> {
         let layout = &self.pipeline_layout;
         let compiled = self.compiled.as_mut()?;
         Some(compiled.pipelines.entry(variant).or_insert_with(|| {
@@ -508,7 +539,11 @@ impl MaterialPreview {
             0,
             bytemuck::bytes_of(&FrameUniforms::new(material, view, aspect)),
         );
-        let back = if material.two_sided { None } else { Some(wgpu::Face::Back) };
+        let back = if material.two_sided {
+            None
+        } else {
+            Some(wgpu::Face::Back)
+        };
         let variants: Vec<Variant> = match material.surface {
             SurfaceMode::SeeThrough if material.two_sided => vec![
                 Variant::Blend {
@@ -580,7 +615,12 @@ impl MaterialPreview {
 
 /// Upload a picture with all its smaller copies (mipmaps), so it stays
 /// smooth when far away.
-fn upload_image(device: &wgpu::Device, queue: &wgpu::Queue, img: &ImageData, usage: ImageUse) -> GpuImage {
+fn upload_image(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    img: &ImageData,
+    usage: ImageUse,
+) -> GpuImage {
     let format = match usage {
         ImageUse::Colour => wgpu::TextureFormat::Rgba8UnormSrgb,
         _ => wgpu::TextureFormat::Rgba8Unorm,
@@ -617,10 +657,18 @@ pub fn mip_chain(img: &ImageData, srgb: bool) -> Vec<Vec<u8>> {
     let mut levels = vec![img.rgba.clone()];
     let (mut w, mut h) = (img.width.max(1) as usize, img.height.max(1) as usize);
     let to_lin = |v: u8| {
-        if srgb { srgb_to_linear(v as f32 / 255.0) } else { v as f32 / 255.0 }
+        if srgb {
+            srgb_to_linear(v as f32 / 255.0)
+        } else {
+            v as f32 / 255.0
+        }
     };
     let from_lin = |v: f32| {
-        let s = if srgb { crate::image::linear_to_srgb(v) } else { v.clamp(0.0, 1.0) };
+        let s = if srgb {
+            crate::image::linear_to_srgb(v)
+        } else {
+            v.clamp(0.0, 1.0)
+        };
         (s * 255.0 + 0.5) as u8
     };
     while w > 1 || h > 1 {
