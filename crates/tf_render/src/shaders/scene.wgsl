@@ -128,6 +128,9 @@ fn fs_terrain(in: TerrainOut) -> @location(0) vec4<f32> {
     let diffuse = max(dot(n, l), 0.0);
     let ambient = mix(weather.sky_horizon.rgb, weather.sky_zenith.rgb, 0.5 + 0.5 * n.y) * 0.45;
     var col = albedo * (light * diffuse + ambient);
+    if (look_on()) {
+        col = look_light(albedo, n, in.world, 0.0, 0.0);
+    }
 
     // Wet ground shines where it reflects the light.
     let view = normalize(scene.camera_pos.xyz - in.world);
@@ -294,6 +297,9 @@ fn fs_model(in: ModelOut, @builtin(front_facing) front: bool) -> @location(0) ve
     let diffuse = clamp((dot(n, l) + 0.3) / 1.3, 0.0, 1.0);
     let ambient = mix(weather.sky_horizon.rgb, weather.sky_zenith.rgb, 0.5 + 0.5 * n.y) * 0.5;
     var col = albedo * (light * diffuse * 0.85 + ambient);
+    if (look_on()) {
+        col = look_light(albedo, n, in.world, 0.3, 0.0);
+    }
     col = mix(col, weather.fog_color.rgb, fog_amount(scene.camera_pos.xyz, in.world));
     return vec4<f32>(col, 1.0);
 }

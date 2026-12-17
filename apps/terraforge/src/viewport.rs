@@ -405,6 +405,7 @@ impl EditorApp {
     fn frame_settings(&self, aspect: f32) -> FrameSettings {
         let weather = WeatherState::compute(&self.weather, self.weather_clock);
         let (_, max_h) = self.terrain.range();
+        let look = self.shown_look();
         FrameSettings {
             view_proj: self.camera.view_projection(aspect),
             camera_pos: self.camera.position,
@@ -427,6 +428,8 @@ impl EditorApp {
                 .map(|s| (s.x, s.z, self.brush.radius)),
             grid_spacing: if self.settings.show_grid { 10.0 } else { 0.0 },
             max_height: max_h.max(1.0),
+            look: look.uniforms(1080),
+            look_overlay: look.needs_overlay(),
         }
     }
 }

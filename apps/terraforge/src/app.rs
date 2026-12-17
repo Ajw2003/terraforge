@@ -17,6 +17,7 @@ use tf_foliage::{FoliageCache, FoliageMap, StrokeRecord};
 use tf_render::ViewportRenderer;
 use tf_select::{Clipboard, Selection};
 use tf_terrain::{Brush, Heightmap, PaintBrush, PaintLayers, TerrainMesh};
+use tf_look::{LookPreset, LookSettings};
 use tf_weather::WeatherSettings;
 
 /// Point counts offered for new terrains. Unity needs 2^n + 1.
@@ -95,15 +96,17 @@ impl Tool {
 pub enum SceneItem {
     Terrain,
     SkyAndWeather,
+    Look,
 }
 
 impl SceneItem {
-    pub const ALL: [SceneItem; 2] = [Self::Terrain, Self::SkyAndWeather];
+    pub const ALL: [SceneItem; 3] = [Self::Terrain, Self::SkyAndWeather, Self::Look];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Terrain => "Terrain",
             Self::SkyAndWeather => "Sky and weather",
+            Self::Look => "Look",
         }
     }
 
@@ -111,6 +114,9 @@ impl SceneItem {
         match self {
             Self::Terrain => "The ground. Pick it to see its size and export it.",
             Self::SkyAndWeather => "Sun, sky, fog, rain and snow. Pick it to change them.",
+            Self::Look => {
+                "A painted or drawn style for the whole scene, such as Ink on paper. Pick it to change it."
+            }
         }
     }
 }
@@ -160,6 +166,14 @@ pub struct EditorApp {
     weather_committed: WeatherSettings,
     /// Seconds of weather animation. Stops while weather is held still.
     pub weather_clock: f32,
+    /// The whole-scene style (Ink on paper, Soft toon...).
+    pub look: LookSettings,
+    /// Look as last recorded in the history, to spot new changes.
+    look_committed: LookSettings,
+    /// A ready-made look under the mouse, shown in the view before it is used.
+    pub look_hover: Option<LookPreset>,
+    /// Show the scene without the look, to compare. Changes only the view.
+    pub look_before: bool,
     pub mode: Mode,
     pub selected: SceneItem,
     pub guide: Option<RunningGuide>,
@@ -234,6 +248,10 @@ impl EditorApp {
             weather: WeatherSettings::default(),
             weather_committed: WeatherSettings::default(),
             weather_clock: 0.0,
+            look: LookSettings::default(),
+            look_committed: LookSettings::default(),
+            look_hover: None,
+            look_before: false,
             mode: Mode::default(),
             selected: SceneItem::Terrain,
             guide: None,
@@ -354,6 +372,7 @@ impl EditorApp {
             pools: &mut self.scatter.pools,
             characters: &mut doc,
             weather: &mut self.weather,
+            look: &mut self.look,
             plants: &mut self.foliage,
             plant_tiles: &mut self.foliage_cache,
             materials: &mut self.materials.library,
@@ -402,6 +421,10 @@ impl EditorApp {
         }
         // Weather is already in the history, so don't record it a second time.
         self.weather_committed = self.weather;
+        self.look_committed = self.look.clone();
+        if changed.look {
+            self.look_before = false;
+        }
         if changed.materials {
             self.materials.after_undo();
         }
@@ -493,6 +516,72 @@ impl EditorApp {
             self.weather_committed = self.weather;
             self.message = format!("{label}. Ctrl+Z undoes it.");
         }
+    }
+
+    /// Record a look change in the history once the mouse is let go, so one
+    /// slider drag is one undo step.
+    fn commit_look_change(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.pointer.any_down()) {
+            return;
+        }
+        if let Some(label) = self.look.describe_change(&self.look_committed) {
+            let before = std::mem::replace(&mut self.look_committed, self.look.clone());
+            self.history.push(label.clone(), Snapshot::look(before));
+            self.message = format!("{label}. Ctrl+Z undoes it.");
+        }
+    }
+
+    /// The look the view draws this frame: Before shows none, a hovered
+    /// ready-made look shows as a preview.
+    pub fn shown_look(&self) -> LookSettings {
+        if let Some(p) = self.look_hover {
+            return p.settings();
+        }
+        if self.look_before {
+            return LookPreset::Natural.settings();
+        }
+        self.look.clone()
+    }
+
+    /// Write the look to `exports/look.json`.
+    pub fn export_look(&mut self) {
+        let dir = std::env::current_dir().unwrap_or_default().join("exports");
+        let path = dir.join("look.json");
+        let text = tf_look::look_json(&self.look);
+        let result = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, text));
+        self.message = match result {
+            Ok(()) => format!(
+                "Saved {}. In Unity, add a TerraForge Look to the scene and load it there.",
+                path.display()
+            ),
+            Err(e) => format!("Could not save {}: {e}", path.display()),
+        };
+    }
+
+    /// Replace the look with a `look.json` file, as one undo step.
+    pub fn load_look(&mut self, path: &std::path::Path) {
+        let loaded = std::fs::read_to_string(path)
+            .map_err(|e| e.to_string())
+            .and_then(|t| tf_look::from_look_json(&t));
+        match loaded {
+            Ok(l) => {
+                self.history.push("Loaded a look", Snapshot::look(self.look.clone()));
+                self.look = l.clone();
+                self.look_committed = l;
+                self.message = "Loaded the look. Ctrl+Z undoes it.".into();
+            }
+            Err(e) => self.message = format!("Could not read {}: {e}", path.display()),
+        }
+    }
+
+    pub fn look_section(&mut self, ui: &mut egui::Ui) {
+        let out = crate::look_ui::look_panel(
+            ui,
+            &mut self.look,
+            &mut self.look_before,
+            self.settings.detail,
+        );
+        self.look_hover = out.hovered;
     }
 
     /// Model files dropped onto the window. (Heightmap files are picked up
@@ -678,11 +767,14 @@ impl eframe::App for EditorApp {
             theme::apply(ui.ctx(), &self.settings);
             self.applied_settings = Some(self.settings.clone());
         }
+        // The Look panel sets this again while a look is under the mouse.
+        self.look_hover = None;
         self.handle_shortcuts(ui.ctx());
         self.handle_dropped_models(ui.ctx());
 
         self.layout(ui, frame);
         self.commit_weather_change(ui.ctx());
+        self.commit_look_change(ui.ctx());
         self.commit_material_edits(ui.ctx());
     }
 

@@ -70,6 +70,9 @@ fn plant_color(in: PlantOut, front: bool) -> vec3<f32> {
     let through = max(dot(-n, l), 0.0) * 0.35 * (1.0 - snowy);
     let ambient = mix(weather.sky_horizon.rgb, weather.sky_zenith.rgb, 0.5 + 0.5 * n.y) * 0.45;
     var col = albedo * (light * (diffuse + through) + ambient);
+    if (look_on()) {
+        col = look_light(albedo, n, in.world, 0.2, through);
+    }
 
     let view = normalize(scene.camera_pos.xyz - in.world);
     let shine = pow(max(dot(reflect(-l, n), view), 0.0), 24.0);

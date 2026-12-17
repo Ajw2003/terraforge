@@ -7,6 +7,7 @@ use tf_assets::{MeshData, ObjectVertex};
 use tf_core::glam::{Mat4, Vec3, Vec4};
 use tf_foliage::{FoliageInstance, FoliageVertex, KindRanges, PlantKind};
 use tf_terrain::{TerrainMesh, TerrainVertex};
+use tf_look::LookUniforms;
 use tf_weather::WeatherUniforms;
 use wgpu::util::DeviceExt;
 
@@ -24,11 +25,14 @@ const FOLIAGE_SHADER: &str = include_str!("shaders/foliage.wgsl");
 pub const MAX_RAIN_DROPS: u32 = 12_000;
 pub const MAX_SNOWFLAKES: u32 = 8_000;
 
-/// The scene, object and plant shaders with the shared weather and sway code in front.
+/// The scene, object and plant shaders with the shared weather, look and sway code in front.
 fn shader_source() -> String {
     format!(
-        "{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n@group(0) @binding(2) var<uniform> look: Look;\n{}\n{}\n{}\n{}",
         tf_weather::WGSL,
+        tf_look::STYLISE_WGSL,
+        tf_look::LOOK_STRUCT_WGSL,
+        tf_look::SCENE_WGSL,
         SCENE_SHADER,
         tf_foliage::SWAY_WGSL,
         FOLIAGE_SHADER
@@ -66,6 +70,12 @@ pub struct FrameSettings {
     /// World units between grid lines; 0 hides the grid.
     pub grid_spacing: f32,
     pub max_height: f32,
+    /// The scene look (toon light, hatching, paper, ink lines), from
+    /// `LookSettings::uniforms`. `LookUniforms::zeroed()` is no look.
+    pub look: LookUniforms,
+    /// Draw hatching, paper and ink outlines over the picture
+    /// (`LookSettings::needs_overlay`).
+    pub look_overlay: bool,
 }
 
 impl From<&FrameSettings> for SceneUniforms {
@@ -199,6 +209,10 @@ struct Target {
     color: wgpu::Texture,
     color_view: wgpu::TextureView,
     depth_view: wgpu::TextureView,
+    /// The scene before the look's lines and paper are drawn over it.
+    scene_view: wgpu::TextureView,
+    /// Reads `scene_view` and the depth for the look pass.
+    post_bind_group: wgpu::BindGroup,
     size: (u32, u32),
 }
 
@@ -300,7 +314,11 @@ pub struct ViewportRenderer {
     plant_preview: PlantSet,
     uniforms: wgpu::Buffer,
     weather_uniforms: wgpu::Buffer,
+    look_uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
+    /// Draws hatching, paper and ink outlines over the picture.
+    post_pipeline: wgpu::RenderPipeline,
+    post_layout: wgpu::BindGroupLayout,
     target: Option<Target>,
     terrain: Option<GpuMesh>,
     object_pipeline: wgpu::RenderPipeline,
@@ -330,6 +348,12 @@ impl ViewportRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let look_uniforms = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("look uniforms"),
+            size: std::mem::size_of::<LookUniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let uniform_entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -342,7 +366,7 @@ impl ViewportRenderer {
         };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("scene layout"),
-            entries: &[uniform_entry(0), uniform_entry(1)],
+            entries: &[uniform_entry(0), uniform_entry(1), uniform_entry(2)],
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scene bind group"),
@@ -356,8 +380,13 @@ impl ViewportRenderer {
                     binding: 1,
                     resource: weather_uniforms.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: look_uniforms.as_entire_binding(),
+                },
             ],
         });
+        let (post_pipeline, post_layout) = post_pipeline(device);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("scene pipeline layout"),
             bind_group_layouts: &[Some(&layout)],
@@ -656,7 +685,10 @@ impl ViewportRenderer {
             plant_preview: PlantSet::default(),
             uniforms,
             weather_uniforms,
+            look_uniforms,
             bind_group,
+            post_pipeline,
+            post_layout,
             target: None,
             terrain: None,
             object_pipeline,
@@ -702,11 +734,42 @@ impl ViewportRenderer {
         let depth = make(
             "viewport depth",
             DEPTH_FORMAT,
-            wgpu::TextureUsages::RENDER_ATTACHMENT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         );
+        let scene = make(
+            "viewport scene before the look",
+            COLOR_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let depth_view = depth.create_view(&Default::default());
+        let scene_view = scene.create_view(&Default::default());
+        let post_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("look pass bind group"),
+            layout: &self.post_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.uniforms.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: self.look_uniforms.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&scene_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&depth_view),
+                },
+            ],
+        });
         self.target = Some(Target {
             color_view: color.create_view(&Default::default()),
-            depth_view: depth.create_view(&Default::default()),
+            depth_view,
+            scene_view,
+            post_bind_group,
             color,
             size,
         });
@@ -876,6 +939,18 @@ impl ViewportRenderer {
         let mut weather = frame.weather;
         weather.time[1] = rain_drops as f32;
         queue.write_buffer(&self.weather_uniforms, 0, bytemuck::bytes_of(&weather));
+        let mut look = frame.look;
+        // Lines are measured in pixels of a 1080-high picture, whatever this one is.
+        look.frame[0] = 1080.0 / target.size.1 as f32;
+        queue.write_buffer(&self.look_uniforms, 0, bytemuck::bytes_of(&look));
+        // With lines or paper, draw the scene into a second picture first and
+        // the look pass copies it over with the lines drawn in.
+        let overlay = frame.look_overlay && look.a[0] > 0.5;
+        let scene_view = if overlay {
+            &target.scene_view
+        } else {
+            &target.color_view
+        };
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("viewport"),
         });
@@ -883,7 +958,7 @@ impl ViewportRenderer {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewport pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &target.color_view,
+                    view: scene_view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -895,7 +970,11 @@ impl ViewportRenderer {
                     view: &target.depth_view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Discard,
+                        store: if overlay {
+                            wgpu::StoreOp::Store
+                        } else {
+                            wgpu::StoreOp::Discard
+                        },
                     }),
                     stencil_ops: None,
                 }),
@@ -931,8 +1010,97 @@ impl ViewportRenderer {
                 pass.draw(0..6, 0..rain_drops + snowflakes);
             }
         }
+        if overlay {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("look pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &target.color_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.post_pipeline);
+            pass.set_bind_group(0, &target.post_bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
         queue.submit([encoder.finish()]);
     }
+}
+
+/// The look pass: reads the scene picture and its depth, writes the final picture.
+fn post_pipeline(device: &wgpu::Device) -> (wgpu::RenderPipeline, wgpu::BindGroupLayout) {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("look pass shader"),
+        source: wgpu::ShaderSource::Wgsl(tf_look::post_shader().into()),
+    });
+    let buffer = |binding| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    };
+    let texture = |binding, sample_type| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type,
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    };
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("look pass layout"),
+        entries: &[
+            buffer(0),
+            buffer(1),
+            texture(2, wgpu::TextureSampleType::Float { filterable: false }),
+            texture(3, wgpu::TextureSampleType::Depth),
+        ],
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("look pass pipeline layout"),
+        bind_group_layouts: &[Some(&layout)],
+        immediate_size: 0,
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("look pass"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_post"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_post"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: COLOR_FORMAT,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+    (pipeline, layout)
 }
 
 fn vertex_bytes(vertices: &[TerrainVertex]) -> &[u8] {

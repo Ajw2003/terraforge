@@ -49,7 +49,10 @@ fn shade_object(in: ObjectOut, front: bool) -> vec3<f32> {
     let light = weather.light_color.rgb * cloud_shadow(in.world);
     let diffuse = max(dot(n, l), 0.0);
     let ambient = mix(weather.sky_horizon.rgb, weather.sky_zenith.rgb, 0.5 + 0.5 * n.y) * 0.45;
-    let col = albedo * (light * diffuse + ambient);
+    var col = albedo * (light * diffuse + ambient);
+    if (look_on()) {
+        col = look_light(albedo, n, in.world, 0.0, 0.0);
+    }
     return mix(col, weather.fog_color.rgb, fog_amount(scene.camera_pos.xyz, in.world));
 }
 
