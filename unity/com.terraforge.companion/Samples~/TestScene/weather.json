@@ -1,0 +1,19 @@
+{
+  "time_of_day": 8.0,
+  "clouds": 0.4,
+  "fog": 0.05,
+  "fog_height": 30.0,
+  "fog_floor": 0.0,
+  "rain": 0.0,
+  "snow": 0.0,
+  "wind_speed": 4.0,
+  "wind_from": 225.0,
+  "gusts": 0.3,
+  "ground_follows_weather": true,
+  "wetness": 0.0,
+  "snow_cover": 0.0,
+  "sunrise": 6.0,
+  "sunset": 18.0,
+  "highest_sun": 60.0,
+  "sunrise_direction": 90.0
+}
