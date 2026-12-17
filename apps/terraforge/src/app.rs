@@ -165,6 +165,38 @@ impl EditorApp {
         self.after_history_step();
     }
 
+    /// Write the weather to `exports/weather.json`.
+    fn export_weather(&mut self) {
+        let dir = std::env::current_dir().unwrap_or_default().join("exports");
+        let path = dir.join("weather.json");
+        let text = tf_weather::export::to_json(&self.weather);
+        self.message = match std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, text))
+        {
+            Ok(()) => format!(
+                "Saved {}. In Unity, the TerraForge package reads it as the scene's weather.",
+                path.display()
+            ),
+            Err(e) => format!("Could not save {}: {e}", path.display()),
+        };
+    }
+
+    /// Replace the weather with a `weather.json` file, as one undo step.
+    fn load_weather(&mut self, path: &std::path::Path) {
+        let loaded = std::fs::read_to_string(path)
+            .map_err(|e| e.to_string())
+            .and_then(|t| tf_weather::export::from_json(&t));
+        match loaded {
+            Ok(w) => {
+                self.history
+                    .push("Loaded weather", Snapshot::weather(self.weather));
+                self.weather = w;
+                self.weather_committed = w;
+                self.message = "Loaded the weather. Ctrl+Z undoes it.".into();
+            }
+            Err(e) => self.message = format!("Could not read {}: {e}", path.display()),
+        }
+    }
+
     /// Record a weather change in the history once the mouse is let go, so
     /// one slider drag is one undo step.
     fn commit_weather_change(&mut self, ctx: &egui::Context) {
@@ -269,6 +301,25 @@ impl EditorApp {
                     .clicked()
                 {
                     self.export_terrain();
+                }
+                if ui
+                    .button("Export weather for Unity (weather.json)")
+                    .on_hover_text(
+                        "Time of day, sky and weather, for the TerraForge package in Unity.",
+                    )
+                    .clicked()
+                {
+                    self.export_weather();
+                }
+                if ui
+                    .button("Load weather (weather.json)")
+                    .on_hover_text("For example weather changed in Unity. You can undo it.")
+                    .clicked()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Weather", &["json"])
+                        .pick_file()
+                {
+                    self.load_weather(&path);
                 }
                 ui.separator();
                 if ui.button("Quit").clicked() {
