@@ -33,7 +33,9 @@ fn tiny_gltf() -> String {
     let mut buffer = Vec::new();
     let mut views = Vec::new();
     for p in &parts {
-        views.push(serde_json::json!({"buffer": 0, "byteOffset": buffer.len(), "byteLength": p.len()}));
+        views.push(
+            serde_json::json!({"buffer": 0, "byteOffset": buffer.len(), "byteLength": p.len()}),
+        );
         buffer.extend_from_slice(p);
     }
     let uri = format!(
@@ -98,12 +100,18 @@ fn reads_skeleton_skin_and_animation() {
     let pose = clip.sample(sk, &Pose::rest(sk), 0.5);
     let (bent, _) = c.deformed(Some(&pose));
     let s = std::f32::consts::FRAC_1_SQRT_2 * 0.5;
-    assert!(bent[2].distance(Vec3::new(-s, 1.5 + s, 0.0)) < 1e-3, "{}", bent[2]);
+    assert!(
+        bent[2].distance(Vec3::new(-s, 1.5 + s, 0.0)) < 1e-3,
+        "{}",
+        bent[2]
+    );
     std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn unknown_types_get_a_plain_message() {
-    let err = tf_anim::import::load(std::path::Path::new("model.blend")).err().unwrap();
+    let err = tf_anim::import::load(std::path::Path::new("model.blend"))
+        .err()
+        .unwrap();
     assert!(err.to_string().contains(".glb"));
 }

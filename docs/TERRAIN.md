@@ -15,6 +15,8 @@ can be undone. Big changes show a preview first.
   alphamap.
 - **Erosion:** wearing land down the way weather does. Slope crumbling moves
   soil off steep spots; water erosion lets rain drops carry soil downhill.
+  After erosion, a clean-up pass pulls lone spikes, and ridges or cracks only
+  one point wide, back in line with their neighbours, so lighting stays smooth.
 - **Falloff (Edge):** how a brush fades from its centre to its edge.
 
 ## Tools
@@ -25,7 +27,7 @@ can be undone. Big changes show a preview first.
 | | Smooth | Evens out bumps. |
 | | Flatten | Levels to the height where the stroke started. |
 | | Ramp | Click the start, then the end: an even slope between them. Size sets the half-width. The ramp follows the mouse as a preview until the second click. |
-| | Erode | Steep spots crumble and rain drops cut small channels, only inside the circle. |
+| | Erode | Steep spots crumble and rain drops cut small channels, only inside the circle. Erosion settings (Rain, Channel width, Soften after, Remove spikes, and in Full panels Digging, Soil settling, Soil carried, Straight channels, Drying, Water travel, Crumble slopes steeper than, Pattern number) are shared with Erode whole terrain. |
 | Paint ground (3) | (layer list) | Paints the chosen layer. Shift removes it. |
 
 Whole-terrain actions, each with a preview: New flat or hilly terrain,
@@ -38,15 +40,19 @@ terrain (Full panels).
 |---|---|
 | `tf_terrain::Heightmap` | Heights, lookup, raycast |
 | `tf_terrain::Brush`, `BrushMode` | Raise, Lower, Smooth, Flatten, Erode (Ramp is `tf_terrain::Ramp`) |
-| `tf_terrain::erosion` | Slope crumbling and water erosion, seeded so results repeat |
+| `tf_terrain::erosion`, `ErosionSettings`, `erode_terrain` | Slope crumbling, water erosion over a channel width, and the spike clean-up (`spike_fix`, `SPIKE_LIMIT`), seeded so results repeat |
+| `tf_terrain::build_mesh`, `TerrainVertex` | Terrain mesh: position, normal, colour and grid UVs (48 bytes, UV at shader location 3). UVs come from the grid only, so sculpting never stretches them. |
 | `tf_terrain::PaintLayers`, `PaintBrush` | Layer weights (`u16` per layer per point), painting, auto paint, splat and mask images |
 | `tf_terrain::import_heightmap` | RAW (16-bit, Windows or Mac byte order) and PNG (8 or 16-bit) |
 | `tf_terrain::to_raw16`, `to_png16` | Heightmap export |
 | `apps/terraforge/src/terrain_tools.rs` | Sculpt and Paint panels, previews, import and export actions |
 | `apps/terraforge/src/history.rs` | Undo. Each step stores only the part that changed (heights, paint, or both). |
 
-Image rows run from the far edge (+Z) to the near edge, the way Unity and
-image editors expect, for every file TerraForge reads or writes.
+Every heightmap or paint file TerraForge reads or writes follows the Unity
+rule `Unity = (-x, y, z)`: file row `r` is TerraForge's z index `r` (row 0 =
+near edge, z = 0), and within a row column `c` is TerraForge's x index
+`width - 1 - c` (x from high to low). `tf_terrain::file_to_grid` does the
+mapping.
 
 ## Lookup for tools that place things on the ground
 
@@ -82,7 +88,7 @@ read `terrain.json` and nothing else needs guessing:
 | File | What it is |
 |---|---|
 | `terrain.json` | Size, position, heightmap and alphamap settings, and each layer's colour, texture, splat channel and mask |
-| `heightmap.raw` | 16-bit little-endian, `resolution` x `resolution`, first row = TerraForge's far edge (+Z). 0 = `position.y`, 65535 = `position.y + size.height` |
+| `heightmap.raw` | 16-bit little-endian, `resolution` x `resolution`, row 0 = TerraForge's near edge (z = 0), column 0 = highest x. 0 = `position.y`, 65535 = `position.y + size.height` |
 | `heightmap.png` | The same heights as a 16-bit greyscale PNG |
 | `splatmap_N.png` | RGBA, `alphamap.resolution` square (Unity's control texture size, a power of two). Layer 1 = red of image 0, layer 5 = red of image 1. Every texel adds up to 255 |
 | `layer_N_Name_color.png` | 8 x 8 flat colour (sRGB). Use as the Terrain Layer's diffuse texture, tile size 2 x 2, metallic 0, smoothness 0 |
@@ -90,11 +96,12 @@ read `terrain.json` and nothing else needs guessing:
 | `unity-import.txt` | The same steps for doing it by hand |
 
 TerraForge is right-handed and Unity is left-handed, so the export maps
-TerraForge `(x, y, z)` to Unity `(x, y, -z)`, and every other exporter should
-do the same. With that mapping the file's first row (TerraForge's far edge) is
-Unity's row 0, so no rows are flipped. To match TerraForge in Unity, rebuild
-with `TerrainData.heightmapResolution = resolution`, `size = (width, height,
-length)`, the terrain object's position = `position` (Z is `-length`),
+TerraForge `(x, y, z)` to Unity `(-x, y, z)`, the one rule every exporter
+follows. The files already hold each row's columns from high x to low, so
+Unity column 0 sits at the terrain's Unity x = `-width`. To match TerraForge
+in Unity, rebuild with `TerrainData.heightmapResolution = resolution`, `size =
+(width, height, length)`, the terrain object's position = `position`
+(`(-width, lowest, 0)`),
 `alphamapResolution = alphamap.resolution`, one `TerrainLayer` per entry in
 `layers` in order, and `SetHeights` / `SetAlphamaps` with array row `r` = file
 row `r`. (Texture2D.LoadImage puts the image's top row last, so a script that

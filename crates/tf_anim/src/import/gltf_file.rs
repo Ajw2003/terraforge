@@ -18,7 +18,9 @@ use std::path::Path;
 pub fn load(path: &Path, name: &str) -> Result<Imported, ImportError> {
     let bytes = std::fs::read(path)?;
     let base = path.parent().unwrap_or(Path::new("."));
-    parse(&bytes, name, |uri| std::fs::read(base.join(percent_decode(uri))))
+    parse(&bytes, name, |uri| {
+        std::fs::read(base.join(percent_decode(uri)))
+    })
 }
 
 /// Read glTF or GLB bytes. `read_file` loads buffers stored in other files.
@@ -61,7 +63,8 @@ pub fn parse(
     let mut world = vec![Mat4::IDENTITY; node_count];
     let mut parent: Vec<Option<usize>> = vec![None; node_count];
     let mut in_scene = vec![false; node_count];
-    let mut stack: Vec<(gltf::Node<'_>, Mat4)> = scene.nodes().map(|n| (n, Mat4::IDENTITY)).collect();
+    let mut stack: Vec<(gltf::Node<'_>, Mat4)> =
+        scene.nodes().map(|n| (n, Mat4::IDENTITY)).collect();
     while let Some((node, parent_world)) = stack.pop() {
         let w = parent_world * Mat4::from_cols_array_2d(&node.transform().matrix());
         world[node.index()] = w;
@@ -116,7 +119,9 @@ pub fn parse(
                 Some(p) => world[order[p]].inverse() * world[n],
                 None => world[n],
             };
-            let raw_name = node.name().map_or_else(|| format!("Bone {n}"), String::from);
+            let raw_name = node
+                .name()
+                .map_or_else(|| format!("Bone {n}"), String::from);
             let unity = humanoid_name(&raw_name).map(String::from);
             let side = match unity.as_deref() {
                 Some(u) if u.starts_with("Left") => Side::Left,
@@ -124,7 +129,9 @@ pub fn parse(
                 _ => Side::Middle,
             };
             bones.push(Bone {
-                label: unity.as_deref().map_or_else(|| raw_name.clone(), plain_label),
+                label: unity
+                    .as_deref()
+                    .map_or_else(|| raw_name.clone(), plain_label),
                 name: raw_name,
                 parent: bp,
                 rest: Transform::from_matrix(local),
@@ -142,9 +149,9 @@ pub fn parse(
                 .map(|c| world[order[c]].w_axis.truncate())
                 .collect();
             let end = if kids.is_empty() {
-                let from = bones[b].parent.map_or(head - Vec3::Y * 0.1, |p| {
-                    world[order[p]].w_axis.truncate()
-                });
+                let from = bones[b]
+                    .parent
+                    .map_or(head - Vec3::Y * 0.1, |p| world[order[p]].w_axis.truncate());
                 head + (head - from) * 0.4
             } else {
                 kids.iter().sum::<Vec3>() / kids.len() as f32
@@ -171,8 +178,13 @@ pub fn parse(
     let mut joints_out: Vec<[u16; 4]> = Vec::new();
     let mut weights_out: Vec<[f32; 4]> = Vec::new();
     for node in doc.nodes().filter(|n| in_scene[n.index()]) {
-        let Some(node_mesh) = node.mesh() else { continue };
-        let skinned_here = skin.as_ref().zip(node.skin()).is_some_and(|(a, b)| a.index() == b.index());
+        let Some(node_mesh) = node.mesh() else {
+            continue;
+        };
+        let skinned_here = skin
+            .as_ref()
+            .zip(node.skin())
+            .is_some_and(|(a, b)| a.index() == b.index());
         // Rigid parts (a hat on a head bone) follow their nearest bone.
         let rigid_bone = if skinned_here {
             None
@@ -188,13 +200,19 @@ pub fn parse(
             }
             found.or(skeleton.as_ref().map(|_| 0))
         };
-        let m = if skinned_here { Mat4::IDENTITY } else { world[node.index()] };
+        let m = if skinned_here {
+            Mat4::IDENTITY
+        } else {
+            world[node.index()]
+        };
         for prim in node_mesh.primitives() {
             if prim.mode() != gltf::mesh::Mode::Triangles {
                 continue;
             }
             let reader = prim.reader(get);
-            let Some(positions) = reader.read_positions() else { continue };
+            let Some(positions) = reader.read_positions() else {
+                continue;
+            };
             let mut part = Mesh {
                 positions: positions.map(Vec3::from_array).collect(),
                 ..Default::default()
@@ -240,7 +258,11 @@ pub fn parse(
                         let remapped =
                             j.map(|k| joint_to_bone.get(k as usize).copied().unwrap_or(0) as u16);
                         let sum: f32 = w.iter().sum();
-                        let w = if sum > 0.0 { w.map(|x| x / sum) } else { [1.0, 0.0, 0.0, 0.0] };
+                        let w = if sum > 0.0 {
+                            w.map(|x| x / sum)
+                        } else {
+                            [1.0, 0.0, 0.0, 0.0]
+                        };
                         joints_out.push(remapped);
                         weights_out.push(w);
                     }
@@ -271,7 +293,9 @@ pub fn parse(
             let mut length = 0.0f32;
             for channel in anim.channels() {
                 let node = channel.target().node().index();
-                let Some(&bone) = bone_of_node.get(&node) else { continue };
+                let Some(&bone) = bone_of_node.get(&node) else {
+                    continue;
+                };
                 let reader = channel.reader(get);
                 let (Some(inputs), Some(outputs)) = (reader.read_inputs(), reader.read_outputs())
                 else {

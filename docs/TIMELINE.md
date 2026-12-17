@@ -28,12 +28,11 @@ picked key, strip or track.
 | --- | --- | --- |
 | Camera | position, turn, tilt, lens (field of view) | **Key camera from this view** keys where you are looking from. If you move the shot camera without keying, a "Not keyed" strip shows over the view with **Key camera** and **Back to the shot**. |
 | Character position | position, turn, size | **Stand on the ground here** puts the key on the terrain. |
+| Picked object position | position, turn, size of one placed object | Pick one object with the Select tool in Scene mode, then **Picked object position**. Only the view and the movie move it; the scene keeps it where it was placed. |
 | Character clips | clip strips (the clips made in Characters and Rigging) | Strips overlap to cross-fade. Each strip has start, length, speed, loop, fade in, fade out, and (Advanced) where in the clip it starts. |
-| Sun and air | sun height, sun direction, haze | Changing a slider keys it at the play head. |
+| Weather | time of day, clouds, fog, rain, snow; Advanced: wind speed, wind from, gusts, fog height | Time and weather presets first, then sliders. Every change keys it at the play head. Sunrise, sunset and the sun's path stay as set in Sky and Weather mode. In Animate mode clouds and rain move with the play head, so the view shows what the movie will. |
 | Camera cuts | which camera the movie uses from when | **Cut to this camera here** on a camera track; the cut diamonds drag. |
 
-Placed objects (scatter, PR 6) and weather (PR 3) get tracks once those parts are merged; the file
-format below already has an `objects` list and free-named settings for them.
 
 ### Easing
 
@@ -81,9 +80,11 @@ Everything is in TerraForge space (right-handed, Y up, metres, degrees). The Uni
                     "clips": [ { "clip": "Walk in place", "start": 0.0, "duration": 10.0,
                                  "clip_in": 0.0, "speed": 1.0, "loop": true,
                                  "ease_in": 0.3, "ease_out": 0.0 } ] } ],
-  "settings":   { "track": 4, "name": "Sun and air",
-                  "curves": { "sun_height": [..], "sun_turn": [..], "haze": [..] },
-                  "wrap": { "sun_turn": 360.0 } }        // or null when there is no settings track
+  "settings":   { "track": 4, "name": "Weather",
+                  "curves": { "time_of_day": [..], "clouds": [..], "fog": [..], "fog_height": [..],
+                              "rain": [..], "snow": [..], "wind_speed": [..], "wind_from": [..],
+                              "gusts": [..] },
+                  "wrap": { "time_of_day": 24.0, "wind_from": 360.0 } }   // or null: no Weather track
 }
 ```
 
@@ -115,9 +116,13 @@ making the curve. Settings listed in `wrap` go round; wrap the evaluated value a
   strip with `start`, `duration`, `clipIn` = `clip_in`, `timeScale` = `speed`, `easeInDuration` =
   `ease_in`, `easeOutDuration` = `ease_out`, and the clip's loop set from `loop`. Overlapping strips
   cross-fade in TerraForge; in Unity set the blend so the overlap blends the same way.
-- `settings`: names follow the weather note: `sun_height` (degrees above the horizon), `sun_turn`
-  (compass degrees toward the sun, 0 = +Z, 90 = +X; Unity heading = 360 - value), `haze` (0..1, the editor's haze amount).
-  Once weather is merged its `weather.json` fields can be keyed under their own names; blend them as
-  export-notes.md section 2.3 says.
+- `settings`: each curve is the `weather.json` field of the same name (export-notes.md section 2),
+  in the same units (hours, 0..1 amounts, metres, m/s, compass degrees the wind comes from). Every
+  other weather.json field stays as in the scene's weather.json. Evaluate the curves each frame,
+  wrap `time_of_day` into 0..24 and `wind_from` into 0..360, write them into the weather settings
+  and recompute the weather state (section 3) with the Timeline time as the clock.
+- `objects` with kind `object`: `id` is the placed object's id in the scene bundle's objects list.
+  Position is the object's base in world space (the scene keeps its own placement; the Timeline
+  overrides it while it plays).
 
 Not tested in Unity yet.

@@ -85,11 +85,17 @@ impl Heightmap {
 
     /// Surface normal at a grid point, from its neighbours.
     pub fn normal(&self, x: usize, z: usize) -> Vec3 {
-        let l = self.get(x.saturating_sub(1), z);
-        let r = self.get((x + 1).min(self.width - 1), z);
-        let d = self.get(x, z.saturating_sub(1));
-        let u = self.get(x, (z + 1).min(self.depth - 1));
-        Vec3::new(l - r, 2.0 * self.spacing, d - u).normalize()
+        // Central difference inside, one-sided at the edges, each divided by
+        // the real distance so edge points light the same as inner ones.
+        let (xl, xr) = (x.saturating_sub(1), (x + 1).min(self.width - 1));
+        let (zd, zu) = (z.saturating_sub(1), (z + 1).min(self.depth - 1));
+        let dx = (xr - xl).max(1) as f32 * self.spacing;
+        let dz = (zu - zd).max(1) as f32 * self.spacing;
+        let sx = (self.get(xr, z) - self.get(xl, z)) / dx;
+        let sz = (self.get(x, zu) - self.get(x, zd)) / dz;
+        let n = Vec3::new(-sx, 1.0, -sz).normalize();
+        // Broken heights must never reach the lighting as NaN.
+        if n.is_finite() { n } else { Vec3::Y }
     }
 
     pub fn contains(&self, world_x: f32, world_z: f32) -> bool {

@@ -1,17 +1,24 @@
-use crate::characters::{CharacterDoc, CharacterState};
+use crate::characters::CharacterState;
 use crate::guide::{GuideDef, RunningGuide};
-use crate::history::{History, Parts, Touched};
+use crate::history::{Changed, History, SceneParts, Snapshot};
 use crate::layout::{LayoutState, Mode};
 use crate::left_off::{self, LeftOff};
+use crate::materials::MaterialsState;
+use crate::plants_ui::{self, PlantBrush};
+use crate::scatter::Scatter;
+use crate::select_tool::SelectTool;
 use crate::settings::Settings;
 use crate::terrain_tools::{Preview, TerrainToolState};
 use crate::theme;
 use crate::timeline::TimelineState;
-use eframe::egui::{self, RichText};
+use eframe::egui;
 use tf_core::FlyCamera;
 use tf_core::glam::Vec3;
+use tf_foliage::{FoliageCache, FoliageMap, StrokeRecord};
 use tf_render::ViewportRenderer;
+use tf_select::{Clipboard, Selection};
 use tf_terrain::{Brush, Heightmap, PaintBrush, PaintLayers, TerrainMesh};
+use tf_weather::WeatherSettings;
 
 /// Point counts offered for new terrains. Unity needs 2^n + 1.
 pub const TERRAIN_SIZES: [usize; 4] = [129, 257, 513, 1025];
@@ -25,10 +32,18 @@ pub enum Tool {
     Look,
     Sculpt,
     Paint,
+    /// Paint objects from the Library onto the ground.
+    Scatter,
+    /// Remove painted objects.
+    Erase,
+    /// Paint grass, flowers, bushes and trees that react to the weather.
+    Plants,
     /// Drag the joint markers before the skeleton is made.
     Markers,
     /// Click and drag bones to pose a character.
     Pose,
+    /// Drag a box to pick things and ground, then copy and paste them.
+    Select,
 }
 
 impl Tool {
@@ -39,6 +54,10 @@ impl Tool {
             Self::Paint => "Paint ground",
             Self::Markers => "Move joint markers",
             Self::Pose => "Pose bones",
+            Self::Scatter => "Scatter objects",
+            Self::Erase => "Erase objects",
+            Self::Plants => "Paint plants",
+            Self::Select => "Select",
         }
     }
 
@@ -51,14 +70,23 @@ impl Tool {
             }
             Self::Markers => "Drag the dots that mark where the character's joints are.",
             Self::Pose => "Click a bone to pick it. Drag a hand or foot to make it reach.",
+            Self::Scatter => "Paint Library objects onto the ground with the left mouse button.",
+            Self::Erase => "Remove placed objects under the circle with the left mouse button.",
+            Self::Plants => {
+                "Paint grass, flowers, bushes and trees. They sway in wind and get wet or snowy."
+            }
+            Self::Select => "Drag a box to pick things and ground, then copy and paste them.",
         }
     }
 
     pub fn key(self) -> &'static str {
         match self {
             Self::Look => "1",
-            Self::Sculpt | Self::Markers => "2",
+            Self::Sculpt | Self::Markers | Self::Select => "2",
             Self::Paint | Self::Pose => "3",
+            Self::Scatter => "4",
+            Self::Erase => "5",
+            Self::Plants => "6",
         }
     }
 }
@@ -67,46 +95,32 @@ impl Tool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SceneItem {
     Terrain,
-    SunAndAir,
+    SkyAndWeather,
 }
 
 impl SceneItem {
-    pub const ALL: [SceneItem; 2] = [Self::Terrain, Self::SunAndAir];
+    pub const ALL: [SceneItem; 2] = [Self::Terrain, Self::SkyAndWeather];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Terrain => "Terrain",
-            Self::SunAndAir => "Sun and air",
+            Self::SkyAndWeather => "Sky and weather",
         }
     }
 
     pub fn help(self) -> &'static str {
         match self {
             Self::Terrain => "The ground. Pick it to see its size and export it.",
-            Self::SunAndAir => "Sun position and haze. Pick it to change them.",
+            Self::SkyAndWeather => "Sun, sky, fog, rain and snow. Pick it to change them.",
         }
     }
 }
 
-/// Sun and air. Later milestones grow this into the weather system.
-#[derive(Clone, Copy, Debug)]
-pub struct Environment {
-    /// Degrees above the horizon.
-    pub sun_height: f32,
-    /// Compass direction of the sun, in degrees.
-    pub sun_turn: f32,
-    /// 0 = clear air, 1 = thick haze.
-    pub haze: f32,
-}
-
-impl Default for Environment {
-    fn default() -> Self {
-        Self {
-            sun_height: 40.0,
-            sun_turn: 135.0,
-            haze: 0.25,
-        }
-    }
+/// A plant stroke in progress: from mouse press to release.
+pub struct PlantStroke {
+    pub record: StrokeRecord,
+    pub remove: bool,
+    pub mix_name: &'static str,
 }
 
 /// A sculpt or paint stroke in progress: from mouse press to release.
@@ -143,7 +157,12 @@ pub struct EditorApp {
     /// A big change shown before it is applied (ramp, import, new terrain...).
     pub preview: Option<Preview>,
     pub tool_state: TerrainToolState,
-    pub env: Environment,
+    /// Sky, time of day, fog, rain, snow and wind.
+    pub weather: WeatherSettings,
+    /// Weather as last recorded in the history, to spot new changes.
+    weather_committed: WeatherSettings,
+    /// Seconds of weather animation. Stops while weather is held still.
+    pub weather_clock: f32,
     pub mode: Mode,
     pub selected: SceneItem,
     pub guide: Option<RunningGuide>,
@@ -160,8 +179,29 @@ pub struct EditorApp {
     pub message: String,
     pub renderer: Option<ViewportRenderer>,
     pub texture: Option<egui::TextureId>,
+    /// The material library and the Materials mode editor.
+    pub materials: MaterialsState,
     /// Where the brush would land, if the mouse is over the terrain.
     pub hover_hit: Option<Vec3>,
+    /// The Library drawer, placed objects and the scatter brush.
+    pub scatter: Scatter,
+    /// How thickly each plant kind grows where. Grows with the terrain, never shrinks.
+    pub foliage: FoliageMap,
+    /// Plants worked out from `foliage`, rebuilt tile by tile.
+    pub foliage_cache: FoliageCache,
+    pub plant_brush: PlantBrush,
+    pub plant_stroke: Option<PlantStroke>,
+    /// What the plant brush would do under the mouse, while not painting.
+    pub plant_preview: Option<tf_foliage::Preview>,
+    /// The plant preview must be sent to the GPU again.
+    pub plant_preview_dirty: bool,
+    /// The preview shows plants that would be removed (Shift held).
+    pub plant_preview_removes: bool,
+    /// What is selected: things and an area of ground.
+    pub selection: Selection,
+    /// What Copy took, ready to paste.
+    pub clipboard: Option<Clipboard>,
+    pub select: SelectTool,
 }
 
 impl EditorApp {
@@ -175,6 +215,7 @@ impl EditorApp {
         paint.auto_paint(&terrain);
         let mut camera = FlyCamera::default();
         frame_camera(&mut camera, &terrain);
+        let (scatter, model_problem) = Scatter::new();
         let mut app = Self {
             settings,
             applied_settings: None,
@@ -194,7 +235,9 @@ impl EditorApp {
             ramp_start: None,
             preview: None,
             tool_state: TerrainToolState::default(),
-            env: Environment::default(),
+            weather: WeatherSettings::default(),
+            weather_committed: WeatherSettings::default(),
+            weather_clock: 0.0,
             mode: Mode::default(),
             selected: SceneItem::Terrain,
             guide: None,
@@ -205,10 +248,28 @@ impl EditorApp {
             left_off_saved,
             left_off_open,
             new_size: 257,
-            message: "Ready. Hold the right mouse button and use W A S D to fly around.".into(),
+            message: model_problem.unwrap_or_else(|| {
+                "Ready. Hold the right mouse button and use W A S D to fly around.".into()
+            }),
             renderer: None,
             texture: None,
+            materials: MaterialsState::load(
+                std::env::current_dir()
+                    .unwrap_or_default()
+                    .join("materials"),
+            ),
             hover_hit: None,
+            scatter,
+            foliage: FoliageMap::default(),
+            foliage_cache: FoliageCache::default(),
+            plant_brush: PlantBrush::default(),
+            plant_stroke: None,
+            plant_preview: None,
+            plant_preview_dirty: false,
+            plant_preview_removes: false,
+            selection: Selection::default(),
+            clipboard: None,
+            select: SelectTool::default(),
         };
         // A model file given on the command line (or by "Open with" on
         // Windows) is brought in straight away.
@@ -223,12 +284,17 @@ impl EditorApp {
     pub fn terrain_changed_shape(&mut self) {
         self.mesh = tf_terrain::build_mesh(self.shown_heights(), self.shown_paint());
         self.mesh_rebuild = true;
+        // Plants follow the ground. The plant map only grows, so plants
+        // outside a smaller terrain come back when it is undone.
+        self.foliage.ensure_covers(self.terrain.size());
+        self.foliage_cache.mark_all();
     }
 
     /// Before undo or redo: drop any preview or half-built ramp, so the
     /// history only ever swaps the real terrain.
     fn clear_unfinished(&mut self) {
         self.ramp_start = None;
+        self.end_plant_stroke();
         if self.preview.is_some() {
             self.cancel_preview();
         }
@@ -272,56 +338,199 @@ impl EditorApp {
 
     pub fn undo(&mut self) {
         self.clear_unfinished();
-        let mut doc = std::mem::take(&mut self.chars.doc);
-        let mut parts = Parts {
-            heights: &mut self.terrain,
-            paint: &mut self.paint,
-            characters: &mut doc,
-            timeline: &mut self.tl.seq,
-        };
-        let done = self.history.undo(&mut parts);
-        self.after_undo_or_redo(doc, done, "Undid", "Nothing to undo.");
+        self.history_step(true);
     }
 
     pub fn redo(&mut self) {
         self.clear_unfinished();
-        let mut doc = std::mem::take(&mut self.chars.doc);
-        let mut parts = Parts {
-            heights: &mut self.terrain,
-            paint: &mut self.paint,
-            characters: &mut doc,
-            timeline: &mut self.tl.seq,
-        };
-        let done = self.history.redo(&mut parts);
-        self.after_undo_or_redo(doc, done, "Redid", "Nothing to redo.");
+        self.history_step(false);
     }
 
-    fn after_undo_or_redo(
-        &mut self,
-        doc: CharacterDoc,
-        done: Option<(String, Touched)>,
-        verb: &str,
-        nothing: &str,
-    ) {
-        match done {
-            Some((label, touched)) => {
-                if touched.characters {
-                    self.restore_characters(doc);
-                } else {
-                    self.chars.doc = doc;
-                }
-                if touched.terrain {
-                    self.terrain_changed_shape();
-                }
-                if touched.timeline {
-                    self.timeline_restored();
-                }
-                self.message = format!("{verb}: {label}.");
+    /// One undo (`back`) or redo step over every part of the project.
+    fn history_step(&mut self, back: bool) {
+        // Typing or a drag still under way becomes its own step first.
+        self.flush_material_edits();
+        let mut doc = std::mem::take(&mut self.chars.doc);
+        let parts = SceneParts {
+            heights: &mut self.terrain,
+            paint: &mut self.paint,
+            objects: &mut self.scatter.placements,
+            pools: &mut self.scatter.pools,
+            characters: &mut doc,
+            weather: &mut self.weather,
+            plants: &mut self.foliage,
+            plant_tiles: &mut self.foliage_cache,
+            materials: &mut self.materials.library,
+            selection: &mut self.selection,
+            clipboard: &mut self.clipboard,
+            timeline: &mut self.tl.seq,
+        };
+        let done = if back {
+            self.history.undo(parts)
+        } else {
+            self.history.redo(parts)
+        };
+        let Some((label, changed)) = done else {
+            self.chars.doc = doc;
+            self.message = if back {
+                "Nothing to undo."
+            } else {
+                "Nothing to redo."
             }
-            None => {
-                self.chars.doc = doc;
-                self.message = nothing.into();
+            .into();
+            return;
+        };
+        if changed.characters {
+            self.restore_characters(doc);
+        } else {
+            self.chars.doc = doc;
+        }
+        self.after_history_step(changed);
+        let verb = if back { "Undid" } else { "Redid" };
+        self.message = format!("{verb}: {label}.");
+    }
+
+    fn after_history_step(&mut self, changed: Changed) {
+        if changed.heights || changed.paint {
+            self.terrain_changed_shape();
+        }
+        if changed.heights || changed.objects {
+            // Objects sit on the ground, so new heights move them too.
+            self.scatter.objects_dirty = true;
+        }
+        if changed.pools {
+            let n = self.scatter.pools.len();
+            self.scatter.active_pool = self.scatter.active_pool.min(n.saturating_sub(1));
+        }
+        if changed.clipboard && self.clipboard.is_none() {
+            self.select.pasting = false;
+        }
+        // Weather is already in the history, so don't record it a second time.
+        self.weather_committed = self.weather;
+        if changed.materials {
+            self.materials.after_undo();
+        }
+        if changed.timeline {
+            self.timeline_restored();
+        }
+    }
+
+    /// Save every plant for Unity: meshes, places and sway numbers.
+    pub fn export_plants(&mut self) {
+        self.foliage_cache.rebuild(&self.foliage, &self.terrain);
+        let total = self.foliage_cache.total();
+        let json = tf_foliage::export::plants_json(&self.foliage_cache);
+        let dir = std::env::current_dir().unwrap_or_default().join("exports");
+        let path = dir.join("plants.json");
+        let result = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, json));
+        self.message = match result {
+            Ok(()) => format!(
+                "Saved {} plants to {}. docs/FOLIAGE.md says how Unity reads it.",
+                plants_ui::count(total as u64),
+                path.display()
+            ),
+            Err(e) => {
+                let text = format!("Could not save {}: {e}", path.display());
+                self.notices.push(text.clone());
+                text
             }
+        };
+    }
+
+    /// Finish a plant stroke: one undo step with a plain name.
+    pub fn end_plant_stroke(&mut self) {
+        let Some(stroke) = self.plant_stroke.take() else {
+            return;
+        };
+        let change = stroke.record.plant_change(&self.foliage);
+        let diff = stroke.record.into_diff(&self.foliage);
+        if diff.cells.is_empty() {
+            return;
+        }
+        let words = plants_ui::change_words(change);
+        let label = if stroke.remove {
+            format!("Removed plants ({}): {words}", stroke.mix_name)
+        } else {
+            format!("Painted {}: {words}", stroke.mix_name)
+        };
+        self.message = format!("{label}. Ctrl+Z undoes it.");
+        self.history.push(label, Snapshot::plants(diff));
+    }
+
+    /// Write the weather to `exports/weather.json`.
+    pub fn export_weather(&mut self) {
+        let dir = std::env::current_dir().unwrap_or_default().join("exports");
+        let path = dir.join("weather.json");
+        let text = tf_weather::export::to_json(&self.weather);
+        self.message = match std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, text))
+        {
+            Ok(()) => format!(
+                "Saved {}. In Unity, the TerraForge package reads it as the scene's weather.",
+                path.display()
+            ),
+            Err(e) => format!("Could not save {}: {e}", path.display()),
+        };
+    }
+
+    /// Replace the weather with a `weather.json` file, as one undo step.
+    pub fn load_weather(&mut self, path: &std::path::Path) {
+        let loaded = std::fs::read_to_string(path)
+            .map_err(|e| e.to_string())
+            .and_then(|t| tf_weather::export::from_json(&t));
+        match loaded {
+            Ok(w) => {
+                self.history
+                    .push("Loaded weather", Snapshot::weather(self.weather));
+                self.weather = w;
+                self.weather_committed = w;
+                self.message = "Loaded the weather. Ctrl+Z undoes it.".into();
+            }
+            Err(e) => self.message = format!("Could not read {}: {e}", path.display()),
+        }
+    }
+
+    /// Record a weather change in the history once the mouse is let go, so
+    /// one slider drag is one undo step.
+    fn commit_weather_change(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.pointer.any_down()) {
+            return;
+        }
+        if let Some(label) = self.weather.describe_change(&self.weather_committed) {
+            self.history
+                .push(label.clone(), Snapshot::weather(self.weather_committed));
+            self.weather_committed = self.weather;
+            self.message = format!("{label}. Ctrl+Z undoes it.");
+        }
+    }
+
+    /// Model files dropped onto the window. (Heightmap files are picked up
+    /// in handle_shortcuts.) In Characters mode, or for .fbx and .obj, the
+    /// model becomes the character; otherwise .glb and .gltf files go into
+    /// the Library's "My models".
+    fn handle_dropped_models(&mut self, ctx: &egui::Context) {
+        let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .filter(|p| {
+                    p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                        tf_anim::import::EXTENSIONS.contains(&e.to_ascii_lowercase().as_str())
+                    })
+                })
+                .collect()
+        });
+        if dropped.is_empty() {
+            return;
+        }
+        let (library, characters): (Vec<_>, Vec<_>) = dropped
+            .into_iter()
+            .partition(|p| self.mode != Mode::Characters && crate::scatter::is_model(p));
+        if let Some(path) = characters.first() {
+            self.import_model(path);
+        }
+        if !library.is_empty() {
+            self.add_dropped_models(library);
         }
     }
 
@@ -377,7 +586,16 @@ impl EditorApp {
         } else if u {
             self.undo();
         }
+        if self.mode != Mode::Materials {
+            // Copy and paste of scene things; the material graph has its own keys.
+            self.select_shortcuts(ctx);
+        }
 
+        if self.mode == Mode::Materials {
+            // Pictures go to the material; the terrain keys below do not apply.
+            self.material_dropped_files(ctx);
+            return;
+        }
         if let Some(path) = crate::terrain_tools::dropped_heightmap(ctx) {
             self.import_heightmap_file(&path);
         }
@@ -406,7 +624,13 @@ impl EditorApp {
             if i.key_pressed(Key::Num1) {
                 self.tool = Tool::Look;
             }
-            for (key, name) in [(Key::Num2, "2"), (Key::Num3, "3")] {
+            for (key, name) in [
+                (Key::Num2, "2"),
+                (Key::Num3, "3"),
+                (Key::Num4, "4"),
+                (Key::Num5, "5"),
+                (Key::Num6, "6"),
+            ] {
                 if !i.key_pressed(key) {
                     continue;
                 }
@@ -423,16 +647,17 @@ impl EditorApp {
                     self.message = format!("{}.", elsewhere.join(", and "));
                 }
             }
-            let radius = if self.tool == Tool::Paint {
-                &mut self.paint_brush.radius
-            } else {
-                &mut self.brush.radius
+            let (radius, max) = match self.tool {
+                Tool::Paint => (&mut self.paint_brush.radius, 128.0),
+                Tool::Scatter | Tool::Erase => (&mut self.scatter.brush.radius, 128.0),
+                Tool::Plants => (&mut self.plant_brush.radius, 64.0),
+                _ => (&mut self.brush.radius, 128.0),
             };
             if i.key_pressed(Key::OpenBracket) {
                 *radius = (*radius / 1.2).max(1.0);
             }
             if i.key_pressed(Key::CloseBracket) {
-                *radius = (*radius * 1.2).min(128.0);
+                *radius = (*radius * 1.2).min(max);
             }
         });
         if self.tool != Tool::Sculpt {
@@ -487,21 +712,8 @@ impl EditorApp {
         }
     }
 
-    pub fn sun_section(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Sun and air").strong());
-        labeled(
-            ui,
-            "Sun height (°)",
-            egui::Slider::new(&mut self.env.sun_height, 2.0..=90.0),
-        )
-        .on_hover_text("Low sun gives long shadows and warm light. 90 is straight overhead.");
-        labeled(
-            ui,
-            "Sun direction (°)",
-            egui::Slider::new(&mut self.env.sun_turn, 0.0..=360.0),
-        );
-        labeled(ui, "Haze", egui::Slider::new(&mut self.env.haze, 0.0..=1.0))
-            .on_hover_text("How much far-away land fades into the sky colour.");
+    pub fn weather_section(&mut self, ui: &mut egui::Ui) {
+        crate::weather_ui::sky_and_weather_panel(ui, &mut self.weather, self.settings.detail);
     }
 }
 
@@ -512,24 +724,11 @@ impl eframe::App for EditorApp {
             self.applied_settings = Some(self.settings.clone());
         }
         self.handle_shortcuts(ui.ctx());
-        // A model file dropped onto the window is brought in. (Heightmap
-        // files are picked up in handle_shortcuts.)
-        let dropped: Option<std::path::PathBuf> = ui.ctx().input(|i| {
-            i.raw
-                .dropped_files
-                .iter()
-                .map(|f| f.path().to_path_buf())
-                .find(|p| {
-                    p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-                        tf_anim::import::EXTENSIONS.contains(&e.to_ascii_lowercase().as_str())
-                    })
-                })
-        });
-        if let Some(path) = dropped {
-            self.import_model(&path);
-        }
+        self.handle_dropped_models(ui.ctx());
 
         self.layout(ui, frame);
+        self.commit_weather_change(ui.ctx());
+        self.commit_material_edits(ui.ctx());
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

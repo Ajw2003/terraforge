@@ -163,7 +163,11 @@ fn span<T>(keys: &[Key<T>], t: f32) -> Option<(usize, usize, f32)> {
     let next = keys.partition_point(|k| k.time <= t);
     let prev = next - 1;
     let gap = keys[next].time - keys[prev].time;
-    let f = if gap > 0.0 { (t - keys[prev].time) / gap } else { 0.0 };
+    let f = if gap > 0.0 {
+        (t - keys[prev].time) / gap
+    } else {
+        0.0
+    };
     Some((prev, next, f))
 }
 

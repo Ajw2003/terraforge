@@ -98,7 +98,10 @@ impl Markers {
         let mut out = Vec::new();
         for (i, b) in self.bones.iter().enumerate() {
             out.push((
-                MarkerId { bone: i, tip: false },
+                MarkerId {
+                    bone: i,
+                    tip: false,
+                },
                 self.heads[i],
                 format!("{} (start)", b.label),
             ));
@@ -114,7 +117,11 @@ impl Markers {
     }
 
     pub fn get(&self, id: MarkerId) -> Vec3 {
-        if id.tip { self.tips[id.bone] } else { self.heads[id.bone] }
+        if id.tip {
+            self.tips[id.bone]
+        } else {
+            self.heads[id.bone]
+        }
     }
 
     /// End point of each bone, wherever it comes from.
@@ -313,7 +320,13 @@ impl Shape {
 fn fit_two_legs(s: &Shape) -> Markers {
     let mut t = TemplateBuilder(Vec::new());
     let hips = t.add("Hips", "Hips", None, Side::Middle, Some("Hips"));
-    let spine = t.add("Spine", "Lower back", Some(hips), Side::Middle, Some("Spine"));
+    let spine = t.add(
+        "Spine",
+        "Lower back",
+        Some(hips),
+        Side::Middle,
+        Some("Spine"),
+    );
     let chest = t.add("Chest", "Chest", Some(spine), Side::Middle, Some("Chest"));
     let neck = t.add("Neck", "Neck", Some(chest), Side::Middle, Some("Neck"));
     let head = t.add("Head", "Head", Some(neck), Side::Middle, Some("Head"));
@@ -470,7 +483,8 @@ fn fit_two_legs(s: &Shape) -> Markers {
                     .map_or(far.z, |m| m.z);
                 let tip = Vec3::new(far.x, far.y, hand_z);
                 let along = tip - shoulder;
-                let wrist = tip - along.normalize_or(Vec3::X) * (0.09 * h).min(along.length() * 0.3);
+                let wrist =
+                    tip - along.normalize_or(Vec3::X) * (0.09 * h).min(along.length() * 0.3);
                 heads[hand] = wrist;
                 heads[la] = shoulder.lerp(wrist, 0.5) - Vec3::Z * 0.01 * h;
                 tips[hand] = tip;
@@ -494,7 +508,11 @@ fn fit_two_legs(s: &Shape) -> Markers {
         let feet_behind = s
             .extreme(|p| p.y < at(0.05), |p| -p.z)
             .map_or(0.0, |p| s.center.z - p.z);
-        if feet_ahead + ahead * 0.1 >= feet_behind + behind * 0.1 { 1.0 } else { -1.0 }
+        if feet_ahead + ahead * 0.1 >= feet_behind + behind * 0.1 {
+            1.0
+        } else {
+            -1.0
+        }
     };
     for (k, (_, _, _, sign)) in sides().into_iter().enumerate() {
         let (ul, ll, foot, toes) = legs[k];
@@ -511,10 +529,7 @@ fn fit_two_legs(s: &Shape) -> Markers {
         heads[ll] = hip.lerp(ankle, 0.5) + Vec3::new(0.0, 0.01 * h, 0.012 * h * forward);
         heads[foot] = ankle;
         let toe_tip = s
-            .extreme(
-                |p| on_side(p) && p.y < at(0.05),
-                |p| p.z * forward,
-            )
+            .extreme(|p| on_side(p) && p.y < at(0.05), |p| p.z * forward)
             .map_or(ankle + Vec3::Z * forward * 0.1 * h, |p| {
                 Vec3::new(ankle.x, y0, p.z)
             });
@@ -544,7 +559,10 @@ fn fit_four_legs(s: &Shape) -> Markers {
         .extreme(middle, |p| -p.y)
         .map_or(y0 + 0.45 * h, |p| p.y)
         .clamp(y0 + 0.15 * h, y0 + 0.8 * h);
-    let back = s.extreme(middle, |p| p.y).map_or(s.max.y, |p| p.y).max(belly);
+    let back = s
+        .extreme(middle, |p| p.y)
+        .map_or(s.max.y, |p| p.y)
+        .max(belly);
     let spine_y = belly + (back - belly) * 0.55;
 
     // Leg centres: the four groups of points under the belly.
@@ -600,7 +618,11 @@ fn fit_four_legs(s: &Shape) -> Markers {
     let head_p = Vec3::new(cx, body_y_at(head_z), head_z);
     put(&mut heads, neck, Vec3::new(cx, body_y_at(neck_z), neck_z));
     put(&mut heads, head, head_p);
-    put(&mut tips, head, Vec3::new(cx, nose.y.max(head_p.y - 0.1 * h), nose.z));
+    put(
+        &mut tips,
+        head,
+        Vec3::new(cx, nose.y.max(head_p.y - 0.1 * h), nose.z),
+    );
 
     for front in [true, false] {
         for (side, word, _, sign) in sides() {
@@ -698,7 +720,11 @@ fn fit_chain(s: &Shape, count: usize) -> Markers {
     let start_low = axis == 1;
     let slab = (hi - lo) / count as f32 * 0.5;
     let point_at = |f: f32| {
-        let along = if start_low { lo + (hi - lo) * f } else { hi - (hi - lo) * f };
+        let along = if start_low {
+            lo + (hi - lo) * f
+        } else {
+            hi - (hi - lo) * f
+        };
         let mut p = s
             .mean(|q| (q[axis] - along).abs() < slab.max(1e-4))
             .unwrap_or(s.center);

@@ -635,6 +635,6 @@ fn track_help(kind: &TrackKind) -> &'static str {
         TrackKind::Clips { .. } => {
             "Animation clips the character plays. Strips that overlap fade into each other."
         }
-        TrackKind::Scene { .. } => "Sun height, sun direction and haze over time.",
+        TrackKind::Scene { .. } => "Time of day, clouds, fog, rain, snow and wind over time.",
     }
 }

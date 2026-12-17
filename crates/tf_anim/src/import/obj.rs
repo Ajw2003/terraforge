@@ -39,7 +39,8 @@ pub fn parse(text: &str, mtl: Option<&str>) -> Result<Mesh, ImportError> {
                 let mut corners = Vec::new();
                 for corner in parts {
                     let mut fields = corner.split('/');
-                    let p = resolve(fields.next(), positions.len()).ok_or_else(|| bad("bad face"))?;
+                    let p =
+                        resolve(fields.next(), positions.len()).ok_or_else(|| bad("bad face"))?;
                     let _uv = fields.next();
                     let n = resolve(fields.next(), normals.len());
                     let key = (p, n, color.map(f32::to_bits));

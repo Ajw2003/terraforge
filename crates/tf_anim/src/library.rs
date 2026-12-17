@@ -184,7 +184,12 @@ pub fn starter_clips(skeleton: &Skeleton, body: BodyType) -> Vec<Clip> {
                 })
                 .collect();
             let wave: Vec<(f32, Pose)> = (0..=8)
-                .map(|k| (k as f32 * 0.25, at(wave_frame((k as f32 / 4.0 * TAU).sin()))))
+                .map(|k| {
+                    (
+                        k as f32 * 0.25,
+                        at(wave_frame((k as f32 / 4.0 * TAU).sin())),
+                    )
+                })
                 .collect();
             let look: Vec<(f32, Pose)> = [0.0, 35.0, 35.0, -35.0, -35.0, 0.0]
                 .iter()
@@ -215,7 +220,10 @@ pub fn starter_clips(skeleton: &Skeleton, body: BodyType) -> Vec<Clip> {
             let walk: Vec<(f32, Pose)> = (0..=8)
                 .map(|k| {
                     let phase = (k as f32 / 8.0 * TAU).sin();
-                    (k as f32 * 0.125, run(skeleton, &rest, &four_leg_walk_frame(phase)))
+                    (
+                        k as f32 * 0.125,
+                        run(skeleton, &rest, &four_leg_walk_frame(phase)),
+                    )
                 })
                 .collect();
             let wag: Vec<(f32, Pose)> = (0..=8)
@@ -286,7 +294,11 @@ pub fn starter_clips(skeleton: &Skeleton, body: BodyType) -> Vec<Clip> {
                 .map(|k| {
                     (
                         k as f32,
-                        run(skeleton, &rest, &vec![("Root", Move::Turn(0.0, 90.0 * k as f32, 0.0))]),
+                        run(
+                            skeleton,
+                            &rest,
+                            &vec![("Root", Move::Turn(0.0, 90.0 * k as f32, 0.0))],
+                        ),
                     )
                 })
                 .collect();
@@ -326,7 +338,10 @@ fn walk_frame(phase: f32) -> Recipe {
         ("RightUpperArm", arm(-1.0)),
         ("LeftLowerArm", Move::Point(0.15, -1.0, 0.3)),
         ("RightLowerArm", Move::Point(-0.15, -1.0, 0.3)),
-        ("Hips", Move::Shift(0.0, -0.02 * (1.0 - phase.abs()) - 0.01, 0.0)),
+        (
+            "Hips",
+            Move::Shift(0.0, -0.02 * (1.0 - phase.abs()) - 0.01, 0.0),
+        ),
         ("Chest", Move::Turn(0.0, 6.0 * phase, 0.0)),
     ]
 }
@@ -417,9 +432,10 @@ fn run(skeleton: &Skeleton, base: &Pose, moves: &Recipe) -> Pose {
                 }
                 Move::Point(x, y, z) => {
                     let (start, end) = pose.bone_segments(skeleton)[i];
-                    if let (Some(from), Some(to)) =
-                        ((end - start).try_normalize(), Vec3::new(x, y, z).try_normalize())
-                    {
+                    if let (Some(from), Some(to)) = (
+                        (end - start).try_normalize(),
+                        Vec3::new(x, y, z).try_normalize(),
+                    ) {
                         let q = Quat::from_rotation_arc(from, to);
                         pose.rotate_world(skeleton, i, q);
                     }

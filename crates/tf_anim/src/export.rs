@@ -202,7 +202,9 @@ pub fn to_glb(ch: &Character, current_pose: Option<&Pose>) -> Vec<u8> {
             let mut samplers = Vec::new();
             let mut channels = Vec::new();
             for track in &clip.tracks {
-                let Some(bone) = skel.find(&track.bone) else { continue };
+                let Some(bone) = skel.find(&track.bone) else {
+                    continue;
+                };
                 let node = first + bone;
                 let interpolation = match track.interpolation {
                     Interpolation::Linear => "LINEAR",
@@ -272,10 +274,16 @@ pub fn to_glb(ch: &Character, current_pose: Option<&Pose>) -> Vec<u8> {
     if !animations.is_empty() {
         root["animations"] = json!(animations);
     }
-    glb(&serde_json::to_vec(&root).expect("JSON from plain values"), &b.bin)
+    glb(
+        &serde_json::to_vec(&root).expect("JSON from plain values"),
+        &b.bin,
+    )
 }
 
-fn split<T: Copy, const N: usize>(keys: &[Key<T>], to: impl Fn(T) -> [f32; N]) -> (Vec<f32>, Vec<f32>) {
+fn split<T: Copy, const N: usize>(
+    keys: &[Key<T>],
+    to: impl Fn(T) -> [f32; N],
+) -> (Vec<f32>, Vec<f32>) {
     let times = keys.iter().map(|k| k.time).collect();
     let values = keys.iter().flat_map(|k| to(k.value)).collect();
     (times, values)

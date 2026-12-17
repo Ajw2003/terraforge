@@ -396,6 +396,12 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "base64"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9e1b586273c5702936fe7b7d6896644d8be71e6314cfe09d3167c95f712589e8"
+
+[[package]]
+name = "base64"
 version = "0.22.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
@@ -1221,10 +1227,13 @@ version = "1.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3ce1918195723ce6ac74e80542c5a96a40c2b26162c1957a5cd70799b8cacf7"
 dependencies = [
+ "base64 0.13.1",
  "byteorder",
  "gltf-json",
+ "image",
  "lazy_static",
  "serde_json",
+ "urlencoding",
 ]
 
 [[package]]
@@ -1418,6 +1427,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -2902,18 +2913,25 @@ dependencies = [
  "serde",
  "serde_json",
  "tf_anim",
+ "tf_assets",
  "tf_core",
+ "tf_foliage",
+ "tf_graph",
+ "tf_material",
  "tf_movie",
  "tf_render",
+ "tf_scatter",
+ "tf_select",
  "tf_terrain",
  "tf_timeline",
+ "tf_weather",
 ]
 
 [[package]]
 name = "tf_anim"
 version = "0.1.0"
 dependencies = [
- "base64",
+ "base64 0.22.1",
  "glam",
  "gltf",
  "miniz_oxide 0.8.9",
@@ -2923,10 +2941,55 @@ dependencies = [
 ]
 
 [[package]]
+name = "tf_assets"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "gltf",
+ "tf_core",
+]
+
+[[package]]
 name = "tf_core"
 version = "0.1.0"
 dependencies = [
  "glam",
+]
+
+[[package]]
+name = "tf_foliage"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "naga",
+ "serde",
+ "serde_json",
+ "tf_core",
+ "tf_terrain",
+ "tf_weather",
+]
+
+[[package]]
+name = "tf_graph"
+version = "0.1.0"
+dependencies = [
+ "ron",
+ "serde",
+]
+
+[[package]]
+name = "tf_material"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "image",
+ "naga",
+ "ron",
+ "serde",
+ "serde_json",
+ "tf_core",
+ "tf_graph",
+ "wgpu",
 ]
 
 [[package]]
@@ -2943,9 +3006,31 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "naga",
+ "png",
+ "pollster",
+ "tf_assets",
+ "tf_core",
+ "tf_foliage",
+ "tf_terrain",
+ "tf_weather",
+ "wgpu",
+]
+
+[[package]]
+name = "tf_scatter"
+version = "0.1.0"
+dependencies = [
+ "tf_core",
+ "tf_select",
+ "tf_terrain",
+]
+
+[[package]]
+name = "tf_select"
+version = "0.1.0"
+dependencies = [
  "tf_core",
  "tf_terrain",
- "wgpu",
 ]
 
 [[package]]
@@ -2965,6 +3050,17 @@ dependencies = [
  "serde",
  "serde_json",
  "tf_anim",
+]
+
+[[package]]
+name = "tf_weather"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "naga",
+ "serde",
+ "serde_json",
+ "tf_core",
 ]
 
 [[package]]
@@ -3154,6 +3250,12 @@ name = "unicode-width"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
+
+[[package]]
+name = "urlencoding"
+version = "2.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "daf8dba3b7eb870caf1ddeed7bc9d2a049f3cfdfae7cb521b087cc33ae4c49da"
 
 [[package]]
 name = "uuid"

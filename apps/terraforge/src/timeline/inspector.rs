@@ -2,8 +2,8 @@
 //! cut, adding tracks, the shot's settings, render out and Unity export.
 
 use super::{
-    CHARACTER, HAZE, LookThrough, Picked, SUN_DIRECTION, SUN_HEIGHT, camera_from_pose, secs,
-    settings_from_env,
+    CHARACTER, LookThrough, Picked, camera_from_pose, secs, settings_from_weather,
+    weather_from_settings,
 };
 use crate::app::EditorApp;
 use eframe::egui::{self, Color32, Pos2, RichText, Sense, Shape, Stroke, Vec2};
@@ -468,8 +468,11 @@ impl EditorApp {
         );
         match track.kind.clone() {
             TrackKind::Camera { keys } => self.camera_track_section(ui, id, &name, &keys, t),
-            TrackKind::Place { keys, .. } => {
-                let place = keys.sample(t).unwrap_or_else(|| self.default_place());
+            TrackKind::Place { keys, target } => {
+                let home = self
+                    .home_place(&target)
+                    .unwrap_or_else(|| self.default_place());
+                let place = keys.sample(t).unwrap_or(home);
                 let mut p = place;
                 let drag = |ui: &mut egui::Ui,
                             app: &mut Self,
@@ -499,12 +502,12 @@ impl EditorApp {
                 }
                 if ui
                     .button("Stand on the ground here")
-                    .on_hover_text("Sets Up (y) so the feet touch the terrain at this spot, as a key at the play head.")
+                    .on_hover_text("Sets Up (y) so it stands on the terrain at this spot, as a key at the play head.")
                     .clicked()
                 {
                     let mut g = place;
-                    let lift = self.default_place().position.y
-                        - self.terrain.sample(self.default_place().position.x, self.default_place().position.z);
+                    let lift = home.position.y
+                        - self.terrain.sample(home.position.x, home.position.z);
                     g.position.y = self.terrain.sample(g.position.x, g.position.z) + lift;
                     self.timeline_change(format!("Put {name} on the ground at {}", secs(t)), |seq| {
                         if let Some(TrackKind::Place { keys, .. }) = seq.track_mut(id).map(|t| &mut t.kind) {
@@ -514,41 +517,7 @@ impl EditorApp {
                 }
             }
             TrackKind::Clips { strips, .. } => self.clips_track_section(ui, id, &strips, t),
-            TrackKind::Scene { keys } => {
-                let s = keys
-                    .sample(t)
-                    .unwrap_or_else(|| settings_from_env(&self.env));
-                let mut env = super::env_from_settings(&self.env, &s);
-                let label = format!("Changed the sun and air at {}", secs(t));
-                let r = crate::app::labeled(
-                    ui,
-                    "Sun height (°)",
-                    egui::Slider::new(&mut env.sun_height, 2.0..=90.0),
-                );
-                self.timeline_drag(&r, &label);
-                let r = crate::app::labeled(
-                    ui,
-                    "Sun direction (°)",
-                    egui::Slider::new(&mut env.sun_turn, 0.0..=360.0),
-                );
-                self.timeline_drag(&r, &label);
-                let r =
-                    crate::app::labeled(ui, "Haze", egui::Slider::new(&mut env.haze, 0.0..=1.0));
-                self.timeline_drag(&r, &label);
-                let new = settings_from_env(&env);
-                let old = Settings::new(
-                    [SUN_HEIGHT, SUN_DIRECTION, HAZE]
-                        .iter()
-                        .filter_map(|n| s.0.iter().find(|x| x.name == *n).cloned())
-                        .collect(),
-                );
-                if new != old {
-                    self.set_key_now(id, t, KeyValue::Scene(new));
-                }
-                ui.label(
-                    RichText::new("Sun direction turns the short way round between keys.").weak(),
-                );
-            }
+            TrackKind::Scene { keys } => self.weather_track_section(ui, id, &keys, t),
         }
         egui::CollapsingHeader::new("Advanced").id_salt(("track_adv", id)).show(ui, |ui| {
             if let Some(new_name) = name_field(ui, ("track_name", id), &name) {
@@ -567,6 +536,95 @@ impl EditorApp {
                 self.remove_picked();
             }
         });
+    }
+
+    /// A Weather track: presets first, then the main settings, the rest
+    /// under Advanced. Every change is a key at the play head.
+    fn weather_track_section(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: u32,
+        keys: &Channel<Settings>,
+        t: f32,
+    ) {
+        let before = keys
+            .sample(t)
+            .map(|s| weather_from_settings(&self.weather, &s))
+            .unwrap_or(self.weather);
+        let mut w = before;
+        let label = format!("Changed the weather at {}", secs(t));
+        ui.label("Time of day");
+        ui.horizontal_wrapped(|ui| {
+            for p in tf_weather::TimePreset::ALL {
+                let hour = p.hour(&w);
+                if ui
+                    .button(p.label())
+                    .on_hover_text(format!("Sets {} as a key here.", tf_weather::clock(hour)))
+                    .clicked()
+                {
+                    w.time_of_day = hour;
+                }
+            }
+        });
+        ui.label("Weather");
+        ui.horizontal_wrapped(|ui| {
+            for p in tf_weather::WeatherPreset::ALL {
+                if ui.button(p.label()).on_hover_text(p.help()).clicked() {
+                    p.apply(&mut w);
+                }
+            }
+        });
+        let slider = |ui: &mut egui::Ui,
+                      app: &mut Self,
+                      name: &str,
+                      v: &mut f32,
+                      range: std::ops::RangeInclusive<f32>,
+                      suffix: &str| {
+            let r = crate::app::labeled(ui, name, egui::Slider::new(v, range).suffix(suffix));
+            app.timeline_drag(&r, &label);
+        };
+        let mut hours = w.time_of_day;
+        slider(ui, self, "Time of day", &mut hours, 0.0..=24.0, " h");
+        w.time_of_day = hours.rem_euclid(24.0);
+        ui.label(RichText::new(format!("{} o'clock", tf_weather::clock(w.time_of_day))).weak());
+        let pct = |ui: &mut egui::Ui, app: &mut Self, name: &str, v: &mut f32| {
+            let mut p = *v * 100.0;
+            slider(ui, app, name, &mut p, 0.0..=100.0, " %");
+            *v = p / 100.0;
+        };
+        pct(ui, self, "Clouds", &mut w.clouds);
+        pct(ui, self, "Fog", &mut w.fog);
+        pct(ui, self, "Rain", &mut w.rain);
+        pct(ui, self, "Snow", &mut w.snow);
+        egui::CollapsingHeader::new("Advanced weather")
+            .id_salt(("weather_adv", id))
+            .show(ui, |ui| {
+                let mut v = w.wind_speed;
+                slider(ui, self, "Wind speed", &mut v, 0.0..=30.0, " m/s");
+                w.wind_speed = v;
+                let mut v = w.wind_from;
+                slider(ui, self, "Wind from", &mut v, 0.0..=360.0, "°");
+                w.wind_from = v;
+                let mut v = w.gusts * 100.0;
+                slider(ui, self, "Gusts", &mut v, 0.0..=100.0, " %");
+                w.gusts = v / 100.0;
+                let mut v = w.fog_height;
+                slider(ui, self, "Fog height", &mut v, 1.0..=200.0, " m");
+                w.fog_height = v;
+                ui.label(
+                    RichText::new(
+                        "Sunrise, sunset and the sun's path come from Sky and Weather mode.",
+                    )
+                    .weak(),
+                );
+            });
+        if w != before {
+            self.set_key_now(id, t, KeyValue::Scene(settings_from_weather(&w)));
+        }
+        ui.label(
+            RichText::new("Time of day and wind direction turn the short way round between keys.")
+                .weak(),
+        );
     }
 
     fn camera_track_section(
@@ -703,7 +761,7 @@ impl EditorApp {
                 keys.set(t, v, Ease::default());
             }
             (TrackKind::Scene { keys }, KeyValue::Scene(v)) => {
-                // Keep settings this editor does not show (weather, later).
+                // Keep settings this editor does not show.
                 let mut all = keys.sample(t).map(|s| s.0).unwrap_or_default();
                 for s in v.0 {
                     match all.iter_mut().find(|x| x.name == s.name) {
@@ -762,19 +820,30 @@ impl EditorApp {
         if r.clicked() {
             self.add_place_track();
         }
+        let object = self.picked_object();
+        let r = ui.add_enabled(
+            object.is_some(),
+            egui::Button::new("Picked object position"),
+        );
+        let r = match object {
+            Some(id) => r.on_hover_text(format!(
+                "Moves, turns and sizes {} over time.",
+                self.target_name(&tf_timeline::Target::Object(id))
+            )),
+            None => r.on_disabled_hover_text(
+                "Pick one placed object with the Select tool in Scene mode first.",
+            ),
+        };
+        if r.clicked() {
+            self.add_object_track();
+        }
         if ui
-            .button("Sun and air")
-            .on_hover_text("Keys the sun height, sun direction and haze over time. Starts from the current sun.")
+            .button("Weather")
+            .on_hover_text("Keys the time of day, clouds, fog, rain, snow and wind over time. Starts from the weather set in Sky and Weather mode.")
             .clicked()
         {
             self.add_scene_track();
         }
-        ui.label(
-            RichText::new(
-                "Placed objects and weather get tracks once those parts of TerraForge are built.",
-            )
-            .weak(),
-        );
     }
 
     fn shot_section(&mut self, ui: &mut egui::Ui) {

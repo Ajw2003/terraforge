@@ -156,7 +156,11 @@ impl Skin {
         self.joints.len() == mesh.vertex_count()
             && self.weights.len() == mesh.vertex_count()
             && self.inverse_bind.len() == bone_count
-            && self.joints.iter().flatten().all(|&j| (j as usize) < bone_count)
+            && self
+                .joints
+                .iter()
+                .flatten()
+                .all(|&j| (j as usize) < bone_count)
     }
 
     /// Positions and normals of `mesh` moved by the bones.
@@ -184,9 +188,7 @@ impl Skin {
             .iter()
             .zip(&self.weights)
             .map(|(j, w)| {
-                let k = (0..4)
-                    .max_by(|&a, &b| w[a].total_cmp(&w[b]))
-                    .unwrap_or(0);
+                let k = (0..4).max_by(|&a, &b| w[a].total_cmp(&w[b])).unwrap_or(0);
                 j[k] as usize
             })
             .collect()

@@ -1,5 +1,5 @@
 use crate::Heightmap;
-use crate::erosion;
+use crate::erosion::{self, ErosionSettings};
 use tf_core::glam::Vec2;
 
 /// What a sculpt brush does to the ground under it.
@@ -128,6 +128,8 @@ pub struct Brush {
     /// Raise/Lower: world units per second at the centre.
     /// Smooth/Flatten/Erode: how fast it works, 0..=1 is gentle, up to 10 is fast.
     pub strength: f32,
+    /// Settings for the Erode brush (also used by "Erode whole terrain").
+    pub erosion: ErosionSettings,
 }
 
 impl Default for Brush {
@@ -137,6 +139,7 @@ impl Default for Brush {
             falloff: Falloff::Smooth,
             radius: 12.0,
             strength: 10.0,
+            erosion: ErosionSettings::default(),
         }
     }
 }
@@ -158,7 +161,7 @@ impl Brush {
         };
         match self.mode {
             BrushMode::Ramp => return false,
-            BrushMode::Erode => return self.erode(hm, center, dt, (x0, z0, x1, z1)),
+            BrushMode::Erode => return self.erode(hm, center, dt),
             _ => {}
         }
 
@@ -194,28 +197,10 @@ impl Brush {
 
     /// One frame of the Erode brush: crumble steep spots, then run a few
     /// rain drops that start inside the circle.
-    fn erode(
-        &self,
-        hm: &mut Heightmap,
-        center: Vec2,
-        dt: f32,
-        region: (usize, usize, usize, usize),
-    ) -> bool {
-        let s = hm.spacing();
+    fn erode(&self, hm: &mut Heightmap, center: Vec2, dt: f32) -> bool {
         let weight = |p: Vec2| self.falloff.weight(p.distance(center) / self.radius);
         let rate = (self.strength * 0.1 * dt).min(1.0);
-        // Slopes steeper than about 40 degrees crumble.
-        let mut changed = erosion::crumble_slopes(hm, region, 0.85, rate, |x, z| {
-            weight(Vec2::new(x as f32, z as f32) * s)
-        });
-        let area_points = std::f32::consts::PI * (self.radius / s).powi(2);
-        let drops = (area_points * self.strength * dt * 0.05).ceil() as usize;
-        // A new seed for every spot, so repeated frames do not repeat drops.
-        let seed = center.x.to_bits().rotate_left(7) ^ center.y.to_bits() ^ dt.to_bits();
-        let before = hm.heights().to_vec();
-        erosion::erode_with_water_in_circle(hm, center, self.radius, drops, seed, weight);
-        changed |= hm.heights() != before.as_slice();
-        changed
+        erosion::erode_in_circle(hm, center, self.radius, rate, &self.erosion, weight)
     }
 }
 
@@ -303,6 +288,7 @@ mod tests {
             radius: 3.0,
             strength: 1.0,
             falloff: Falloff::Hard,
+            ..Default::default()
         };
         brush.apply(&mut hm, Vec2::new(10.0, 10.0), 1.0, 4.0);
         assert_eq!(hm.get(10, 10), 4.0);
@@ -332,12 +318,14 @@ mod tests {
             radius: 8.0,
             strength: 10.0,
             falloff: Falloff::Smooth,
+            ..Default::default()
         };
         for _ in 0..30 {
             brush.apply(&mut hm, Vec2::new(20.0, 20.0), 0.1, 0.0);
         }
         assert!(hm.get(20, 18) < 12.0, "the edge of the block wears down");
-        assert!(hm.get(20, 16) > 0.0, "soil lands at the foot");
+        let foot: f32 = (14..=16).map(|z| hm.get(20, z)).sum();
+        assert!(foot > 0.0, "soil lands around the foot");
         assert_eq!(hm.get(0, 0), 0.0);
         assert_eq!(hm.get(40, 40), 0.0);
         assert!(hm.heights().iter().all(|h| h.is_finite()));

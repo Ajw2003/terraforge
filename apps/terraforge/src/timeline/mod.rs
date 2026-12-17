@@ -8,25 +8,91 @@ mod overlay;
 mod panel;
 mod render;
 
-use crate::app::{EditorApp, Environment};
+use crate::app::EditorApp;
 use crate::history::Snapshot;
 use crate::layout::Mode;
 use tf_core::FlyCamera;
+use tf_scatter::Instance;
+use tf_select::ItemKind;
 use tf_timeline::{
     CameraPose, Channel, Ease, Place, Playback, Sample, Sequence, Setting, Settings, Target,
     TrackKind, nearest_angle,
 };
+use tf_weather::WeatherSettings;
 
 pub use render::{RenderJob, RenderSettings};
 
 /// The one character in the scene, until scenes hold more than one.
 pub const CHARACTER: Target = Target::Character(0);
 
-/// Names of the scene settings the Timeline keys, as saved in files. Weather fields join
-/// these when the weather work lands (see docs/TIMELINE.md).
-pub const SUN_HEIGHT: &str = "sun_height";
-pub const SUN_DIRECTION: &str = "sun_turn";
-pub const HAZE: &str = "haze";
+/// One weather setting the Timeline keys: its name in files (the same as in
+/// weather.json), where it goes round (0 = it does not), and how to read and
+/// write it.
+pub struct WeatherKey {
+    pub name: &'static str,
+    pub wrap: f32,
+    pub get: fn(&WeatherSettings) -> f32,
+    pub set: fn(&mut WeatherSettings, f32),
+}
+
+/// The weather settings a Weather track keys. The rest (sunrise, sun path,
+/// ground wetness) stay as set in Sky and Weather mode.
+pub const WEATHER_KEYS: [WeatherKey; 9] = [
+    WeatherKey {
+        name: "time_of_day",
+        wrap: 24.0,
+        get: |w| w.time_of_day,
+        set: |w, v| w.time_of_day = v.rem_euclid(24.0),
+    },
+    WeatherKey {
+        name: "clouds",
+        wrap: 0.0,
+        get: |w| w.clouds,
+        set: |w, v| w.clouds = v.clamp(0.0, 1.0),
+    },
+    WeatherKey {
+        name: "fog",
+        wrap: 0.0,
+        get: |w| w.fog,
+        set: |w, v| w.fog = v.clamp(0.0, 1.0),
+    },
+    WeatherKey {
+        name: "fog_height",
+        wrap: 0.0,
+        get: |w| w.fog_height,
+        set: |w, v| w.fog_height = v.max(1.0),
+    },
+    WeatherKey {
+        name: "rain",
+        wrap: 0.0,
+        get: |w| w.rain,
+        set: |w, v| w.rain = v.clamp(0.0, 1.0),
+    },
+    WeatherKey {
+        name: "snow",
+        wrap: 0.0,
+        get: |w| w.snow,
+        set: |w, v| w.snow = v.clamp(0.0, 1.0),
+    },
+    WeatherKey {
+        name: "wind_speed",
+        wrap: 0.0,
+        get: |w| w.wind_speed,
+        set: |w, v| w.wind_speed = v.max(0.0),
+    },
+    WeatherKey {
+        name: "wind_from",
+        wrap: 360.0,
+        get: |w| w.wind_from,
+        set: |w, v| w.wind_from = v.rem_euclid(360.0),
+    },
+    WeatherKey {
+        name: "gusts",
+        wrap: 0.0,
+        get: |w| w.gusts,
+        set: |w, v| w.gusts = v.clamp(0.0, 1.0),
+    },
+];
 
 /// What is picked on the Timeline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,38 +169,30 @@ impl Default for TimelineState {
     }
 }
 
-/// Scene settings for the current sun and air.
-pub fn settings_from_env(env: &Environment) -> Settings {
-    Settings::new(vec![
-        Setting {
-            name: SUN_HEIGHT.into(),
-            value: env.sun_height,
-            wrap: 0.0,
-        },
-        Setting {
-            name: SUN_DIRECTION.into(),
-            value: env.sun_turn,
-            wrap: 360.0,
-        },
-        Setting {
-            name: HAZE.into(),
-            value: env.haze,
-            wrap: 0.0,
-        },
-    ])
+/// Timeline settings for this weather.
+pub fn settings_from_weather(w: &WeatherSettings) -> Settings {
+    Settings::new(
+        WEATHER_KEYS
+            .iter()
+            .map(|k| Setting {
+                name: k.name.into(),
+                value: (k.get)(w),
+                wrap: k.wrap,
+            })
+            .collect(),
+    )
 }
 
-/// The sun and air that `settings` give, starting from `env` for anything
-/// they leave out.
-pub fn env_from_settings(env: &Environment, s: &Settings) -> Environment {
-    Environment {
-        sun_height: s.get(SUN_HEIGHT).unwrap_or(env.sun_height).clamp(2.0, 90.0),
-        sun_turn: s
-            .get(SUN_DIRECTION)
-            .unwrap_or(env.sun_turn)
-            .rem_euclid(360.0),
-        haze: s.get(HAZE).unwrap_or(env.haze).clamp(0.0, 1.0),
+/// The weather that `settings` give, starting from `base` for anything they
+/// leave out.
+pub fn weather_from_settings(base: &WeatherSettings, s: &Settings) -> WeatherSettings {
+    let mut w = *base;
+    for k in &WEATHER_KEYS {
+        if let Some(v) = s.get(k.name) {
+            (k.set)(&mut w, v);
+        }
     }
+    w
 }
 
 /// The camera pose of a fly camera (angles in degrees, `turn` kept close
@@ -273,20 +331,33 @@ impl EditorApp {
             .find(|(t, _)| *t == CHARACTER)
             .map(|(_, p)| *p);
         self.chars.timeline = Some(show);
+        self.show_objects(&sample.places);
     }
 
-    /// The sun and air shown now: the Timeline's in Animate mode.
-    pub fn shown_env(&self) -> Environment {
-        self.env_at(self.tl.play.time)
+    /// The weather shown now: the Timeline's in Animate mode.
+    pub fn shown_weather(&self) -> WeatherSettings {
+        self.weather_at(self.tl.play.time)
     }
 
-    pub fn env_at(&self, time: f32) -> Environment {
+    /// The weather at `time` on the Timeline (outside Animate mode and
+    /// render out: the weather as set in Sky and Weather mode).
+    pub fn weather_at(&self, time: f32) -> WeatherSettings {
         if self.mode != Mode::Animate && self.tl.job.is_none() {
-            return self.env;
+            return self.weather;
         }
         match self.timeline_sample(time).settings {
-            Some(s) => env_from_settings(&self.env, &s),
-            None => self.env,
+            Some(s) => weather_from_settings(&self.weather, &s),
+            None => self.weather,
+        }
+    }
+
+    /// The weather clock for the view. In Animate mode clouds and rain
+    /// move with the play head, so the view shows what the movie will.
+    pub fn shown_clock(&self) -> f32 {
+        if self.mode == Mode::Animate {
+            self.tl.play.time
+        } else {
+            self.weather_clock
         }
     }
 
@@ -299,6 +370,57 @@ impl EditorApp {
         }
     }
 
+    /// Where `target` stands when no key says otherwise: the character's
+    /// home, or the placed object as it is in the scene.
+    pub fn home_place(&self, target: &Target) -> Option<Place> {
+        match target {
+            Target::Character(_) => Some(self.default_place()),
+            Target::Object(id) => self.scatter.placements.get(*id).map(|i| Place {
+                position: i.position(&self.terrain),
+                turn: i.yaw.to_degrees(),
+                size: i.scale,
+            }),
+        }
+    }
+
+    /// A plain name for what a track moves.
+    pub fn target_name(&self, target: &Target) -> String {
+        match target {
+            Target::Character(_) => self.character_name(),
+            Target::Object(id) => match self.scatter.placements.get(*id) {
+                Some(i) => self
+                    .scatter
+                    .library
+                    .get(tf_assets::AssetId(i.object))
+                    .map(|a| format!("{} {id}", a.name))
+                    .unwrap_or_else(|| format!("Object {id}")),
+                None => format!("Object {id} (removed)"),
+            },
+        }
+    }
+
+    /// Placed objects moved by the Timeline at `places`, for the view.
+    fn show_objects(&mut self, places: &[(Target, Place)]) {
+        let moves: Vec<Instance> = places
+            .iter()
+            .filter_map(|(t, p)| match t {
+                Target::Object(id) => self.scatter.placements.get(*id).map(|i| Instance {
+                    x: p.position.x,
+                    z: p.position.z,
+                    sink: self.terrain.sample(p.position.x, p.position.z) - p.position.y,
+                    yaw: p.turn.to_radians(),
+                    scale: p.size,
+                    ..*i
+                }),
+                Target::Character(_) => None,
+            })
+            .collect();
+        if moves != self.scatter.timeline_moves {
+            self.scatter.timeline_moves = moves;
+            self.scatter.objects_dirty = true;
+        }
+    }
+
     /// Run every frame in the 3D view: move the play head, show the
     /// character, and in shot view set the camera.
     pub fn timeline_frame(&mut self, ui: &eframe::egui::Ui, dt: f32, flying: bool) {
@@ -306,6 +428,9 @@ impl EditorApp {
         if self.mode != Mode::Animate {
             self.chars.timeline = None;
             self.leave_shot_view();
+            if self.tl.job.is_none() {
+                self.show_objects(&[]);
+            }
             return;
         }
         let length = self.tl.seq.length;
@@ -468,6 +593,43 @@ impl EditorApp {
         self.tl.picked = Some(Picked::Track(new_id));
     }
 
+    /// The one placed object picked with the Select tool, if exactly one is.
+    pub fn picked_object(&self) -> Option<u64> {
+        match self.selection.ids(ItemKind::Object)[..] {
+            [id] => self.scatter.placements.get(id).map(|_| id),
+            _ => None,
+        }
+    }
+
+    /// A position track for the placed object picked with the Select tool.
+    pub fn add_object_track(&mut self) {
+        let Some(id) = self.picked_object() else {
+            self.message =
+                "Pick one placed object with the Select tool in Scene mode first.".into();
+            return;
+        };
+        let target = Target::Object(id);
+        let name = self.target_name(&target);
+        if self.tl.seq.track_for(&target, false).is_some() {
+            self.message = format!("{name} already has a position track.");
+            return;
+        }
+        let Some(place) = self.home_place(&target) else {
+            return;
+        };
+        let t = self.tl.seq.snap(self.tl.play.time);
+        let mut new_id = 0;
+        self.timeline_change(format!("Added {name}: position"), |seq| {
+            let mut keys = Channel::default();
+            keys.set(t, place, Ease::default());
+            new_id = seq.add_track(
+                format!("{name}: position"),
+                TrackKind::Place { target, keys },
+            );
+        });
+        self.tl.picked = Some(Picked::Track(new_id));
+    }
+
     pub fn add_clips_track(&mut self) {
         if self.tl.seq.track_for(&CHARACTER, true).is_some() {
             self.message = "The character already has a clips track.".into();
@@ -489,16 +651,16 @@ impl EditorApp {
 
     pub fn add_scene_track(&mut self) {
         if self.tl.seq.scene_track().is_some() {
-            self.message = "There is already a Sun and air track.".into();
+            self.message = "There is already a Weather track.".into();
             return;
         }
         let t = self.tl.seq.snap(self.tl.play.time);
-        let settings = settings_from_env(&self.env);
+        let settings = settings_from_weather(&self.weather);
         let mut new_id = 0;
-        self.timeline_change("Added Sun and air track", |seq| {
+        self.timeline_change("Added Weather track", |seq| {
             let mut keys = Channel::default();
             keys.set(t, settings, Ease::default());
-            new_id = seq.add_track("Sun and air", TrackKind::Scene { keys });
+            new_id = seq.add_track("Weather", TrackKind::Scene { keys });
         });
         self.tl.picked = Some(Picked::Track(new_id));
     }
@@ -579,6 +741,48 @@ impl EditorApp {
                     t.set_ease(index, ease);
                 }
             },
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weather_keys_round_trip() {
+        let mut w = WeatherSettings {
+            time_of_day: 19.5,
+            rain: 0.7,
+            wind_from: 300.0,
+            ..WeatherSettings::default()
+        };
+        let s = settings_from_weather(&w);
+        assert_eq!(weather_from_settings(&WeatherSettings::default(), &s), w);
+        // Settings the track does not key come from the base weather.
+        w.sunrise = 5.0;
+        let back = weather_from_settings(&w, &Settings::new(Vec::new()));
+        assert_eq!(back.sunrise, 5.0);
+    }
+
+    #[test]
+    fn weather_keys_blend_the_short_way_round() {
+        let a = settings_from_weather(&WeatherSettings {
+            time_of_day: 23.0,
+            ..WeatherSettings::default()
+        });
+        let b = settings_from_weather(&WeatherSettings {
+            time_of_day: 1.0,
+            ..WeatherSettings::default()
+        });
+        let mut ch = Channel::default();
+        ch.set(0.0, a, Ease::Steady);
+        ch.set(2.0, b, Ease::Steady);
+        let mid = weather_from_settings(&WeatherSettings::default(), &ch.sample(1.0).unwrap());
+        assert!(
+            mid.time_of_day < 0.01 || mid.time_of_day > 23.99,
+            "{}",
+            mid.time_of_day
         );
     }
 }

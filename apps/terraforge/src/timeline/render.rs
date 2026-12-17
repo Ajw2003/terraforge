@@ -345,8 +345,8 @@ impl EditorApp {
             Some((_, pose)) => camera_from_pose(&pose, &base),
             None => base,
         };
-        let env = self.env_at(t);
-        let settings = self.scene_frame(&cam, &env, w as f32 / h as f32, false);
+        let weather = self.weather_at(t);
+        let settings = self.scene_frame(&cam, &weather, t, w as f32 / h as f32, false);
         let rgba = renderer.render_image(device, queue, &settings, w, h)?;
         let job = self.tl.job.as_mut().ok_or("the render was stopped")?;
         job.writer
@@ -390,8 +390,8 @@ impl EditorApp {
                     name: name.clone(),
                     file: char_file.clone(),
                 },
-                Target::Character(id) | Target::Object(id) => TargetInfo {
-                    name: format!("{id}"),
+                other => TargetInfo {
+                    name: self.target_name(other),
                     file: None,
                 },
             });

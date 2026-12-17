@@ -1,0 +1,276 @@
+{
+  "format": "terraforge-scene",
+  "version": 1,
+  "name": "Mirror test",
+  "weather": "weather.json",
+  "terrain": {
+    "width": 63,
+    "depth": 63,
+    "spacing": 2.0,
+    "heights": "terrain/heights.f32",
+    "layers": [
+      {
+        "name": "Grass",
+        "color": [
+          0.16,
+          0.3,
+          0.08
+        ],
+        "weights": "terrain/layer_0.u8"
+      },
+      {
+        "name": "Dirt",
+        "color": [
+          0.3,
+          0.2,
+          0.1
+        ],
+        "weights": "terrain/layer_1.u8"
+      },
+      {
+        "name": "Rock",
+        "color": [
+          0.32,
+          0.31,
+          0.29
+        ],
+        "weights": "terrain/layer_2.u8"
+      }
+    ],
+    "ground_color": ""
+  },
+  "assets": [
+    {
+      "id": "marker",
+      "name": "Marker",
+      "mesh": ""
+    },
+    {
+      "id": "rock",
+      "name": "Rock",
+      "mesh": ""
+    },
+    {
+      "id": "bush",
+      "name": "Bush",
+      "mesh": ""
+    },
+    {
+      "id": "pine_tree",
+      "name": "Pine tree",
+      "mesh": ""
+    },
+    {
+      "id": "short_grass",
+      "name": "Short grass",
+      "mesh": ""
+    },
+    {
+      "id": "wildflowers",
+      "name": "Wildflowers",
+      "mesh": ""
+    }
+  ],
+  "objects": [
+    {
+      "id": 1,
+      "asset": "marker",
+      "x": 124.0,
+      "z": 124.0,
+      "ground_offset": 0.0,
+      "yaw": 0.0,
+      "scale": 1.0,
+      "slope_follow": 0.0
+    },
+    {
+      "id": 2,
+      "asset": "rock",
+      "x": 4.0,
+      "z": 4.0,
+      "ground_offset": 0.0,
+      "yaw": 0.0,
+      "scale": 1.0,
+      "slope_follow": 0.0
+    },
+    {
+      "id": 3,
+      "asset": "rock",
+      "x": 10.0,
+      "z": 4.0,
+      "ground_offset": 0.0,
+      "yaw": 30.0,
+      "scale": 1.0,
+      "slope_follow": 0.0
+    },
+    {
+      "id": 4,
+      "asset": "rock",
+      "x": 16.0,
+      "z": 4.0,
+      "ground_offset": 0.0,
+      "yaw": 60.0,
+      "scale": 1.0,
+      "slope_follow": 0.0
+    },
+    {
+      "id": 5,
+      "asset": "rock",
+      "x": 22.0,
+      "z": 4.0,
+      "ground_offset": 0.0,
+      "yaw": 90.0,
+      "scale": 1.0,
+      "slope_follow": 0.0
+    },
+    {
+      "id": 6,
+      "asset": "rock",
+      "x": 28.0,
+      "z": 4.0,
+      "ground_offset": 0.0,
+      "yaw": 120.0,
+      "scale": 1.0,
+      "slope_follow": 0.0
+    },
+    {
+      "id": 7,
+      "asset": "rock",
+      "x": 34.0,
+      "z": 4.0,
+      "ground_offset": 0.0,
+      "yaw": 150.0,
+      "scale": 1.0,
+      "slope_follow": 0.0
+    },
+    {
+      "id": 8,
+      "asset": "rock",
+      "x": 40.0,
+      "z": 4.0,
+      "ground_offset": 0.0,
+      "yaw": 180.0,
+      "scale": 1.0,
+      "slope_follow": 0.0
+    },
+    {
+      "id": 9,
+      "asset": "rock",
+      "x": 46.0,
+      "z": 4.0,
+      "ground_offset": 0.0,
+      "yaw": 210.0,
+      "scale": 1.0,
+      "slope_follow": 0.0
+    },
+    {
+      "id": 10,
+      "asset": "bush",
+      "x": 4.0,
+      "z": 10.0,
+      "ground_offset": 0.0,
+      "yaw": 0.0,
+      "scale": 1.0,
+      "slope_follow": 0.0
+    },
+    {
+      "id": 11,
+      "asset": "bush",
+      "x": 4.0,
+      "z": 16.0,
+      "ground_offset": 0.0,
+      "yaw": 0.0,
+      "scale": 1.0,
+      "slope_follow": 0.0
+    },
+    {
+      "id": 12,
+      "asset": "bush",
+      "x": 4.0,
+      "z": 22.0,
+      "ground_offset": 0.0,
+      "yaw": 0.0,
+      "scale": 1.0,
+      "slope_follow": 0.0
+    },
+    {
+      "id": 13,
+      "asset": "bush",
+      "x": 4.0,
+      "z": 28.0,
+      "ground_offset": 0.0,
+      "yaw": 0.0,
+      "scale": 1.0,
+      "slope_follow": 0.0
+    },
+    {
+      "id": 14,
+      "asset": "pine_tree",
+      "x": 80.0,
+      "z": 90.0,
+      "ground_offset": 0.0,
+      "yaw": 0.0,
+      "scale": 1.0,
+      "slope_follow": 0.0
+    },
+    {
+      "id": 15,
+      "asset": "pine_tree",
+      "x": 95.0,
+      "z": 100.0,
+      "ground_offset": 0.0,
+      "yaw": 47.0,
+      "scale": 1.1,
+      "slope_follow": 0.0
+    },
+    {
+      "id": 16,
+      "asset": "pine_tree",
+      "x": 70.0,
+      "z": 105.0,
+      "ground_offset": 0.0,
+      "yaw": 94.0,
+      "scale": 1.2,
+      "slope_follow": 0.0
+    },
+    {
+      "id": 17,
+      "asset": "pine_tree",
+      "x": 100.0,
+      "z": 80.0,
+      "ground_offset": 0.0,
+      "yaw": 141.0,
+      "scale": 1.3,
+      "slope_follow": 0.0
+    }
+  ],
+  "plants": {
+    "cell_size": 1.0,
+    "width": 124,
+    "depth": 124,
+    "sink": 0.03,
+    "kinds": [
+      {
+        "asset": "short_grass",
+        "coverage": "plants/short_grass.u8",
+        "slot": 1.0,
+        "per_slot": 3.0,
+        "jitter": 1.0,
+        "min_scale": 0.75,
+        "max_scale": 1.3,
+        "stiffness": 6.0,
+        "fade_distance": 110.0
+      },
+      {
+        "asset": "wildflowers",
+        "coverage": "plants/wildflowers.u8",
+        "slot": 1.0,
+        "per_slot": 1.0,
+        "jitter": 1.0,
+        "min_scale": 0.75,
+        "max_scale": 1.3,
+        "stiffness": 5.0,
+        "fade_distance": 110.0
+      }
+    ]
+  }
+}

@@ -4,15 +4,22 @@
 
 mod app;
 mod characters;
+mod export_objects;
+mod graph_view;
 mod guide;
 mod history;
 mod layout;
 mod left_off;
+mod materials;
+mod plants_ui;
+mod scatter;
+mod select_tool;
 mod settings;
 mod terrain_tools;
 mod theme;
 mod timeline;
 mod viewport;
+mod weather_ui;
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
