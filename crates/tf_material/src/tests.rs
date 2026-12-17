@@ -386,3 +386,16 @@ fn unity_surface_function_compiles_with_glslang() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn unity_shader_offers_box_projection() {
+    let hlsl = urp::urp_shader(&Material::new("boxed")).unwrap();
+    assert!(hlsl.contains("[Toggle(_TF_BOX_UV)] _TFBoxUV"));
+    assert_eq!(
+        hlsl.matches("#pragma shader_feature_local _TF_BOX_UV")
+            .count(),
+        4
+    );
+    assert!(hlsl.contains("tf_surface_in(TF_UV(i),"));
+    assert!(!hlsl.contains("tf_surface_in(i.uv,"));
+}

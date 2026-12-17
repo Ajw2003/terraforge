@@ -78,7 +78,13 @@ impl Mode {
     pub fn tools(self) -> &'static [Tool] {
         match self {
             Self::Scene => &[Tool::Look, Tool::Select],
-            Self::Terrain => &[Tool::Look, Tool::Sculpt],
+            Self::Terrain => &[
+                Tool::Look,
+                Tool::Sculpt,
+                Tool::Lake,
+                Tool::River,
+                Tool::Ripple,
+            ],
             Self::PaintScatter => &[
                 Tool::Look,
                 Tool::Paint,
@@ -263,6 +269,15 @@ impl EditorApp {
                     self.export_weather();
                 }
                 if ui
+                    .button("Export water for Unity (water.json)")
+                    .on_hover_text(
+                        "Lakes and rivers with their looks, for the TerraForge package in Unity.",
+                    )
+                    .clicked()
+                {
+                    self.export_water();
+                }
+                if ui
                     .button("Load weather (weather.json)")
                     .on_hover_text("For example weather changed in Unity. You can undo it.")
                     .clicked()
@@ -413,6 +428,21 @@ impl EditorApp {
                         self.selected = item;
                     }
                 }
+                let water: Vec<_> = self
+                    .water
+                    .doc
+                    .bodies
+                    .iter()
+                    .map(|b| (b.id, b.name.clone()))
+                    .collect();
+                for (id, name) in water {
+                    let item = SceneItem::Water(id);
+                    let row = egui::Button::selectable(self.selected == item, name)
+                        .min_size(egui::vec2(ui.available_width(), 28.0));
+                    if ui.add(row).on_hover_text(item.help()).clicked() {
+                        self.selected = item;
+                    }
+                }
             });
         egui::CentralPanel::default_margins().show(ui, |ui| {
             if self.mode == Mode::Materials {
@@ -459,6 +489,7 @@ impl EditorApp {
                 Tool::Select => {
                     ui.label("Drag a box over the view. Shift adds, Ctrl takes away.");
                 }
+                Tool::Lake | Tool::River | Tool::Ripple => self.water_tool_options(ui),
             }
             ui.separator();
             ui.label(RichText::new("Settings are in the Inspector.").weak());
@@ -577,7 +608,11 @@ impl EditorApp {
                 SceneItem::Terrain => self.terrain_inspector(ui),
                 SceneItem::SkyAndWeather => self.weather_section(ui),
                 SceneItem::Look => self.look_section(ui),
+                SceneItem::Water(id) => self.water_inspector(ui, id),
             },
+            Mode::Terrain if matches!(self.tool, Tool::Lake | Tool::River | Tool::Ripple) => {
+                self.water_panel(ui);
+            }
             Mode::Terrain => {
                 if self.tool == Tool::Sculpt {
                     self.sculpt_panel(ui);

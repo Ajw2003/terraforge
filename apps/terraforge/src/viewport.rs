@@ -28,6 +28,7 @@ impl EditorApp {
         self.select_input(ui, &response, aspect);
         self.scatter_input(ui, &response);
         self.plants_input(ui, &response, dt);
+        self.water_input(ui, &response, aspect);
         self.advance_playback(ui, dt);
         self.character_input(ui, &response);
         let character_offset = self.character_offset();
@@ -41,6 +42,11 @@ impl EditorApp {
 
         // Upload, render, show.
         let frame_settings = self.frame_settings(aspect);
+        if let Some(mut r) = self.renderer.take() {
+            let terrain_moved = self.mesh_rebuild || self.vertices_dirty;
+            self.upload_water(&mut r, &rs.device, &rs.queue, terrain_moved);
+            self.renderer = Some(r);
+        }
         let renderer = self
             .renderer
             .get_or_insert_with(|| ViewportRenderer::new(&rs.device));
@@ -58,6 +64,13 @@ impl EditorApp {
         };
         self.scatter
             .upload(renderer, &rs.device, &rs.queue, ground, terrain_moved);
+        let problems = self.materials.upload_to_objects(
+            &self.scatter.library,
+            renderer,
+            &rs.device,
+            &rs.queue,
+        );
+        self.notices.extend(problems);
         self.chars
             .upload(renderer, character_offset, &rs.device, &rs.queue);
         // Plants stand on the shown ground too.
@@ -116,6 +129,7 @@ impl EditorApp {
         ui.painter().rect_filled(strip, 0.0, fill);
         let summary = preview.summary.clone();
         let from_ramp = preview.from_ramp;
+        let tints = preview.heights.is_some() || preview.paint.is_some();
         let (mut apply, mut cancel) = (false, false);
         ui.scope_builder(egui::UiBuilder::new().max_rect(strip.shrink2(egui::vec2(10.0, 6.0))), |ui| {
             ui.horizontal_centered(|ui| {
@@ -131,7 +145,8 @@ impl EditorApp {
                         .button("Cancel")
                         .on_hover_text("Drops the preview. Nothing changes. Key: Esc.")
                         .clicked();
-                    ui.label(format!("{summary} Blue shows what changes. You can undo this."));
+                    let blue = if tints { " Blue shows what changes." } else { "" };
+                    ui.label(format!("{summary}{blue} You can undo this."));
                 }
             });
         });
@@ -208,7 +223,12 @@ impl EditorApp {
             && ui.input(|i| i.pointer.primary_down() && !i.pointer.secondary_down());
         if !painting {
             self.finish_stroke();
-            if blocked && response.clicked_by(PointerButton::Primary) && self.tool != Tool::Look {
+            let water_tool = matches!(self.tool, Tool::Lake | Tool::River | Tool::Ripple);
+            if blocked
+                && response.clicked_by(PointerButton::Primary)
+                && self.tool != Tool::Look
+                && !water_tool
+            {
                 self.message = "Apply or cancel the preview first (Enter or Esc).".into();
             }
             return;
@@ -415,17 +435,30 @@ impl EditorApp {
                 WeatherView::Moving | WeatherView::Still => Precipitation::Shown,
             },
             brush: self.hover_hit.and_then(|h| match self.tool {
-                Tool::Look | Tool::Markers | Tool::Pose | Tool::Select => None,
+                Tool::Look
+                | Tool::Markers
+                | Tool::Pose
+                | Tool::Select
+                | Tool::Lake
+                | Tool::Ripple => None,
+                Tool::River => Some((h.x, h.z, self.water.river_width * 0.5)),
                 Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),
                 Tool::Paint => Some((h.x, h.z, self.paint_brush.radius)),
                 Tool::Scatter | Tool::Erase => Some((h.x, h.z, self.scatter.brush.radius)),
                 Tool::Plants => Some((h.x, h.z, self.plant_brush.radius)),
             }),
             plant_preview_removes: self.plant_preview_removes,
-            marker: self
-                .ramp_start
-                .filter(|_| self.tool == Tool::Sculpt)
-                .map(|s| (s.x, s.z, self.brush.radius)),
+            marker: match self.tool {
+                Tool::River => self
+                    .water
+                    .river_points
+                    .last()
+                    .map(|p| (p.x, p.y, self.water.river_width * 0.5)),
+                _ => self
+                    .ramp_start
+                    .filter(|_| self.tool == Tool::Sculpt)
+                    .map(|s| (s.x, s.z, self.brush.radius)),
+            },
             grid_spacing: if self.settings.show_grid { 10.0 } else { 0.0 },
             max_height: max_h.max(1.0),
             look: look.uniforms(1080),
