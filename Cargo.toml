@@ -14,11 +14,13 @@ tf_terrain = { path = "crates/tf_terrain" }
 tf_render = { path = "crates/tf_render" }
 tf_graph = { path = "crates/tf_graph" }
 tf_material = { path = "crates/tf_material" }
+tf_texture = { path = "crates/tf_texture" }
 tf_select = { path = "crates/tf_select" }
 tf_weather = { path = "crates/tf_weather" }
 tf_assets = { path = "crates/tf_assets" }
 tf_scatter = { path = "crates/tf_scatter" }
 tf_anim = { path = "crates/tf_anim" }
+tf_fx = { path = "crates/tf_fx" }
 tf_timeline = { path = "crates/tf_timeline" }
 tf_movie = { path = "crates/tf_movie" }
 tf_model = { path = "crates/tf_model" }
@@ -36,4 +38,9 @@ opt-level = 2
 
 # Plant building runs every brush stroke; keep it quick in debug builds too.
 [profile.dev.package.tf_foliage]
+opt-level = 2
+
+# Detail levels and mesh clean-up run on whole models while the editor is open,
+# so keep them quick in debug builds too.
+[profile.dev.package.tf_assets]
 opt-level = 2

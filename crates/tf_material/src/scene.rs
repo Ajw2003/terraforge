@@ -81,8 +81,102 @@ pub fn scene_material(
     })
 }
 
+/// A mesh cut so that each triangle can carry box-projected texture
+/// positions of its own: what [`box_unwrap`] returns.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BoxUnwrap {
+    /// For each new point, the point of the original mesh it copies.
+    pub source: Vec<u32>,
+    /// Texture position of each new point, (0, 0) at the top-left of a
+    /// picture, one repeat per metre.
+    pub uvs: Vec<[f32; 2]>,
+    /// Three per triangle, into the new points.
+    pub indices: Vec<u32>,
+}
+
+/// Texture position of point `p` on the side of the box facing `n`. The
+/// same sums as `tf_box_uv` in the 3D view's shader and in the Unity shader.
+pub fn box_uv(p: [f32; 3], n: [f32; 3]) -> [f32; 2] {
+    let a = n.map(f32::abs);
+    if a[1] >= a[0] && a[1] >= a[2] {
+        let s = if n[1] >= 0.0 { 1.0 } else { -1.0 };
+        [p[0], p[2] * s]
+    } else if a[0] >= a[2] {
+        let s = if n[0] >= 0.0 { 1.0 } else { -1.0 };
+        [-p[2] * s, -p[1]]
+    } else {
+        let s = if n[2] >= 0.0 { 1.0 } else { -1.0 };
+        [p[0] * s, -p[1]]
+    }
+}
+
+/// Give a mesh without texture positions box-projected ones that it can
+/// keep: each triangle uses the side of a box its face looks toward (in the
+/// rest shape), and points are copied where triangles meet on different
+/// sides. For meshes that bend, such as characters: the pictures then stay
+/// on the skin, and an engine reads them as ordinary texture positions.
+pub fn box_unwrap(positions: &[[f32; 3]], indices: &[u32]) -> BoxUnwrap {
+    let mut out = BoxUnwrap::default();
+    let mut made: std::collections::HashMap<(u32, u8), u32> = Default::default();
+    for tri in indices.chunks_exact(3) {
+        let [a, b, c] = [0, 1, 2].map(|k| positions.get(tri[k] as usize).copied());
+        let (Some(a), Some(b), Some(c)) = (a, b, c) else {
+            continue;
+        };
+        let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        let n = [
+            e1[1] * e2[2] - e1[2] * e2[1],
+            e1[2] * e2[0] - e1[0] * e2[2],
+            e1[0] * e2[1] - e1[1] * e2[0],
+        ];
+        let an = n.map(f32::abs);
+        let side: u8 = if an[1] >= an[0] && an[1] >= an[2] {
+            if n[1] >= 0.0 { 0 } else { 1 }
+        } else if an[0] >= an[2] {
+            if n[0] >= 0.0 { 2 } else { 3 }
+        } else if n[2] >= 0.0 {
+            4
+        } else {
+            5
+        };
+        for &v in tri {
+            let id = *made.entry((v, side)).or_insert_with(|| {
+                out.source.push(v);
+                out.uvs.push(box_uv(positions[v as usize], n));
+                (out.source.len() - 1) as u32
+            });
+            out.indices.push(id);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn box_unwrap_cuts_where_sides_change() {
+        // Two triangles of a box corner: one facing up, one facing +x,
+        // sharing the edge from (1, 1, 0) to (1, 1, 1).
+        let p = [
+            [0.0, 1.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [1.0, 1.0, 1.0],
+            [1.0, 0.0, 1.0],
+        ];
+        let up = [0u32, 2, 1];
+        let side = [1u32, 2, 3];
+        let u = box_unwrap(&p, &[up, side].concat());
+        // The shared points are copied, one copy per side: 3 + 3 points.
+        assert_eq!(u.source.len(), 6);
+        assert_eq!(u.indices.len(), 6);
+        // Facing up: uv = (x, z).
+        assert_eq!(u.uvs[u.indices[1] as usize], [1.0, 1.0]);
+        // Facing +x: uv = (-z, -y).
+        assert_eq!(u.uvs[u.indices[5] as usize], [-1.0, -0.0]);
+        assert_eq!(box_uv([1.0, 2.0, 3.0], [0.0, 0.0, -1.0]), [-1.0, -2.0]);
+    }
+
     use super::*;
     use crate::nodes::{MatNode, Op};
     use tf_graph::{InPin, OutPin};

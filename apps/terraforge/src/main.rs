@@ -4,12 +4,14 @@
 
 mod app;
 mod characters;
+mod effects;
 mod export_objects;
 mod graph_view;
 mod guide;
 mod history;
 mod layout;
 mod left_off;
+mod library_ui;
 mod material_uses;
 mod materials;
 mod modeling;
@@ -18,6 +20,7 @@ mod scatter;
 mod select_tool;
 mod settings;
 mod terrain_tools;
+mod textures;
 mod theme;
 mod timeline;
 mod viewport;

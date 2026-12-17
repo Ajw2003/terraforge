@@ -2,7 +2,10 @@ use crate::characters::CharacterDoc;
 use crate::material_uses::MaterialUses;
 use crate::materials::MaterialEntry;
 use crate::modeling::ModelDoc;
+use crate::textures::TextureEntry;
+use tf_assets::Catalog;
 use tf_foliage::{FoliageCache, FoliageDiff, FoliageMap};
+use tf_fx::Effect;
 use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
 use tf_terrain::{Heightmap, PaintLayers};
@@ -32,12 +35,18 @@ pub struct Snapshot {
     pub plants: Option<FoliageDiff>,
     /// The whole material library (materials are small).
     pub materials: Option<Vec<MaterialEntry>>,
+    /// Library folders, tags, favourites, detail levels and clean-up steps.
+    pub library: Option<Catalog>,
+    /// The whole texture library (graphs only; maps are worked out again).
+    pub textures: Option<Vec<TextureEntry>>,
     /// Which library object uses which material (object key to material file stem).
     pub material_uses: Option<MaterialUses>,
     /// What was selected.
     pub selection: Option<Selection>,
     /// What Copy held (`Some(None)`: nothing had been copied).
     pub clipboard: Option<Option<Clipboard>>,
+    /// The effect open in Effects mode.
+    pub effect: Option<Box<Effect>>,
     /// Animate mode: the whole sequence (keys and clips are small).
     pub timeline: Option<Box<Sequence>>,
     /// Lakes and rivers.
@@ -96,6 +105,13 @@ impl Snapshot {
         }
     }
 
+    pub fn textures(t: Vec<TextureEntry>) -> Self {
+        Self {
+            textures: Some(t),
+            ..Default::default()
+        }
+    }
+
     pub fn material_uses(u: MaterialUses) -> Self {
         Self {
             material_uses: Some(u),
@@ -113,6 +129,20 @@ impl Snapshot {
     pub fn clipboard(c: Option<Clipboard>) -> Self {
         Self {
             clipboard: Some(c),
+            ..Default::default()
+        }
+    }
+
+    pub fn library(c: Catalog) -> Self {
+        Self {
+            library: Some(c),
+            ..Default::default()
+        }
+    }
+
+    pub fn effect(e: Effect) -> Self {
+        Self {
+            effect: Some(Box::new(e)),
             ..Default::default()
         }
     }
@@ -165,9 +195,12 @@ impl Snapshot {
             weather: self.weather.is_some(),
             plants: self.plants.is_some(),
             materials: self.materials.is_some(),
+            library: self.library.is_some(),
+            textures: self.textures.is_some(),
             material_uses: self.material_uses.is_some(),
             selection: self.selection.is_some(),
             clipboard: self.clipboard.is_some(),
+            effect: self.effect.is_some(),
             timeline: self.timeline.is_some(),
             water: self.water.is_some(),
             models: self.models.is_some(),
@@ -199,6 +232,8 @@ impl Snapshot {
             materials: self
                 .materials
                 .map(|m| std::mem::replace(scene.materials, m)),
+            library: self.library.map(|c| std::mem::replace(scene.library, c)),
+            textures: self.textures.map(|t| std::mem::replace(scene.textures, t)),
             material_uses: self
                 .material_uses
                 .map(|u| std::mem::replace(scene.material_uses, u)),
@@ -208,6 +243,9 @@ impl Snapshot {
             clipboard: self
                 .clipboard
                 .map(|c| std::mem::replace(scene.clipboard, c)),
+            effect: self
+                .effect
+                .map(|e| Box::new(std::mem::replace(scene.effect, *e))),
             timeline: self
                 .timeline
                 .map(|t| Box::new(std::mem::replace(scene.timeline, *t))),
@@ -236,9 +274,12 @@ pub struct SceneParts<'a> {
     /// Plants worked out from `plants`; undo marks the tiles it changed.
     pub plant_tiles: &'a mut FoliageCache,
     pub materials: &'a mut Vec<MaterialEntry>,
+    pub library: &'a mut Catalog,
+    pub textures: &'a mut Vec<TextureEntry>,
     pub material_uses: &'a mut MaterialUses,
     pub selection: &'a mut Selection,
     pub clipboard: &'a mut Option<Clipboard>,
+    pub effect: &'a mut Effect,
     pub timeline: &'a mut Sequence,
     pub water: &'a mut WaterDoc,
     pub models: &'a mut ModelDoc,
@@ -259,10 +300,16 @@ pub struct Changed {
     pub plants: bool,
     /// The material library changed.
     pub materials: bool,
+    /// Library folders, tags, detail levels or clean-up changed.
+    pub library: bool,
+    /// The texture library changed.
+    pub textures: bool,
     /// Which objects use which material changed.
     pub material_uses: bool,
     pub selection: bool,
     pub clipboard: bool,
+    /// The effect in Effects mode changed.
+    pub effect: bool,
     /// The Timeline (Animate mode) changed.
     pub timeline: bool,
     /// Lakes and rivers changed.
@@ -369,7 +416,10 @@ mod tests {
         m: Vec<MaterialEntry>,
         uses: MaterialUses,
         sel: Selection,
+        tex: Vec<TextureEntry>,
         clip: Option<Clipboard>,
+        lib: Catalog,
+        fx: Effect,
         t: Sequence,
         water: WaterDoc,
         models: ModelDoc,
@@ -387,9 +437,12 @@ mod tests {
                 plants: FoliageMap::default(),
                 tiles: FoliageCache::default(),
                 m: vec![MaterialEntry::new_in(std::path::Path::new("m"), "Bark")],
+                tex: Vec::new(),
                 uses: MaterialUses::new(),
                 sel: Selection::default(),
                 clip: None,
+                lib: Catalog::default(),
+                fx: Effect::default(),
                 t: Sequence::default(),
                 water: WaterDoc::default(),
                 models: ModelDoc::default(),
@@ -407,9 +460,12 @@ mod tests {
                 plants: &mut self.plants,
                 plant_tiles: &mut self.tiles,
                 materials: &mut self.m,
+                library: &mut self.lib,
+                textures: &mut self.tex,
                 material_uses: &mut self.uses,
                 selection: &mut self.sel,
                 clipboard: &mut self.clip,
+                effect: &mut self.fx,
                 timeline: &mut self.t,
                 water: &mut self.water,
                 models: &mut self.models,
@@ -687,6 +743,35 @@ mod tests {
         let mut s = Scene::new(3.0);
         assert_eq!(h.undo(s.parts()), None);
         assert_eq!(s.h, hm(3.0));
+    }
+
+    #[test]
+    fn library_changes_undo_on_their_own() {
+        let mut h = History::default();
+        let mut s = Scene::new(1.0);
+        h.push("Tagged Pine tree: pirate", Snapshot::library(s.lib.clone()));
+        s.lib.add_tag("builtin:pine_tree", "pirate");
+        let (label, changed) = h.undo(s.parts()).unwrap();
+        assert_eq!(label, "Tagged Pine tree: pirate");
+        assert!(changed.library && !changed.heights && !changed.objects);
+        assert!(s.lib.get("builtin:pine_tree").is_none());
+        h.redo(s.parts());
+        assert!(s.lib.info("builtin:pine_tree").has_tag("pirate"));
+        assert_eq!(s.h, hm(1.0));
+    }
+
+    #[test]
+    fn effect_changes_undo_and_redo() {
+        let mut scene = Scene::new(0.0);
+        let mut history = History::default();
+        let before = scene.fx.clone();
+        scene.fx.name = "Sparks".into();
+        history.push("Renamed the effect", Snapshot::effect(before));
+        let (_, changed) = history.undo(scene.parts()).unwrap();
+        assert!(changed.effect && !changed.heights);
+        assert_eq!(scene.fx.name, "New effect");
+        history.redo(scene.parts()).unwrap();
+        assert_eq!(scene.fx.name, "Sparks");
     }
 
     #[test]

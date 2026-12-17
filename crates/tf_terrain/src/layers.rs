@@ -389,6 +389,35 @@ impl PaintLayers {
         out
     }
 
+    /// How much each of `layers` (drawn in this order over the ground, each
+    /// see-through by its value) covers at every grid point, 0..=255, one
+    /// byte per point, rows from z = 0 (grid order, not file order).
+    ///
+    /// Layer k's value is its paint divided by the paint of every layer not
+    /// in the list plus the listed layers up to and including k. Drawn in
+    /// order over the plain ground, that gives each layer exactly its share
+    /// of the paint.
+    pub fn material_cover(&self, layers: &[usize]) -> Vec<Vec<u8>> {
+        let n = self.width * self.depth;
+        let mut out = vec![vec![0u8; n]; layers.len()];
+        for i in 0..n {
+            let listed: f32 = layers
+                .iter()
+                .map(|&l| self.weights.get(l).map_or(0.0, |w| w[i] as f32))
+                .sum();
+            let total: f32 = self.weights.iter().map(|w| w[i] as f32).sum();
+            let mut so_far = total - listed;
+            for (k, &l) in layers.iter().enumerate() {
+                let w = self.weights.get(l).map_or(0.0, |w| w[i] as f32);
+                so_far += w;
+                if so_far > 0.0 {
+                    out[k][i] = (w / so_far * 255.0).round() as u8;
+                }
+            }
+        }
+        out
+    }
+
     fn blend_point(&mut self, i: usize, layer: usize, amount: f32, erase: bool) -> bool {
         let old: Vec<f32> = self.weights.iter().map(|w| w[i] as f32 / FULL).collect();
         let cur = old[layer];
@@ -486,6 +515,32 @@ fn srgb_to_linear(c: u8) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn material_cover_gives_each_layer_its_share() {
+        let mut p = PaintLayers::new(
+            2,
+            1,
+            vec![
+                PaintLayer::new("Grass", [0, 255, 0]),
+                PaintLayer::new("Rock", [128, 128, 128]),
+                PaintLayer::new("Sand", [255, 255, 0]),
+            ],
+        );
+        // Point 0: grass 1/2, rock 1/4, sand 1/4. Point 1: all grass.
+        p.weights[0][0] = u16::MAX / 2;
+        p.weights[1][0] = u16::MAX / 4;
+        p.weights[2][0] = u16::MAX - u16::MAX / 2 - u16::MAX / 4;
+        let cover = p.material_cover(&[1, 2]);
+        // Rock over grass: 1/4 / (1/2 + 1/4) = 1/3. Sand over both: 1/4 / 1 = 1/4.
+        assert_eq!(cover[0][0], 85);
+        assert_eq!(cover[1][0], 64);
+        assert_eq!(cover[0][1], 0);
+        assert_eq!(cover[1][1], 0);
+        // Shares after drawing: sand 1/4, rock 3/4 * 1/3 = 1/4, grass 1/2.
+        let all = p.material_cover(&[0]);
+        assert_eq!(all[0][1], 255);
+    }
+
     use super::*;
 
     #[test]
