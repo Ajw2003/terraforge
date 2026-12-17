@@ -1,4 +1,5 @@
 use crate::Heightmap;
+use crate::erosion;
 use tf_core::glam::Vec2;
 
 /// What a sculpt brush does to the ground under it.
@@ -11,10 +12,24 @@ pub enum BrushMode {
     Smooth,
     /// Pulls the ground toward the height where the stroke started.
     Flatten,
+    /// A straight slope between two clicked points. Not painted by
+    /// dragging: the editor builds it with [`crate::Ramp`], so
+    /// [`Brush::apply`] leaves the ground alone in this mode.
+    Ramp,
+    /// Wears the ground down like rain and loose soil do: steep spots
+    /// crumble and water cuts small channels. See [`crate::erosion`].
+    Erode,
 }
 
 impl BrushMode {
-    pub const ALL: [BrushMode; 4] = [Self::Raise, Self::Lower, Self::Smooth, Self::Flatten];
+    pub const ALL: [BrushMode; 6] = [
+        Self::Raise,
+        Self::Lower,
+        Self::Smooth,
+        Self::Flatten,
+        Self::Ramp,
+        Self::Erode,
+    ];
 
     /// Short plain-words name for buttons.
     pub fn label(self) -> &'static str {
@@ -23,6 +38,8 @@ impl BrushMode {
             Self::Lower => "Lower",
             Self::Smooth => "Smooth",
             Self::Flatten => "Flatten",
+            Self::Ramp => "Ramp",
+            Self::Erode => "Erode",
         }
     }
 
@@ -33,6 +50,32 @@ impl BrushMode {
             Self::Lower => "Digs the ground down under the circle.",
             Self::Smooth => "Evens out bumps under the circle.",
             Self::Flatten => "Levels the ground to the height where you first clicked.",
+            Self::Ramp => {
+                "Click where a slope starts, then where it ends, to build an even slope between them."
+            }
+            Self::Erode => {
+                "Wears the ground down like rain does: steep spots crumble and water cuts small channels."
+            }
+        }
+    }
+
+    /// Name for the History list, in the past tense.
+    pub fn history_label(self) -> &'static str {
+        match self {
+            Self::Raise => "Raised ground",
+            Self::Lower => "Lowered ground",
+            Self::Smooth => "Smoothed ground",
+            Self::Flatten => "Flattened ground",
+            Self::Ramp => "Built a ramp",
+            Self::Erode => "Eroded ground",
+        }
+    }
+
+    /// Unit for the Strength setting, shown next to the slider.
+    pub fn strength_unit(self) -> &'static str {
+        match self {
+            Self::Raise | Self::Lower => "m/s",
+            _ => "per second",
         }
     }
 }
@@ -83,7 +126,7 @@ pub struct Brush {
     /// World units.
     pub radius: f32,
     /// Raise/Lower: world units per second at the centre.
-    /// Smooth/Flatten: how fast it gets there, 0..=1 is gentle, up to 10 is fast.
+    /// Smooth/Flatten/Erode: how fast it works, 0..=1 is gentle, up to 10 is fast.
     pub strength: f32,
 }
 
@@ -106,22 +149,25 @@ impl Brush {
             return false;
         }
         let s = hm.spacing();
-        let x0 = ((center.x - self.radius) / s).floor().max(0.0) as usize;
-        let z0 = ((center.y - self.radius) / s).floor().max(0.0) as usize;
-        let x1 = (((center.x + self.radius) / s).ceil() as isize).min(hm.width() as isize - 1);
-        let z1 = (((center.y + self.radius) / s).ceil() as isize).min(hm.depth() as isize - 1);
-        if x1 < 0 || z1 < 0 || x0 as isize > x1 || z0 as isize > z1 {
+        let Some((x0, z0, x1, z1)) = hm.points_in_circle(center, self.radius) else {
             return false;
+        };
+        let weight = |x: usize, z: usize| {
+            let p = Vec2::new(x as f32, z as f32) * s;
+            self.falloff.weight(p.distance(center) / self.radius)
+        };
+        match self.mode {
+            BrushMode::Ramp => return false,
+            BrushMode::Erode => return self.erode(hm, center, dt, (x0, z0, x1, z1)),
+            _ => {}
         }
-        let (x1, z1) = (x1 as usize, z1 as usize);
 
         // Smooth reads neighbours, so read from a copy of the original.
         let before = (self.mode == BrushMode::Smooth).then(|| hm.clone());
         let mut changed = false;
         for z in z0..=z1 {
             for x in x0..=x1 {
-                let p = Vec2::new(x as f32, z as f32) * s;
-                let w = self.falloff.weight(p.distance(center) / self.radius);
+                let w = weight(x, z);
                 if w <= 0.0 {
                     continue;
                 }
@@ -135,6 +181,7 @@ impl Brush {
                         let src = before.as_ref().unwrap();
                         h + (neighbour_average(src, x, z) - h) * blend
                     }
+                    BrushMode::Ramp | BrushMode::Erode => unreachable!("handled above"),
                 };
                 if new_h != h {
                     hm.set(x, z, new_h);
@@ -142,6 +189,32 @@ impl Brush {
                 }
             }
         }
+        changed
+    }
+
+    /// One frame of the Erode brush: crumble steep spots, then run a few
+    /// rain drops that start inside the circle.
+    fn erode(
+        &self,
+        hm: &mut Heightmap,
+        center: Vec2,
+        dt: f32,
+        region: (usize, usize, usize, usize),
+    ) -> bool {
+        let s = hm.spacing();
+        let weight = |p: Vec2| self.falloff.weight(p.distance(center) / self.radius);
+        let rate = (self.strength * 0.1 * dt).min(1.0);
+        // Slopes steeper than about 40 degrees crumble.
+        let mut changed = erosion::crumble_slopes(hm, region, 0.85, rate, |x, z| {
+            weight(Vec2::new(x as f32, z as f32) * s)
+        });
+        let area_points = std::f32::consts::PI * (self.radius / s).powi(2);
+        let drops = (area_points * self.strength * dt * 0.05).ceil() as usize;
+        // A new seed for every spot, so repeated frames do not repeat drops.
+        let seed = center.x.to_bits().rotate_left(7) ^ center.y.to_bits() ^ dt.to_bits();
+        let before = hm.heights().to_vec();
+        erosion::erode_with_water_in_circle(hm, center, self.radius, drops, seed, weight);
+        changed |= hm.heights() != before.as_slice();
         changed
     }
 }
@@ -233,6 +306,49 @@ mod tests {
         };
         brush.apply(&mut hm, Vec2::new(10.0, 10.0), 1.0, 4.0);
         assert_eq!(hm.get(10, 10), 4.0);
+    }
+
+    #[test]
+    fn ramp_mode_does_not_paint() {
+        let mut hm = grid();
+        let brush = Brush {
+            mode: BrushMode::Ramp,
+            ..Default::default()
+        };
+        assert!(!brush.apply(&mut hm, Vec2::new(10.0, 10.0), 1.0, 0.0));
+        assert_eq!(hm, grid());
+    }
+
+    #[test]
+    fn erode_softens_a_spike_and_stays_inside() {
+        let mut hm = Heightmap::flat(41, 41, 1.0);
+        for z in 18..=22 {
+            for x in 18..=22 {
+                hm.set(x, z, 12.0);
+            }
+        }
+        let brush = Brush {
+            mode: BrushMode::Erode,
+            radius: 8.0,
+            strength: 10.0,
+            falloff: Falloff::Smooth,
+        };
+        for _ in 0..30 {
+            brush.apply(&mut hm, Vec2::new(20.0, 20.0), 0.1, 0.0);
+        }
+        assert!(hm.get(20, 18) < 12.0, "the edge of the block wears down");
+        assert!(hm.get(20, 16) > 0.0, "soil lands at the foot");
+        assert_eq!(hm.get(0, 0), 0.0);
+        assert_eq!(hm.get(40, 40), 0.0);
+        assert!(hm.heights().iter().all(|h| h.is_finite()));
+    }
+
+    #[test]
+    fn every_mode_has_words() {
+        for m in BrushMode::ALL {
+            assert!(!m.label().is_empty() && m.help().ends_with('.'));
+            assert!(!m.history_label().is_empty());
+        }
     }
 
     #[test]

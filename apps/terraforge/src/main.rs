@@ -6,6 +6,7 @@ mod app;
 mod history;
 mod select_tool;
 mod settings;
+mod terrain_tools;
 mod theme;
 mod viewport;
 

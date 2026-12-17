@@ -11,7 +11,7 @@ copies with the trees on it.
 
 | Do this | What happens |
 |---|---|
-| Pick **Select** in Tools, or press **V** | Left drag now draws a selection box. |
+| Pick **Select** in Tools, or press **4** | Left drag now draws a selection box. |
 | Drag a box over the 3D view | Selects what you can see inside the box: things, and the ground under it. Ground hidden behind a hill is left out. |
 | **Shift** + drag | Adds to the selection. |
 | **Ctrl** + drag | Takes away from the selection. |
@@ -34,12 +34,19 @@ Pasted ground has two settings:
 - **Soft edge (m):** how many metres in from the edge the paste fades into
   the old ground. 0 is a hard edge.
 
+Ground paint (grass, dirt, rock, sand and your own layers) comes along with
+the ground and fades across the same soft edge. A layer the terrain no
+longer has is pasted as its first layer.
+
+While a terrain preview (Apply / Cancel strip) is showing, selecting and
+pasting wait: apply or cancel the preview first.
+
 ## Code
 
 ```
 crates/tf_select                 selection, box picking, ground copy, clipboard (no UI, tested)
 apps/terraforge/src/select_tool.rs   the Select tool: input, drawing, panel, shortcuts
-apps/terraforge/src/history.rs   one undo list: Snapshot::{Terrain, Selection, Clipboard, Many}
+apps/terraforge/src/history.rs   one undo list: Snapshot::{Terrain { heights, paint }, Selection, Clipboard, Many}
 ```
 
 ## Making your things selectable
@@ -64,6 +71,4 @@ impl SceneItems for MyThings {
 ## Not done yet
 
 - Delete, cut and duplicate.
-- Copying terrain paint layers with the ground (the terrain tools branch adds layers;
-  `GroundCopy` can carry them the same way as heights).
 - Moving the selection with handles (milestone M2).

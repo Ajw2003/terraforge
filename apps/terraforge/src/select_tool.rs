@@ -13,7 +13,7 @@ use tf_select::{
     Clipboard, Combine, ItemId, PasteHeights, PasteOptions, SceneItems, ScreenBox, Segment,
     Selection,
 };
-use tf_terrain::Heightmap;
+use tf_terrain::{Heightmap, PaintLayers};
 
 /// Clicks closer than this (share of the view's width) to a thing select it.
 const CLICK_RADIUS: f32 = 0.012;
@@ -77,10 +77,10 @@ impl EditorApp {
     /// The same as `item_sources`, for pasting. Add yours here too.
     fn item_sources_mut<R>(
         &mut self,
-        f: impl FnOnce(&mut Heightmap, &mut [&mut dyn SceneItems]) -> R,
+        f: impl FnOnce(&mut Heightmap, &mut PaintLayers, &mut [&mut dyn SceneItems]) -> R,
     ) -> R {
-        let Self { terrain, .. } = self;
-        f(terrain, &mut [])
+        let Self { terrain, paint, .. } = self;
+        f(terrain, paint, &mut [])
     }
 
     /// Undo snapshots of everything a paste can change. Systems with
@@ -88,7 +88,7 @@ impl EditorApp {
     fn snapshot_for_paste(&self, clip: &Clipboard) -> Vec<Snapshot> {
         let mut parts = vec![Snapshot::Selection(self.selection.clone())];
         if clip.ground.is_some() {
-            parts.push(Snapshot::Terrain(self.terrain.clone()));
+            parts.push(Snapshot::both(self.terrain.clone(), self.paint.clone()));
         }
         parts
     }
@@ -126,7 +126,12 @@ impl EditorApp {
     }
 
     pub fn copy_selection(&mut self, ctx: &egui::Context) {
-        let clip = Clipboard::copy(&self.selection, &self.terrain, &self.item_sources());
+        let clip = Clipboard::copy(
+            &self.selection,
+            &self.terrain,
+            Some(&self.paint),
+            &self.item_sources(),
+        );
         let Some(clip) = clip else {
             self.message = "Nothing is selected, so nothing was copied. Drag a box with the Select tool first.".into();
             return;
@@ -141,6 +146,10 @@ impl EditorApp {
     }
 
     pub fn start_paste(&mut self) {
+        if self.preview.is_some() {
+            self.message = "Apply or cancel the preview first (Enter or Esc).".into();
+            return;
+        }
         match &self.clipboard {
             None => {
                 self.message =
@@ -170,14 +179,15 @@ impl EditorApp {
         };
         let before = self.snapshot_for_paste(&clip);
         let opts = self.select.paste_options;
-        let result =
-            self.item_sources_mut(|terrain, sources| clip.paste(at, terrain, sources, opts));
+        let result = self.item_sources_mut(|terrain, paint, sources| {
+            clip.paste(at, terrain, Some(paint), sources, opts)
+        });
         let what = clip.describe();
         self.selection = result.selection;
         self.history
             .push(format!("Pasted {what}"), Snapshot::Many(before));
         if clip.ground.is_some() {
-            tf_terrain::update_vertices(&self.terrain, &mut self.mesh.vertices);
+            tf_terrain::update_vertices(&self.terrain, &self.paint, &mut self.mesh.vertices);
             self.vertices_dirty = true;
         }
         self.select.pasting = false;
@@ -190,6 +200,14 @@ impl EditorApp {
 
     /// Mouse input for the Select tool and for placing a paste.
     pub fn select_input(&mut self, ui: &egui::Ui, response: &egui::Response, aspect: f32) {
+        // While a terrain preview waits for Apply or Cancel, the ground it
+        // shows is not real yet, so nothing is selected or pasted.
+        if self.preview.is_some() {
+            if self.tool == Tool::Select && response.clicked_by(PointerButton::Primary) {
+                self.message = "Apply or cancel the preview first (Enter or Esc).".into();
+            }
+            return;
+        }
         if self.select.pasting {
             if response.clicked_by(PointerButton::Primary) {
                 match self.hover_hit {
@@ -505,7 +523,9 @@ impl EditorApp {
         if paste {
             self.start_paste();
         }
-        if esc {
+        // Esc first cancels a terrain preview or half-built ramp (see
+        // handle_shortcuts); only then does it reach selecting.
+        if esc && self.preview.is_none() && self.ramp_start.is_none() {
             if self.select.pasting {
                 self.cancel_paste();
             } else if self.tool == Tool::Select {

@@ -4,7 +4,7 @@ use crate::{GroundCopy, ItemId, ItemKind, PasteOptions, Payload, SceneItems, Sel
 use std::fmt;
 use std::sync::Arc;
 use tf_core::glam::Vec2;
-use tf_terrain::Heightmap;
+use tf_terrain::{Heightmap, PaintLayers};
 
 /// One copied thing.
 #[derive(Clone)]
@@ -49,10 +49,12 @@ pub struct PasteResult {
 }
 
 impl Clipboard {
-    /// Copy what is selected. None if nothing is.
+    /// Copy what is selected. None if nothing is. With `paint`, selected
+    /// ground takes its paint along.
     pub fn copy(
         selection: &Selection,
         terrain: &Heightmap,
+        paint: Option<&PaintLayers>,
         sources: &[&dyn SceneItems],
     ) -> Option<Self> {
         let mut picked: Vec<(ItemKind, Vec2, Payload)> = Vec::new();
@@ -70,7 +72,11 @@ impl Clipboard {
         let ground = selection
             .ground
             .as_ref()
-            .map(|a| GroundCopy::copy(terrain, a));
+            .map(|a| GroundCopy::copy(terrain, a))
+            .map(|g| match paint {
+                Some(p) => g.with_paint(p),
+                None => g,
+            });
         let centre = match (&selection.ground, picked.is_empty()) {
             (Some(area), _) => area.centre(),
             (None, false) => picked.iter().map(|(_, p, _)| *p).sum::<Vec2>() / picked.len() as f32,
@@ -112,16 +118,23 @@ impl Clipboard {
     }
 
     /// Paste with the middle of the copy at world x, z `at`. Ground goes
-    /// first, so pasted things sit on the new ground.
+    /// first, so pasted things sit on the new ground. With `paint`, copied
+    /// ground paint is pasted too.
     pub fn paste(
         &self,
         at: Vec2,
         terrain: &mut Heightmap,
+        paint: Option<&mut PaintLayers>,
         sources: &mut [&mut dyn SceneItems],
         opts: PasteOptions,
     ) -> PasteResult {
         let (ground, ground_points_outside) = match &self.ground {
-            Some(g) => g.paste(terrain, at, opts),
+            Some(g) => {
+                if let Some(p) = paint {
+                    g.paste_paint(p, terrain.spacing(), at, opts);
+                }
+                g.paste(terrain, at, opts)
+            }
             None => (None, 0),
         };
         let mut items = std::collections::BTreeSet::new();
@@ -157,7 +170,7 @@ mod tests {
     #[test]
     fn copy_nothing_gives_none() {
         let hm = Heightmap::flat(10, 10, 1.0);
-        assert!(Clipboard::copy(&Selection::default(), &hm, &[]).is_none());
+        assert!(Clipboard::copy(&Selection::default(), &hm, None, &[]).is_none());
     }
 
     #[test]
@@ -177,7 +190,7 @@ mod tests {
             id: tree,
         });
 
-        let clip = Clipboard::copy(&sel, &hm, &[&things]).unwrap();
+        let clip = Clipboard::copy(&sel, &hm, None, &[&things]).unwrap();
         assert_eq!(clip.describe(), "1 object and a ground area of 4 x 4 m");
         assert_eq!(clip.items[0].offset, Vec2::ZERO);
 
@@ -185,7 +198,13 @@ mod tests {
             heights: PasteHeights::KeepCopied,
             soft_edge_m: 0.0,
         };
-        let result = clip.paste(Vec2::new(30.0, 20.0), &mut hm, &mut [&mut things], opts);
+        let result = clip.paste(
+            Vec2::new(30.0, 20.0),
+            &mut hm,
+            None,
+            &mut [&mut things],
+            opts,
+        );
         assert_eq!(hm.get(30, 20), 3.0, "bump pasted");
         assert_eq!(things.list.len(), 3);
         let (new_id, pos, name) = things.list[2];
@@ -210,7 +229,7 @@ mod tests {
                 id,
             });
         }
-        let clip = Clipboard::copy(&sel, &hm, &[&things]).unwrap();
+        let clip = Clipboard::copy(&sel, &hm, None, &[&things]).unwrap();
         let at: Vec<_> = clip
             .item_positions_at(Vec2::new(10.0, 10.0))
             .map(|(_, p)| p)

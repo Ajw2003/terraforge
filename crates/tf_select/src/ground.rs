@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 use tf_core::glam::Vec2;
-use tf_terrain::Heightmap;
+use tf_terrain::{Heightmap, PaintLayers};
 
 /// A line on the ground, in world x, z.
 pub type Segment = [Vec2; 2];
@@ -278,6 +278,16 @@ pub struct GroundCopy {
     heights: Vec<f32>,
     /// Average height along the border of the copy.
     edge_height: f32,
+    /// The ground paint, when it was copied too.
+    paint: Option<GroundPaint>,
+}
+
+/// Paint copied with ground: the layer names, and every layer's weight at
+/// each point of the copy's box (empty where not selected).
+#[derive(Clone, Debug, PartialEq)]
+struct GroundPaint {
+    names: Vec<String>,
+    weights: Vec<Vec<u16>>,
 }
 
 /// Where a ground copy lands on a terrain: grid origin of the copy's box.
@@ -312,7 +322,49 @@ impl GroundCopy {
             area: area.clone(),
             heights,
             edge_height: if edge_n > 0.0 { edge_sum / edge_n } else { 0.0 },
+            paint: None,
         }
+    }
+
+    /// Also copy the ground paint of the copied points.
+    pub fn with_paint(mut self, paint: &PaintLayers) -> Self {
+        let a = &self.area;
+        let mut weights = vec![Vec::new(); a.width * a.depth];
+        for j in 0..a.depth {
+            for i in 0..a.width {
+                let (x, z) = (a.x0 + i, a.z0 + j);
+                if a.mask[j * a.width + i] && x < paint.width() && z < paint.depth() {
+                    weights[j * a.width + i] = paint.point_weights(x, z);
+                }
+            }
+        }
+        self.paint = Some(GroundPaint {
+            names: paint.layers().iter().map(|l| l.name.clone()).collect(),
+            weights,
+        });
+        self
+    }
+
+    /// Whether the ground paint was copied too.
+    pub fn has_paint(&self) -> bool {
+        self.paint.is_some()
+    }
+
+    /// How much of the copy each point of its box gets: 1 inside, fading
+    /// to 0 across the soft edge.
+    fn edge_weights(&self, opts: PasteOptions) -> Vec<f32> {
+        let soft_steps = opts.soft_edge_m / self.area.spacing;
+        self.area
+            .steps_to_outside()
+            .into_iter()
+            .map(|s| {
+                if soft_steps <= 0.0 {
+                    1.0
+                } else {
+                    (s as f32 / soft_steps).min(1.0)
+                }
+            })
+            .collect()
     }
 
     fn placement(&self, terrain_spacing: f32, centre: Vec2) -> Placement {
@@ -403,8 +455,7 @@ impl GroundCopy {
                 }
             }
         };
-        let steps = self.area.steps_to_outside();
-        let soft_steps = opts.soft_edge_m / self.area.spacing;
+        let weights = self.edge_weights(opts);
         let mut changed = Vec::new();
         let mut outside = 0;
         let covered: Vec<_> = self.covered(ts, centre).collect();
@@ -414,16 +465,60 @@ impl GroundCopy {
                 continue;
             };
             let k = j * self.area.width + i;
-            let weight = if soft_steps <= 0.0 {
-                1.0
-            } else {
-                (steps[k] as f32 / soft_steps).min(1.0)
-            };
+            let weight = weights[k];
             let old = terrain.get(x, z);
             terrain.set(x, z, old + (self.heights[k] + offset - old) * weight);
             changed.push((x, z));
         }
         (GroundArea::from_points(changed, ts), outside)
+    }
+
+    /// Paint the ground where [`paste`](Self::paste) puts heights, with the
+    /// same middle and soft edge. A copied layer goes to the layer of the
+    /// same name; one the terrain does not have goes to its first layer.
+    /// Does nothing if the paint was not copied. Returns whether anything changed.
+    pub fn paste_paint(
+        &self,
+        paint: &mut PaintLayers,
+        terrain_spacing: f32,
+        centre: Vec2,
+        opts: PasteOptions,
+    ) -> bool {
+        let Some(copied) = &self.paint else {
+            return false;
+        };
+        let to_layer: Vec<usize> = copied
+            .names
+            .iter()
+            .map(|n| {
+                paint
+                    .layers()
+                    .iter()
+                    .position(|l| &l.name == n)
+                    .unwrap_or(0)
+            })
+            .collect();
+        let weights = self.edge_weights(opts);
+        let (pw, pd) = (paint.width() as i64, paint.depth() as i64);
+        let mut changed = false;
+        let covered: Vec<_> = self.covered(terrain_spacing, centre).collect();
+        for (x, z, i, j) in covered {
+            if x < 0 || z < 0 || x >= pw || z >= pd {
+                continue;
+            }
+            let k = j * self.area.width + i;
+            let from = &copied.weights[k];
+            if from.is_empty() {
+                continue;
+            }
+            let mut target = vec![0u16; paint.layers().len()];
+            for (l, &w) in from.iter().enumerate() {
+                let t = &mut target[to_layer[l]];
+                *t = t.saturating_add(w);
+            }
+            changed |= paint.blend_point_toward(x as usize, z as usize, &target, weights[k]);
+        }
+        changed
     }
 }
 
@@ -531,6 +626,31 @@ mod tests {
         let (pasted, outside) = copy.paste(&mut hm, Vec2::new(9.5, 1.5), PasteOptions::default());
         assert_eq!(outside, 8);
         assert_eq!(pasted.unwrap().point_count(), 8);
+    }
+
+    #[test]
+    fn paint_comes_along_with_the_ground() {
+        let hm = Heightmap::flat(20, 20, 1.0);
+        let mut paint = PaintLayers::for_heightmap(&hm);
+        let rock = paint
+            .layers()
+            .iter()
+            .position(|l| l.name == "Rock")
+            .unwrap();
+        let mut rocky = paint.clone();
+        rocky.fill(rock);
+        let copy = GroundCopy::copy(&hm, &GroundArea::rect(0, 0, 5, 5, 1.0)).with_paint(&rocky);
+        assert!(copy.has_paint());
+        let opts = PasteOptions {
+            soft_edge_m: 0.0,
+            ..PasteOptions::default()
+        };
+        assert!(copy.paste_paint(&mut paint, 1.0, Vec2::new(12.0, 12.0), opts));
+        assert_eq!(paint.weight(rock, 12, 12), 1.0);
+        assert_eq!(paint.weight(rock, 2, 2), 0.0, "outside the paste stays");
+        // Without copied paint nothing is painted.
+        let bare = GroundCopy::copy(&hm, &GroundArea::rect(0, 0, 5, 5, 1.0));
+        assert!(!bare.paste_paint(&mut paint, 1.0, Vec2::new(4.0, 4.0), opts));
     }
 
     #[test]

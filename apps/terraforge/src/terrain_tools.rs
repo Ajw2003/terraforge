@@ -1,0 +1,1017 @@
+//! Terrain tools: the Sculpt and Paint panels, previews of big changes,
+//! and heightmap and paint layer files.
+
+use crate::app::{EditorApp, Tool, labeled};
+use crate::history::Snapshot;
+use crate::settings::Detail;
+use eframe::egui::{self, RichText};
+use std::path::{Path, PathBuf};
+use tf_terrain::{
+    BrushMode, ByteOrder, Falloff, Heightmap, ImportSettings, MAX_LAYERS, PaintLayer, PaintLayers,
+    WaterErosion,
+};
+
+/// A grid area, `(x0, z0, x1, z1)` inclusive.
+pub type Area = (usize, usize, usize, usize);
+
+/// A change shown in the 3D view before it is applied. The parts of the
+/// terrain it would change are tinted blue.
+pub struct Preview {
+    /// Name for the History list, in the past tense ("Built a ramp").
+    pub label: String,
+    /// One plain sentence saying what will happen.
+    pub summary: String,
+    /// New heights, or `None` to keep them.
+    pub heights: Option<Heightmap>,
+    /// New paint layers, or `None` to keep them. Must be set whenever the
+    /// heights change size.
+    pub paint: Option<PaintLayers>,
+    /// Where it differs from the current terrain; `None` = anywhere.
+    pub area: Option<Area>,
+    /// Ramps are applied by clicking in the 3D view, not with Apply.
+    pub from_ramp: bool,
+}
+
+/// Settings that belong to the terrain tools and are not saved between runs.
+pub struct TerrainToolState {
+    pub import: ImportSettings,
+    /// 1 = normal amount of water erosion for "Erode whole terrain".
+    pub erosion_amount: f32,
+    /// A new layer's name being typed in.
+    pub new_layer_name: String,
+}
+
+impl Default for TerrainToolState {
+    fn default() -> Self {
+        Self {
+            import: ImportSettings::default(),
+            erosion_amount: 1.0,
+            new_layer_name: String::new(),
+        }
+    }
+}
+
+impl EditorApp {
+    /// The heights the 3D view shows: the preview's, if there is one.
+    pub fn shown_heights(&self) -> &Heightmap {
+        shown(&self.terrain, &self.paint, &self.preview).0
+    }
+
+    /// The paint the 3D view shows: the preview's, if there is one.
+    pub fn shown_paint(&self) -> &PaintLayers {
+        shown(&self.terrain, &self.paint, &self.preview).1
+    }
+
+    /// Show a change in the 3D view without applying it yet.
+    pub fn set_preview(&mut self, preview: Preview) {
+        debug_assert!(
+            preview.paint.is_some() || preview.heights.as_ref().is_none_or(|h| self.paint.fits(h)),
+            "a preview that changes the terrain size must bring its own paint"
+        );
+        let old = self.preview.replace(preview).map(|p| p.area);
+        if !self.preview.as_ref().is_some_and(|p| p.from_ramp) {
+            self.message = format!(
+                "Preview: {} Blue shows what changes. Enter applies, Esc cancels.",
+                self.preview.as_ref().unwrap().summary
+            );
+        }
+        self.refresh_mesh_after_preview(old);
+    }
+
+    /// Drop the preview. Nothing changes.
+    pub fn cancel_preview(&mut self) {
+        if let Some(p) = self.preview.take() {
+            self.message = "Cancelled the preview. Nothing changed.".to_string();
+            self.refresh_mesh_after_preview(Some(p.area));
+        }
+    }
+
+    /// Apply the preview as one undoable step.
+    pub fn apply_preview(&mut self) {
+        let Some(p) = self.preview.take() else { return };
+        let old_size = (self.terrain.width(), self.terrain.depth());
+        let before = Snapshot::Terrain {
+            heights: p.heights.map(|h| std::mem::replace(&mut self.terrain, h)),
+            paint: p.paint.map(|x| std::mem::replace(&mut self.paint, x)),
+        };
+        let resized = old_size != (self.terrain.width(), self.terrain.depth());
+        // Selected ground belongs to the old size of terrain, so it is let go.
+        let before = match self.selection.ground.take() {
+            Some(ground) if resized => {
+                let mut old = self.selection.clone();
+                old.ground = Some(ground);
+                Snapshot::Many(vec![before, Snapshot::Selection(old)])
+            }
+            ground => {
+                self.selection.ground = ground;
+                before
+            }
+        };
+        self.history.push(&p.label, before);
+        self.terrain_changed_shape();
+        if resized {
+            crate::app::frame_camera(&mut self.camera, &self.terrain);
+        }
+        self.message = format!("{}. Ctrl+Z undoes it.", p.label);
+    }
+
+    /// Bring the mesh in line with what is shown after the preview changed.
+    /// `old_area` is the previous preview's area (`None` = there was none).
+    fn refresh_mesh_after_preview(&mut self, old_area: Option<Option<Area>>) {
+        let new_area = self.preview.as_ref().map(|p| p.area);
+        let (h, p) = shown(&self.terrain, &self.paint, &self.preview);
+        let same_count = self.mesh.vertices.len() == h.width() * h.depth();
+        let area = match (old_area, new_area) {
+            (Some(None), _) | (_, Some(None)) => None,
+            (Some(Some(a)), Some(Some(b))) => Some(union(a, b)),
+            (Some(Some(a)), None) | (None, Some(Some(a))) => Some(a),
+            (None, None) => return,
+        };
+        match area {
+            Some(a) if same_count => {
+                tf_terrain::update_vertices_in(h, p, &mut self.mesh.vertices, a);
+                self.vertices_dirty = true;
+            }
+            _ => {
+                self.mesh = tf_terrain::build_mesh(h, p);
+                self.mesh_rebuild = true;
+            }
+        }
+        self.highlight_preview(area);
+    }
+
+    /// Tint the points the preview would change.
+    fn highlight_preview(&mut self, area: Option<Area>) {
+        let Some(preview) = &self.preview else { return };
+        let (h, p) = shown(&self.terrain, &self.paint, &self.preview);
+        if h.width() != self.terrain.width() || h.depth() != self.terrain.depth() {
+            return; // a whole new terrain: everything changes, so no tint
+        }
+        let w = h.width();
+        let (x0, z0, x1, z1) = area.unwrap_or((0, 0, w - 1, h.depth() - 1));
+        for z in z0..=z1.min(h.depth() - 1) {
+            for x in x0..=x1.min(w - 1) {
+                let height_moved = preview.heights.is_some()
+                    && (h.get(x, z) - self.terrain.get(x, z)).abs() > 0.01;
+                let repainted = preview.paint.is_some() && p.color(x, z) != self.paint.color(x, z);
+                self.mesh.vertices[z * w + x].color[3] =
+                    if height_moved || repainted { 1.0 } else { 0.0 };
+            }
+        }
+    }
+
+    /// Sculpt tool settings.
+    pub fn sculpt_panel(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("Brush").strong());
+        egui::Grid::new("brush_modes")
+            .num_columns(2)
+            .show(ui, |ui| {
+                for (i, mode) in BrushMode::ALL.into_iter().enumerate() {
+                    let selected = self.brush.mode == mode;
+                    let button = egui::Button::selectable(selected, mode.label())
+                        .min_size(egui::vec2(110.0, 30.0));
+                    if ui.add(button).on_hover_text(mode_hover(mode)).clicked() {
+                        self.set_brush_mode(mode);
+                    }
+                    if i % 2 == 1 {
+                        ui.end_row();
+                    }
+                }
+            });
+        // Always visible, so the effect never has to be remembered.
+        ui.label(RichText::new(self.brush.mode.help()).italics());
+        match self.brush.mode {
+            BrushMode::Raise | BrushMode::Lower => {
+                ui.label(RichText::new("Hold Shift to do the opposite.").small());
+            }
+            BrushMode::Ramp => {
+                let step = if self.ramp_start.is_some() {
+                    "Step 2 of 2: click where the ramp ends. Esc cancels."
+                } else {
+                    "Step 1 of 2: click where the ramp starts."
+                };
+                ui.label(RichText::new(step).strong());
+                ui.label(RichText::new("Size sets how wide the ramp is.").small());
+            }
+            _ => {}
+        }
+        ui.add_space(4.0);
+        let size_label = if self.brush.mode == BrushMode::Ramp {
+            "Ramp half-width (m)"
+        } else {
+            "Size (m)"
+        };
+        labeled(
+            ui,
+            size_label,
+            egui::Slider::new(&mut self.brush.radius, 1.0..=128.0).logarithmic(true),
+        )
+        .on_hover_text(
+            "Width of the circle, from its centre to its edge, in metres. Keys [ and ] change it too.",
+        );
+        if self.brush.mode != BrushMode::Ramp {
+            labeled(
+                ui,
+                &format!("Strength ({})", self.brush.mode.strength_unit()),
+                egui::Slider::new(&mut self.brush.strength, 0.5..=40.0).logarithmic(true),
+            )
+            .on_hover_text("How fast the ground changes while you hold the mouse button.");
+        }
+        if self.settings.detail == Detail::Full {
+            falloff_row(ui, &mut self.brush.falloff);
+        }
+    }
+
+    pub fn set_brush_mode(&mut self, mode: BrushMode) {
+        if self.brush.mode == BrushMode::Ramp && mode != BrushMode::Ramp {
+            self.cancel_ramp();
+        }
+        self.brush.mode = mode;
+    }
+
+    /// Stop building a ramp, if one was started.
+    pub fn cancel_ramp(&mut self) {
+        if self.ramp_start.take().is_some() && self.preview.as_ref().is_some_and(|p| p.from_ramp) {
+            self.cancel_preview();
+            self.message = "Ramp cancelled. Nothing changed.".into();
+        }
+    }
+
+    /// Paint tool settings.
+    pub fn paint_panel(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("Layers").strong()).on_hover_text(
+            "A layer is one ground material, like grass or rock. Each spot can mix several layers.",
+        );
+        let mut remove = None;
+        for i in 0..self.paint.layers().len() {
+            let layer = self.paint.layers()[i].clone();
+            let [r, g, b] = layer.color;
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+                ui.painter()
+                    .rect_filled(rect, 3.0, egui::Color32::from_rgb(r, g, b));
+                let name = layer.name.clone();
+                let selected = self.paint_brush.layer == i;
+                let width = if self.settings.detail == Detail::Full { 104.0 } else { 150.0 };
+                let button = egui::Button::selectable(selected, &name).min_size(egui::vec2(width, 26.0));
+                if ui
+                    .add(button)
+                    .on_hover_text(format!("Paint with {name}. Shift + left mouse removes it."))
+                    .clicked()
+                {
+                    self.paint_brush.layer = i;
+                }
+                if self.settings.detail == Detail::Full {
+                    let mut c = self.paint.layers()[i].color;
+                    if ui
+                        .color_edit_button_srgb(&mut c)
+                        .on_hover_text("Colour of this layer in the 3D view. It does not export.")
+                        .changed()
+                    {
+                        self.paint.layer_mut(i).color = c;
+                        self.terrain_changed_shape();
+                    }
+                    if self.paint.layers().len() > 1
+                        && ui
+                            .small_button("Remove")
+                            .on_hover_text(format!(
+                                "Removes {name}. The first layer covers where it was. You can undo this."
+                            ))
+                            .clicked()
+                    {
+                        remove = Some(i);
+                    }
+                }
+            });
+        }
+        if let Some(i) = remove {
+            let before = self.paint.clone();
+            let name = self.paint.layers()[i].name.clone();
+            if self.paint.remove_layer(i) {
+                self.history
+                    .push(format!("Removed layer {name}"), Snapshot::paint(before));
+                self.paint_brush.layer = self.paint_brush.layer.min(self.paint.layers().len() - 1);
+                self.terrain_changed_shape();
+                self.message = format!("Removed layer {name}. Ctrl+Z undoes it.");
+            }
+        }
+        if self.settings.detail == Detail::Full && self.paint.layers().len() < MAX_LAYERS {
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.tool_state.new_layer_name)
+                        .hint_text("New layer name")
+                        .desired_width(130.0),
+                );
+                let name = self.tool_state.new_layer_name.trim().to_string();
+                if ui
+                    .add_enabled(!name.is_empty(), egui::Button::new("Add layer"))
+                    .on_hover_text(format!("Adds an empty layer. Up to {MAX_LAYERS} layers."))
+                    .clicked()
+                {
+                    let before = self.paint.clone();
+                    let n = self.paint.layers().len() as u8;
+                    let color = [110 + n * 12, 120, 100 + n * 8];
+                    if let Some(i) = self.paint.add_layer(PaintLayer::new(&name, color)) {
+                        self.history
+                            .push(format!("Added layer {name}"), Snapshot::paint(before));
+                        self.paint_brush.layer = i;
+                        self.tool_state.new_layer_name.clear();
+                        self.message = format!("Added layer {name}. Ctrl+Z undoes it.");
+                    }
+                }
+            });
+        }
+
+        ui.add_space(4.0);
+        let layer_name = self.paint.layers()[self.paint_brush.layer].name.clone();
+        ui.label(RichText::new(format!("Paints {layer_name} under the circle.")).italics());
+        ui.label(RichText::new(format!("Hold Shift to remove {layer_name}.")).small());
+        labeled(
+            ui,
+            "Size (m)",
+            egui::Slider::new(&mut self.paint_brush.radius, 1.0..=128.0).logarithmic(true),
+        )
+        .on_hover_text("Width of the circle, from its centre to its edge, in metres. Keys [ and ] change it too.");
+        labeled(
+            ui,
+            "Strength (per second)",
+            egui::Slider::new(&mut self.paint_brush.strength, 0.1..=10.0).logarithmic(true),
+        )
+        .on_hover_text(
+            "1 covers the centre fully in about one second. Lower values build up slowly.",
+        );
+        if self.settings.detail == Detail::Full {
+            falloff_row(ui, &mut self.paint_brush.falloff);
+        }
+
+        ui.add_space(4.0);
+        ui.label(RichText::new("Whole terrain").strong());
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .button("Auto paint by slope")
+                .on_hover_text(
+                    "Grass on flat ground, dirt on gentle slopes, rock on steep slopes, sand in the lowest places. \
+                     Uses the first four layers. Shows a preview first.",
+                )
+                .clicked()
+            {
+                let mut paint = self.paint.clone();
+                paint.auto_paint(&self.terrain);
+                self.set_preview(Preview {
+                    label: "Auto painted by slope".into(),
+                    summary: "Repaints the whole terrain by its shape.".into(),
+                    heights: None,
+                    paint: Some(paint),
+                    area: None,
+                    from_ramp: false,
+                });
+            }
+            if ui
+                .button(format!("Fill with {layer_name}"))
+                .on_hover_text(format!(
+                    "Covers the whole terrain with {layer_name}. Shows a preview first."
+                ))
+                .clicked()
+            {
+                let mut paint = self.paint.clone();
+                paint.fill(self.paint_brush.layer);
+                self.set_preview(Preview {
+                    label: format!("Filled with {layer_name}"),
+                    summary: format!("Covers the whole terrain with {layer_name}."),
+                    heights: None,
+                    paint: Some(paint),
+                    area: None,
+                    from_ramp: false,
+                });
+            }
+        });
+    }
+
+    /// Terrain section of the Scene tab: size, new terrain, import, export.
+    pub fn terrain_inspector(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("Terrain").strong());
+        let size = self.terrain.size();
+        let (lo, hi) = self.terrain.range();
+        ui.label(format!(
+            "{} x {} points, {} x {} m. Ground from {:.1} to {:.1} m.",
+            self.terrain.width(),
+            self.terrain.depth(),
+            size.x,
+            size.y,
+            lo,
+            hi
+        ));
+        if self.settings.detail == Detail::Full {
+            ui.label("New terrain size");
+            egui::ComboBox::from_id_salt("new_size")
+                .selected_text(format!("{0} x {0} points", self.new_size))
+                .show_ui(ui, |ui| {
+                    for n in crate::app::TERRAIN_SIZES {
+                        ui.selectable_value(&mut self.new_size, n, format!("{n} x {n} points"));
+                    }
+                });
+        }
+        let new_size = if self.settings.detail == Detail::Full {
+            self.new_size
+        } else {
+            self.terrain.width()
+        };
+        ui.horizontal(|ui| {
+            if ui
+                .button("New flat terrain")
+                .on_hover_text("Replaces the terrain with flat ground. Shows a preview first. You can undo it.")
+                .clicked()
+            {
+                let hm = Heightmap::flat(new_size, new_size, 1.0);
+                self.preview_new_terrain("Made a new flat terrain", "Replaces the terrain with flat ground.", hm, false);
+            }
+            if ui
+                .button("New hilly terrain")
+                .on_hover_text("Replaces the terrain with fresh hills. Shows a preview first. You can undo it.")
+                .clicked()
+            {
+                let seed = (ui.input(|i| i.time) * 1000.0) as u32;
+                let mut hm = Heightmap::flat(new_size, new_size, 1.0);
+                tf_terrain::add_hills(&mut hm, seed, crate::app::HILL_HEIGHT);
+                self.preview_new_terrain("Made a new hilly terrain", "Replaces the terrain with fresh hills.", hm, true);
+            }
+        });
+
+        ui.add_space(6.0);
+        ui.label(RichText::new("Heightmap files").strong())
+            .on_hover_text(
+                "A heightmap is a greyscale image of the ground: black is low, white is high.",
+            );
+        labeled(
+            ui,
+            "Height of white (m)",
+            egui::Slider::new(&mut self.tool_state.import.height_range, 1.0..=2000.0).logarithmic(true),
+        )
+        .on_hover_text(
+            "When importing, the brightest value becomes this height. In Unity this is Terrain Height.",
+        );
+        if self.settings.detail == Detail::Full {
+            labeled(
+                ui,
+                "Point spacing (m)",
+                egui::Slider::new(&mut self.tool_state.import.spacing, 0.25..=8.0),
+            )
+            .on_hover_text("Distance between heightmap points when importing.");
+            ui.horizontal(|ui| {
+                ui.label("RAW byte order:").on_hover_text(
+                    "How 16-bit RAW files store each number. Unity calls these Windows and Mac. Use Windows unless the file came from a Mac setting.",
+                );
+                ui.selectable_value(&mut self.tool_state.import.byte_order, ByteOrder::Windows, "Windows");
+                ui.selectable_value(&mut self.tool_state.import.byte_order, ByteOrder::Mac, "Mac");
+            });
+        }
+        if ui
+            .button("Import heightmap (.raw or .png)")
+            .on_hover_text(
+                "Opens a file and shows it as a preview first. Reads 16-bit RAW and 8 or 16-bit PNG. You can also drop a file on the window.",
+            )
+            .clicked()
+            && let Some(path) = rfd::FileDialog::new()
+                .add_filter("Heightmap", &["raw", "r16", "png"])
+                .pick_file()
+        {
+            self.import_heightmap_file(&path);
+        }
+        if ui
+            .button("Export terrain for Unity")
+            .on_hover_text(
+                "Saves the heightmap (16-bit RAW and PNG), the paint layers (splat maps and one mask per layer) and a note with the Unity settings, in the exports folder.",
+            )
+            .clicked()
+        {
+            self.export_terrain();
+        }
+
+        if self.settings.detail == Detail::Full {
+            ui.add_space(6.0);
+            ui.label(RichText::new("Erosion").strong())
+                .on_hover_text("Erosion is how rain and loose soil wear land down over time.");
+            labeled(
+                ui,
+                "Rain amount",
+                egui::Slider::new(&mut self.tool_state.erosion_amount, 0.1..=5.0),
+            )
+            .on_hover_text("1 is one rain drop for every two heightmap points. More rain cuts deeper channels.");
+            if ui
+                .button("Erode whole terrain")
+                .on_hover_text(
+                    "Runs rain over the whole terrain. Shows a preview first. You can undo it.",
+                )
+                .clicked()
+            {
+                let mut hm = self.terrain.clone();
+                let seed = (ui.input(|i| i.time) * 1000.0) as u32;
+                let settings = WaterErosion::for_terrain(&hm, self.tool_state.erosion_amount, seed);
+                tf_terrain::erode_with_water(&mut hm, &settings);
+                self.set_preview(Preview {
+                    label: "Eroded the whole terrain".into(),
+                    summary: format!("Runs {} rain drops over the whole terrain.", settings.drops),
+                    heights: Some(hm),
+                    paint: None,
+                    area: None,
+                    from_ramp: false,
+                });
+            }
+        }
+    }
+
+    fn preview_new_terrain(&mut self, label: &str, summary: &str, hm: Heightmap, auto_paint: bool) {
+        let mut paint = PaintLayers::new(hm.width(), hm.depth(), self.paint.layers().to_vec());
+        if auto_paint {
+            paint.auto_paint(&hm);
+        }
+        self.set_preview(Preview {
+            label: label.into(),
+            summary: summary.into(),
+            heights: Some(hm),
+            paint: Some(paint),
+            area: None,
+            from_ramp: false,
+        });
+    }
+
+    /// Read a heightmap file and show it as a preview.
+    pub fn import_heightmap_file(&mut self, path: &Path) {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let bytes = match std::fs::read(path) {
+            Ok(b) => b,
+            Err(e) => {
+                self.message = format!("Could not open {name}: {e}");
+                return;
+            }
+        };
+        match tf_terrain::import_heightmap(&bytes, &self.tool_state.import) {
+            Ok(hm) => {
+                let mut paint =
+                    PaintLayers::new(hm.width(), hm.depth(), self.paint.layers().to_vec());
+                paint.auto_paint(&hm);
+                let size = hm.size();
+                let (lo, hi) = hm.range();
+                let summary = format!(
+                    "Replaces the terrain with {name}: {} x {} points, {} x {} m, ground from {lo:.1} to {hi:.1} m. Paint is set by slope.",
+                    hm.width(),
+                    hm.depth(),
+                    size.x,
+                    size.y
+                );
+                self.set_preview(Preview {
+                    label: format!("Imported {name}"),
+                    summary,
+                    heights: Some(hm),
+                    paint: Some(paint),
+                    area: None,
+                    from_ramp: false,
+                });
+            }
+            Err(e) => self.message = format!("Could not import {name}. {e}"),
+        }
+    }
+
+    /// Write everything Unity needs into `exports/terrain_<w>x<d>/`.
+    pub fn export_terrain(&mut self) {
+        let hm = &self.terrain;
+        let dir = std::env::current_dir()
+            .unwrap_or_default()
+            .join("exports")
+            .join(format!("terrain_{}x{}", hm.width(), hm.depth()));
+        self.message = match write_unity_export(hm, &self.paint, &dir) {
+            Ok(note) => format!("Saved the terrain to {}. {note}", dir.display()),
+            Err(e) => format!("Could not save to {}: {e}", dir.display()),
+        };
+    }
+
+    pub fn status_tool_name(&self) -> String {
+        match self.tool {
+            Tool::Look => "Look around".into(),
+            Tool::Sculpt => format!("Sculpt: {}", self.brush.mode.label()),
+            Tool::Paint => format!(
+                "Paint: {}",
+                self.paint.layers()[self.paint_brush.layer].name
+            ),
+            Tool::Select if self.select.pasting => "Select: pasting".into(),
+            Tool::Select => "Select".into(),
+        }
+    }
+
+    pub fn status_hint(&self) -> &'static str {
+        match self.tool {
+            Tool::Look => "Right mouse + W A S D: fly   Middle mouse: slide   F: whole terrain",
+            Tool::Sculpt if self.brush.mode == BrushMode::Ramp => {
+                if self.ramp_start.is_some() {
+                    "Left click: ramp end   Esc: cancel   Right mouse + W A S D: fly"
+                } else {
+                    "Left click: ramp start   Right mouse + W A S D: fly   [ ]: ramp width"
+                }
+            }
+            Tool::Sculpt => "Left mouse: sculpt   Right mouse + W A S D: fly   [ ]: brush size",
+            Tool::Paint => {
+                "Left mouse: paint   Shift: remove   Right mouse + W A S D: fly   [ ]: brush size"
+            }
+            Tool::Select => self.select_hint(),
+        }
+    }
+}
+
+/// Write everything Unity needs to rebuild this terrain into `dir`:
+/// heightmap, splat maps at Unity's alphamap size, one colour texture and one
+/// mask per layer, `terrain.json` for scripts and `unity-import.txt` for people.
+pub fn write_unity_export(
+    hm: &Heightmap,
+    paint: &PaintLayers,
+    dir: &Path,
+) -> std::io::Result<String> {
+    let to_io = |e: tf_terrain::PngError| std::io::Error::other(e.to_string());
+    std::fs::create_dir_all(dir)?;
+    let raw = tf_terrain::to_raw16(hm);
+    std::fs::write(dir.join("heightmap.raw"), &raw.bytes)?;
+    std::fs::write(
+        dir.join("heightmap.png"),
+        tf_terrain::to_png16(hm).map_err(to_io)?,
+    )?;
+
+    let res = unity_alphamap_resolution(paint.width().max(paint.depth()));
+    let mut splats = Vec::new();
+    for (i, rgba) in paint.splat_images(res).iter().enumerate() {
+        let name = format!("splatmap_{i}.png");
+        let png = tf_terrain::encode_png8(rgba, res, res, true).map_err(to_io)?;
+        std::fs::write(dir.join(&name), png)?;
+        splats.push(name);
+    }
+    let mut layers = Vec::new();
+    for (i, (layer, mask)) in paint.layers().iter().zip(paint.alphamaps(res)).enumerate() {
+        let base = format!("layer_{}_{}", i + 1, file_safe(&layer.name));
+        let mask_file = format!("{base}_mask.png");
+        let png = tf_terrain::encode_png8(&mask, res, res, false).map_err(to_io)?;
+        std::fs::write(dir.join(&mask_file), png)?;
+        let color_file = format!("{base}_color.png");
+        let [r, g, b] = layer.color;
+        let pixels = [r, g, b, 255].repeat(COLOR_TEXTURE_SIZE * COLOR_TEXTURE_SIZE);
+        let png = tf_terrain::encode_png8(&pixels, COLOR_TEXTURE_SIZE, COLOR_TEXTURE_SIZE, true)
+            .map_err(to_io)?;
+        std::fs::write(dir.join(&color_file), png)?;
+        layers.push(ExportedLayer {
+            name: layer.name.clone(),
+            color: layer.color,
+            splat: splats[i / 4].clone(),
+            channel: i % 4,
+            mask: mask_file,
+            texture: color_file,
+        });
+    }
+
+    let size = hm.size();
+    let info = ExportInfo {
+        resolution: hm.width(),
+        width_m: size.x,
+        length_m: size.y,
+        height_m: raw.max_height - raw.min_height,
+        lowest: raw.min_height,
+        spacing: hm.spacing(),
+        alphamap: res,
+        splats,
+        layers,
+    };
+    std::fs::write(dir.join("terrain.json"), info.json())?;
+    std::fs::write(dir.join("unity-import.txt"), info.note())?;
+    Ok(format!(
+        "In Unity: Import Raw, Depth 16 bit, Byte Order Windows, Resolution {}, Terrain Size {} x {:.1} x {} m. The steps are in unity-import.txt.",
+        info.resolution, info.width_m, info.height_m, info.length_m
+    ))
+}
+
+/// Side of each layer's solid colour texture, in pixels.
+const COLOR_TEXTURE_SIZE: usize = 8;
+
+/// Unity's control texture (alphamap) size for a terrain with `points` grid
+/// points per side: the largest power of two up to `points - 1`, 16 to 4096.
+pub fn unity_alphamap_resolution(points: usize) -> usize {
+    let cells = points.saturating_sub(1).max(1);
+    let pow = 1usize << (usize::BITS - 1 - cells.leading_zeros());
+    pow.clamp(16, 4096)
+}
+
+struct ExportedLayer {
+    name: String,
+    color: [u8; 3],
+    splat: String,
+    channel: usize,
+    mask: String,
+    texture: String,
+}
+
+struct ExportInfo {
+    resolution: usize,
+    width_m: f32,
+    length_m: f32,
+    height_m: f32,
+    lowest: f32,
+    spacing: f32,
+    alphamap: usize,
+    splats: Vec<String>,
+    layers: Vec<ExportedLayer>,
+}
+
+const CHANNELS: [&str; 4] = ["red", "green", "blue", "alpha"];
+
+impl ExportInfo {
+    fn unity_ok(&self) -> bool {
+        self.resolution >= 33 && (self.resolution - 1).is_power_of_two()
+    }
+
+    /// Machine-readable description, read by the Unity-side importer.
+    /// The format is described in docs/TERRAIN.md.
+    fn json(&self) -> String {
+        let layers: Vec<String> = self
+            .layers
+            .iter()
+            .map(|l| {
+                let [r, g, b] = l.color;
+                format!(
+                    "    {{\n      \"name\": {},\n      \"colorSrgb\": [{r}, {g}, {b}],\n      \"colorHex\": \"#{r:02X}{g:02X}{b:02X}\",\n      \"texture\": {},\n      \"tileSize\": [2, 2],\n      \"metallic\": 0,\n      \"smoothness\": 0,\n      \"splatmap\": {},\n      \"channel\": \"{}\",\n      \"mask\": {}\n    }}",
+                    json_str(&l.name),
+                    json_str(&l.texture),
+                    json_str(&l.splat),
+                    ["r", "g", "b", "a"][l.channel],
+                    json_str(&l.mask),
+                )
+            })
+            .collect();
+        let splats: Vec<String> = self.splats.iter().map(|s| json_str(s)).collect();
+        format!(
+            "{{
+  \"format\": \"terraforge-terrain\",
+  \"version\": 1,
+  \"units\": \"metres\",
+  \"axes\": \"TerraForge is right-handed and Unity left-handed, so Unity position = (x, y, -z). Values below are already in Unity's axes.\",
+  \"position\": [0, {lowest}, {unity_z}],
+  \"size\": {{ \"width\": {width}, \"height\": {height}, \"length\": {length} }},
+  \"pointSpacing\": {spacing},
+  \"heightmap\": {{
+    \"file\": \"heightmap.raw\",
+    \"png\": \"heightmap.png\",
+    \"resolution\": {res},
+    \"bits\": 16,
+    \"byteOrder\": \"little-endian\",
+    \"firstRow\": \"TerraForge's far edge (+Z), which is Unity's row 0 (nearest Unity -Z)\",
+    \"meaning\": \"0 = position.y, 65535 = position.y + size.height\",
+    \"unityResolutionOk\": {ok}
+  }},
+  \"alphamap\": {{
+    \"resolution\": {alpha},
+    \"files\": [{splats}],
+    \"channelsPerFile\": 4,
+    \"firstRow\": \"TerraForge's far edge (+Z), which is Unity's row 0, so the image's top row is alphamap row 0\",
+    \"texelCenter\": \"texel x covers (x + 0.5) / resolution of the width, like Unity\",
+    \"sumsTo\": 255
+  }},
+  \"shading\": \"Each layer is a flat colour: diffuse texture only, no normal map, metallic 0, smoothness 0.\",
+  \"layers\": [
+{layers}
+  ]
+}}
+",
+            lowest = self.lowest,
+            unity_z = -self.length_m,
+            width = self.width_m,
+            height = self.height_m,
+            length = self.length_m,
+            spacing = self.spacing,
+            res = self.resolution,
+            ok = self.unity_ok(),
+            alpha = self.alphamap,
+            splats = splats.join(", "),
+            layers = layers.join(",\n"),
+        )
+    }
+
+    /// Plain steps for doing it by hand in Unity's editor.
+    fn note(&self) -> String {
+        let res_note = if self.unity_ok() {
+            String::new()
+        } else {
+            format!(
+                "\nNote: Unity needs a heightmap resolution of 33, 65, 129, 257, 513, 1025, 2049 or 4097. \
+                 This one is {}. Make a new terrain at one of those sizes, or resize the heightmap in an image editor.\n",
+                self.resolution
+            )
+        };
+        let mut layer_lines = String::new();
+        for (i, l) in self.layers.iter().enumerate() {
+            layer_lines += &format!(
+                "  {}. {}: {} of {}, texture {}\n",
+                i + 1,
+                l.name,
+                CHANNELS[l.channel],
+                l.splat,
+                l.texture
+            );
+        }
+        let masks: Vec<&str> = self.layers.iter().map(|l| l.mask.as_str()).collect();
+        format!(
+            "TerraForge terrain export
+=========================
+
+Files
+  terrain.json    everything below in one file, for an import script
+  heightmap.raw   16-bit heightmap for Unity (Byte Order: Windows)
+  heightmap.png   the same heightmap as a 16-bit PNG, for other tools
+  {splats}   paint layers, four per image (red, green, blue, alpha), {alpha} x {alpha}
+  layer_N_..._color.png   one flat colour texture per layer, to look the same as in TerraForge
+  {masks}   one greyscale mask per layer (white = fully covered)
+
+Heightmap in Unity
+  1. Select your Terrain and open Terrain Settings (the gear icon).
+  2. Set Terrain Width {width} m, Terrain Length {length} m, Terrain Height {height:.2} m.
+  3. Click Import Raw... and choose heightmap.raw.
+  4. Use Depth: Bit 16, Resolution: {res}, Byte Order: Windows, Flip Vertically: off.
+  5. Set Control Texture Resolution to {alpha}.
+  If the hills come out mirrored front to back, import again with Flip Vertically: on,
+  and tell us, so the export can be fixed.
+  6. Set the terrain's Position to X 0, Y {lowest:.2}, Z -{length}.
+  Unity is left-handed, so TerraForge's +Z becomes Unity's -Z; with this position the
+  terrain sits where TerraForge's scene export expects it and is not mirrored.
+{res_note}
+Paint layers in Unity
+  Make one Terrain Layer per line below, in this order, so the splat map channels line up.
+  Give each one its colour texture, Tile Size 2 x 2, Metallic 0 and Smoothness 0:
+{layer_lines}
+  Unity's Terrain Tools package can bring the splat maps in: Window > Terrain > Terrain Toolbox,
+  Terrain Utilities, Import Splatmaps. Or paint by hand using the layer masks as a guide.
+",
+            splats = self.splats.join(", "),
+            masks = masks.join(", "),
+            alpha = self.alphamap,
+            width = self.width_m,
+            length = self.length_m,
+            height = self.height_m,
+            res = self.resolution,
+            lowest = self.lowest,
+        )
+    }
+}
+
+fn json_str(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn falloff_row(ui: &mut egui::Ui, falloff: &mut Falloff) {
+    ui.horizontal(|ui| {
+        ui.label("Edge:")
+            .on_hover_text("How the effect fades toward the edge of the circle.");
+        for f in Falloff::ALL {
+            ui.selectable_value(falloff, f, f.label());
+        }
+    });
+}
+
+fn mode_hover(mode: BrushMode) -> String {
+    let key = match mode {
+        BrushMode::Raise => "Shift turns it into Lower.",
+        BrushMode::Lower => "Shift turns it into Raise.",
+        BrushMode::Erode => "Erosion means wearing land down, the way weather does.",
+        _ => "",
+    };
+    format!("{}\n{} {key}", mode.label(), mode.help())
+}
+
+fn shown<'a>(
+    terrain: &'a Heightmap,
+    paint: &'a PaintLayers,
+    preview: &'a Option<Preview>,
+) -> (&'a Heightmap, &'a PaintLayers) {
+    let p = preview.as_ref();
+    (
+        p.and_then(|p| p.heights.as_ref()).unwrap_or(terrain),
+        p.and_then(|p| p.paint.as_ref()).unwrap_or(paint),
+    )
+}
+
+fn union(a: Area, b: Area) -> Area {
+    (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))
+}
+
+/// Letters, digits, - and _ only, so the name works as a file name everywhere.
+fn file_safe(name: &str) -> String {
+    let s: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if s.is_empty() { "layer".into() } else { s }
+}
+
+/// Files dropped on the window that look like heightmaps.
+pub fn dropped_heightmap(ctx: &egui::Context) -> Option<PathBuf> {
+    ctx.input(|i| {
+        i.raw
+            .dropped_files
+            .iter()
+            .map(|f| f.path().to_path_buf())
+            .find(|p| {
+                p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                    ["raw", "r16", "png"].contains(&e.to_ascii_lowercase().as_str())
+                })
+            })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn export_writes_every_file() {
+        let dir = std::env::temp_dir().join(format!("tf_export_test_{}", std::process::id()));
+        let mut hm = Heightmap::flat(33, 33, 1.0);
+        tf_terrain::add_hills(&mut hm, 1, 10.0);
+        let mut paint = PaintLayers::for_heightmap(&hm);
+        paint.auto_paint(&hm);
+        let note = write_unity_export(&hm, &paint, &dir).unwrap();
+        assert!(note.contains("Resolution 33"));
+        for f in [
+            "heightmap.raw",
+            "heightmap.png",
+            "splatmap_0.png",
+            "layer_1_Grass_mask.png",
+            "layer_1_Grass_color.png",
+            "layer_4_Sand_mask.png",
+            "unity-import.txt",
+            "terrain.json",
+        ] {
+            assert!(dir.join(f).exists(), "{f} missing");
+        }
+        assert_eq!(
+            std::fs::read(dir.join("heightmap.raw")).unwrap().len(),
+            33 * 33 * 2
+        );
+        let text = std::fs::read_to_string(dir.join("unity-import.txt")).unwrap();
+        assert!(text.contains("1. Grass: red of splatmap_0.png, texture layer_1_Grass_color.png"));
+        assert!(text.contains("Control Texture Resolution to 32"));
+        let json = std::fs::read_to_string(dir.join("terrain.json")).unwrap();
+        assert!(json.contains("\"resolution\": 33"));
+        assert!(json.contains("\"colorHex\": \"#608042\""));
+        assert!(json.contains("\"files\": [\"splatmap_0.png\"]"));
+        assert!(!text.contains("Note: Unity needs"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn odd_sizes_get_a_unity_note() {
+        let info = ExportInfo {
+            resolution: 100,
+            width_m: 99.0,
+            length_m: 99.0,
+            height_m: 5.0,
+            lowest: 0.0,
+            spacing: 1.0,
+            alphamap: 64,
+            splats: vec!["s.png".into()],
+            layers: Vec::new(),
+        };
+        assert!(info.note().contains("Note: Unity needs"));
+        assert!(info.json().contains("\"unityResolutionOk\": false"));
+    }
+
+    #[test]
+    fn alphamap_size_follows_unity() {
+        assert_eq!(unity_alphamap_resolution(257), 256);
+        assert_eq!(unity_alphamap_resolution(513), 512);
+        assert_eq!(unity_alphamap_resolution(100), 64);
+        assert_eq!(unity_alphamap_resolution(9), 16);
+        assert_eq!(unity_alphamap_resolution(10000), 4096);
+    }
+
+    #[test]
+    fn json_strings_are_escaped() {
+        assert_eq!(json_str("a\"b\\c"), "\"a\\\"b\\\\c\"");
+    }
+
+    #[test]
+    fn file_names_are_safe() {
+        assert_eq!(file_safe("Wet rock/2"), "Wet_rock_2");
+        assert_eq!(file_safe(""), "layer");
+    }
+}
