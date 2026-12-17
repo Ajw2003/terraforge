@@ -2,8 +2,8 @@
 
 use super::{Drag, DragWhat, RigStep};
 use crate::app::{EditorApp, Tool};
-use crate::history::Snapshot;
 use crate::guide::StepState;
+use crate::history::Snapshot;
 use crate::settings::{Detail, GuidePacing};
 use eframe::egui::{self, RichText};
 use tf_anim::character::SavedPose;
@@ -63,7 +63,9 @@ impl EditorApp {
                     ui.label(
                         RichText::new("2 to 5. Make the skeleton   (Came with the file)").weak(),
                     )
-                    .on_hover_text("The file already had a skeleton and skin, so these steps were not needed.");
+                    .on_hover_text(
+                        "The file already had a skeleton and skin, so these steps were not needed.",
+                    );
                 }
                 continue;
             }
@@ -109,7 +111,9 @@ impl EditorApp {
         match self.tool {
             Tool::Markers => {
                 ui.checkbox(&mut self.chars.mirror, "Mirror left and right")
-                    .on_hover_text("Moving a dot on one side moves the matching dot on the other side too.");
+                    .on_hover_text(
+                        "Moving a dot on one side moves the matching dot on the other side too.",
+                    );
                 ui.separator();
                 ui.label("Drag a dot to move that joint.");
             }
@@ -146,7 +150,9 @@ impl EditorApp {
     }
 
     fn preview_box(&mut self, ui: &mut egui::Ui) {
-        let Some(preview) = &self.chars.preview else { return };
+        let Some(preview) = &self.chars.preview else {
+            return;
+        };
         let (text, apply) = (preview.describe(), preview.apply_label());
         let mut act = None;
         egui::Frame::group(ui.style()).show(ui, |ui| {
@@ -181,7 +187,9 @@ impl EditorApp {
     fn bring_section(&mut self, ui: &mut egui::Ui) {
         if ui
             .button("Open a model file...")
-            .on_hover_text("Pick a .glb, .gltf, .fbx or .obj file. You can also drop a file onto the window.")
+            .on_hover_text(
+                "Pick a .glb, .gltf, .fbx or .obj file. You can also drop a file onto the window.",
+            )
             .clicked()
         {
             self.open_model_dialog();
@@ -190,7 +198,11 @@ impl EditorApp {
         ui.add_space(4.0);
         ui.label(RichText::new("Practice models").strong());
         for sample in Sample::ALL {
-            if ui.button(sample.label()).on_hover_text(sample.help()).clicked() {
+            if ui
+                .button(sample.label())
+                .on_hover_text(sample.help())
+                .clicked()
+            {
                 self.load_sample(sample);
             }
         }
@@ -210,13 +222,17 @@ impl EditorApp {
 
     fn face_section(&mut self, ui: &mut egui::Ui) {
         if self.chars.doc.is_rigged() {
-            ui.label(RichText::new("The model already has a skeleton, so it is not turned here.").weak());
+            ui.label(
+                RichText::new("The model already has a skeleton, so it is not turned here.").weak(),
+            );
             return;
         }
         ui.label("Look at the model from the front (press F). It should stand upright with its face toward you.");
         if ui
             .button("Turn a quarter turn")
-            .on_hover_text("Turns the model 90° to its left, seen from above. Press again to keep turning.")
+            .on_hover_text(
+                "Turns the model 90° to its left, seen from above. Press again to keep turning.",
+            )
             .clicked()
         {
             self.turn_character();
@@ -247,20 +263,32 @@ impl EditorApp {
         }
         let has_markers = self.chars.doc.markers.is_some();
         if ui
-            .add_enabled(self.chars.doc.character.is_some(), egui::Button::new("Place joint markers"))
-            .on_hover_text("Shows a preview of where the joints would go. Nothing changes until you keep it.")
+            .add_enabled(
+                self.chars.doc.character.is_some(),
+                egui::Button::new("Place joint markers"),
+            )
+            .on_hover_text(
+                "Shows a preview of where the joints would go. Nothing changes until you keep it.",
+            )
             .clicked()
         {
             self.preview_markers();
         }
         if has_markers {
-            ui.label(RichText::new("Placing markers again replaces the markers you have now.").weak());
+            ui.label(
+                RichText::new("Placing markers again replaces the markers you have now.").weak(),
+            );
         }
     }
 
     fn markers_section(&mut self, ui: &mut egui::Ui) {
         let Some(m) = &self.chars.doc.markers else {
-            ui.label(RichText::new("No joint markers yet. Go back one step and press Place joint markers.").weak());
+            ui.label(
+                RichText::new(
+                    "No joint markers yet. Go back one step and press Place joint markers.",
+                )
+                .weak(),
+            );
             return;
         };
         let count = m.handles().len();
@@ -284,7 +312,9 @@ impl EditorApp {
             self.tool = Tool::Markers;
         }
         ui.checkbox(&mut self.chars.mirror, "Mirror left and right")
-            .on_hover_text("Moving a dot on one side moves the matching dot on the other side too.");
+            .on_hover_text(
+                "Moving a dot on one side moves the matching dot on the other side too.",
+            );
         ui.checkbox(&mut self.chars.show_labels, "Show names under the mouse")
             .on_hover_text("Shows the name of the joint or bone the mouse is over.");
         if is_chain
@@ -328,7 +358,10 @@ impl EditorApp {
         if rigged {
             ui.checkbox(&mut self.chars.show_weights, "Show which bone moves each part")
                 .on_hover_text("Colours the model by bone. With a bone picked, bright parts move with it and grey parts do not.");
-            ui.label(RichText::new("Pick Pose bones (key 3) and click a bone to see just its part.").weak());
+            ui.label(
+                RichText::new("Pick Pose bones (key 3) and click a bone to see just its part.")
+                    .weak(),
+            );
         }
         if rigged && self.settings.detail == Detail::Full {
             self.rig_again_button(ui);
@@ -338,7 +371,9 @@ impl EditorApp {
     fn rig_again_button(&mut self, ui: &mut egui::Ui) {
         if ui
             .button("Start rigging again")
-            .on_hover_text("Removes the skeleton, skin and clips, and keeps the model. You can undo this.")
+            .on_hover_text(
+                "Removes the skeleton, skin and clips, and keeps the model. You can undo this.",
+            )
             .clicked()
         {
             self.start_rigging_again();
@@ -346,7 +381,9 @@ impl EditorApp {
     }
 
     fn pose_section(&mut self, ui: &mut egui::Ui) {
-        let Some(ch) = self.chars.doc.character.clone() else { return };
+        let Some(ch) = self.chars.doc.character.clone() else {
+            return;
+        };
         let (Some(skel), Some(body)) = (ch.skeleton.as_ref(), self.chars.doc.body()) else {
             ui.label(RichText::new("This model has no skeleton yet.").weak());
             return;
@@ -372,7 +409,9 @@ impl EditorApp {
             }
             if ui
                 .button("Mirror the pose")
-                .on_hover_text("Swaps left and right, so a raised left arm becomes a raised right arm.")
+                .on_hover_text(
+                    "Swaps left and right, so a raised left arm becomes a raised right arm.",
+                )
                 .clicked()
             {
                 let mirrored = current.mirrored(skel);
@@ -393,17 +432,28 @@ impl EditorApp {
                 let rel = rest.inverse() * current.local[b].rotation;
                 let (x, y, z) = rel.to_euler(EulerRot::XYZ);
                 // Tiny values show as 0, not -0.
-                let mut angles = [x, y, z].map(|a| if a.abs() < 1e-4 { 0.0 } else { a.to_degrees() });
+                let mut angles =
+                    [x, y, z].map(|a| if a.abs() < 1e-4 { 0.0 } else { a.to_degrees() });
                 let names = [
-                    ("Tip forward or back (°)", "Turns the bone around the line from the character's left to right."),
-                    ("Turn left or right (°)", "Turns the bone around the up and down line."),
-                    ("Lean to the side (°)", "Turns the bone around the line from the character's front to back."),
+                    (
+                        "Tip forward or back (°)",
+                        "Turns the bone around the line from the character's left to right.",
+                    ),
+                    (
+                        "Turn left or right (°)",
+                        "Turns the bone around the up and down line.",
+                    ),
+                    (
+                        "Lean to the side (°)",
+                        "Turns the bone around the line from the character's front to back.",
+                    ),
                 ];
                 let mut changed = false;
                 for (i, (name, help)) in names.iter().enumerate() {
                     ui.label(*name).on_hover_text(*help);
                     let r = ui.add(egui::Slider::new(&mut angles[i], -180.0..=180.0).suffix("°"));
-                    changed |= self.track_slider(&r, &format!("Turned the {}", bone.label.to_lowercase()));
+                    changed |=
+                        self.track_slider(&r, &format!("Turned the {}", bone.label.to_lowercase()));
                 }
                 if changed {
                     let [x, y, z] = angles.map(f32::to_radians);
@@ -413,7 +463,9 @@ impl EditorApp {
                 }
                 if ui
                     .button("Reset this bone")
-                    .on_hover_text("Puts only this bone back how it was when the skeleton was made.")
+                    .on_hover_text(
+                        "Puts only this bone back how it was when the skeleton was made.",
+                    )
                     .clicked()
                 {
                     let mut pose = current.clone();
@@ -485,8 +537,7 @@ impl EditorApp {
                     // Typed or arrow keys: one History line straight away.
                     // The change itself is made by the caller after this.
                     let before = self.chars.doc.clone();
-                    self.history
-                        .push(label, Snapshot::characters(before));
+                    self.history.push(label, Snapshot::characters(before));
                     self.message = format!("{label}. Ctrl+Z undoes it.");
                 }
             }
@@ -498,7 +549,9 @@ impl EditorApp {
     }
 
     fn play_section(&mut self, ui: &mut egui::Ui) {
-        let Some(ch) = self.chars.doc.character.clone() else { return };
+        let Some(ch) = self.chars.doc.character.clone() else {
+            return;
+        };
         if ch.clips.is_empty() {
             ui.label(RichText::new("This character has no clips.").weak());
             return;
@@ -523,7 +576,9 @@ impl EditorApp {
             }
         }
         let Some(index) = self.chars.clip else { return };
-        let Some(clip) = ch.clips.get(index) else { return };
+        let Some(clip) = ch.clips.get(index) else {
+            return;
+        };
 
         ui.separator();
         ui.horizontal(|ui| {
@@ -568,7 +623,9 @@ impl EditorApp {
         }
         if ui
             .button("Use this frame as the pose")
-            .on_hover_text("Copies the clip's pose at this time, so you can change it with Pose bones.")
+            .on_hover_text(
+                "Copies the clip's pose at this time, so you can change it with Pose bones.",
+            )
             .clicked()
             && let Some(skel) = &ch.skeleton
         {

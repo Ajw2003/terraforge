@@ -144,13 +144,21 @@ mod tests {
 
     fn undo(h: &mut History, cur: &mut Heightmap, p: &mut PaintLayers) -> Option<String> {
         let mut c = CharacterDoc::default();
-        let mut parts = Parts { heights: cur, paint: p, characters: &mut c };
+        let mut parts = Parts {
+            heights: cur,
+            paint: p,
+            characters: &mut c,
+        };
         h.undo(&mut parts).map(|(label, _)| label)
     }
 
     fn redo(h: &mut History, cur: &mut Heightmap, p: &mut PaintLayers) -> Option<String> {
         let mut c = CharacterDoc::default();
-        let mut parts = Parts { heights: cur, paint: p, characters: &mut c };
+        let mut parts = Parts {
+            heights: cur,
+            paint: p,
+            characters: &mut c,
+        };
         h.redo(&mut parts).map(|(label, _)| label)
     }
 
@@ -162,11 +170,19 @@ mod tests {
         let mut doc = CharacterDoc::default();
         h.push("Posed", Snapshot::characters(doc.clone()));
         doc.step = RigStep::Play;
-        let mut parts = Parts { heights: &mut cur, paint: &mut p, characters: &mut doc };
+        let mut parts = Parts {
+            heights: &mut cur,
+            paint: &mut p,
+            characters: &mut doc,
+        };
         assert_eq!(h.undo(&mut parts), Some(("Posed".into(), true)));
         assert_eq!(doc.step, CharacterDoc::default().step);
         assert_eq!((cur.clone(), p.clone()), (hm(4.0), paint(1)));
-        let mut parts = Parts { heights: &mut cur, paint: &mut p, characters: &mut doc };
+        let mut parts = Parts {
+            heights: &mut cur,
+            paint: &mut p,
+            characters: &mut doc,
+        };
         assert_eq!(h.redo(&mut parts), Some(("Posed".into(), true)));
         assert_eq!(doc.step, RigStep::Play);
     }

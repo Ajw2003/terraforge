@@ -61,12 +61,24 @@ impl RigStep {
 
     pub fn how(self) -> &'static str {
         match self {
-            Self::Bring => "Open a model file (.glb, .gltf, .fbx or .obj), drop one onto the window, or pick a practice model in the Inspector.",
-            Self::Face => "The model should stand upright with its face toward you. If it does not, use the turn buttons in the Inspector.",
-            Self::Body => "Pick the kind of body in the Inspector, then press Place joint markers to see where the joints would go.",
-            Self::Markers => "Each dot is a joint. Pick Move joint markers in the Tool shelf and drag any dot that is in the wrong place.",
-            Self::Skin => "Press Make skeleton and skin. It joins the bones to the model so the model bends with them.",
-            Self::Pose => "Try a ready-made pose, or pick Pose bones in the Tool shelf and drag a bone. Hands and feet reach where you drag them.",
+            Self::Bring => {
+                "Open a model file (.glb, .gltf, .fbx or .obj), drop one onto the window, or pick a practice model in the Inspector."
+            }
+            Self::Face => {
+                "The model should stand upright with its face toward you. If it does not, use the turn buttons in the Inspector."
+            }
+            Self::Body => {
+                "Pick the kind of body in the Inspector, then press Place joint markers to see where the joints would go."
+            }
+            Self::Markers => {
+                "Each dot is a joint. Pick Move joint markers in the Tool shelf and drag any dot that is in the wrong place."
+            }
+            Self::Skin => {
+                "Press Make skeleton and skin. It joins the bones to the model so the model bends with them."
+            }
+            Self::Pose => {
+                "Try a ready-made pose, or pick Pose bones in the Tool shelf and drag a bone. Hands and feet reach where you drag them."
+            }
             Self::Play => "Pick a clip in the Inspector and press Play, or press Space.",
         }
     }
@@ -307,7 +319,11 @@ fn sample_body(sample: Sample) -> BodyType {
 
 impl EditorApp {
     /// Make an undoable change to the character, with a plain History line.
-    pub fn character_change(&mut self, label: impl Into<String>, change: impl FnOnce(&mut CharacterDoc)) {
+    pub fn character_change(
+        &mut self,
+        label: impl Into<String>,
+        change: impl FnOnce(&mut CharacterDoc),
+    ) {
         let label = label.into();
         let before = self.chars.doc.clone();
         change(&mut self.chars.doc);
@@ -333,7 +349,11 @@ impl EditorApp {
             character: Some(Arc::new(character)),
             markers: None,
             pose,
-            step: if from_file { RigStep::Pose } else { RigStep::Face },
+            step: if from_file {
+                RigStep::Pose
+            } else {
+                RigStep::Face
+            },
             skeleton_from_file: from_file,
         };
         self.chars.preview = None;
@@ -359,9 +379,13 @@ impl EditorApp {
                 }
                 self.replace_character(label, ch, imported.notes);
                 self.message = if rigged {
-                    format!("Brought in a model with its own skeleton: {summary}. Steps 2 to 5 came with the file.")
+                    format!(
+                        "Brought in a model with its own skeleton: {summary}. Steps 2 to 5 came with the file."
+                    )
                 } else {
-                    format!("Brought in a model: {summary}. Next, check that it stands up and faces you.")
+                    format!(
+                        "Brought in a model: {summary}. Next, check that it stands up and faces you."
+                    )
                 };
             }
             Err(e) => {
@@ -384,25 +408,36 @@ impl EditorApp {
 
     pub fn load_sample(&mut self, sample: Sample) {
         self.chars.body_choice = sample_body(sample);
-        self.replace_character(format!("Brought in the {}", sample.label().to_lowercase()), sample.build(), Vec::new());
+        self.replace_character(
+            format!("Brought in the {}", sample.label().to_lowercase()),
+            sample.build(),
+            Vec::new(),
+        );
     }
 
     /// Show the preview of the joint markers for the chosen body type.
     pub fn preview_markers(&mut self) {
-        let Some(ch) = &self.chars.doc.character else { return };
+        let Some(ch) = &self.chars.doc.character else {
+            return;
+        };
         let options = FitOptions {
             chain_bones: self.chars.chain_bones,
         };
         let markers = tf_anim::rig::fit_markers(&ch.mesh, self.chars.body_choice, options);
         self.chars.preview = Some(Preview::Markers(markers));
-        self.message = "Showing where the joint markers would go. Press Place these markers to keep them.".into();
+        self.message =
+            "Showing where the joint markers would go. Press Place these markers to keep them."
+                .into();
     }
 
     pub fn preview_skeleton(&mut self) {
-        let Some(markers) = &self.chars.doc.markers else { return };
+        let Some(markers) = &self.chars.doc.markers else {
+            return;
+        };
         let skeleton = tf_anim::rig::build_skeleton(markers);
         self.chars.preview = Some(Preview::Skeleton(skeleton));
-        self.message = "Showing the skeleton that would be made. Press Make this skeleton to keep it.".into();
+        self.message =
+            "Showing the skeleton that would be made. Press Make this skeleton to keep it.".into();
     }
 
     pub fn preview_pose(&mut self, name: String, pose: Pose) {
@@ -411,7 +446,9 @@ impl EditorApp {
     }
 
     pub fn apply_character_preview(&mut self) {
-        let Some(preview) = self.chars.preview.take() else { return };
+        let Some(preview) = self.chars.preview.take() else {
+            return;
+        };
         let softness = self.chars.softness;
         match preview {
             Preview::Markers(markers) => {
@@ -423,7 +460,9 @@ impl EditorApp {
                 self.tool = Tool::Markers;
             }
             Preview::Skeleton(_) => {
-                let Some(markers) = self.chars.doc.markers.clone() else { return };
+                let Some(markers) = self.chars.doc.markers.clone() else {
+                    return;
+                };
                 let mut bones = 0;
                 self.character_change("Made the skeleton and skin", |d| {
                     if let Some(ch) = d.character_mut() {

@@ -58,51 +58,170 @@ fn person() -> Mesh {
     let mut m = Mesh::default();
     for s in [1.0f32, -1.0] {
         // Leg, foot, arm, hand.
-        tube(&mut m, Vec3::new(0.1 * s, 0.95, 0.0), Vec3::new(0.1 * s, 0.08, 0.0), |t| 0.085 - 0.03 * t, 8, TROUSERS);
-        tube(&mut m, Vec3::new(0.1 * s, 0.05, -0.05), Vec3::new(0.1 * s, 0.05, 0.2), |_| 0.05, 4, SHOES);
-        tube(&mut m, Vec3::new(0.16 * s, 1.44, 0.0), Vec3::new(0.72 * s, 1.44, 0.0), |t| 0.055 - 0.015 * t, 8, SHIRT);
-        tube(&mut m, Vec3::new(0.72 * s, 1.44, 0.0), Vec3::new(0.86 * s, 1.44, 0.0), |_| 0.04, 3, SKIN);
+        tube(
+            &mut m,
+            Vec3::new(0.1 * s, 0.95, 0.0),
+            Vec3::new(0.1 * s, 0.08, 0.0),
+            |t| 0.085 - 0.03 * t,
+            8,
+            TROUSERS,
+        );
+        tube(
+            &mut m,
+            Vec3::new(0.1 * s, 0.05, -0.05),
+            Vec3::new(0.1 * s, 0.05, 0.2),
+            |_| 0.05,
+            4,
+            SHOES,
+        );
+        tube(
+            &mut m,
+            Vec3::new(0.16 * s, 1.44, 0.0),
+            Vec3::new(0.72 * s, 1.44, 0.0),
+            |t| 0.055 - 0.015 * t,
+            8,
+            SHIRT,
+        );
+        tube(
+            &mut m,
+            Vec3::new(0.72 * s, 1.44, 0.0),
+            Vec3::new(0.86 * s, 1.44, 0.0),
+            |_| 0.04,
+            3,
+            SKIN,
+        );
     }
     // Body from hips to neck, then the head.
-    tube(&mut m, Vec3::new(0.0, 0.85, 0.0), Vec3::new(0.0, 1.5, 0.0), |t| 0.17 + 0.04 * t, 8, SHIRT);
-    tube(&mut m, Vec3::new(0.0, 1.5, 0.0), Vec3::new(0.0, 1.58, 0.0), |_| 0.05, 2, SKIN);
-    tube(&mut m, Vec3::new(0.0, 1.58, 0.0), Vec3::new(0.0, 1.8, 0.0), |t| 0.03 + 0.09 * (t * std::f32::consts::PI).sin(), 6, SKIN);
+    tube(
+        &mut m,
+        Vec3::new(0.0, 0.85, 0.0),
+        Vec3::new(0.0, 1.5, 0.0),
+        |t| 0.17 + 0.04 * t,
+        8,
+        SHIRT,
+    );
+    tube(
+        &mut m,
+        Vec3::new(0.0, 1.5, 0.0),
+        Vec3::new(0.0, 1.58, 0.0),
+        |_| 0.05,
+        2,
+        SKIN,
+    );
+    tube(
+        &mut m,
+        Vec3::new(0.0, 1.58, 0.0),
+        Vec3::new(0.0, 1.8, 0.0),
+        |t| 0.03 + 0.09 * (t * std::f32::consts::PI).sin(),
+        6,
+        SKIN,
+    );
     m.tidy();
     m
 }
 
 fn animal() -> Mesh {
     let mut m = Mesh::default();
-    tube(&mut m, Vec3::new(0.0, 0.55, -0.4), Vec3::new(0.0, 0.58, 0.35), |t| 0.13 + 0.03 * (t * std::f32::consts::PI).sin(), 8, FUR);
-    tube(&mut m, Vec3::new(0.0, 0.6, 0.33), Vec3::new(0.0, 0.78, 0.48), |_| 0.07, 3, FUR);
-    tube(&mut m, Vec3::new(0.0, 0.8, 0.45), Vec3::new(0.0, 0.74, 0.72), |t| 0.09 - 0.05 * t, 4, FUR);
+    tube(
+        &mut m,
+        Vec3::new(0.0, 0.55, -0.4),
+        Vec3::new(0.0, 0.58, 0.35),
+        |t| 0.13 + 0.03 * (t * std::f32::consts::PI).sin(),
+        8,
+        FUR,
+    );
+    tube(
+        &mut m,
+        Vec3::new(0.0, 0.6, 0.33),
+        Vec3::new(0.0, 0.78, 0.48),
+        |_| 0.07,
+        3,
+        FUR,
+    );
+    tube(
+        &mut m,
+        Vec3::new(0.0, 0.8, 0.45),
+        Vec3::new(0.0, 0.74, 0.72),
+        |t| 0.09 - 0.05 * t,
+        4,
+        FUR,
+    );
     for (x, z) in [(0.09, 0.25), (-0.09, 0.25), (0.09, -0.32), (-0.09, -0.32)] {
-        tube(&mut m, Vec3::new(x, 0.5, z), Vec3::new(x, 0.0, z + 0.02), |t| 0.045 - 0.015 * t, 6, FUR);
+        tube(
+            &mut m,
+            Vec3::new(x, 0.5, z),
+            Vec3::new(x, 0.0, z + 0.02),
+            |t| 0.045 - 0.015 * t,
+            6,
+            FUR,
+        );
     }
-    tube(&mut m, Vec3::new(0.0, 0.6, -0.42), Vec3::new(0.0, 0.75, -0.8), |t| 0.035 - 0.025 * t, 6, FUR);
+    tube(
+        &mut m,
+        Vec3::new(0.0, 0.6, -0.42),
+        Vec3::new(0.0, 0.75, -0.8),
+        |t| 0.035 - 0.025 * t,
+        6,
+        FUR,
+    );
     m.tidy();
     m
 }
 
 fn snake() -> Mesh {
     let mut m = Mesh::default();
-    tube(&mut m, Vec3::new(0.0, 0.06, 1.0), Vec3::new(0.0, 0.06, -1.0), |t| 0.06 * (1.0 - t * 0.85), 24, SCALES);
+    tube(
+        &mut m,
+        Vec3::new(0.0, 0.06, 1.0),
+        Vec3::new(0.0, 0.06, -1.0),
+        |t| 0.06 * (1.0 - t * 0.85),
+        24,
+        SCALES,
+    );
     m.tidy();
     m
 }
 
 fn lantern() -> Mesh {
     let mut m = Mesh::default();
-    tube(&mut m, Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.0, 0.05, 0.0), |_| 0.12, 1, METAL);
-    tube(&mut m, Vec3::new(0.0, 0.05, 0.0), Vec3::new(0.0, 0.3, 0.0), |_| 0.09, 2, GLASS);
-    tube(&mut m, Vec3::new(0.0, 0.3, 0.0), Vec3::new(0.0, 0.42, 0.0), |t| 0.12 * (1.0 - t), 1, METAL);
+    tube(
+        &mut m,
+        Vec3::new(0.0, 0.0, 0.0),
+        Vec3::new(0.0, 0.05, 0.0),
+        |_| 0.12,
+        1,
+        METAL,
+    );
+    tube(
+        &mut m,
+        Vec3::new(0.0, 0.05, 0.0),
+        Vec3::new(0.0, 0.3, 0.0),
+        |_| 0.09,
+        2,
+        GLASS,
+    );
+    tube(
+        &mut m,
+        Vec3::new(0.0, 0.3, 0.0),
+        Vec3::new(0.0, 0.42, 0.0),
+        |t| 0.12 * (1.0 - t),
+        1,
+        METAL,
+    );
     m.tidy();
     m
 }
 
 /// A low-poly tube from `a` to `b` with caps, `rings` sections long.
 /// `radius(t)` sets the width along it (t from 0 at `a` to 1 at `b`).
-fn tube(m: &mut Mesh, a: Vec3, b: Vec3, radius: impl Fn(f32) -> f32, rings: usize, color: [f32; 3]) {
+fn tube(
+    m: &mut Mesh,
+    a: Vec3,
+    b: Vec3,
+    radius: impl Fn(f32) -> f32,
+    rings: usize,
+    color: [f32; 3],
+) {
     const SIDES: usize = 8;
     let axis = (b - a).normalize_or(Vec3::Y);
     let u = axis.any_orthonormal_vector();

@@ -609,8 +609,12 @@ impl EditorApp {
             Tool::Paint => {
                 "Left mouse: paint   Shift: remove   Right mouse + W A S D: fly   [ ]: brush size"
             }
-            Tool::Markers => "Left mouse: drag a dot   Right mouse + W A S D: fly   F: whole character",
-            Tool::Pose => "Left mouse: pick or drag a bone   Right mouse + W A S D: fly   Space: play",
+            Tool::Markers => {
+                "Left mouse: drag a dot   Right mouse + W A S D: fly   F: whole character"
+            }
+            Tool::Pose => {
+                "Left mouse: pick or drag a bone   Right mouse + W A S D: fly   Space: play"
+            }
         }
     }
 }

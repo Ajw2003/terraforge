@@ -106,7 +106,11 @@ pub fn parse(bytes: &[u8]) -> Result<(Mesh, Vec<String>), ImportError> {
 
     // Unit and axis settings.
     let settings = root.child("GlobalSettings");
-    let setting = |n: &str| settings.and_then(|s| s.property(n)).and_then(|v| v.first().copied());
+    let setting = |n: &str| {
+        settings
+            .and_then(|s| s.property(n))
+            .and_then(|v| v.first().copied())
+    };
     let unit_m = setting("UnitScaleFactor").unwrap_or(1.0) as f32 / 100.0;
     let up_axis = setting("UpAxis").unwrap_or(1.0) as i32;
     let up_sign = setting("UpAxisSign").unwrap_or(1.0) as f32;
@@ -241,9 +245,14 @@ fn geometry(geo: &Node, color: [f32; 3]) -> Result<Mesh, ImportError> {
     // Normals, if stored one per face corner or one per point.
     let normals = geo.child("LayerElementNormal").and_then(|layer| {
         let mapping = layer.child("MappingInformationType")?.text(0)?.to_string();
-        let reference = layer.child("ReferenceInformationType")?.text(0)?.to_string();
+        let reference = layer
+            .child("ReferenceInformationType")?
+            .text(0)?
+            .to_string();
         let values = layer.child("Normals")?.floats()?;
-        let index = layer.child("NormalsIndex").and_then(|n| n.ints().map(<[i64]>::to_vec));
+        let index = layer
+            .child("NormalsIndex")
+            .and_then(|n| n.ints().map(<[i64]>::to_vec));
         Some((mapping, reference, values, index))
     });
     let normal_at = |corner: usize, point_index: i64| -> Option<Vec3> {
@@ -269,7 +278,8 @@ fn geometry(geo: &Node, color: [f32; 3]) -> Result<Mesh, ImportError> {
     for (corner, &raw) in faces.iter().enumerate() {
         let last = raw < 0;
         let pi = if last { !raw } else { raw };
-        let p = point(pi).ok_or_else(|| ImportError::Broken("a face uses a missing point".into()))?;
+        let p =
+            point(pi).ok_or_else(|| ImportError::Broken("a face uses a missing point".into()))?;
         let n = normal_at(corner, pi);
         have_normals &= n.is_some();
         mesh.positions.push(p);
@@ -297,7 +307,9 @@ fn local_matrix(model: &Node) -> Mat4 {
         model
             .property(name)
             .filter(|v| v.len() >= 3)
-            .map_or(default, |v| Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32))
+            .map_or(default, |v| {
+                Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32)
+            })
     };
     let euler = |d: Vec3| {
         Quat::from_euler(
@@ -336,25 +348,35 @@ impl Reader<'_> {
     }
 
     fn u32(&mut self) -> Result<u32, ImportError> {
-        Ok(u32::from_le_bytes(self.take(4)?.try_into().expect("4 bytes")))
+        Ok(u32::from_le_bytes(
+            self.take(4)?.try_into().expect("4 bytes"),
+        ))
     }
 
     fn u64(&mut self) -> Result<u64, ImportError> {
-        Ok(u64::from_le_bytes(self.take(8)?.try_into().expect("8 bytes")))
+        Ok(u64::from_le_bytes(
+            self.take(8)?.try_into().expect("8 bytes"),
+        ))
     }
 
     fn node(&mut self, wide: bool) -> Result<Option<Node>, ImportError> {
         let (end, count, _list_len) = if wide {
             (self.u64()? as usize, self.u64()? as usize, self.u64()?)
         } else {
-            (self.u32()? as usize, self.u32()? as usize, self.u32()? as u64)
+            (
+                self.u32()? as usize,
+                self.u32()? as usize,
+                self.u32()? as u64,
+            )
         };
         let name_len = self.u8()? as usize;
         if end == 0 {
             return Ok(None); // end-of-list marker
         }
         if end > self.bytes.len() || end < self.pos {
-            return Err(ImportError::Broken("a record points outside the file".into()));
+            return Err(ImportError::Broken(
+                "a record points outside the file".into(),
+            ));
         }
         let name = String::from_utf8_lossy(self.take(name_len)?).into_owned();
         let mut values = Vec::with_capacity(count.min(1024));
@@ -389,7 +411,10 @@ impl Reader<'_> {
                 let n = self.u32()? as usize;
                 let raw = self.take(n)?;
                 // Names are stored as "name\0\x01Class"; keep the name part.
-                let cut = raw.windows(2).position(|w| w == b"\0\x01").unwrap_or(raw.len());
+                let cut = raw
+                    .windows(2)
+                    .position(|w| w == b"\0\x01")
+                    .unwrap_or(raw.len());
                 Value::Text(String::from_utf8_lossy(&raw[..cut]).into_owned())
             }
             b'R' => {
@@ -403,8 +428,9 @@ impl Reader<'_> {
                 let stored = self.u32()? as usize;
                 let raw = self.take(stored)?;
                 let data = if encoding == 1 {
-                    miniz_oxide::inflate::decompress_to_vec_zlib(raw)
-                        .map_err(|_| ImportError::Broken("a packed list could not be unpacked".into()))?
+                    miniz_oxide::inflate::decompress_to_vec_zlib(raw).map_err(|_| {
+                        ImportError::Broken("a packed list could not be unpacked".into())
+                    })?
                 } else {
                     raw.to_vec()
                 };
@@ -419,16 +445,24 @@ impl Reader<'_> {
                 let chunks = data.chunks_exact(width).take(count);
                 match kind {
                     b'f' => Value::Floats(
-                        chunks.map(|c| f32::from_le_bytes(c.try_into().expect("4")) as f64).collect(),
+                        chunks
+                            .map(|c| f32::from_le_bytes(c.try_into().expect("4")) as f64)
+                            .collect(),
                     ),
                     b'd' => Value::Floats(
-                        chunks.map(|c| f64::from_le_bytes(c.try_into().expect("8"))).collect(),
+                        chunks
+                            .map(|c| f64::from_le_bytes(c.try_into().expect("8")))
+                            .collect(),
                     ),
                     b'i' => Value::Ints(
-                        chunks.map(|c| i32::from_le_bytes(c.try_into().expect("4")) as i64).collect(),
+                        chunks
+                            .map(|c| i32::from_le_bytes(c.try_into().expect("4")) as i64)
+                            .collect(),
                     ),
                     b'l' => Value::Ints(
-                        chunks.map(|c| i64::from_le_bytes(c.try_into().expect("8"))).collect(),
+                        chunks
+                            .map(|c| i64::from_le_bytes(c.try_into().expect("8")))
+                            .collect(),
                     ),
                     _ => Value::Ints(chunks.map(|c| c[0] as i64).collect()),
                 }
@@ -523,9 +557,16 @@ pub(crate) mod tests {
             .iter()
             .flat_map(|x: &f64| x.to_le_bytes())
             .collect();
-        let faces: Vec<u8> = [0i32, 1, 2, !3].iter().flat_map(|x| x.to_le_bytes()).collect();
+        let faces: Vec<u8> = [0i32, 1, 2, !3]
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+            .collect();
         let prop = |name: &str, v: f64| {
-            t("P", vec![s(name), s("double"), s("Number"), s(""), d(v)], vec![])
+            t(
+                "P",
+                vec![s(name), s("double"), s("Number"), s(""), d(v)],
+                vec![],
+            )
         };
         let doc = vec![
             t(
@@ -545,7 +586,11 @@ pub(crate) mod tests {
                     vec![l(7), s("sq\0\x01Geometry"), s("Mesh")],
                     vec![
                         t("Vertices", vec![arr(b'd', verts, 12, compress)], vec![]),
-                        t("PolygonVertexIndex", vec![arr(b'i', faces, 4, compress)], vec![]),
+                        t(
+                            "PolygonVertexIndex",
+                            vec![arr(b'i', faces, 4, compress)],
+                            vec![],
+                        ),
                     ],
                 )],
             ),
