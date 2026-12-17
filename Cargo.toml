@@ -19,6 +19,7 @@ tf_weather = { path = "crates/tf_weather" }
 tf_assets = { path = "crates/tf_assets" }
 tf_scatter = { path = "crates/tf_scatter" }
 tf_anim = { path = "crates/tf_anim" }
+tf_model = { path = "crates/tf_model" }
 tf_foliage = { path = "crates/tf_foliage" }
 glam = { version = "0.30", features = ["bytemuck"] }
 bytemuck = { version = "1", features = ["derive"] }
