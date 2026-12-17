@@ -52,6 +52,9 @@ pub fn bake_tile(
                 view_dir: [0.0, 1.0, 0.0],
                 vertex_colour: [1.0; 3],
                 time: 0.0,
+                // Painted nodes in a baked tile see a plain white sun overhead.
+                light_dir: [0.0, 1.0, 0.0],
+                light_colour: [1.0; 3],
             }
         })
         .collect();

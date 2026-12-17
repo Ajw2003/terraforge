@@ -117,6 +117,19 @@ fn tf_scene_lit(m: Surface, n: vec3<f32>, v: vec3<f32>, world: vec3<f32>) -> vec
     return direct + indirect + m.emissive;
 }
 
+// The light on a material: its own when it is painted, the scene look's when
+// one is on, and the usual lit result otherwise.
+fn tf_material_lit(m: Surface, n: vec3<f32>, v: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    if (TF_PAINTED) {
+        // The material did its own light and shade.
+        return m.base_color + m.emissive;
+    }
+    if (look_on()) {
+        return look_light(apply_wet_and_snow(m.base_color, n, world), n, world, 0.0, 0.0) + m.emissive;
+    }
+    return tf_scene_lit(m, n, v, world);
+}
+
 @fragment
 fn fs_object_material(in: MaterialOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     var n_geo = normalize(in.normal);
@@ -146,13 +159,7 @@ fn fs_object_material(in: MaterialOut, @builtin(front_facing) front: bool) -> @l
     b = normalize(b - n_geo * dot(b, n_geo));
     let n = normalize(t * m.normal.x + b * m.normal.y + n_geo * m.normal.z);
 
-    var lit = tf_scene_lit(m, n, s.view_dir, in.world);
-    if (TF_PAINTED) {
-        // The material did its own light and shade.
-        lit = m.base_color + m.emissive;
-    } else if (look_on()) {
-        lit = look_light(apply_wet_and_snow(m.base_color, n, in.world), n, in.world, 0.0, 0.0) + m.emissive;
-    }
+    let lit = tf_material_lit(m, n, s.view_dir, in.world);
     let col = mix(lit, weather.fog_color.rgb, fog_amount(scene.camera_pos.xyz, in.world));
     let alpha = select(1.0, clamp(m.opacity, 0.0, 1.0), TF_SEE_THROUGH);
     return vec4<f32>(col, alpha);
@@ -238,13 +245,15 @@ fn fs_material_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @locatio
     s.view_dir = normalize(scene.camera_pos.xyz - in.world);
     s.vertex_color = in.color;
     s.time = weather.time.x;
+    s.light_dir = normalize(weather.light_dir.xyz);
+    s.light_color = weather.light_color.rgb * cloud_shadow(in.world);
     let m = material_surface(s);
 
     if (TF_CUT_OUT && m.opacity < TF_CUTOUT_LEVEL) {
         discard;
     }
     let n = tf_normal_from(m.normal, n_geo, tangent, -along_v);
-    let lit = tf_scene_lit(m, n, s.view_dir, in.world);
+    let lit = tf_material_lit(m, n, s.view_dir, in.world);
     let col = mix(lit, weather.fog_color.rgb, fog_amount(scene.camera_pos.xyz, in.world));
     let alpha = select(1.0, clamp(m.opacity, 0.0, 1.0), TF_SEE_THROUGH);
     return vec4<f32>(col, alpha);
@@ -306,6 +315,8 @@ fn fs_ground_material(in: GroundOut) -> @location(0) vec4<f32> {
     s.view_dir = normalize(scene.camera_pos.xyz - in.world);
     s.vertex_color = vec3<f32>(1.0);
     s.time = weather.time.x;
+    s.light_dir = normalize(weather.light_dir.xyz);
+    s.light_color = weather.light_color.rgb * cloud_shadow(in.world);
     let m = material_surface(s);
 
     if (TF_CUT_OUT && m.opacity < TF_CUTOUT_LEVEL) {
@@ -313,7 +324,7 @@ fn fs_ground_material(in: GroundOut) -> @location(0) vec4<f32> {
     }
     // +u runs toward -x; picture-up (-v) runs toward +z.
     let n = tf_normal_from(m.normal, n_geo, vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0));
-    var col = tf_scene_lit(m, n, s.view_dir, in.world);
+    var col = tf_material_lit(m, n, s.view_dir, in.world);
 
     // The ground's own marks, as fs_terrain draws them, so they stay visible.
     if (scene.misc.x > 0.0) {
