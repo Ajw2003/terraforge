@@ -54,6 +54,10 @@ Everything is in one window: **Window > TerraForge**.
   Turn on **Depth Texture** and **Opaque Texture** in the URP asset first. Game code can make
   ripples and rock skips with `TerraForgeRipples` (docs/WATER.md, "Unity").
 - **Settings**: **Reduce motion** stops all weather movement and keeps it still.
+- **Library**: models sent from TerraForge's Library (**Prepare models > Send to Unity**) become
+  prefabs with a LOD Group, one level per detail level, in `Assets/TerraForge/Library`. They are made
+  by themselves when the models arrive; **Make prefabs now** does it by hand. Needs glTFast.
+  Tags become asset labels, so `l:pirate` in the Project window finds those models.
 
 Press Esc in the Scene view to put a brush down. Every change can be undone with Edit > Undo.
 

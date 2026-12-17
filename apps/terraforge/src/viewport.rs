@@ -39,6 +39,7 @@ impl EditorApp {
             self.select_input(ui, &response, aspect);
         }
         self.scatter_input(ui, &response);
+        self.library_drop_input(ui, &response, aspect);
         self.plants_input(ui, &response, dt);
         self.water_input(ui, &response, aspect);
         self.advance_playback(ui, dt);
@@ -515,7 +516,8 @@ impl EditorApp {
                     | Tool::Move
                     | Tool::Turn
                     | Tool::Resize
-                    | Tool::Knife => None,
+                    | Tool::Knife
+                    | Tool::Prepare => None,
                     Tool::River => Some((h.x, h.z, self.water.river_width * 0.5)),
                     Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),
                     Tool::Paint => Some((h.x, h.z, self.paint_brush.radius)),

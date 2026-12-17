@@ -4,6 +4,7 @@ use crate::guide::{GuideDef, RunningGuide};
 use crate::history::{Changed, History, SceneParts, Snapshot};
 use crate::layout::{LayoutState, Mode};
 use crate::left_off::{self, LeftOff};
+use crate::library_ui::LibraryState;
 use crate::materials::MaterialsState;
 use crate::plants_ui::{self, PlantBrush};
 use crate::scatter::Scatter;
@@ -28,6 +29,7 @@ pub const HILL_HEIGHT: f32 = 30.0;
 
 const LEFT_OFF_KEY: &str = "where_you_left_off";
 const LAYOUT_KEY: &str = "layout";
+const UNITY_PROJECT_KEY: &str = "unity_project";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -46,6 +48,8 @@ pub enum Tool {
     Pose,
     /// Drag a box to pick things and ground, then copy and paste them.
     Select,
+    /// Tidy Library models, make their detail levels and send them to Unity.
+    Prepare,
     /// Click low ground to fill it with water.
     Lake,
     /// Click along the ground to draw a river.
@@ -74,6 +78,7 @@ impl Tool {
             Self::Erase => "Erase objects",
             Self::Plants => "Paint plants",
             Self::Select => "Select",
+            Self::Prepare => "Prepare models",
             Self::Lake => "Add a lake",
             Self::River => "Draw a river",
             Self::Ripple => "Test ripples",
@@ -99,6 +104,9 @@ impl Tool {
                 "Paint grass, flowers, bushes and trees. They sway in wind and get wet or snowy."
             }
             Self::Select => "Drag a box to pick things and ground, then copy and paste them.",
+            Self::Prepare => {
+                "Sort Library models, make their detail levels, tidy their meshes and send them to Unity."
+            }
             Self::Lake => "Click low ground. Water fills it up to a level you choose.",
             Self::River => {
                 "Drag along the ground, or click point by point. The river flows from start to end."
@@ -117,7 +125,7 @@ impl Tool {
         match self {
             Self::Look => "1",
             Self::Sculpt | Self::Markers | Self::Select => "2",
-            Self::Paint | Self::Pose | Self::Lake | Self::Move => "3",
+            Self::Paint | Self::Pose | Self::Lake | Self::Move | Self::Prepare => "3",
             Self::Scatter | Self::River | Self::Turn => "4",
             Self::Erase | Self::Ripple | Self::Resize => "5",
             Self::Plants | Self::Knife => "6",
@@ -242,6 +250,8 @@ pub struct EditorApp {
     /// What Copy took, ready to paste.
     pub clipboard: Option<Clipboard>,
     pub select: SelectTool,
+    /// Library folders, tags, detail levels and sending to Unity.
+    pub lib: LibraryState,
     /// Effects mode: the particle effect being made and its stage.
     pub fx: EffectsState,
     /// Lakes, rivers and ripples.
@@ -262,6 +272,8 @@ impl EditorApp {
         let mut camera = FlyCamera::default();
         frame_camera(&mut camera, &terrain);
         let (scatter, model_problem) = Scatter::new();
+        let (lib, catalog_problem) = LibraryState::load(load(cc, UNITY_PROJECT_KEY));
+        let model_problem = model_problem.or(catalog_problem);
         let mut app = Self {
             settings,
             applied_settings: None,
@@ -319,6 +331,7 @@ impl EditorApp {
             selection: Selection::default(),
             clipboard: None,
             select: SelectTool::default(),
+            lib,
             fx: EffectsState::default(),
             water: Default::default(),
             models: Default::default(),
@@ -418,6 +431,7 @@ impl EditorApp {
             plants: &mut self.foliage,
             plant_tiles: &mut self.foliage_cache,
             materials: &mut self.materials.library,
+            library: &mut self.lib.catalog,
             textures: &mut self.textures.library,
             material_uses: &mut self.materials.uses.map,
             selection: &mut self.selection,
@@ -477,6 +491,9 @@ impl EditorApp {
         self.weather_committed = self.weather;
         if changed.materials {
             self.materials.after_undo();
+        }
+        if changed.library {
+            self.lib.after_undo();
         }
         if changed.textures {
             self.textures.after_undo();
@@ -864,6 +881,7 @@ impl eframe::App for EditorApp {
         self.commit_weather_change(ui.ctx());
         self.commit_effect_change(ui.ctx());
         self.commit_material_edits(ui.ctx());
+        self.commit_library_change(ui.ctx());
         self.commit_texture_edits(ui.ctx());
         self.commit_water_change(ui.ctx());
         self.commit_model_edits(ui.ctx());
@@ -873,6 +891,7 @@ impl eframe::App for EditorApp {
         eframe::set_value(storage, eframe::APP_KEY, &self.settings);
         eframe::set_value(storage, LEFT_OFF_KEY, &self.left_off_now());
         eframe::set_value(storage, LAYOUT_KEY, &self.layout_state);
+        eframe::set_value(storage, UNITY_PROJECT_KEY, &self.lib.unity_project);
     }
 }
 

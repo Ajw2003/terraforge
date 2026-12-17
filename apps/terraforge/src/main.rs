@@ -11,6 +11,7 @@ mod guide;
 mod history;
 mod layout;
 mod left_off;
+mod library_ui;
 mod material_uses;
 mod materials;
 mod modeling;
