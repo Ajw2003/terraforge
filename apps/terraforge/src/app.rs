@@ -1,8 +1,9 @@
-use crate::characters::{CharacterDoc, CharacterState};
+use crate::characters::CharacterState;
 use crate::guide::{GuideDef, RunningGuide};
-use crate::history::{History, Parts};
+use crate::history::{Changed, History, SceneParts};
 use crate::layout::{LayoutState, Mode};
 use crate::left_off::{self, LeftOff};
+use crate::scatter::Scatter;
 use crate::settings::Settings;
 use crate::terrain_tools::{Preview, TerrainToolState};
 use crate::theme;
@@ -24,6 +25,10 @@ pub enum Tool {
     Look,
     Sculpt,
     Paint,
+    /// Paint objects from the Library onto the ground.
+    Scatter,
+    /// Remove painted objects.
+    Erase,
     /// Drag the joint markers before the skeleton is made.
     Markers,
     /// Click and drag bones to pose a character.
@@ -38,6 +43,8 @@ impl Tool {
             Self::Paint => "Paint ground",
             Self::Markers => "Move joint markers",
             Self::Pose => "Pose bones",
+            Self::Scatter => "Scatter objects",
+            Self::Erase => "Erase objects",
         }
     }
 
@@ -50,6 +57,8 @@ impl Tool {
             }
             Self::Markers => "Drag the dots that mark where the character's joints are.",
             Self::Pose => "Click a bone to pick it. Drag a hand or foot to make it reach.",
+            Self::Scatter => "Paint Library objects onto the ground with the left mouse button.",
+            Self::Erase => "Remove placed objects under the circle with the left mouse button.",
         }
     }
 
@@ -58,6 +67,8 @@ impl Tool {
             Self::Look => "1",
             Self::Sculpt | Self::Markers => "2",
             Self::Paint | Self::Pose => "3",
+            Self::Scatter => "4",
+            Self::Erase => "5",
         }
     }
 }
@@ -159,6 +170,8 @@ pub struct EditorApp {
     pub texture: Option<egui::TextureId>,
     /// Where the brush would land, if the mouse is over the terrain.
     pub hover_hit: Option<Vec3>,
+    /// The Library drawer, placed objects and the scatter brush.
+    pub scatter: Scatter,
 }
 
 impl EditorApp {
@@ -172,6 +185,7 @@ impl EditorApp {
         paint.auto_paint(&terrain);
         let mut camera = FlyCamera::default();
         frame_camera(&mut camera, &terrain);
+        let (scatter, model_problem) = Scatter::new();
         let mut app = Self {
             settings,
             applied_settings: None,
@@ -201,10 +215,13 @@ impl EditorApp {
             left_off_saved,
             left_off_open,
             new_size: 257,
-            message: "Ready. Hold the right mouse button and use W A S D to fly around.".into(),
+            message: model_problem.unwrap_or_else(|| {
+                "Ready. Hold the right mouse button and use W A S D to fly around.".into()
+            }),
             renderer: None,
             texture: None,
             hover_hit: None,
+            scatter,
         };
         // A model file given on the command line (or by "Open with" on
         // Windows) is brought in straight away.
@@ -268,49 +285,91 @@ impl EditorApp {
 
     pub fn undo(&mut self) {
         self.clear_unfinished();
-        let mut doc = std::mem::take(&mut self.chars.doc);
-        let mut parts = Parts {
-            heights: &mut self.terrain,
-            paint: &mut self.paint,
-            characters: &mut doc,
-        };
-        let done = self.history.undo(&mut parts);
-        self.after_undo_or_redo(doc, done, "Undid", "Nothing to undo.");
+        self.history_step(true);
     }
 
     pub fn redo(&mut self) {
         self.clear_unfinished();
-        let mut doc = std::mem::take(&mut self.chars.doc);
-        let mut parts = Parts {
-            heights: &mut self.terrain,
-            paint: &mut self.paint,
-            characters: &mut doc,
-        };
-        let done = self.history.redo(&mut parts);
-        self.after_undo_or_redo(doc, done, "Redid", "Nothing to redo.");
+        self.history_step(false);
     }
 
-    fn after_undo_or_redo(
-        &mut self,
-        doc: CharacterDoc,
-        done: Option<(String, bool)>,
-        verb: &str,
-        nothing: &str,
-    ) {
-        match done {
-            Some((label, true)) => {
-                self.restore_characters(doc);
-                self.message = format!("{verb}: {label}.");
+    /// One undo (`back`) or redo step over every part of the project.
+    fn history_step(&mut self, back: bool) {
+        let mut doc = std::mem::take(&mut self.chars.doc);
+        let parts = SceneParts {
+            heights: &mut self.terrain,
+            paint: &mut self.paint,
+            objects: &mut self.scatter.placements,
+            pools: &mut self.scatter.pools,
+            characters: &mut doc,
+        };
+        let done = if back {
+            self.history.undo(parts)
+        } else {
+            self.history.redo(parts)
+        };
+        let Some((label, changed)) = done else {
+            self.chars.doc = doc;
+            self.message = if back {
+                "Nothing to undo."
+            } else {
+                "Nothing to redo."
             }
-            Some((label, false)) => {
-                self.chars.doc = doc;
-                self.terrain_changed_shape();
-                self.message = format!("{verb}: {label}.");
-            }
-            None => {
-                self.chars.doc = doc;
-                self.message = nothing.into();
-            }
+            .into();
+            return;
+        };
+        if changed.characters {
+            self.restore_characters(doc);
+        } else {
+            self.chars.doc = doc;
+        }
+        self.after_history_step(changed);
+        let verb = if back { "Undid" } else { "Redid" };
+        self.message = format!("{verb}: {label}.");
+    }
+
+    fn after_history_step(&mut self, changed: Changed) {
+        if changed.heights || changed.paint {
+            self.terrain_changed_shape();
+        }
+        if changed.heights || changed.objects {
+            // Objects sit on the ground, so new heights move them too.
+            self.scatter.objects_dirty = true;
+        }
+        if changed.pools {
+            let n = self.scatter.pools.len();
+            self.scatter.active_pool = self.scatter.active_pool.min(n.saturating_sub(1));
+        }
+    }
+
+    /// Model files dropped onto the window. (Heightmap files are picked up
+    /// in handle_shortcuts.) In Characters mode, or for .fbx and .obj, the
+    /// model becomes the character; otherwise .glb and .gltf files go into
+    /// the Library's "My models".
+    fn handle_dropped_models(&mut self, ctx: &egui::Context) {
+        let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .filter(|p| {
+                    p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                        tf_anim::import::EXTENSIONS.contains(&e.to_ascii_lowercase().as_str())
+                    })
+                })
+                .collect()
+        });
+        if dropped.is_empty() {
+            return;
+        }
+        let (library, characters): (Vec<_>, Vec<_>) = dropped
+            .into_iter()
+            .partition(|p| self.mode != Mode::Characters && crate::scatter::is_model(p));
+        if let Some(path) = characters.first() {
+            self.import_model(path);
+        }
+        if !library.is_empty() {
+            self.add_dropped_models(library);
         }
     }
 
@@ -395,7 +454,12 @@ impl EditorApp {
             if i.key_pressed(Key::Num1) {
                 self.tool = Tool::Look;
             }
-            for (key, name) in [(Key::Num2, "2"), (Key::Num3, "3")] {
+            for (key, name) in [
+                (Key::Num2, "2"),
+                (Key::Num3, "3"),
+                (Key::Num4, "4"),
+                (Key::Num5, "5"),
+            ] {
                 if !i.key_pressed(key) {
                     continue;
                 }
@@ -412,10 +476,10 @@ impl EditorApp {
                     self.message = format!("{}.", elsewhere.join(", and "));
                 }
             }
-            let radius = if self.tool == Tool::Paint {
-                &mut self.paint_brush.radius
-            } else {
-                &mut self.brush.radius
+            let radius = match self.tool {
+                Tool::Paint => &mut self.paint_brush.radius,
+                Tool::Scatter | Tool::Erase => &mut self.scatter.brush.radius,
+                _ => &mut self.brush.radius,
             };
             if i.key_pressed(Key::OpenBracket) {
                 *radius = (*radius / 1.2).max(1.0);
@@ -464,22 +528,7 @@ impl eframe::App for EditorApp {
             self.applied_settings = Some(self.settings.clone());
         }
         self.handle_shortcuts(ui.ctx());
-        // A model file dropped onto the window is brought in. (Heightmap
-        // files are picked up in handle_shortcuts.)
-        let dropped: Option<std::path::PathBuf> = ui.ctx().input(|i| {
-            i.raw
-                .dropped_files
-                .iter()
-                .map(|f| f.path().to_path_buf())
-                .find(|p| {
-                    p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-                        tf_anim::import::EXTENSIONS.contains(&e.to_ascii_lowercase().as_str())
-                    })
-                })
-        });
-        if let Some(path) = dropped {
-            self.import_model(&path);
-        }
+        self.handle_dropped_models(ui.ctx());
 
         self.layout(ui, frame);
     }

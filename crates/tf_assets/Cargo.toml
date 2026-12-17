@@ -1,0 +1,11 @@
+[package]
+name = "tf_assets"
+description = "Placeable objects for TerraForge: low-poly meshes, built-in objects, glTF import, thumbnails"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tf_core.workspace = true
+bytemuck.workspace = true
+gltf = { version = "1", default-features = false, features = ["import", "utils", "names"] }

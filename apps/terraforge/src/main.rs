@@ -4,10 +4,12 @@
 
 mod app;
 mod characters;
+mod export_objects;
 mod guide;
 mod history;
 mod layout;
 mod left_off;
+mod scatter;
 mod settings;
 mod terrain_tools;
 mod theme;
