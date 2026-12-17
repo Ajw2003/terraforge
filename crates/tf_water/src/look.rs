@@ -167,6 +167,11 @@ const INK: [f32; 3] = [0.035, 0.04, 0.05];
 const PAPER: [f32; 3] = [0.86, 0.82, 0.72];
 
 impl Preset {
+    /// True for the ink-on-paper looks, which suit lakes and rivers alike.
+    pub fn is_ink(&self) -> bool {
+        self.style == WaterStyle::Ink
+    }
+
     pub fn look(&self) -> WaterLook {
         WaterLook {
             style: self.style,

@@ -69,7 +69,11 @@ mod tests {
         let mut hm = Heightmap::flat(17, 17, 1.0);
         for z in 0..17 {
             for x in 0..17 {
-                hm.set(x, z, Vec2::new(x as f32 - 8.0, z as f32 - 8.0).length() * 0.5);
+                hm.set(
+                    x,
+                    z,
+                    Vec2::new(x as f32 - 8.0, z as f32 - 8.0).length() * 0.5,
+                );
             }
         }
         let mut doc = WaterDoc::default();

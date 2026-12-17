@@ -2916,6 +2916,7 @@ dependencies = [
  "tf_scatter",
  "tf_select",
  "tf_terrain",
+ "tf_water",
  "tf_weather",
 ]
 

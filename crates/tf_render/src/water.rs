@@ -11,6 +11,11 @@ use wgpu::util::DeviceExt;
 
 const SHADER: &str = include_str!("shaders/water.wgsl");
 
+/// The water shader with the shared weather code in front of it.
+fn shader_source() -> String {
+    format!("{}\n{}", tf_weather::WGSL, SHADER)
+}
+
 /// Matches `Frame` in water.wgsl.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -18,10 +23,6 @@ pub struct WaterFrameUniforms {
     pub view_proj: [[f32; 4]; 4],
     pub inv_view_proj: [[f32; 4]; 4],
     pub camera_pos: [f32; 4],
-    pub sun_dir: [f32; 4],
-    pub sun_color: [f32; 4],
-    pub fog: [f32; 4],
-    pub sky_top: [f32; 4],
     pub screen: [f32; 4],
     pub conditions: Conditions,
 }
@@ -32,14 +33,6 @@ impl WaterFrameUniforms {
             view_proj: f.view_proj.to_cols_array_2d(),
             inv_view_proj: f.view_proj.inverse().to_cols_array_2d(),
             camera_pos: f.camera_pos.extend(1.0).to_array(),
-            sun_dir: f
-                .sun_dir
-                .normalize_or(tf_core::glam::Vec3::Y)
-                .extend(0.0)
-                .to_array(),
-            sun_color: f.sun_color.extend(1.0).to_array(),
-            fog: f.horizon_color.extend(f.fog_density).to_array(),
-            sky_top: f.sky_top_color.extend(1.0).to_array(),
             screen: [size.0 as f32, size.1 as f32, 0.0, 0.0],
             conditions,
         }
@@ -70,7 +63,7 @@ impl WaterRenderer {
     pub fn new(device: &wgpu::Device) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("water shader"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl(shader_source().into()),
         });
         let uniform_entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
@@ -96,8 +89,9 @@ impl WaterRenderer {
             label: Some("water frame layout"),
             entries: &[
                 uniform_entry(0),
-                texture_entry(1, wgpu::TextureSampleType::Float { filterable: false }),
-                texture_entry(2, wgpu::TextureSampleType::Depth),
+                uniform_entry(1),
+                texture_entry(2, wgpu::TextureSampleType::Float { filterable: false }),
+                texture_entry(3, wgpu::TextureSampleType::Depth),
             ],
         });
         let body_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -216,7 +210,7 @@ impl WaterRenderer {
         }
     }
 
-    /// Wind, rain, clock and ripples for this frame.
+    /// Impact rings for this frame.
     pub fn set_conditions(&mut self, conditions: Conditions) {
         self.conditions = conditions;
     }
@@ -229,6 +223,7 @@ impl WaterRenderer {
     pub(crate) fn bind_targets(
         &mut self,
         device: &wgpu::Device,
+        weather: &wgpu::Buffer,
         color_copy: &wgpu::TextureView,
         depth_copy: &wgpu::TextureView,
     ) {
@@ -242,10 +237,14 @@ impl WaterRenderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(color_copy),
+                    resource: weather.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
+                    resource: wgpu::BindingResource::TextureView(color_copy),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
                     resource: wgpu::BindingResource::TextureView(depth_copy),
                 },
             ],
@@ -283,7 +282,7 @@ mod tests {
 
     #[test]
     fn shader_parses_and_validates() {
-        let module = naga::front::wgsl::parse_str(SHADER).expect("WGSL parse error");
+        let module = naga::front::wgsl::parse_str(&shader_source()).expect("WGSL parse error");
         naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
             naga::valid::Capabilities::all(),
@@ -294,10 +293,10 @@ mod tests {
 
     #[test]
     fn frame_uniforms_match_shader_size() {
-        // 2 mat4, 6 vec4, then 2 vec4 and 16 ripples.
+        // 2 mat4, 2 vec4, then 16 ripples.
         assert_eq!(
             std::mem::size_of::<WaterFrameUniforms>(),
-            128 + 6 * 16 + (2 + 16) * 16
+            128 + 2 * 16 + 16 * 16
         );
     }
 

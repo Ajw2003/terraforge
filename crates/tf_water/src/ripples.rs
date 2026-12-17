@@ -91,15 +91,19 @@ impl Ripples {
 
     /// Rings for the GPU: (x, z, age seconds, strength) each, strength 0
     /// for unused slots. A ring that has not landed yet has strength 0.
-    /// `still` shows each landed ring frozen at a fixed age (Reduce motion).
+    /// `still` shows every ring frozen at a fixed age, landed or not, since
+    /// the clock stands still while motion is reduced.
     pub fn gpu(&self, now: f32, still: bool) -> [[f32; 4]; MAX_RIPPLES] {
         let mut out = [[0.0; 4]; MAX_RIPPLES];
         for (slot, r) in out.iter_mut().zip(&self.rings) {
             let age = now - r.start;
-            if !(0.0..RIPPLE_LIFETIME).contains(&age) {
+            let age = if still {
+                STILL_AGE
+            } else if (0.0..RIPPLE_LIFETIME).contains(&age) {
+                age
+            } else {
                 continue;
-            }
-            let age = if still { STILL_AGE } else { age };
+            };
             *slot = [r.center.x, r.center.y, age, r.strength];
         }
         out
@@ -109,7 +113,13 @@ impl Ripples {
     pub fn height_at(&self, x: f32, z: f32, now: f32) -> f32 {
         self.rings
             .iter()
-            .map(|r| ring_height(Vec2::new(x, z).distance(r.center), now - r.start, r.strength))
+            .map(|r| {
+                ring_height(
+                    Vec2::new(x, z).distance(r.center),
+                    now - r.start,
+                    r.strength,
+                )
+            })
             .sum()
     }
 }
@@ -227,7 +237,10 @@ mod tests {
             .collect();
         assert!(gaps.windows(2).all(|g| g[1] < g[0]));
         assert!(hits.windows(2).all(|w| w[1].delay > w[0].delay));
-        assert!(hits.iter().all(|h| h.position.x == 0.0 && h.position.y == 5.0));
+        assert!(
+            hits.iter()
+                .all(|h| h.position.x == 0.0 && h.position.y == 5.0)
+        );
         assert!(hits.last().unwrap().strength > hits[1].strength);
         assert_eq!(skip_impacts(Vec3::ZERO, Vec2::X, 0.0, 5).len(), 1);
     }

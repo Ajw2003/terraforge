@@ -39,7 +39,12 @@ pub fn build_mesh(body: &WaterBody, hm: &Heightmap) -> Result<WaterMesh, LakeErr
     match &body.shape {
         WaterShape::Lake(lake) => {
             let shape = flood_lake(hm, lake)?;
-            Ok(lake_mesh(hm, lake.level, |x, z| shape.is_wet(x, z), shape.bounds))
+            Ok(lake_mesh(
+                hm,
+                lake.level,
+                |x, z| shape.is_wet(x, z),
+                shape.bounds,
+            ))
         }
         WaterShape::River(river) => {
             let step = hm.spacing().min(1.0);
@@ -231,8 +236,16 @@ mod tests {
         let look = preset("River").unwrap().look();
         let sign = terrain_winding_sign();
         for pts in [
-            vec![Vec2::new(4.0, 16.0), Vec2::new(16.0, 18.0), Vec2::new(28.0, 16.0)],
-            vec![Vec2::new(28.0, 16.0), Vec2::new(16.0, 14.0), Vec2::new(4.0, 16.0)],
+            vec![
+                Vec2::new(4.0, 16.0),
+                Vec2::new(16.0, 18.0),
+                Vec2::new(28.0, 16.0),
+            ],
+            vec![
+                Vec2::new(28.0, 16.0),
+                Vec2::new(16.0, 14.0),
+                Vec2::new(4.0, 16.0),
+            ],
         ] {
             let river = River::fit(&pts, 3.0, 0.8, &hm);
             let m = build_mesh(&body(WaterShape::River(river), look.clone()), &hm).unwrap();

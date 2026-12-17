@@ -49,18 +49,31 @@ impl WaterDoc {
             WaterShape::Lake(_) => "Lake",
             WaterShape::River(_) => "River",
         };
-        let count = self
-            .bodies
-            .iter()
-            .filter(|b| matches!((&b.shape, &shape), (WaterShape::Lake(_), WaterShape::Lake(_)) | (WaterShape::River(_), WaterShape::River(_))))
-            .count();
+        // The lowest number not in use, so names stay unique after a removal.
+        let n = (1..)
+            .find(|n| {
+                let name = format!("{word} {n}");
+                !self.bodies.iter().any(|b| b.name == name)
+            })
+            .unwrap_or(1);
         self.bodies.push(WaterBody {
             id,
-            name: format!("{word} {}", count + 1),
+            name: format!("{word} {n}"),
             shape,
             look,
         });
         id
+    }
+
+    /// The id the next body would get, less one.
+    pub fn next_id(&self) -> u64 {
+        self.next_id
+    }
+
+    /// After undo puts an older list back: never hand out an id that was
+    /// already used, so a pick in the Scene list can't jump to another body.
+    pub fn keep_ids_from(&mut self, next_id: u64) {
+        self.next_id = self.next_id.max(next_id);
     }
 
     pub fn get(&self, id: u64) -> Option<&WaterBody> {
@@ -108,6 +121,11 @@ mod tests {
         doc.remove(b);
         let c = doc.add(lake(), WaterLook::default());
         assert!(c > r && c != b && a < b);
+        // The freed name is used again, so no two lakes share a name.
+        assert_eq!(doc.get(c).unwrap().name, "Lake 2");
+        let mut older = WaterDoc::default();
+        older.keep_ids_from(doc.next_id());
+        assert!(older.add(lake(), WaterLook::default()) > c);
         assert!(doc.remove(999).is_none());
     }
 

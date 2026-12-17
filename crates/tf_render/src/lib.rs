@@ -719,6 +719,7 @@ impl ViewportRenderer {
         let depth_copy = make("viewport depth for water", DEPTH_FORMAT, copy_usage);
         self.water.bind_targets(
             device,
+            &self.weather_uniforms,
             &color_copy.create_view(&Default::default()),
             &depth_copy.create_view(&Default::default()),
         );
@@ -948,26 +949,29 @@ impl ViewportRenderer {
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
-            if rain_drops + snowflakes > 0 {
+            // With water in view, rain and snow come after it (see draw_water).
+            if rain_drops + snowflakes > 0 && !self.water.has_bodies() {
                 pass.set_pipeline(&self.precip_pipeline);
                 pass.draw(0..6, 0..rain_drops + snowflakes);
             }
         }
         if self.water.has_bodies() {
-            self.draw_water(queue, &mut encoder, target, frame);
+            self.draw_water(queue, &mut encoder, target, frame, rain_drops + snowflakes);
         }
         queue.submit([encoder.finish()]);
     }
 }
 
 impl ViewportRenderer {
-    /// Copy the picture and its depth, then draw the water over it.
+    /// Copy the picture and its depth, then draw the water over it, then
+    /// the falling rain and snow so drops show in front of the water.
     fn draw_water(
         &self,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         target: &Target,
         frame: &FrameSettings,
+        falling: u32,
     ) {
         let extent = wgpu::Extent3d {
             width: target.size.0,
@@ -1004,6 +1008,11 @@ impl ViewportRenderer {
             multiview_mask: None,
         });
         self.water.draw(queue, &mut pass, frame, target.size);
+        if falling > 0 {
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_pipeline(&self.precip_pipeline);
+            pass.draw(0..6, 0..falling);
+        }
     }
 }
 

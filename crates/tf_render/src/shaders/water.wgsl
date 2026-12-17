@@ -8,20 +8,8 @@ struct Frame {
     view_proj: mat4x4<f32>,
     inv_view_proj: mat4x4<f32>,
     camera_pos: vec4<f32>,
-    // xyz: toward the sun. w: unused.
-    sun_dir: vec4<f32>,
-    // rgb: sun light colour.
-    sun_color: vec4<f32>,
-    // rgb: sky colour at the horizon (also the fog colour). a: fog density.
-    fog: vec4<f32>,
-    // rgb: sky colour straight up.
-    sky_top: vec4<f32>,
-    // xy: size of the picture in pixels.
+    // xy: size of the picture in pixels. z: 1 when motion is held still.
     screen: vec4<f32>,
-    // xy: (x, z) the wind blows toward. z: speed m/s. w: gusts 0..1.
-    wind: vec4<f32>,
-    // x: rain 0..1. y: water clock (s). z: 1 when motion is held still.
-    rain_time: vec4<f32>,
     // Impact rings: x, z, age (s), strength (0 = empty).
     ripples: array<vec4<f32>, 16>,
 };
@@ -38,34 +26,18 @@ struct Body {
     wave_shape: vec4<f32>,  // x: steepness
 };
 
+// Binding 1 of group 0 is the shared `weather` uniform (tf_weather's
+// weather.wgsl is placed in front of this file): wind, rain, sky, light,
+// fog and the clock all come from there.
 @group(0) @binding(0) var<uniform> frame: Frame;
-@group(0) @binding(1) var scene_color: texture_2d<f32>;
-@group(0) @binding(2) var scene_depth: texture_depth_2d;
+@group(0) @binding(2) var scene_color: texture_2d<f32>;
+@group(0) @binding(3) var scene_depth: texture_depth_2d;
 @group(1) @binding(0) var<uniform> body: Body;
 
 const TAU: f32 = 6.2831853;
 const RIPPLE_SPEED: f32 = 0.9;
 const RIPPLE_LIFETIME: f32 = 4.0;
 const RIPPLE_WAVELENGTH: f32 = 0.35;
-
-// ---------- Shared noise (export-notes section 4) ----------
-
-fn hash12(p: vec2<f32>) -> f32 {
-    var q = fract(p * vec2<f32>(0.1031, 0.1030));
-    q = q + dot(q, q.yx + 33.33);
-    return fract((q.x + q.y) * q.x);
-}
-
-fn value_noise(p: vec2<f32>) -> f32 {
-    let i = floor(p);
-    let f = fract(p);
-    let u = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(hash12(i), hash12(i + vec2<f32>(1.0, 0.0)), u.x),
-        mix(hash12(i + vec2<f32>(0.0, 1.0)), hash12(i + vec2<f32>(1.0, 1.0)), u.x),
-        u.y,
-    );
-}
 
 // Slope (d/dx, d/dz) of value noise, by small steps.
 fn noise_slope(p: vec2<f32>) -> vec2<f32> {
@@ -74,17 +46,24 @@ fn noise_slope(p: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(value_noise(p + vec2<f32>(e, 0.0)) - c, value_noise(p + vec2<f32>(0.0, e)) - c) / e;
 }
 
-// ---------- Sky seen in the water (same as scene.wgsl sky_color) ----------
+// ---------- Sky seen in the water (the sky of scene.wgsl without stars) ----------
 
-fn sky_color(dir: vec3<f32>) -> vec3<f32> {
+fn water_sky(dir: vec3<f32>) -> vec3<f32> {
     let up = clamp(dir.y, 0.0, 1.0);
-    var col = mix(frame.fog.rgb, frame.sky_top.rgb, pow(up, 0.6));
-    let sun = max(dot(dir, normalize(frame.sun_dir.xyz)), 0.0);
-    col += frame.sun_color.rgb * (pow(sun, 400.0) * 2.0 + pow(sun, 8.0) * 0.15);
-    if (dir.y < 0.0) {
-        col = frame.fog.rgb * 0.9;
+    var col = mix(weather.sky_horizon.rgb, weather.sky_zenith.rgb, pow(up, 0.5));
+    var cloud = 0.0;
+    if (dir.y > 0.0) {
+        let xz = frame.camera_pos.xz + dir.xz / max(dir.y, 0.02) * CLOUD_HEIGHT;
+        cloud = cloud_density(xz) * smoothstep(0.0, 0.18, dir.y);
     }
-    return col;
+    let sun = max(dot(dir, normalize(weather.sun_dir.xyz)), 0.0);
+    let light = weather.light_color.rgb;
+    col += light * pow(sun, 8.0) * 0.15 * (1.0 - cloud);
+    let lit = weather.sky_horizon.rgb * 1.1 + light * 0.3;
+    let cloud_col = mix(lit, weather.sky_horizon.rgb * 0.4, weather.clouds.y);
+    col = mix(col, cloud_col, cloud * 0.92);
+    let haze = fog_amount(frame.camera_pos.xyz, frame.camera_pos.xyz + dir * 400.0);
+    return mix(col, weather.fog_color.rgb, haze);
 }
 
 // ---------- Waves ----------
@@ -227,7 +206,7 @@ struct WaterOut {
 
 @vertex
 fn vs_water(in: WaterIn) -> WaterOut {
-    let t = frame.rain_time.y;
+    let t = weather.time.x;
     let s = gerstner(in.position.xz, t, in.flow, in.depth);
     let world = in.position + s.offset;
     var out: WaterOut;
@@ -256,16 +235,17 @@ fn luminance(c: vec3<f32>) -> f32 {
 
 @fragment
 fn fs_water(in: WaterOut) -> @location(0) vec4<f32> {
-    let t = frame.rain_time.y;
+    let t = weather.time.x;
     let cam = frame.camera_pos.xyz;
     let v = normalize(cam - in.world);
-    let l = normalize(frame.sun_dir.xyz);
-    let wind_amt = clamp(frame.wind.z / 10.0, 0.0, 1.0);
+    let l = normalize(weather.light_dir.xyz);
+    let light = weather.light_color.rgb * cloud_shadow(in.world);
+    let wind_amt = clamp(weather.wind.z / 10.0, 0.0, 1.0);
     let flow_speed = length(in.flow);
 
     // Small waves on top of the big ones: two layers of noise that drift
     // with the wind, or downstream on a river.
-    var drift = frame.wind.xy * t * (0.2 + 0.05 * frame.wind.z);
+    var drift = weather.wind.xy * t * (0.2 + 0.05 * weather.wind.z);
     if (flow_speed > 1e-4) {
         drift = in.flow * t;
     }
@@ -275,7 +255,7 @@ fn fs_water(in: WaterOut) -> @location(0) vec4<f32> {
 
     let ripple_amount = body.params.w;
     let hits = impact_rings(in.rest);
-    let rain = rain_rings(in.rest, t, frame.rain_time.x);
+    let rain = rain_rings(in.rest, t, weather.precip.x);
     let slope = detail * detail_strength + (hits.slope + rain.slope) * ripple_amount;
     let n = normalize(in.normal + vec3<f32>(-slope.x, 0.0, -slope.y));
 
@@ -301,8 +281,8 @@ fn fs_water(in: WaterOut) -> @location(0) vec4<f32> {
 
     // Water colour: the ground tinted, fading into deep water.
     let clear = body.shallow.a;
-    let ambient = mix(frame.fog.rgb, frame.sky_top.rgb, 0.6) * 0.6;
-    let deep_lit = body.deep.rgb * (frame.sun_color.rgb * 0.5 * max(l.y, 0.0) + ambient);
+    let ambient = mix(weather.sky_horizon.rgb, weather.sky_zenith.rgb, 0.6) * 0.6;
+    let deep_lit = body.deep.rgb * (light * 0.5 * max(l.y, 0.0) + ambient);
     let tint = mix(vec3<f32>(1.0), body.shallow.rgb, clamp(through / clear * 2.0, 0.0, 1.0));
     let transmit = exp(-through / clear);
     let under = mix(deep_lit, seen * tint, transmit);
@@ -320,16 +300,16 @@ fn fs_water(in: WaterOut) -> @location(0) vec4<f32> {
     let shore = 1.0 - smoothstep(0.0, foam_w, vertical);
     let breakup = value_noise(in.rest * 2.5 + drift * 0.3 + vec2<f32>(t * 0.15, 0.0));
     let bands = 0.5 + 0.5 * sin(vertical / foam_w * 12.0 - t * 1.5);
-    let caps = smoothstep(0.6, 1.0, in.crest) * smoothstep(5.0, 12.0, frame.wind.z) * breakup;
+    let caps = smoothstep(0.6, 1.0, in.crest) * smoothstep(5.0, 12.0, weather.wind.z) * breakup;
     let foam = clamp(
         body.deep.a * (shore * smoothstep(0.35, 0.75, breakup * 0.6 + bands * 0.4 + shore * 0.3) + caps),
         0.0, 1.0,
     );
-    let foam_col = frame.sun_color.rgb * max(l.y, 0.0) * 0.8 + ambient * 1.2;
+    let foam_col = light * max(l.y, 0.0) * 0.8 + ambient * 1.2;
 
     var col: vec3<f32>;
     if (body.ink.x < 0.5) {
-        col = mix(under, sky_color(r), fresnel) + frame.sun_color.rgb * glint;
+        col = mix(under, water_sky(r), fresnel) + light * glint;
         col = mix(col, foam_col, foam);
     } else {
         // Ink on paper: flat washes, a few tones, inked lines.
@@ -349,14 +329,12 @@ fn fs_water(in: WaterOut) -> @location(0) vec4<f32> {
         let far_line = (1.0 - smoothstep(0.0, fw, abs(vertical - foam_w * 2.0))) * 0.5;
         let top = in.crest + (value_noise(in.rest * 1.3 + drift) - 0.5) * 0.5;
         let fc = fwidth(top) * 1.5 + 0.01;
-        let crest_line = (1.0 - smoothstep(0.0, fc, abs(top - 0.85))) * smoothstep(1.0, 4.0, frame.wind.z);
+        let crest_line = (1.0 - smoothstep(0.0, fc, abs(top - 0.85))) * smoothstep(1.0, 4.0, weather.wind.z);
         let lines = max(max(shore_line, far_line), max(crest_line, max(hits.ink, rain.ink * 0.7) * ripple_amount));
         col = mix(col, body.ink_color.rgb, clamp(lines * body.ink.y, 0.0, 1.0) * edge);
     }
 
-    // Distance fog, as on the ground.
-    let dist = distance(in.world, cam);
-    let fog_amount = clamp(1.0 - exp(-dist * frame.fog.a), 0.0, 1.0);
-    col = mix(col, frame.fog.rgb, fog_amount);
+    // Fog, as on the ground.
+    col = mix(col, weather.fog_color.rgb, fog_amount(cam, in.world));
     return vec4<f32>(col, 1.0);
 }

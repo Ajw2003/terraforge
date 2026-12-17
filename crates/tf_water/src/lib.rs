@@ -27,7 +27,7 @@ mod waves;
 
 pub use body::{WaterBody, WaterDoc, WaterShape};
 pub use export::{WATER_FORMAT, WATER_VERSION, water_json};
-pub use lake::{Lake, LakeShape, LakeError, flood_lake};
+pub use lake::{Lake, LakeError, LakeShape, flood_lake};
 pub use look::{PRESETS, Preset, WaterLook, WaterStyle, preset};
 pub use mesh::{WaterMesh, WaterVertex, build_mesh};
 pub use ripples::{
@@ -35,7 +35,7 @@ pub use ripples::{
     skip_impacts,
 };
 pub use river::{River, RiverPoint};
-pub use waves::{WAVE_COUNT, Wave, WaterWeather, surface_offset, waves};
+pub use waves::{WAVE_COUNT, WaterWeather, Wave, surface_offset, waves};
 
 /// Standard gravity, m/s². Wave speed comes from it.
 pub const GRAVITY: f32 = 9.81;
