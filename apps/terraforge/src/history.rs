@@ -1,6 +1,7 @@
 use crate::characters::CharacterDoc;
 use crate::material_uses::MaterialUses;
 use crate::materials::MaterialEntry;
+use crate::modeling::ModelDoc;
 use tf_foliage::{FoliageCache, FoliageDiff, FoliageMap};
 use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
@@ -41,6 +42,8 @@ pub struct Snapshot {
     pub timeline: Option<Box<Sequence>>,
     /// Lakes and rivers.
     pub water: Option<WaterDoc>,
+    /// Model mode: models, what is picked and what Copy holds there.
+    pub models: Option<Box<ModelDoc>>,
 }
 
 impl Snapshot {
@@ -114,6 +117,13 @@ impl Snapshot {
         }
     }
 
+    pub fn models(doc: ModelDoc) -> Self {
+        Self {
+            models: Some(Box::new(doc)),
+            ..Default::default()
+        }
+    }
+
     pub fn timeline(seq: Sequence) -> Self {
         Self {
             timeline: Some(Box::new(seq)),
@@ -160,6 +170,7 @@ impl Snapshot {
             clipboard: self.clipboard.is_some(),
             timeline: self.timeline.is_some(),
             water: self.water.is_some(),
+            models: self.models.is_some(),
         }
     }
 
@@ -206,6 +217,9 @@ impl Snapshot {
                 scene.water.keep_ids_from(old.next_id());
                 old
             }),
+            models: self
+                .models
+                .map(|m| Box::new(std::mem::replace(scene.models, *m))),
         }
     }
 }
@@ -227,6 +241,7 @@ pub struct SceneParts<'a> {
     pub clipboard: &'a mut Option<Clipboard>,
     pub timeline: &'a mut Sequence,
     pub water: &'a mut WaterDoc,
+    pub models: &'a mut ModelDoc,
 }
 
 /// Which parts an undo or redo changed, so the editor refreshes only those.
@@ -252,6 +267,8 @@ pub struct Changed {
     pub timeline: bool,
     /// Lakes and rivers changed.
     pub water: bool,
+    /// Model mode changed.
+    pub models: bool,
 }
 
 /// Undo/redo of scene changes. Each entry keeps the parts of the scene
@@ -355,6 +372,7 @@ mod tests {
         clip: Option<Clipboard>,
         t: Sequence,
         water: WaterDoc,
+        models: ModelDoc,
     }
 
     impl Scene {
@@ -374,6 +392,7 @@ mod tests {
                 clip: None,
                 t: Sequence::default(),
                 water: WaterDoc::default(),
+                models: ModelDoc::default(),
             }
         }
 
@@ -393,6 +412,7 @@ mod tests {
                 clipboard: &mut self.clip,
                 timeline: &mut self.t,
                 water: &mut self.water,
+                models: &mut self.models,
             }
         }
     }
@@ -667,5 +687,21 @@ mod tests {
         let mut s = Scene::new(3.0);
         assert_eq!(h.undo(s.parts()), None);
         assert_eq!(s.h, hm(3.0));
+    }
+
+    #[test]
+    fn model_changes_undo_and_redo() {
+        let mut h = History::default();
+        let mut s = Scene::new(0.0);
+        h.push("Added a cube", Snapshot::models(s.models.clone()));
+        s.models.list.add(tf_model::Model::new(
+            "Cube",
+            tf_model::Primitive::Cube { size: 2.0 }.build(),
+        ));
+        let (_, changed) = h.undo(s.parts()).unwrap();
+        assert!(changed.models && !changed.heights);
+        assert!(s.models.list.models.is_empty());
+        h.redo(s.parts()).unwrap();
+        assert_eq!(s.models.list.names(), ["Cube"]);
     }
 }

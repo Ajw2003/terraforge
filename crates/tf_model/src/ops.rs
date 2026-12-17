@@ -1664,6 +1664,28 @@ pub fn auto_smooth(mesh: &mut Mesh, angle: f32) {
     }
 }
 
+/// Cut faces into triangles (all faces when `faces` is None). Returns the
+/// new triangles.
+pub fn triangulate(mesh: &mut Mesh, faces: Option<&BTreeSet<u32>>) -> EditResult {
+    let mut out_faces = Vec::with_capacity(mesh.faces.len());
+    let mut made = Vec::new();
+    for (fi, f) in mesh.faces.iter().enumerate() {
+        let picked = faces.is_none_or(|s| s.contains(&(fi as u32)));
+        if !picked || f.len() <= 3 {
+            out_faces.push(f.clone());
+            continue;
+        }
+        for t in mesh.triangulate_face(fi as u32) {
+            let mut tri = Face::like(f, t.iter().map(|&c| f.verts[c]).collect());
+            tri.uvs = t.iter().map(|&c| f.uvs[c]).collect();
+            made.push(out_faces.len() as u32);
+            out_faces.push(tri);
+        }
+    }
+    mesh.faces = out_faces;
+    Ok(MeshSelection::from_faces(mesh, made))
+}
+
 /// Unit normal of the plane through some points (best effort).
 pub fn points_normal(mesh: &Mesh, verts: &[u32]) -> Vec3 {
     let ps: Vec<Vec3> = verts.iter().map(|&v| mesh.positions[v as usize]).collect();
@@ -1752,6 +1774,15 @@ mod tests {
         assert_eq!(m.faces.len(), 8);
         let total: f32 = (0..m.faces.len() as u32).map(|f| m.face_area(f)).sum();
         assert!((total - 4.0).abs() < 1e-4, "{total}");
+    }
+
+    #[test]
+    fn triangulate_cube() {
+        let mut m = cube(1.0);
+        let out = triangulate(&mut m, None).unwrap();
+        assert_eq!(m.faces.len(), 12);
+        assert_eq!(out.faces.len(), 12);
+        assert_clean(&m, "triangulated cube");
     }
 
     #[test]

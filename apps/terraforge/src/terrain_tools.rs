@@ -698,6 +698,9 @@ impl EditorApp {
     }
 
     pub fn status_hint(&self) -> &'static str {
+        if self.mode == crate::layout::Mode::Model {
+            return self.model_hint();
+        }
         if self.mode == crate::layout::Mode::Materials {
             return "Drag title: move node   Drag dot to dot: link   Drag empty space: move view   Wheel: zoom   Delete: remove   F: whole graph";
         }
@@ -732,6 +735,7 @@ impl EditorApp {
                 "Left mouse: pick or drag a bone   Right mouse + W A S D: fly   Space: play"
             }
             Tool::Select => self.select_hint(),
+            Tool::Move | Tool::Turn | Tool::Resize | Tool::Knife => self.model_hint(),
         }
     }
 }
