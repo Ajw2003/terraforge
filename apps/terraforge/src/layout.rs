@@ -315,6 +315,25 @@ impl EditorApp {
                     self.load_weather(&path);
                 }
                 if ui
+                    .button("Export look for Unity (look.json)")
+                    .on_hover_text(
+                        "The scene look (outlines, hatching, paper, light bands), for the TerraForge package in Unity.",
+                    )
+                    .clicked()
+                {
+                    self.export_look();
+                }
+                if ui
+                    .button("Load look (look.json)")
+                    .on_hover_text("A look saved from TerraForge or Unity. You can undo it.")
+                    .clicked()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Look", &["json"])
+                        .pick_file()
+                {
+                    self.load_look(&path);
+                }
+                if ui
                     .button("Export placed objects for Unity")
                     .on_hover_text(
                         "Saves every placed object, its model and your pools to the exports/unity_objects folder.",
@@ -684,6 +703,7 @@ impl EditorApp {
             Mode::Scene => match self.selected {
                 SceneItem::Terrain => self.terrain_inspector(ui),
                 SceneItem::SkyAndWeather => self.weather_section(ui),
+                SceneItem::Look => self.look_section(ui),
                 SceneItem::Water(id) => self.water_inspector(ui, id),
             },
             Mode::Terrain if matches!(self.tool, Tool::Lake | Tool::River | Tool::Ripple) => {

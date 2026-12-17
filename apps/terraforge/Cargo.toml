@@ -14,6 +14,7 @@ tf_material.workspace = true
 tf_texture.workspace = true
 tf_select.workspace = true
 tf_weather.workspace = true
+tf_look.workspace = true
 tf_assets.workspace = true
 tf_scatter.workspace = true
 tf_anim.workspace = true

@@ -12,6 +12,7 @@ mod history;
 mod layout;
 mod left_off;
 mod library_ui;
+mod look_ui;
 mod material_uses;
 mod materials;
 mod modeling;

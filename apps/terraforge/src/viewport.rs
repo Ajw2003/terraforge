@@ -504,6 +504,12 @@ impl EditorApp {
     ) -> FrameSettings {
         let weather = WeatherState::compute(weather, clock);
         let (_, max_h) = self.terrain.range();
+        // Render out always uses the scene's own look, never a preview.
+        let look = if overlays {
+            self.shown_look()
+        } else {
+            self.look.clone()
+        };
         FrameSettings {
             view_proj: camera.view_projection(aspect),
             camera_pos: camera.position,
@@ -552,6 +558,8 @@ impl EditorApp {
                 0.0
             },
             max_height: max_h.max(1.0),
+            look: look.uniforms(1080),
+            look_overlay: look.needs_overlay(),
         }
     }
 }

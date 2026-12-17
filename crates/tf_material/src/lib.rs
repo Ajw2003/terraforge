@@ -26,7 +26,7 @@ pub use bake::{BakedTile, bake_tile};
 pub use codegen::{CodegenError, Lang, MAX_IMAGES};
 pub use eval::{Previews, Swatch, evaluate};
 pub use image::{ImageData, ImageStore};
-pub use material::{FILE_EXTENSION, Material, SurfaceMode};
+pub use material::{FILE_EXTENSION, Lighting, Material, SurfaceMode};
 pub use nodes::{Group, ImageUse, MatNode, Op, PinDefault, PinType, ValueType};
 pub use preview::{MaterialPreview, PreviewShape, PreviewView};
 pub use scene::{BoxUnwrap, SceneImage, SceneMaterial, box_unwrap, box_uv, scene_material};
