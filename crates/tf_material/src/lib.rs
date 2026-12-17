@@ -16,6 +16,7 @@ pub mod mesh;
 pub mod nodes;
 pub mod noise;
 pub mod preview;
+pub mod scene;
 pub mod types;
 pub mod urp;
 pub mod wgsl;
@@ -26,6 +27,7 @@ pub use image::{ImageData, ImageStore};
 pub use material::{FILE_EXTENSION, Material, SurfaceMode};
 pub use nodes::{Group, ImageUse, MatNode, Op, PinDefault, PinType, ValueType};
 pub use preview::{MaterialPreview, PreviewShape, PreviewView};
+pub use scene::{SceneImage, SceneMaterial, scene_material};
 pub use tf_graph;
 
 #[cfg(test)]

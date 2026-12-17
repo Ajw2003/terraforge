@@ -57,6 +57,13 @@ impl EditorApp {
         };
         self.scatter
             .upload(renderer, &rs.device, &rs.queue, ground, terrain_moved);
+        let problems = self.materials.upload_to_objects(
+            &self.scatter.library,
+            renderer,
+            &rs.device,
+            &rs.queue,
+        );
+        self.notices.extend(problems);
         self.chars
             .upload(renderer, character_offset, &rs.device, &rs.queue);
         let ppp = ui.ctx().pixels_per_point();

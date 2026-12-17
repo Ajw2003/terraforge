@@ -2978,6 +2978,7 @@ dependencies = [
  "naga",
  "tf_assets",
  "tf_core",
+ "tf_material",
  "tf_terrain",
  "tf_weather",
  "wgpu",

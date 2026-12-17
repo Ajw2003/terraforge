@@ -6,6 +6,7 @@
 |---|---|
 | `objects.json` | every placed object, the objects they use and the pools (below) |
 | `meshes/<name>.glb` | each used object's mesh, exactly as the editor draws it |
+| `materials/<name>/` | each material that an exported object uses (Materials mode, **Use on placed objects**), exported as **Export for Unity** writes it |
 
 The ground is exported on its own (the heightmap export). Object positions are world positions,
 so they line up with the ground wherever the ground importer puts it, as long as both use the same
@@ -50,6 +51,12 @@ Source of truth: `apps/terraforge/src/export_objects.rs` (file) and
   `position = (x, ground_height(x, z) - sink, z)`;
   `up = normalize(lerp((0,1,0), ground_normal(x, z), lean_with_slope))` (straight up when 0);
   `rotation = from_to((0,1,0), up) * rotate_y(turn_degrees)`.
+- `objects[].material` is there only when the object uses a material:
+  `{ "name": "Bark", "shader": "TerraForge/Materials/Bark", "folder": "materials/Bark",
+  "settings_file": "materials/Bark/Bark.tfmaterial.json", "box_uv_toggle": "_TFBoxUV" }`.
+  Make a Unity material from that shader and tick the box named by `box_uv_toggle`, because the
+  meshes have no texture positions; the shader then projects pictures from the sides of a box in
+  object space, once per metre, as the editor does. With a material, the vertex colours are not used.
 - Pools: `chance` is the slider value (0 to 100); `percent` is the share of the pool (shares add up to 100).
   Picking: choose entry i with probability percent_i / 100.
 

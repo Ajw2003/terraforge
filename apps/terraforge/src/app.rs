@@ -315,6 +315,7 @@ impl EditorApp {
             characters: &mut doc,
             weather: &mut self.weather,
             materials: &mut self.materials.library,
+            material_uses: &mut self.materials.uses.map,
             selection: &mut self.selection,
             clipboard: &mut self.clipboard,
         };
@@ -362,6 +363,11 @@ impl EditorApp {
         self.weather_committed = self.weather;
         if changed.materials {
             self.materials.after_undo();
+        }
+        if changed.material_uses
+            && let Err(e) = self.materials.uses.after_undo()
+        {
+            self.notices.push(e);
         }
     }
 

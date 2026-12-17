@@ -1,4 +1,5 @@
 use crate::characters::CharacterDoc;
+use crate::material_uses::MaterialUses;
 use crate::materials::MaterialEntry;
 use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
@@ -25,6 +26,8 @@ pub struct Snapshot {
     pub weather: Option<WeatherSettings>,
     /// The whole material library (materials are small).
     pub materials: Option<Vec<MaterialEntry>>,
+    /// Which library object uses which material (object key to material file stem).
+    pub material_uses: Option<MaterialUses>,
     /// What was selected.
     pub selection: Option<Selection>,
     /// What Copy held (`Some(None)`: nothing had been copied).
@@ -74,6 +77,13 @@ impl Snapshot {
         }
     }
 
+    pub fn material_uses(u: MaterialUses) -> Self {
+        Self {
+            material_uses: Some(u),
+            ..Default::default()
+        }
+    }
+
     pub fn selection(s: Selection) -> Self {
         Self {
             selection: Some(s),
@@ -114,6 +124,7 @@ impl Snapshot {
             characters: self.characters.is_some(),
             weather: self.weather.is_some(),
             materials: self.materials.is_some(),
+            material_uses: self.material_uses.is_some(),
             selection: self.selection.is_some(),
             clipboard: self.clipboard.is_some(),
         }
@@ -138,6 +149,9 @@ impl Snapshot {
             materials: self
                 .materials
                 .map(|m| std::mem::replace(scene.materials, m)),
+            material_uses: self
+                .material_uses
+                .map(|u| std::mem::replace(scene.material_uses, u)),
             selection: self
                 .selection
                 .map(|x| std::mem::replace(scene.selection, x)),
@@ -157,6 +171,7 @@ pub struct SceneParts<'a> {
     pub characters: &'a mut CharacterDoc,
     pub weather: &'a mut WeatherSettings,
     pub materials: &'a mut Vec<MaterialEntry>,
+    pub material_uses: &'a mut MaterialUses,
     pub selection: &'a mut Selection,
     pub clipboard: &'a mut Option<Clipboard>,
 }
@@ -174,6 +189,8 @@ pub struct Changed {
     pub weather: bool,
     /// The material library changed.
     pub materials: bool,
+    /// Which objects use which material changed.
+    pub material_uses: bool,
     pub selection: bool,
     pub clipboard: bool,
 }
@@ -272,6 +289,7 @@ mod tests {
         c: CharacterDoc,
         w: WeatherSettings,
         m: Vec<MaterialEntry>,
+        uses: MaterialUses,
         sel: Selection,
         clip: Option<Clipboard>,
     }
@@ -286,6 +304,7 @@ mod tests {
                 c: CharacterDoc::default(),
                 w: WeatherSettings::default(),
                 m: vec![MaterialEntry::new_in(std::path::Path::new("m"), "Bark")],
+                uses: MaterialUses::new(),
                 sel: Selection::default(),
                 clip: None,
             }
@@ -300,6 +319,7 @@ mod tests {
                 characters: &mut self.c,
                 weather: &mut self.w,
                 materials: &mut self.m,
+                material_uses: &mut self.uses,
                 selection: &mut self.sel,
                 clipboard: &mut self.clip,
             }
@@ -401,6 +421,19 @@ mod tests {
         assert_eq!(s.h, hm(1.0));
         h.redo(s.parts());
         assert_eq!(s.m[0].material.name, "Moss");
+    }
+
+    #[test]
+    fn material_use_undo_touches_only_uses() {
+        let mut h = History::default();
+        let mut s = Scene::new(1.0);
+        h.push("Used Bark on Rock", Snapshot::material_uses(s.uses.clone()));
+        s.uses.insert("builtin:rock".into(), "Bark".into());
+        let (_, changed) = h.undo(s.parts()).unwrap();
+        assert!(changed.material_uses && !changed.materials && !changed.objects);
+        assert!(s.uses.is_empty());
+        h.redo(s.parts());
+        assert_eq!(s.uses["builtin:rock"], "Bark");
     }
 
     #[test]
