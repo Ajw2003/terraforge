@@ -742,6 +742,9 @@ impl EditorApp {
             }
             Tool::Select => self.select_hint(),
             Tool::Move | Tool::Turn | Tool::Resize | Tool::Knife => self.model_hint(),
+            Tool::PaintTexture => {
+                "Left drag paints on the picked model. [ and ] change the size. Ctrl+Z undoes a stroke."
+            }
         }
     }
 }

@@ -39,10 +39,16 @@ pub mod project;
 pub mod save;
 
 pub use bake::{BakeSettings, MeshBake};
-pub use brush::{Brush, BrushMode, Stencil, StrokeDiff, Symmetry};
+pub use brush::{
+    Brush, BrushMode, ProjectionPicture, Stencil, StencilPicture, Stroke, StrokeDiff, Symmetry,
+    why_not,
+};
 pub use channel::Channel;
-pub use composite::TextureSet;
+pub use composite::{Fills, TextureSet, composite};
+pub use export::{PngSet, png_set, write_unity};
 pub use fill::{FillMaps, FillSource};
 pub use layer::{BlendMode, Fill, Layer, LayerKind, Mask, MaskBase, SmartKind, SmartMask, Values};
 pub use plane::Plane;
-pub use project::{PaintDoc, Project, RESOLUTIONS};
+pub use plane::{Dirty, add_dirty};
+pub use project::{PaintDoc, PaintUndo, Part, Project, RESOLUTIONS};
+pub use save::{load_dir, save_dir};

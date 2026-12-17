@@ -133,7 +133,7 @@ fn ray_face(mesh: &Mesh, o: Vec3, d: Vec3, only: Option<&[bool]>) -> Option<(u32
 }
 
 impl EditorApp {
-    fn model_screen(&self, rect: Rect, aspect: f32) -> Screen {
+    pub(crate) fn model_screen(&self, rect: Rect, aspect: f32) -> Screen {
         Screen {
             view_proj: self.camera.view_projection(aspect),
             rect,
@@ -141,7 +141,7 @@ impl EditorApp {
         }
     }
 
-    fn model_ray(&self, rect: Rect, aspect: f32, at: Pos2) -> (Vec3, Vec3) {
+    pub(crate) fn model_ray(&self, rect: Rect, aspect: f32, at: Pos2) -> (Vec3, Vec3) {
         let uv = Vec2::new(
             (at.x - rect.min.x) / rect.width(),
             (at.y - rect.min.y) / rect.height(),
@@ -183,6 +183,7 @@ impl EditorApp {
             Tool::Select => self.model_pick_input(ui, response, aspect),
             Tool::Move | Tool::Turn | Tool::Resize => self.model_drag_input(response, aspect),
             Tool::Knife => self.knife_input(response, aspect),
+            Tool::PaintTexture => self.paint_input(ui, response, aspect),
             _ => {}
         }
     }
@@ -608,7 +609,12 @@ impl EditorApp {
         self.models.uploaded = Some(self.models.generation);
         let mut vertices: Vec<ModelVertex> = Vec::new();
         let mut indices: Vec<u32> = Vec::new();
-        for (_, mesh) in self.models.world_meshes() {
+        let painted = self.texpaint.shown().clone();
+        for (id, mesh) in self.models.world_meshes() {
+            if painted.contains(id) {
+                // Drawn with its painted pictures instead.
+                continue;
+            }
             let rm = tf_model::export::render_mesh(mesh);
             let base = vertices.len() as u32;
             // Each point takes the colour of its first slot's triangles.

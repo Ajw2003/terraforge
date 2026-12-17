@@ -56,6 +56,7 @@ impl EditorApp {
         if self.renderer.is_none() {
             self.renderer = Some(ViewportRenderer::new(&rs.device));
         }
+        self.paint_frame(&rs.device, &rs.queue);
         self.upload_models(&rs.device);
         if let Some(mut r) = self.renderer.take() {
             let terrain_moved = self.mesh_rebuild || self.vertices_dirty;
@@ -130,6 +131,7 @@ impl EditorApp {
         self.render_step(ui.ctx(), &rs.device, &rs.queue);
         self.draw_selection(ui, rect, aspect);
         self.draw_model_overlay(ui, rect, aspect);
+        self.draw_paint_overlay(ui, rect, aspect);
         self.draw_camera_markers(ui, rect, aspect);
         self.shot_strip(ui, rect);
 
@@ -489,7 +491,8 @@ impl EditorApp {
                     | Tool::Move
                     | Tool::Turn
                     | Tool::Resize
-                    | Tool::Knife => None,
+                    | Tool::Knife
+                    | Tool::PaintTexture => None,
                     Tool::River => Some((h.x, h.z, self.water.river_width * 0.5)),
                     Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),
                     Tool::Paint => Some((h.x, h.z, self.paint_brush.radius)),

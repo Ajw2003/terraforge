@@ -105,6 +105,7 @@ impl Mode {
                 Tool::Turn,
                 Tool::Resize,
                 Tool::Knife,
+                Tool::PaintTexture,
             ],
             Self::PaintScatter => &[
                 Tool::Look,
@@ -532,6 +533,7 @@ impl EditorApp {
             ui.label(RichText::new(self.tool.label()).strong());
             ui.separator();
             match self.tool {
+                Tool::PaintTexture if self.mode == Mode::Model => self.paint_tool_options(ui),
                 _ if self.mode == Mode::Model => self.model_tool_options(ui),
                 Tool::Look => {
                     ui.label("Only moves the camera. Nothing in the scene changes.");
@@ -563,6 +565,7 @@ impl EditorApp {
                 }
                 Tool::Lake | Tool::River | Tool::Ripple => self.water_tool_options(ui),
                 Tool::Move | Tool::Turn | Tool::Resize | Tool::Knife => self.model_tool_options(ui),
+                Tool::PaintTexture => self.paint_tool_options(ui),
             }
             ui.separator();
             ui.label(RichText::new("Settings are in the Inspector.").weak());

@@ -196,9 +196,13 @@ pub fn dilated(rgba: &[u8], covered: &[bool], size: usize) -> Vec<u8> {
                     count += 1;
                 }
             }
-            if count > 0 {
-                for k in 0..4 {
-                    out[i * 4 + k] = (sum[k] / count) as u8;
+            if let Some(avg) = sum
+                .map(|s| s.checked_div(count))
+                .into_iter()
+                .collect::<Option<Vec<u32>>>()
+            {
+                for (k, v) in avg.into_iter().enumerate() {
+                    out[i * 4 + k] = v as u8;
                 }
                 newly.push(i);
             }

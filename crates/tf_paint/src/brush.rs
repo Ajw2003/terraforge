@@ -290,6 +290,7 @@ impl Stroke {
     /// Move the brush to `p` (object space, on the surface) and lay dabs
     /// along the way. `clone_from` is the finished picture to copy from
     /// for the clone tool. Returns the texels that changed.
+    #[allow(clippy::too_many_arguments)]
     pub fn drag_to(
         &mut self,
         project: &mut Project,

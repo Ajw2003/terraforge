@@ -6,6 +6,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::bake::BakeSettings;
+use crate::brush::StrokeDiff;
 use crate::channel::Channel;
 use crate::fill::FillSource;
 use crate::layer::{Fill, Layer, LayerKind, Values};
@@ -206,6 +207,38 @@ impl Project {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PaintDoc {
     pub projects: BTreeMap<u64, Project>,
+}
+
+/// What undo keeps for a painting change: the whole paint document for
+/// layer and setting changes (planes are shared, so this is cheap), or
+/// just the tiles a brush stroke changed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PaintUndo {
+    Whole(Box<PaintDoc>),
+    Stroke { model: u64, diff: StrokeDiff },
+}
+
+impl PaintUndo {
+    /// Put this back into `doc`, and return what undoes that.
+    pub fn swap(self, doc: &mut PaintDoc) -> PaintUndo {
+        match self {
+            PaintUndo::Whole(d) => PaintUndo::Whole(Box::new(std::mem::replace(doc, *d))),
+            PaintUndo::Stroke { model, mut diff } => {
+                if let Some(p) = doc.projects.get_mut(&model) {
+                    diff.swap(p);
+                }
+                PaintUndo::Stroke { model, diff }
+            }
+        }
+    }
+
+    /// The one model a stroke changed (None: maybe all of them).
+    pub fn model(&self) -> Option<u64> {
+        match self {
+            PaintUndo::Whole(_) => None,
+            PaintUndo::Stroke { model, .. } => Some(*model),
+        }
+    }
 }
 
 #[cfg(test)]

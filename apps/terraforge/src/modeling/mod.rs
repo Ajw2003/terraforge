@@ -278,6 +278,11 @@ impl ModelState {
             .map(|(_, m)| m)
     }
 
+    /// Send the plain models to the GPU again on the next frame.
+    pub fn reupload(&mut self) {
+        self.uploaded = None;
+    }
+
     /// After undo, redo or loading: the doc is new, so nothing is pending.
     pub fn reset_after_history(&mut self) {
         self.pending = None;
@@ -813,19 +818,31 @@ impl EditorApp {
             return;
         }
         let list = &self.models.doc.list;
-        let finished: Vec<(String, Mesh, tf_model::Transform)> = ids
+        let finished: Vec<(u64, String, Mesh, tf_model::Transform)> = ids
             .iter()
             .filter_map(|&id| {
                 Some((
+                    id,
                     list.get(id)?.name.clone(),
                     list.evaluated(id)?,
                     list.get(id)?.transform,
                 ))
             })
             .collect();
+        // Painted models carry their texture sets inside the .glb.
+        let painted: Vec<Option<tf_model::export::GlbTextures>> = if obj {
+            Vec::new()
+        } else {
+            finished
+                .iter()
+                .map(|(id, ..)| self.painted_glb(*id))
+                .collect()
+        };
+        let painted_refs: Vec<Option<&tf_model::export::GlbTextures>> =
+            painted.iter().map(Option::as_ref).collect();
         let objects: Vec<tf_model::export::ExportObject> = finished
             .iter()
-            .map(|(name, mesh, t)| tf_model::export::ExportObject {
+            .map(|(_, name, mesh, t)| tf_model::export::ExportObject {
                 name,
                 mesh,
                 transform: *t,
@@ -847,7 +864,7 @@ impl EditorApp {
                     dir.join(format!("{base}.obj")).display()
                 ))
             } else {
-                let (bytes, summary) = tf_model::export::to_glb(&objects);
+                let (bytes, summary) = tf_model::export::to_glb_textured(&objects, &painted_refs);
                 let path = dir.join(format!("{base}.glb"));
                 std::fs::write(&path, bytes)?;
                 Ok(summary.message(&path.display().to_string()))

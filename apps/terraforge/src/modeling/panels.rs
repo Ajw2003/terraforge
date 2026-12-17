@@ -101,6 +101,10 @@ impl EditorApp {
     }
 
     pub fn model_inspector(&mut self, ui: &mut egui::Ui) {
+        if self.tool == Tool::PaintTexture && self.models.pending.is_none() {
+            self.paint_inspector(ui);
+            return;
+        }
         if self.models.pending.is_some() {
             self.pending_panel(ui);
             return;

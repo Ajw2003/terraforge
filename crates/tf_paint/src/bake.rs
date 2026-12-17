@@ -395,7 +395,7 @@ impl MeshBake {
                     let nf = mesh.face_normal(*f);
                     let ng = mesh.face_normal(*g);
                     let angle = nf.angle_between(ng);
-                    if !(angle > threshold) {
+                    if angle.is_nan() || angle <= threshold {
                         continue;
                     }
                     let mid = (a + b) * 0.5;
