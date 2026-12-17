@@ -1,0 +1,492 @@
+//! Export for game engines.
+//!
+//! - **glTF binary (.glb)**: the main format. Unity reads it with the
+//!   glTFast or UnityGLTF package, Godot and Blender read it directly.
+//! - **OBJ + MTL**: a plain fallback every tool reads (shape, UVs, material
+//!   colours; no place/turn/size, so models are written in world space).
+//!
+//! Axes: TerraForge and glTF are both right-handed with Y up and metres,
+//! so nothing is flipped here. Unity's importers turn glTF into Unity space
+//! themselves (Unity = (-x, y, z), see export-notes 0.1a).
+//!
+//! Faces are cut into triangles. Each material slot becomes its own
+//! primitive (sub-mesh in Unity), so the slot order is the Unity material
+//! order. Hard edges, flat faces and UV seams split points as engines need.
+
+use std::collections::{BTreeMap, HashMap};
+
+use glam::{Vec2, Vec3};
+use serde_json::{Value, json};
+
+use crate::mesh::{MaterialSlot, Mesh};
+use crate::model::Transform;
+
+/// One model to export.
+pub struct ExportObject<'a> {
+    pub name: &'a str,
+    /// The finished shape (modifiers already applied).
+    pub mesh: &'a Mesh,
+    pub transform: Transform,
+}
+
+/// Points as an engine wants them: one per distinct (position, normal, UV).
+#[derive(Clone, Debug, Default)]
+pub struct RenderMesh {
+    pub positions: Vec<Vec3>,
+    pub normals: Vec<Vec3>,
+    pub uvs: Vec<Vec2>,
+    /// Triangles for each material slot.
+    pub indices: Vec<Vec<u32>>,
+}
+
+/// Normal for every face corner: flat faces use the face normal; smooth
+/// faces blend with smooth neighbours around the point, but not across hard
+/// edges.
+pub fn corner_normals(mesh: &Mesh) -> Vec<Vec<Vec3>> {
+    let face_n: Vec<Vec3> = (0..mesh.faces.len() as u32)
+        .map(|f| mesh.face_normal(f))
+        .collect();
+    let face_w: Vec<Vec3> = (0..mesh.faces.len() as u32)
+        .map(|f| face_n[f as usize] * mesh.face_area(f).max(1e-12))
+        .collect();
+    let ef = mesh.edge_faces();
+    // Group corners around each point: smooth faces that share a non-hard
+    // edge at that point are in the same group.
+    let mut parent: HashMap<(u32, usize), (u32, usize)> = HashMap::new();
+    fn find(p: &mut HashMap<(u32, usize), (u32, usize)>, c: (u32, usize)) -> (u32, usize) {
+        let mut r = c;
+        while let Some(&n) = p.get(&r) {
+            if n == r {
+                break;
+            }
+            r = n;
+        }
+        r
+    }
+    for (fi, f) in mesh.faces.iter().enumerate() {
+        for c in 0..f.len() {
+            parent.insert((fi as u32, c), (fi as u32, c));
+        }
+    }
+    for (e, fs) in &ef {
+        if fs.len() != 2 || mesh.sharp.contains(e) {
+            continue;
+        }
+        let (f, g) = (fs[0], fs[1]);
+        if !mesh.faces[f as usize].smooth || !mesh.faces[g as usize].smooth {
+            continue;
+        }
+        for v in [e.0, e.1] {
+            let cf = (f, mesh.faces[f as usize].corner_of(v).unwrap());
+            let cg = (g, mesh.faces[g as usize].corner_of(v).unwrap());
+            let (a, b) = (find(&mut parent, cf), find(&mut parent, cg));
+            if a != b {
+                parent.insert(a, b);
+            }
+        }
+    }
+    let mut sums: HashMap<(u32, usize), Vec3> = HashMap::new();
+    for (fi, f) in mesh.faces.iter().enumerate() {
+        for c in 0..f.len() {
+            let r = find(&mut parent, (fi as u32, c));
+            *sums.entry(r).or_default() += face_w[fi];
+        }
+    }
+    mesh.faces
+        .iter()
+        .enumerate()
+        .map(|(fi, f)| {
+            (0..f.len())
+                .map(|c| {
+                    if !f.smooth {
+                        return face_n[fi];
+                    }
+                    let r = find(&mut parent, (fi as u32, c));
+                    sums[&r].normalize_or(face_n[fi])
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Cut into triangles and split points where normals or UVs differ.
+pub fn render_mesh(mesh: &Mesh) -> RenderMesh {
+    let normals = corner_normals(mesh);
+    let slots = mesh.materials.len().max(1);
+    let mut out = RenderMesh {
+        indices: vec![Vec::new(); slots],
+        ..Default::default()
+    };
+    let mut seen: HashMap<(u32, [u32; 3], [u32; 2]), u32> = HashMap::new();
+    for (fi, f) in mesh.faces.iter().enumerate() {
+        let ids: Vec<u32> = (0..f.len())
+            .map(|c| {
+                let n = normals[fi][c];
+                let uv = f.uvs[c];
+                let key = (
+                    f.verts[c],
+                    [n.x.to_bits(), n.y.to_bits(), n.z.to_bits()],
+                    [uv.x.to_bits(), uv.y.to_bits()],
+                );
+                *seen.entry(key).or_insert_with(|| {
+                    out.positions.push(mesh.positions[f.verts[c] as usize]);
+                    out.normals.push(n);
+                    out.uvs.push(uv);
+                    (out.positions.len() - 1) as u32
+                })
+            })
+            .collect();
+        let slot = (f.material as usize).min(slots - 1);
+        for t in mesh.triangulate_face(fi as u32) {
+            out.indices[slot].extend([ids[t[0]], ids[t[1]], ids[t[2]]]);
+        }
+    }
+    out
+}
+
+/// Things worth telling the user after an export.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ExportSummary {
+    pub models: usize,
+    pub triangles: usize,
+    pub materials: usize,
+    pub bytes: usize,
+}
+
+impl ExportSummary {
+    pub fn message(&self, file: &str) -> String {
+        format!(
+            "Saved {file}: {} models, {} triangles, {} materials. In Unity, add the glTFast package, then drag the file into Assets.",
+            self.models, self.triangles, self.materials
+        )
+    }
+}
+
+/// Write models as one binary glTF (.glb) file.
+pub fn to_glb(objects: &[ExportObject]) -> (Vec<u8>, ExportSummary) {
+    let mut bin: Vec<u8> = Vec::new();
+    let mut views: Vec<Value> = Vec::new();
+    let mut accessors: Vec<Value> = Vec::new();
+    let mut materials: Vec<Value> = Vec::new();
+    let mut material_index: BTreeMap<String, usize> = BTreeMap::new();
+    let mut meshes: Vec<Value> = Vec::new();
+    let mut nodes: Vec<Value> = Vec::new();
+    let mut summary = ExportSummary {
+        models: objects.len(),
+        ..Default::default()
+    };
+
+    let mut push_view = |bin: &mut Vec<u8>, bytes: &[u8], target: u32| -> usize {
+        while !bin.len().is_multiple_of(4) {
+            bin.push(0);
+        }
+        let offset = bin.len();
+        bin.extend_from_slice(bytes);
+        views.push(
+            json!({"buffer": 0, "byteOffset": offset, "byteLength": bytes.len(), "target": target}),
+        );
+        views.len() - 1
+    };
+
+    for obj in objects {
+        let rm = render_mesh(obj.mesh);
+        let mut prims = Vec::new();
+        if rm.positions.is_empty() {
+            nodes.push(node_json(obj));
+            continue;
+        }
+        let f32s = |v: &[f32]| -> Vec<u8> { v.iter().flat_map(|x| x.to_le_bytes()).collect() };
+        let pos: Vec<f32> = rm.positions.iter().flat_map(|p| p.to_array()).collect();
+        let nrm: Vec<f32> = rm.normals.iter().flat_map(|p| p.to_array()).collect();
+        // glTF puts UV (0, 0) at the top left of the picture; TerraForge, like
+        // Blender, at the bottom left.
+        let uv: Vec<f32> = rm.uvs.iter().flat_map(|p| [p.x, 1.0 - p.y]).collect();
+        let (lo, hi) = rm
+            .positions
+            .iter()
+            .fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| {
+                (lo.min(*p), hi.max(*p))
+            });
+        let vp = push_view(&mut bin, &f32s(&pos), 34962);
+        accessors.push(json!({"bufferView": vp, "componentType": 5126, "count": rm.positions.len(), "type": "VEC3",
+            "min": lo.to_array(), "max": hi.to_array()}));
+        let a_pos = accessors.len() - 1;
+        let vn = push_view(&mut bin, &f32s(&nrm), 34962);
+        accessors.push(json!({"bufferView": vn, "componentType": 5126, "count": rm.normals.len(), "type": "VEC3"}));
+        let a_nrm = accessors.len() - 1;
+        let vu = push_view(&mut bin, &f32s(&uv), 34962);
+        accessors.push(
+            json!({"bufferView": vu, "componentType": 5126, "count": rm.uvs.len(), "type": "VEC2"}),
+        );
+        let a_uv = accessors.len() - 1;
+        let small = rm.positions.len() <= u16::MAX as usize;
+        for (slot, idx) in rm.indices.iter().enumerate() {
+            if idx.is_empty() {
+                continue;
+            }
+            summary.triangles += idx.len() / 3;
+            let bytes: Vec<u8> = if small {
+                idx.iter().flat_map(|&i| (i as u16).to_le_bytes()).collect()
+            } else {
+                idx.iter().flat_map(|&i| i.to_le_bytes()).collect()
+            };
+            let vi = push_view(&mut bin, &bytes, 34963);
+            accessors.push(json!({"bufferView": vi, "componentType": if small { 5123 } else { 5125 }, "count": idx.len(), "type": "SCALAR"}));
+            let a_idx = accessors.len() - 1;
+            let slot_def = obj.mesh.materials.get(slot).cloned().unwrap_or_default();
+            let mi = *material_index
+                .entry(slot_def.name.clone())
+                .or_insert_with(|| {
+                    materials.push(material_json(&slot_def));
+                    materials.len() - 1
+                });
+            prims.push(json!({
+                "attributes": {"POSITION": a_pos, "NORMAL": a_nrm, "TEXCOORD_0": a_uv},
+                "indices": a_idx,
+                "material": mi,
+                "mode": 4
+            }));
+        }
+        meshes.push(json!({"name": obj.name, "primitives": prims}));
+        let mut node = node_json(obj);
+        node["mesh"] = json!(meshes.len() - 1);
+        nodes.push(node);
+    }
+    while !bin.len().is_multiple_of(4) {
+        bin.push(0);
+    }
+    summary.materials = materials.len();
+    let mut doc = json!({
+        "asset": {"version": "2.0", "generator": "TerraForge modeling"},
+        "scene": 0,
+        "scenes": [{"name": "TerraForge models", "nodes": (0..nodes.len()).collect::<Vec<_>>()}],
+        "nodes": nodes,
+        "meshes": meshes,
+        "materials": materials,
+        "accessors": accessors,
+        "bufferViews": views,
+    });
+    if !bin.is_empty() {
+        doc["buffers"] = json!([{"byteLength": bin.len()}]);
+    }
+    let mut json_bytes = serde_json::to_vec(&doc).expect("glTF JSON");
+    while !json_bytes.len().is_multiple_of(4) {
+        json_bytes.push(b' ');
+    }
+    let total = 12 + 8 + json_bytes.len() + if bin.is_empty() { 0 } else { 8 + bin.len() };
+    let mut out = Vec::with_capacity(total);
+    out.extend_from_slice(b"glTF");
+    out.extend_from_slice(&2u32.to_le_bytes());
+    out.extend_from_slice(&(total as u32).to_le_bytes());
+    out.extend_from_slice(&(json_bytes.len() as u32).to_le_bytes());
+    out.extend_from_slice(b"JSON");
+    out.extend_from_slice(&json_bytes);
+    if !bin.is_empty() {
+        out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+        out.extend_from_slice(b"BIN\0");
+        out.extend_from_slice(&bin);
+    }
+    summary.bytes = out.len();
+    (out, summary)
+}
+
+fn node_json(obj: &ExportObject) -> Value {
+    let t = obj.transform;
+    let mut node = json!({"name": obj.name});
+    if t.translation != Vec3::ZERO {
+        node["translation"] = json!(t.translation.to_array());
+    }
+    if t.rotation != glam::Quat::IDENTITY {
+        node["rotation"] = json!(t.rotation.normalize().to_array());
+    }
+    if t.scale != Vec3::ONE {
+        node["scale"] = json!(t.scale.to_array());
+    }
+    node
+}
+
+fn material_json(m: &MaterialSlot) -> Value {
+    let mut v = json!({
+        "name": m.name,
+        "pbrMetallicRoughness": {"baseColorFactor": m.color, "metallicFactor": 0.0, "roughnessFactor": 0.8},
+    });
+    if m.color[3] < 0.999 {
+        v["alphaMode"] = json!("BLEND");
+    }
+    if let Some(node) = &m.node_material {
+        v["extras"] = json!({"terraforge_material": node});
+    }
+    v
+}
+
+/// Write models as OBJ text plus an MTL text (material colours). Models
+/// are written in world space. `mtl_name` is the file name the OBJ points
+/// at (for example "crate.mtl").
+pub fn to_obj(objects: &[ExportObject], mtl_name: &str) -> (String, String) {
+    use std::fmt::Write;
+    let mut obj = String::new();
+    let mut mtl = String::new();
+    let _ = writeln!(
+        obj,
+        "# TerraForge modeling export. Metres, Y up, right-handed."
+    );
+    let _ = writeln!(obj, "mtllib {mtl_name}");
+    let mut written: BTreeMap<String, ()> = BTreeMap::new();
+    let (mut vo, mut to, mut no) = (1usize, 1usize, 1usize);
+    for o in objects {
+        let mut world = o.mesh.clone();
+        world.transform(o.transform.matrix());
+        let rm = render_mesh(&world);
+        let _ = writeln!(obj, "o {}", o.name.replace(char::is_whitespace, "_"));
+        for p in &rm.positions {
+            let _ = writeln!(obj, "v {} {} {}", p.x, p.y, p.z);
+        }
+        for t in &rm.uvs {
+            let _ = writeln!(obj, "vt {} {}", t.x, t.y);
+        }
+        for n in &rm.normals {
+            let _ = writeln!(obj, "vn {} {} {}", n.x, n.y, n.z);
+        }
+        for (slot, idx) in rm.indices.iter().enumerate() {
+            if idx.is_empty() {
+                continue;
+            }
+            let m = world.materials.get(slot).cloned().unwrap_or_default();
+            let name = m.name.replace(char::is_whitespace, "_");
+            if written.insert(name.clone(), ()).is_none() {
+                let _ = writeln!(
+                    mtl,
+                    "newmtl {name}\nKd {} {} {}\nd {}\n",
+                    m.color[0], m.color[1], m.color[2], m.color[3]
+                );
+            }
+            let _ = writeln!(obj, "usemtl {name}");
+            for t in idx.chunks(3) {
+                let f = |i: u32| {
+                    let (a, b, c) = (i as usize + vo, i as usize + to, i as usize + no);
+                    format!("{a}/{b}/{c}")
+                };
+                let _ = writeln!(obj, "f {} {} {}", f(t[0]), f(t[1]), f(t[2]));
+            }
+        }
+        vo += rm.positions.len();
+        to += rm.uvs.len();
+        no += rm.normals.len();
+    }
+    (obj, mtl)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::primitives::{cube, uv_sphere};
+
+    #[test]
+    fn flat_cube_has_24_points_smooth_ball_shares_them() {
+        let rm = render_mesh(&cube(1.0));
+        assert_eq!(rm.positions.len(), 24);
+        assert_eq!(rm.indices[0].len(), 36);
+        let mut ball = uv_sphere(1.0, 8, 4);
+        ball.seams.clear();
+        crate::uv::reset(&mut ball, None);
+        for f in &mut ball.faces {
+            f.uvs.iter_mut().for_each(|u| *u = Vec2::ZERO);
+        }
+        let rm = render_mesh(&ball);
+        assert_eq!(rm.positions.len(), ball.positions.len());
+        // Smooth normals point outwards from the centre.
+        for (p, n) in rm.positions.iter().zip(&rm.normals) {
+            assert!(p.normalize().dot(*n) > 0.9);
+        }
+    }
+
+    #[test]
+    fn hard_edges_split_smooth_normals() {
+        let mut c = cube(1.0);
+        for f in &mut c.faces {
+            f.smooth = true;
+        }
+        let soft = render_mesh(&c);
+        c.sharp = c.all_edges();
+        let hard = render_mesh(&c);
+        // Without hard edges the corners blend; with them every side is flat.
+        assert!(
+            soft.normals
+                .iter()
+                .any(|n| n.x.abs() > 0.1 && n.y.abs() > 0.1)
+        );
+        assert!(hard.normals.iter().all(|n| n.abs().max_element() > 0.999));
+    }
+
+    #[test]
+    fn glb_opens_in_a_gltf_reader_with_materials_and_place() {
+        let mut crate_mesh = cube(1.0);
+        crate_mesh.materials = vec![
+            MaterialSlot {
+                name: "Wood".into(),
+                color: [0.6, 0.4, 0.2, 1.0],
+                node_material: None,
+            },
+            MaterialSlot {
+                name: "Metal".into(),
+                color: [0.5, 0.5, 0.55, 1.0],
+                node_material: Some("brushed".into()),
+            },
+        ];
+        crate_mesh.faces[0].material = 1;
+        let ball = uv_sphere(0.5, 12, 6);
+        let objs = [
+            ExportObject {
+                name: "Crate",
+                mesh: &crate_mesh,
+                transform: Transform {
+                    translation: Vec3::new(2.0, 0.0, 0.0),
+                    ..Default::default()
+                },
+            },
+            ExportObject {
+                name: "Ball",
+                mesh: &ball,
+                transform: Transform::default(),
+            },
+        ];
+        let (bytes, summary) = to_glb(&objs);
+        assert_eq!(summary.models, 2);
+        assert_eq!(summary.materials, 3);
+        let glb = gltf::Gltf::from_slice(&bytes).expect("valid glb");
+        let blob = glb.blob.clone().expect("binary chunk");
+        let doc = glb.document;
+        let names: Vec<_> = doc.nodes().map(|n| n.name().unwrap().to_string()).collect();
+        assert_eq!(names, ["Crate", "Ball"]);
+        let crate_node = doc.nodes().next().unwrap();
+        assert_eq!(crate_node.transform().decomposed().0, [2.0, 0.0, 0.0]);
+        let prims: Vec<_> = crate_node.mesh().unwrap().primitives().collect();
+        assert_eq!(prims.len(), 2);
+        let mut tris = 0;
+        for p in &prims {
+            let r = p.reader(|_| Some(&blob[..]));
+            tris += r.read_indices().unwrap().into_u32().count() / 3;
+            assert!(r.read_normals().is_some());
+            assert!(r.read_tex_coords(0).is_some());
+        }
+        assert_eq!(tris, 12);
+        let metal = doc.materials().find(|m| m.name() == Some("Metal")).unwrap();
+        assert!(metal.extras().as_ref().unwrap().get().contains("brushed"));
+    }
+
+    #[test]
+    fn obj_has_faces_and_materials() {
+        let c = cube(1.0);
+        let (obj, mtl) = to_obj(
+            &[ExportObject {
+                name: "Box one",
+                mesh: &c,
+                transform: Transform::default(),
+            }],
+            "box.mtl",
+        );
+        assert_eq!(obj.lines().filter(|l| l.starts_with("f ")).count(), 12);
+        assert!(obj.contains("o Box_one"));
+        assert!(mtl.contains("newmtl Material"));
+    }
+}

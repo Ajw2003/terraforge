@@ -1,6 +1,6 @@
 //! The 3D view: camera controls, sculpting, and showing the rendered image.
 
-use crate::app::{EditorApp, Stroke, Tool};
+use crate::app::{EditorApp, PlantStroke, Stroke, Tool};
 use crate::history::Snapshot;
 use crate::settings::WeatherView;
 use crate::terrain_tools::Preview;
@@ -31,6 +31,7 @@ impl EditorApp {
         self.sculpt_input(ui, &response, aspect, dt);
         self.select_input(ui, &response, aspect);
         self.scatter_input(ui, &response);
+        self.plants_input(ui, &response, dt);
         self.advance_playback(ui, dt);
         self.character_input(ui, &response);
         let character_offset = self.character_offset();
@@ -63,6 +64,18 @@ impl EditorApp {
             .upload(renderer, &rs.device, &rs.queue, ground, terrain_moved);
         self.chars
             .upload(renderer, character_offset, &rs.device, &rs.queue);
+        // Plants stand on the shown ground too.
+        if self.foliage_cache.rebuild(&self.foliage, ground) {
+            let (plants, ranges) = self.foliage_cache.gather();
+            renderer.set_plants(&rs.device, &rs.queue, &plants, &ranges);
+        }
+        if std::mem::take(&mut self.plant_preview_dirty) {
+            let preview = self
+                .plant_preview
+                .as_ref()
+                .map(|p| (&p.plants[..], &p.ranges));
+            renderer.set_plant_preview(&rs.device, &rs.queue, preview);
+        }
         let ppp = ui.ctx().pixels_per_point();
         let (w, h) = ((rect.width() * ppp) as u32, (rect.height() * ppp) as u32);
         if renderer.resize(&rs.device, w, h) {
@@ -253,6 +266,11 @@ impl EditorApp {
             if let Some(stroke) = &mut self.stroke {
                 stroke.changed = true;
             }
+            if self.tool == Tool::Sculpt {
+                // Plants under the brush move with the ground.
+                let r = Vec2::splat(self.brush.radius + 1.0);
+                self.foliage_cache.mark_rect(center - r, center + r);
+            }
             tf_terrain::update_vertices_in(
                 &self.terrain,
                 &self.paint,
@@ -333,6 +351,61 @@ impl EditorApp {
         }
     }
 
+    fn plants_input(&mut self, ui: &egui::Ui, response: &egui::Response, dt: f32) {
+        if self.tool != Tool::Plants {
+            self.end_plant_stroke();
+            if self.plant_preview.take().is_some() {
+                self.plant_preview_dirty = true;
+            }
+            return;
+        }
+        let shift = ui.input(|i| i.modifiers.shift);
+        let painting = response.is_pointer_button_down_on()
+            && ui.input(|i| i.pointer.primary_down() && !i.pointer.secondary_down());
+        let center = self.hover_hit.map(|h| Vec2::new(h.x, h.z));
+
+        // While a terrain preview waits for Apply or Cancel, painting waits too.
+        let blocked = self.preview.is_some();
+        if !painting || blocked {
+            self.end_plant_stroke();
+            if blocked && response.clicked_by(PointerButton::Primary) {
+                self.message = "Apply or cancel the preview first (Enter or Esc).".into();
+            }
+            // Show what the brush would do here before any change is made.
+            self.plant_preview_removes = shift;
+            self.plant_preview = center.map(|c| {
+                tf_foliage::preview(
+                    &self.foliage,
+                    &self.terrain,
+                    &self.plant_brush.dab(c, shift),
+                )
+            });
+            self.plant_preview_dirty = true;
+            return;
+        }
+        if self.plant_preview.take().is_some() {
+            self.plant_preview_dirty = true;
+        }
+        let Some(center) = center else { return };
+        let brush = self.plant_brush;
+        let stroke = self.plant_stroke.get_or_insert_with(|| PlantStroke {
+            record: Default::default(),
+            remove: shift,
+            mix_name: brush.mix_name(),
+        });
+        let dab = brush.dab(center, stroke.remove);
+        if let Some((lo, hi)) = tf_foliage::paint(
+            &mut self.foliage,
+            &self.terrain,
+            &dab,
+            dt,
+            &mut stroke.record,
+        ) {
+            self.foliage_cache.mark_rect(lo, hi);
+        }
+        ui.ctx().request_repaint();
+    }
+
     fn frame_settings(&self, aspect: f32) -> FrameSettings {
         let weather = WeatherState::compute(&self.weather, self.weather_clock);
         let (_, max_h) = self.terrain.range();
@@ -349,7 +422,9 @@ impl EditorApp {
                 Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),
                 Tool::Paint => Some((h.x, h.z, self.paint_brush.radius)),
                 Tool::Scatter | Tool::Erase => Some((h.x, h.z, self.scatter.brush.radius)),
+                Tool::Plants => Some((h.x, h.z, self.plant_brush.radius)),
             }),
+            plant_preview_removes: self.plant_preview_removes,
             marker: self
                 .ramp_start
                 .filter(|_| self.tool == Tool::Sculpt)

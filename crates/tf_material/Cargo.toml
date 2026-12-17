@@ -1,0 +1,19 @@
+[package]
+name = "tf_material"
+description = "Material node graphs, previews and shader code (WGSL and Unity URP) for TerraForge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tf_graph.workspace = true
+tf_core.workspace = true
+bytemuck.workspace = true
+serde.workspace = true
+ron = "0.12"
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tga", "bmp"] }
+# Same versions as tf_render, so the preview shares the editor's GPU device.
+wgpu = { version = "30", default-features = false, features = ["wgsl"] }
+naga = { version = "30", default-features = false, features = ["wgsl-in"] }
+
