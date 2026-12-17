@@ -19,6 +19,7 @@ mod terrain_tools;
 mod theme;
 mod timeline;
 mod viewport;
+mod water_ui;
 mod weather_ui;
 
 fn main() -> eframe::Result {

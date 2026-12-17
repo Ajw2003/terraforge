@@ -19,6 +19,7 @@ tf_anim.workspace = true
 tf_timeline.workspace = true
 tf_movie.workspace = true
 tf_foliage.workspace = true
+tf_water.workspace = true
 eframe.workspace = true
 egui-wgpu.workspace = true
 serde.workspace = true
