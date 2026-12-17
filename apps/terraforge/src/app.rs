@@ -49,6 +49,8 @@ pub enum Tool {
     River,
     /// Click water to test ripples.
     Ripple,
+    /// Save item icons, card art, sprite sheets and store images.
+    RenderImages,
 }
 
 impl Tool {
@@ -66,6 +68,7 @@ impl Tool {
             Self::Lake => "Add a lake",
             Self::River => "Draw a river",
             Self::Ripple => "Test ripples",
+            Self::RenderImages => "Render images",
         }
     }
 
@@ -91,6 +94,9 @@ impl Tool {
             Self::Ripple => {
                 "Click water to see ripples. Shift+click throws a skipping stone. Nothing is saved."
             }
+            Self::RenderImages => {
+                "Save item icons, card art, sprite sheets and store images as PNG files. The scene is not changed."
+            }
         }
     }
 
@@ -98,7 +104,7 @@ impl Tool {
         match self {
             Self::Look => "1",
             Self::Sculpt | Self::Markers | Self::Select => "2",
-            Self::Paint | Self::Pose | Self::Lake => "3",
+            Self::Paint | Self::Pose | Self::Lake | Self::RenderImages => "3",
             Self::Scatter | Self::River => "4",
             Self::Erase | Self::Ripple => "5",
             Self::Plants => "6",
@@ -221,6 +227,8 @@ pub struct EditorApp {
     pub select: SelectTool,
     /// Lakes, rivers and ripples.
     pub water: crate::water_ui::WaterState,
+    /// The Render images tool: icons, sprite sheets and stills.
+    pub art: crate::render_art::ArtState,
 }
 
 impl EditorApp {
@@ -289,6 +297,7 @@ impl EditorApp {
             clipboard: None,
             select: SelectTool::default(),
             water: Default::default(),
+            art: Default::default(),
         };
         // A model file given on the command line (or by "Open with" on
         // Windows) is brought in straight away.

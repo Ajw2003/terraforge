@@ -12,7 +12,9 @@ use wgpu::util::DeviceExt;
 
 pub use wgpu;
 
+mod offscreen;
 mod water;
+pub use offscreen::{DrawParts, OffscreenImage, read_texture};
 pub use water::{WaterFrameUniforms, WaterRenderer};
 
 pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -209,6 +211,53 @@ struct Target {
     size: (u32, u32),
 }
 
+impl Target {
+    /// Colour and depth images of `size`, plus the copies the water reads.
+    fn new(device: &wgpu::Device, size: (u32, u32), name: &str) -> Self {
+        let extent = wgpu::Extent3d {
+            width: size.0,
+            height: size.1,
+            depth_or_array_layers: 1,
+        };
+        let make = |label: &str, format, usage| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(&format!("{name} {label}")),
+                size: extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+            })
+        };
+        let color = make(
+            "color",
+            COLOR_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+        );
+        let depth = make(
+            "depth",
+            DEPTH_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        );
+        let copy_usage = wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING;
+        let color_copy = make("color for water", COLOR_FORMAT, copy_usage);
+        let depth_copy = make("depth for water", DEPTH_FORMAT, copy_usage);
+        Self {
+            color_view: color.create_view(&Default::default()),
+            depth_view: depth.create_view(&Default::default()),
+            color,
+            depth,
+            color_copy,
+            depth_copy,
+            size,
+        }
+    }
+}
+
 /// One corner of a character or object model. Positions are in world space.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
@@ -319,6 +368,11 @@ pub struct ViewportRenderer {
     model: Option<GpuMesh>,
     /// Lakes and rivers, drawn last.
     pub water: WaterRenderer,
+    /// A second image for renders that are saved to files (icons, stills,
+    /// video frames). Kept apart so the view's image is never disturbed.
+    offscreen: Option<Target>,
+    /// Objects drawn instead of the placed ones in an offscreen render.
+    isolated: InstanceSet,
 }
 
 impl ViewportRenderer {
@@ -675,6 +729,8 @@ impl ViewportRenderer {
             ghosts: InstanceSet::default(),
             model: None,
             water: WaterRenderer::new(device),
+            offscreen: None,
+            isolated: InstanceSet::default(),
         }
     }
 
@@ -685,53 +741,14 @@ impl ViewportRenderer {
         if self.target.as_ref().is_some_and(|t| t.size == size) {
             return false;
         }
-        let extent = wgpu::Extent3d {
-            width: size.0,
-            height: size.1,
-            depth_or_array_layers: 1,
-        };
-        let make = |label, format, usage| {
-            device.create_texture(&wgpu::TextureDescriptor {
-                label: Some(label),
-                size: extent,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage,
-                view_formats: &[],
-            })
-        };
-        let color = make(
-            "viewport color",
-            COLOR_FORMAT,
-            wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC,
-        );
-        let depth = make(
-            "viewport depth",
-            DEPTH_FORMAT,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        );
-        let copy_usage = wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING;
-        let color_copy = make("viewport color for water", COLOR_FORMAT, copy_usage);
-        let depth_copy = make("viewport depth for water", DEPTH_FORMAT, copy_usage);
+        let target = Target::new(device, size, "viewport");
         self.water.bind_targets(
             device,
             &self.weather_uniforms,
-            &color_copy.create_view(&Default::default()),
-            &depth_copy.create_view(&Default::default()),
+            &target.color_copy.create_view(&Default::default()),
+            &target.depth_copy.create_view(&Default::default()),
         );
-        self.target = Some(Target {
-            color_view: color.create_view(&Default::default()),
-            depth_view: depth.create_view(&Default::default()),
-            color,
-            depth,
-            color_copy,
-            depth_copy,
-            size,
-        });
+        self.target = Some(target);
         true
     }
 
@@ -886,15 +903,34 @@ impl ViewportRenderer {
         }
     }
 
-    /// Draw one frame into the offscreen image.
+    /// Draw one frame into the view's image.
     pub fn render(&self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &FrameSettings) {
         let Some(target) = &self.target else { return };
+        self.draw_frame(device, queue, target, frame, DrawParts::VIEW, None);
+    }
+
+    /// Record and submit one frame into `target`. `parts` says what to draw;
+    /// `isolated`, when set, is drawn instead of the placed objects.
+    fn draw_frame(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        target: &Target,
+        frame: &FrameSettings,
+        parts: DrawParts,
+        isolated: Option<&InstanceSet>,
+    ) {
         queue.write_buffer(
             &self.uniforms,
             0,
             bytemuck::bytes_of(&SceneUniforms::from(frame)),
         );
-        let (rain_drops, snowflakes) = frame.precipitation_counts();
+        let (rain_drops, snowflakes) = if parts.falling {
+            frame.precipitation_counts()
+        } else {
+            (0, 0)
+        };
+        let water = parts.water && self.water.has_bodies();
         let mut weather = frame.weather;
         weather.time[1] = rain_drops as f32;
         queue.write_buffer(&self.weather_uniforms, 0, bytemuck::bytes_of(&weather));
@@ -909,7 +945,12 @@ impl ViewportRenderer {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        // Without the sky, the background stays see-through.
+                        load: wgpu::LoadOp::Clear(if parts.sky {
+                            wgpu::Color::BLACK
+                        } else {
+                            wgpu::Color::TRANSPARENT
+                        }),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -927,35 +968,43 @@ impl ViewportRenderer {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.bind_group, &[]);
-            pass.set_pipeline(&self.sky_pipeline);
-            pass.draw(0..3, 0..1);
-            if let Some(mesh) = &self.terrain {
+            if parts.sky {
+                pass.set_pipeline(&self.sky_pipeline);
+                pass.draw(0..3, 0..1);
+            }
+            if let Some(mesh) = self.terrain.as_ref().filter(|_| parts.terrain) {
                 pass.set_pipeline(&self.terrain_pipeline);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
-            pass.set_pipeline(&self.object_pipeline);
-            self.objects.draw(&mut pass, &self.object_meshes);
-            pass.set_pipeline(&self.plant_pipeline);
-            self.plants.draw(&mut pass, &self.plant_meshes);
-            pass.set_pipeline(&self.ghost_pipeline);
-            self.ghosts.draw(&mut pass, &self.object_meshes);
-            pass.set_pipeline(&self.plant_ghost_pipeline);
-            self.plant_preview.draw(&mut pass, &self.plant_meshes);
-            if let Some(mesh) = &self.model {
+            if let Some(objects) = isolated.or(parts.objects.then_some(&self.objects)) {
+                pass.set_pipeline(&self.object_pipeline);
+                objects.draw(&mut pass, &self.object_meshes);
+            }
+            if parts.plants {
+                pass.set_pipeline(&self.plant_pipeline);
+                self.plants.draw(&mut pass, &self.plant_meshes);
+            }
+            if parts.previews {
+                pass.set_pipeline(&self.ghost_pipeline);
+                self.ghosts.draw(&mut pass, &self.object_meshes);
+                pass.set_pipeline(&self.plant_ghost_pipeline);
+                self.plant_preview.draw(&mut pass, &self.plant_meshes);
+            }
+            if let Some(mesh) = self.model.as_ref().filter(|_| parts.character) {
                 pass.set_pipeline(&self.model_pipeline);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
             // With water in view, rain and snow come after it (see draw_water).
-            if rain_drops + snowflakes > 0 && !self.water.has_bodies() {
+            if rain_drops + snowflakes > 0 && !water {
                 pass.set_pipeline(&self.precip_pipeline);
                 pass.draw(0..6, 0..rain_drops + snowflakes);
             }
         }
-        if self.water.has_bodies() {
+        if water {
             self.draw_water(queue, &mut encoder, target, frame, rain_drops + snowflakes);
         }
         queue.submit([encoder.finish()]);

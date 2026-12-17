@@ -12,6 +12,7 @@ mod layout;
 mod left_off;
 mod materials;
 mod plants_ui;
+mod render_art;
 mod scatter;
 mod select_tool;
 mod settings;

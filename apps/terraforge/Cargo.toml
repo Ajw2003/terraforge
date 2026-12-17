@@ -18,6 +18,7 @@ tf_scatter.workspace = true
 tf_anim.workspace = true
 tf_foliage.workspace = true
 tf_water.workspace = true
+tf_art.workspace = true
 eframe.workspace = true
 egui-wgpu.workspace = true
 serde.workspace = true

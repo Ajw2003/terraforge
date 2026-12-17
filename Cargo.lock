@@ -2907,6 +2907,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tf_anim",
+ "tf_art",
  "tf_assets",
  "tf_core",
  "tf_foliage",
@@ -2928,6 +2929,16 @@ dependencies = [
  "glam",
  "gltf",
  "miniz_oxide 0.8.9",
+ "serde",
+ "serde_json",
+ "tf_core",
+]
+
+[[package]]
+name = "tf_art"
+version = "0.1.0"
+dependencies = [
+ "png",
  "serde",
  "serde_json",
  "tf_core",

@@ -98,23 +98,47 @@ impl CharacterState {
             .uploaded
             .as_ref()
             .is_none_or(|u| u.generation != now.generation);
-        let (positions, normals) = ch.deformed(now.pose.as_ref());
-        let colours = vertex_colours(&ch, weights);
-        let vertices: Vec<ModelVertex> = positions
-            .iter()
-            .zip(&normals)
-            .zip(&colours)
-            .map(|((p, n), c)| ModelVertex {
-                position: (*p + offset).to_array(),
-                normal: n.to_array(),
-                color: *c,
-            })
-            .collect();
+        let vertices = model_vertices(&ch, now.pose.as_ref(), weights, offset);
         if new_shape || !renderer.update_model_vertices(queue, &vertices) {
             renderer.set_model(device, &vertices, &ch.mesh.indices);
         }
         self.uploaded = Some(now);
     }
+}
+
+impl CharacterState {
+    /// The model in `pose`, moved by `offset`, in its own colours. For
+    /// saved pictures, which draw it in several poses one after another.
+    pub fn posed_vertices(&self, pose: Option<&Pose>, offset: Vec3) -> Option<Vec<ModelVertex>> {
+        let ch = self.doc.character.as_ref()?;
+        Some(model_vertices(ch, pose, None, offset))
+    }
+
+    /// Forget what the 3D view was sent, so the next frame sends the model
+    /// again. Call after drawing the model in other poses.
+    pub fn forget_upload(&mut self) {
+        self.uploaded = None;
+    }
+}
+
+fn model_vertices(
+    ch: &Character,
+    pose: Option<&Pose>,
+    weights: Option<Option<usize>>,
+    offset: Vec3,
+) -> Vec<ModelVertex> {
+    let (positions, normals) = ch.deformed(pose);
+    let colours = vertex_colours(ch, weights);
+    positions
+        .iter()
+        .zip(&normals)
+        .zip(&colours)
+        .map(|((p, n), c)| ModelVertex {
+            position: (*p + offset).to_array(),
+            normal: n.to_array(),
+            color: *c,
+        })
+        .collect()
 }
 
 /// Turns world points into screen points and back.

@@ -100,6 +100,8 @@ impl EditorApp {
             }
         }
         renderer.render(&rs.device, &rs.queue, &frame_settings);
+        // Pictures being saved are drawn after the view, into their own image.
+        self.step_art_job(ui.ctx(), &rs.device, &rs.queue);
         if let Some(id) = self.texture {
             let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
             ui.painter().image(id, rect, uv, egui::Color32::WHITE);
@@ -432,7 +434,8 @@ impl EditorApp {
                 | Tool::Pose
                 | Tool::Select
                 | Tool::Lake
-                | Tool::Ripple => None,
+                | Tool::Ripple
+                | Tool::RenderImages => None,
                 Tool::River => Some((h.x, h.z, self.water.river_width * 0.5)),
                 Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),
                 Tool::Paint => Some((h.x, h.z, self.paint_brush.radius)),

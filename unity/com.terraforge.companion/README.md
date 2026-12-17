@@ -57,6 +57,16 @@ Everything is in one window: **Window > TerraForge**.
 
 Press Esc in the Scene view to put a brush down. Every change can be undone with Edit > Undo.
 
+## Pictures from TerraForge
+
+Copy a folder saved by TerraForge's **Render images** tool (the PNGs and
+`terraforge-images.json`) into `Assets`. Each picture the list names comes in as a sprite
+with see-through edges, no mipmaps, exact colours, the right Max Size, pixels per unit and
+pivot. Sprite sheets are cut into one sprite per frame when the **2D Sprite** package is
+installed (Window > Package Manager). Without it a sheet comes in as one sprite and the
+Notices list says how to fix that. A setting you change by hand stays until TerraForge saves
+that picture again. Details are in the shared export notes, "Unity PNG import settings".
+
 ## Left and right
 
 TerraForge and Unity mirror each other. The package uses one rule everywhere: a TerraForge point
@@ -79,3 +89,6 @@ Known limits for now:
 - Shaders are found by name, so a player build needs them listed under
   Project Settings > Graphics > Always Included Shaders.
 - TerraForge reading the saved folder back in is part of TerraForge's own exporter work.
+- The picture importer (`Editor/ImageImporter.cs`) and the sheet cutter (`Editor/SheetCutter.cs`,
+  built only when the 2D Sprite package is installed) compile against a stand-in of Unity's API,
+  with and without the 2D Sprite package, but have not been run in Unity.

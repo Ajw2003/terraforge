@@ -45,7 +45,7 @@ then run again.
 | Paint grass, dirt, rock, sand | Left mouse (Paint ground tool) |
 | Remove the painted layer | Hold Shift while painting |
 | Brush size | `[` and `]` |
-| Switch tool | 1 = Look around, 2 = Sculpt ground or Move joint markers, 3 = Paint ground or Pose bones (in Terrain mode: 3 = Add a lake, 4 = Draw a river, 5 = Test ripples) |
+| Switch tool | 1 = Look around, 2 = Sculpt ground or Move joint markers, 3 = Paint ground or Pose bones (in Terrain mode: 3 = Add a lake, 4 = Draw a river, 5 = Test ripples; in Scene mode: 3 = Render images) |
 | Pose a character | Pose bones tool: drag a hand or foot and the arm or leg follows; drag any other bone to point it |
 | Play or pause a clip | Space (Characters mode) |
 | Apply or cancel a preview | Enter / Esc |
@@ -120,6 +120,17 @@ Assets. Two-legged characters use Unity's Humanoid bone names. Details:
 [docs/CHARACTERS.md](docs/CHARACTERS.md).
 
 ![Characters mode](docs/characters.png)
+
+## Icons, card art, sprite sheets and store images
+
+In Scene mode, the **Render images** tool (key 3) saves PNG pictures for 2D use:
+**Item icons** of Library objects at 128, 256 and 512 px with a see-through
+background and a drop shadow, **Card art**, **Sprite sheets** from a character's
+animation (or the weather over time), and **Store images** of exactly what the 3D
+view shows, up to 4K. Pick what to make, press **Preview**, then **Save pictures**.
+Next to the pictures, `terraforge-images.json` tells the TerraForge package in
+Unity how to import each one, and cuts sheets into frames. Details:
+[docs/RENDER-ART.md](docs/RENDER-ART.md).
 
 ## For developers
 

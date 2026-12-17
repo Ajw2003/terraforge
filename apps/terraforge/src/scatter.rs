@@ -611,6 +611,10 @@ impl EditorApp {
             s.highlighted = vec![id];
             self.message = format!("Picked {name}.");
         }
+        if self.tool == Tool::RenderImages {
+            // The Render images tool pictures the highlighted objects.
+            return;
+        }
         if !matches!(self.tool, Tool::Scatter | Tool::Erase) {
             self.tool = Tool::Scatter;
             self.message
