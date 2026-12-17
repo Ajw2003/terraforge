@@ -105,6 +105,12 @@ pub fn urp_shader(material: &Material) -> Result<String, CodegenError> {
     }
     // Always present so every pass shares one UnityPerMaterial (SRP batcher).
     writeln!(cbuffer, "            float _Cutoff;").unwrap();
+    // Objects exported from TerraForge have no texture coordinates; ticking
+    // this gives them the same box projection as TerraForge's 3D view.
+    props.push_str(
+        "        [Toggle(_TF_BOX_UV)] _TFBoxUV (\"Box-projected texture coordinates (TerraForge objects)\", Float) = 0\n",
+    );
+    writeln!(cbuffer, "            float _TFBoxUV;").unwrap();
 
     let (render_type, queue) = match material.surface {
         SurfaceMode::Solid => ("Opaque", "Geometry"),
@@ -138,7 +144,7 @@ pub fn urp_shader(material: &Material) -> Result<String, CodegenError> {
         ""
     };
     let clip_pass_frag = if cutout {
-        "                float3 normalWS = normalize(i.normalWS);\n                TFSurface m = tf_material_surface(tf_surface_in(i.uv, i.positionWS, normalWS, i.color.rgb));\n                clip(m.opacity - _Cutoff);\n"
+        "                float3 normalWS = normalize(i.normalWS);\n                TFSurface m = tf_material_surface(tf_surface_in(TF_UV(i), i.positionWS, normalWS, i.color.rgb));\n                clip(m.opacity - _Cutoff);\n"
     } else {
         ""
     };
@@ -179,6 +185,59 @@ Shader "{shader}"
             return s;
         }}
 
+        // Box-projected texture coordinates, for meshes without their own
+        // (objects exported from TerraForge). Each point uses the side of a box
+        // its surface faces most, in the object's own space; pictures repeat once
+        // per metre. Keep in step with tf_box_uv in tf_render's object_material.wgsl.
+        struct TFBoxUV
+        {{
+            float2 uv;
+            float3 tangentOS;
+            float3 bitangentOS;
+        }};
+
+        TFBoxUV tf_box_uv(float3 positionOS, float3 normalOS)
+        {{
+            float3 p = float3(-positionOS.x, positionOS.y, positionOS.z);
+            float3 n = float3(-normalOS.x, normalOS.y, normalOS.z);
+            float3 a = abs(n);
+            float2 uv;
+            float3 t;
+            float3 b;
+            if (a.y >= a.x && a.y >= a.z)
+            {{
+                float s = n.y >= 0.0 ? 1.0 : -1.0;
+                uv = float2(p.x, p.z * s);
+                t = float3(1.0, 0.0, 0.0);
+                b = float3(0.0, 0.0, -s);
+            }}
+            else if (a.x >= a.z)
+            {{
+                float s = n.x >= 0.0 ? 1.0 : -1.0;
+                uv = float2(-p.z * s, -p.y);
+                t = float3(0.0, 0.0, -s);
+                b = float3(0.0, 1.0, 0.0);
+            }}
+            else
+            {{
+                float s = n.z >= 0.0 ? 1.0 : -1.0;
+                uv = float2(p.x * s, -p.y);
+                t = float3(s, 0.0, 0.0);
+                b = float3(0.0, 1.0, 0.0);
+            }}
+            TFBoxUV o;
+            o.uv = float2(uv.x, 1.0 - uv.y); // as a mesh's own Unity coordinates would be
+            o.tangentOS = float3(-t.x, t.y, t.z);
+            o.bitangentOS = float3(-b.x, b.y, b.z);
+            return o;
+        }}
+
+        #if defined(_TF_BOX_UV)
+            #define TF_UV(i) tf_box_uv(i.positionOS, i.normalOS).uv
+        #else
+            #define TF_UV(i) i.uv
+        #endif
+
 {function}        ENDHLSL
 
         Pass
@@ -201,6 +260,7 @@ Shader "{shader}"
             #pragma multi_compile _ _FORWARD_PLUS _CLUSTER_LIGHT_LOOP
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
+            #pragma shader_feature_local _TF_BOX_UV
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
             struct Attributes
@@ -222,6 +282,8 @@ Shader "{shader}"
                 float4 tangentWS : TEXCOORD3;
                 float4 color : TEXCOORD4;
                 float fogFactor : TEXCOORD5;
+                float3 positionOS : TEXCOORD6;
+                float3 normalOS : TEXCOORD7;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
                 UNITY_VERTEX_OUTPUT_STEREO
             }};
@@ -239,6 +301,8 @@ Shader "{shader}"
                 o.normalWS = n.normalWS;
                 o.tangentWS = float4(n.tangentWS, v.tangentOS.w * GetOddNegativeScale());
                 o.uv = v.uv;
+                o.positionOS = v.positionOS.xyz;
+                o.normalOS = v.normalOS;
                 o.color = v.color;
                 o.fogFactor = ComputeFogFactor(p.positionCS.z);
                 return o;
@@ -249,10 +313,19 @@ Shader "{shader}"
                 UNITY_SETUP_INSTANCE_ID(i);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float3 normalWS = normalize(i.normalWS);
-{flip_back}                TFSurface m = tf_material_surface(tf_surface_in(i.uv, i.positionWS, normalWS, i.color.rgb));
+{flip_back}                TFSurface m = tf_material_surface(tf_surface_in(TF_UV(i), i.positionWS, normalWS, i.color.rgb));
 {clip}
+            #if defined(_TF_BOX_UV)
+                TFBoxUV box = tf_box_uv(i.positionOS, i.normalOS);
+                float3 tangentWS = TransformObjectToWorldDir(box.tangentOS);
+                float3 bitangentWS = TransformObjectToWorldDir(box.bitangentOS);
+                tangentWS = normalize(tangentWS - normalWS * dot(tangentWS, normalWS));
+                bitangentWS = normalize(bitangentWS - normalWS * dot(bitangentWS, normalWS));
+                float3x3 tangentToWorld = float3x3(tangentWS, bitangentWS, normalWS);
+            #else
                 float3 bitangentWS = i.tangentWS.w * cross(normalWS, i.tangentWS.xyz);
                 float3x3 tangentToWorld = float3x3(i.tangentWS.xyz, bitangentWS, normalWS);
+            #endif
                 float3 n = NormalizeNormalPerPixel(TransformTangentToWorld(m.normal, tangentToWorld));
 
                 InputData inputData = (InputData)0;
@@ -299,6 +372,7 @@ Shader "{shader}"
             #pragma fragment shadowFrag
             #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
             #pragma multi_compile_instancing
+            #pragma shader_feature_local _TF_BOX_UV
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
 
             float3 _LightDirection;
@@ -320,6 +394,8 @@ Shader "{shader}"
                 float3 positionWS : TEXCOORD1;
                 float3 normalWS : TEXCOORD2;
                 float4 color : TEXCOORD3;
+                float3 positionOS : TEXCOORD4;
+                float3 normalOS : TEXCOORD5;
             }};
 
             Varyings shadowVert(Attributes v)
@@ -341,6 +417,8 @@ Shader "{shader}"
             #endif
                 o.positionCS = positionCS;
                 o.uv = v.uv;
+                o.positionOS = v.positionOS.xyz;
+                o.normalOS = v.normalOS;
                 o.positionWS = positionWS;
                 o.normalWS = normalWS;
                 o.color = v.color;
@@ -367,6 +445,7 @@ Shader "{shader}"
             #pragma vertex depthVert
             #pragma fragment depthFrag
             #pragma multi_compile_instancing
+            #pragma shader_feature_local _TF_BOX_UV
 
             struct Attributes
             {{
@@ -384,6 +463,8 @@ Shader "{shader}"
                 float3 positionWS : TEXCOORD1;
                 float3 normalWS : TEXCOORD2;
                 float4 color : TEXCOORD3;
+                float3 positionOS : TEXCOORD4;
+                float3 normalOS : TEXCOORD5;
             }};
 
             Varyings depthVert(Attributes v)
@@ -394,6 +475,8 @@ Shader "{shader}"
                 o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 o.uv = v.uv;
+                o.positionOS = v.positionOS.xyz;
+                o.normalOS = v.normalOS;
                 o.color = v.color;
                 return o;
             }}
@@ -418,6 +501,7 @@ Shader "{shader}"
             #pragma fragment normalsFrag
             #pragma multi_compile_fragment _ _GBUFFER_NORMALS_OCT
             #pragma multi_compile_instancing
+            #pragma shader_feature_local _TF_BOX_UV
 
             struct Attributes
             {{
@@ -435,6 +519,8 @@ Shader "{shader}"
                 float3 positionWS : TEXCOORD1;
                 float3 normalWS : TEXCOORD2;
                 float4 color : TEXCOORD3;
+                float3 positionOS : TEXCOORD4;
+                float3 normalOS : TEXCOORD5;
             }};
 
             Varyings depthVert(Attributes v)
@@ -445,6 +531,8 @@ Shader "{shader}"
                 o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 o.uv = v.uv;
+                o.positionOS = v.positionOS.xyz;
+                o.normalOS = v.normalOS;
                 o.color = v.color;
                 return o;
             }}

@@ -3022,6 +3022,7 @@ dependencies = [
  "tf_assets",
  "tf_core",
  "tf_foliage",
+ "tf_material",
  "tf_terrain",
  "tf_water",
  "tf_weather",
