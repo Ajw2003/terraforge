@@ -3,7 +3,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")] // no console window in release builds
 
 mod app;
+mod export_objects;
 mod history;
+mod scatter;
 mod settings;
 mod terrain_tools;
 mod theme;

@@ -1,4 +1,5 @@
-use crate::history::History;
+use crate::history::{Changed, History, SceneParts};
+use crate::scatter::{LIBRARY_HEIGHT, Scatter};
 use crate::settings::{Detail, Settings, Theme};
 use crate::terrain_tools::{Preview, TerrainToolState};
 use crate::theme;
@@ -17,6 +18,10 @@ pub enum Tool {
     Look,
     Sculpt,
     Paint,
+    /// Paint objects from the Library onto the ground.
+    Scatter,
+    /// Remove painted objects.
+    Erase,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +90,8 @@ pub struct EditorApp {
     pub texture: Option<egui::TextureId>,
     /// Where the brush would land, if the mouse is over the terrain.
     pub hover_hit: Option<Vec3>,
+    /// The Library drawer, placed objects and the scatter brush.
+    pub scatter: Scatter,
 }
 
 impl EditorApp {
@@ -98,6 +105,7 @@ impl EditorApp {
         paint.auto_paint(&terrain);
         let mut camera = FlyCamera::default();
         frame_camera(&mut camera, &terrain);
+        let (scatter, model_problem) = Scatter::new();
         Self {
             settings,
             applied_settings: None,
@@ -118,10 +126,13 @@ impl EditorApp {
             env: Environment::default(),
             right_tab: RightTab::Environment,
             new_size: 257,
-            message: "Ready. Hold the right mouse button and use W A S D to fly around.".into(),
+            message: model_problem.unwrap_or_else(|| {
+                "Ready. Hold the right mouse button and use W A S D to fly around.".into()
+            }),
             renderer: None,
             texture: None,
             hover_hit: None,
+            scatter,
         }
     }
 
@@ -140,11 +151,38 @@ impl EditorApp {
         }
     }
 
+    fn scene_parts(&mut self) -> (&mut History, SceneParts<'_>) {
+        (
+            &mut self.history,
+            SceneParts {
+                heights: &mut self.terrain,
+                paint: &mut self.paint,
+                objects: &mut self.scatter.placements,
+                pools: &mut self.scatter.pools,
+            },
+        )
+    }
+
+    fn after_history_step(&mut self, changed: Changed) {
+        if changed.heights || changed.paint {
+            self.terrain_changed_shape();
+        }
+        if changed.heights || changed.objects {
+            // Objects sit on the ground, so new heights move them too.
+            self.scatter.objects_dirty = true;
+        }
+        if changed.pools {
+            let n = self.scatter.pools.len();
+            self.scatter.active_pool = self.scatter.active_pool.min(n.saturating_sub(1));
+        }
+    }
+
     pub fn undo(&mut self) {
         self.clear_unfinished();
-        match self.history.undo(&mut self.terrain, &mut self.paint) {
-            Some(label) => {
-                self.terrain_changed_shape();
+        let (history, parts) = self.scene_parts();
+        match history.undo(parts) {
+            Some((label, changed)) => {
+                self.after_history_step(changed);
                 self.message = format!("Undid: {label}.");
             }
             None => self.message = "Nothing to undo.".into(),
@@ -153,9 +191,10 @@ impl EditorApp {
 
     pub fn redo(&mut self) {
         self.clear_unfinished();
-        match self.history.redo(&mut self.terrain, &mut self.paint) {
-            Some(label) => {
-                self.terrain_changed_shape();
+        let (history, parts) = self.scene_parts();
+        match history.redo(parts) {
+            Some((label, changed)) => {
+                self.after_history_step(changed);
                 self.message = format!("Redid: {label}.");
             }
             None => self.message = "Nothing to redo.".into(),
@@ -212,10 +251,16 @@ impl EditorApp {
             if i.key_pressed(Key::Num3) {
                 self.tool = Tool::Paint;
             }
-            let radius = if self.tool == Tool::Paint {
-                &mut self.paint_brush.radius
-            } else {
-                &mut self.brush.radius
+            if i.key_pressed(Key::Num4) {
+                self.tool = Tool::Scatter;
+            }
+            if i.key_pressed(Key::Num5) {
+                self.tool = Tool::Erase;
+            }
+            let radius = match self.tool {
+                Tool::Paint => &mut self.paint_brush.radius,
+                Tool::Scatter | Tool::Erase => &mut self.scatter.brush.radius,
+                _ => &mut self.brush.radius,
             };
             if i.key_pressed(Key::OpenBracket) {
                 *radius = (*radius / 1.2).max(1.0);
@@ -252,6 +297,15 @@ impl EditorApp {
                     .clicked()
                 {
                     self.export_terrain();
+                }
+                if ui
+                    .button("Export placed objects for Unity")
+                    .on_hover_text(
+                        "Saves every placed object, its model and your pools to the exports/unity_objects folder.",
+                    )
+                    .clicked()
+                {
+                    self.export_objects_for_unity();
                 }
                 ui.separator();
                 if ui.button("Quit").clicked() {
@@ -305,13 +359,31 @@ impl EditorApp {
                 "Shape the terrain with the left mouse button.",
             );
         });
+        ui.horizontal(|ui| {
+            tool_button(
+                ui,
+                &mut self.tool,
+                Tool::Paint,
+                "Paint ground",
+                "3",
+                "Paint grass, dirt, rock or sand onto the terrain with the left mouse button.",
+            );
+            tool_button(
+                ui,
+                &mut self.tool,
+                Tool::Scatter,
+                "Scatter objects",
+                "4",
+                "Paint Library objects onto the ground with the left mouse button.",
+            );
+        });
         tool_button(
             ui,
             &mut self.tool,
-            Tool::Paint,
-            "Paint ground",
-            "3",
-            "Paint grass, dirt, rock or sand onto the terrain with the left mouse button.",
+            Tool::Erase,
+            "Erase objects",
+            "5",
+            "Remove painted objects under the circle with the left mouse button.",
         );
         ui.separator();
 
@@ -322,6 +394,7 @@ impl EditorApp {
             }
             Tool::Sculpt => self.sculpt_panel(ui),
             Tool::Paint => self.paint_panel(ui),
+            Tool::Scatter | Tool::Erase => self.scatter_options(ui),
         }
 
         ui.separator();
@@ -392,8 +465,30 @@ impl EditorApp {
         self.terrain_inspector(ui);
 
         ui.separator();
+        ui.label(RichText::new("Placed objects").strong());
+        let n = self.scatter.placements.len();
+        ui.label(format!(
+            "{n} {} on the ground.",
+            if n == 1 { "object" } else { "objects" }
+        ));
+        if ui
+            .button("Export placed objects for Unity")
+            .on_hover_text(
+                "Saves every placed object, its model and your pools to the exports/unity_objects folder.",
+            )
+            .clicked()
+        {
+            self.export_objects_for_unity();
+        }
+
+        ui.separator();
         ui.label(RichText::new("Coming next").strong());
-        ui.label(RichText::new("Object and foliage painting, weather, characters and the timeline. See docs/DESIGN.md for the order.").weak());
+        ui.label(
+            RichText::new(
+                "Foliage, weather, characters and the timeline. See docs/DESIGN.md for the order.",
+            )
+            .weak(),
+        );
     }
 
     fn settings_tab(&mut self, ui: &mut egui::Ui) {
@@ -462,7 +557,11 @@ impl EditorApp {
                 ui.label(self.status_hint());
             }
             ui.separator();
-            ui.label(&self.message);
+            // While a scatter tool hovers the ground, say what a click will do.
+            let preview = matches!(self.tool, Tool::Scatter | Tool::Erase)
+                .then(|| self.scatter.status_line())
+                .flatten();
+            ui.label(preview.as_deref().unwrap_or(&self.message));
         });
     }
 }
@@ -474,6 +573,7 @@ impl eframe::App for EditorApp {
             self.applied_settings = Some(self.settings.clone());
         }
         self.handle_shortcuts(ui.ctx());
+        self.handle_dropped_files(ui.ctx());
 
         // Fixed layout: the same panels in the same places every time.
         egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
@@ -484,7 +584,13 @@ impl eframe::App for EditorApp {
             .resizable(false)
             .exact_size(270.0)
             .show(ui, |ui| {
+                // The Library drawer keeps a fixed place and size at the bottom.
+                egui::Panel::bottom("library")
+                    .resizable(false)
+                    .exact_size(LIBRARY_HEIGHT)
+                    .show(ui, |ui| self.library_drawer(ui));
                 egui::ScrollArea::vertical()
+                    .id_salt("tools_scroll")
                     .auto_shrink(false)
                     .show(ui, |ui| self.tools_panel(ui));
             });

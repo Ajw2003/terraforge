@@ -93,6 +93,7 @@ impl EditorApp {
         let before = Snapshot {
             heights: p.heights.map(|h| std::mem::replace(&mut self.terrain, h)),
             paint: p.paint.map(|x| std::mem::replace(&mut self.paint, x)),
+            ..Default::default()
         };
         self.history.push(&p.label, before);
         self.terrain_changed_shape();
@@ -583,6 +584,8 @@ impl EditorApp {
                 "Paint: {}",
                 self.paint.layers()[self.paint_brush.layer].name
             ),
+            Tool::Scatter => "Scatter objects".into(),
+            Tool::Erase => "Erase objects".into(),
         }
     }
 
@@ -600,6 +603,8 @@ impl EditorApp {
             Tool::Paint => {
                 "Left mouse: paint   Shift: remove   Right mouse + W A S D: fly   [ ]: brush size"
             }
+            Tool::Scatter => "Left mouse: place   Shift: erase   [ ]: brush size",
+            Tool::Erase => "Left mouse: erase   Shift: place   [ ]: brush size",
         }
     }
 }

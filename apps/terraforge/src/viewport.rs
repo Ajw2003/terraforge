@@ -23,18 +23,27 @@ impl EditorApp {
 
         self.camera_input(ui, &response, dt);
         self.sculpt_input(ui, &response, aspect, dt);
+        self.scatter_input(ui, &response);
 
         // Upload, render, show.
         let frame_settings = self.frame_settings(aspect);
         let renderer = self
             .renderer
             .get_or_insert_with(|| ViewportRenderer::new(&rs.device));
+        let terrain_moved = self.mesh_rebuild || self.vertices_dirty;
         if std::mem::take(&mut self.mesh_rebuild) {
             renderer.set_terrain(&rs.device, &self.mesh);
             self.vertices_dirty = false;
         } else if std::mem::take(&mut self.vertices_dirty) {
             renderer.update_terrain_vertices(&rs.queue, &self.mesh.vertices);
         }
+        // Objects stand on the ground that is shown, so they follow a preview too.
+        let ground = match &self.preview {
+            Some(p) => p.heights.as_ref().unwrap_or(&self.terrain),
+            None => &self.terrain,
+        };
+        self.scatter
+            .upload(renderer, &rs.device, &rs.queue, ground, terrain_moved);
         let ppp = ui.ctx().pixels_per_point();
         let (w, h) = ((rect.width() * ppp) as u32, (rect.height() * ppp) as u32);
         if renderer.resize(&rs.device, w, h) {
@@ -324,6 +333,7 @@ impl EditorApp {
                 Tool::Look => None,
                 Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),
                 Tool::Paint => Some((h.x, h.z, self.paint_brush.radius)),
+                Tool::Scatter | Tool::Erase => Some((h.x, h.z, self.scatter.brush.radius)),
             }),
             marker: self
                 .ramp_start
