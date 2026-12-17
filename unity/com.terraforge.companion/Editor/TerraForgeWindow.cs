@@ -23,7 +23,8 @@ namespace TerraForge.EditorTools
     /// </summary>
     public class TerraForgeWindow : EditorWindow
     {
-        enum Tab { Scene, SkyAndWeather, Objects, Plants, GroundPaint, Settings }
+        // New tabs go at the end, so the tabs people know never move.
+        enum Tab { Scene, SkyAndWeather, Objects, Plants, GroundPaint, Settings, Library }
 
         static readonly GUIContent[] TabLabels =
         {
@@ -33,6 +34,7 @@ namespace TerraForge.EditorTools
             new GUIContent("Plants", "Paint grass and small plants on or off with a brush in the Scene view."),
             new GUIContent("Ground paint", "Paint the ground's colour layers (grass, dirt, rock) with a brush."),
             new GUIContent("Settings", "Reduce motion and other settings for this window."),
+            new GUIContent("Library", "Models sent from TerraForge's Library, made into prefabs with detail levels (LOD Group)."),
         };
 
         static readonly string[] Guides =
@@ -43,6 +45,7 @@ namespace TerraForge.EditorTools
             "Pick a plant, then drag on the ground. Shift + drag thins plants out. Esc stops the brush.",
             "Pick a layer, then drag on the ground. Shift + drag takes it away. Esc stops the brush.",
             "Settings are kept for every Unity project on this computer.",
+            "In TerraForge, use Prepare models > Send to Unity. The prefabs are made here by themselves.",
         };
 
         Tab tab;
@@ -124,6 +127,7 @@ namespace TerraForge.EditorTools
                 case Tab.Plants: PlantsTab(scene); break;
                 case Tab.GroundPaint: GroundTab(scene); break;
                 case Tab.Settings: SettingsTab(); break;
+                case Tab.Library: LibraryTab(); break;
             }
             EditorGUILayout.EndScrollView();
 
@@ -618,6 +622,58 @@ namespace TerraForge.EditorTools
                 if (weather != null && rm)
                     WeatherBridge.SetHoldStill(weather, true);
             }
+        }
+
+        // ---------- Library ----------
+
+        LibraryPlan libraryPlan;
+
+        void LibraryTab()
+        {
+            if (!string.IsNullOrEmpty(LibraryImporter.LastResult))
+            {
+                status = LibraryImporter.LastResult;
+                LibraryImporter.LastResult = "";
+                libraryPlan = null;
+            }
+            libraryPlan ??= LibraryImporter.Plan();
+            Header("Models from TerraForge");
+            EditorGUILayout.LabelField($"Folder: {LibraryImporter.Folder}", EditorStyles.wordWrappedMiniLabel);
+            if (libraryPlan.manifest != null)
+            {
+                EditorGUILayout.LabelField($"{libraryPlan.manifest.assets.Length} models. Each gets a prefab with a LOD Group beside its .glb files.", EditorStyles.wordWrappedLabel);
+                foreach (var line in libraryPlan.willMake)
+                    EditorGUILayout.LabelField("• " + line, EditorStyles.wordWrappedMiniLabel);
+            }
+            foreach (var p in libraryPlan.problems)
+                Warning(p);
+
+            EditorGUILayout.Space(6);
+            bool auto = EditorGUILayout.Toggle(new GUIContent("Make prefabs by themselves",
+                "On: each time TerraForge sends models, their prefabs are made or updated here straight away. Off: press the button below."), LibraryImporter.BuildByItself);
+            if (auto != LibraryImporter.BuildByItself)
+            {
+                LibraryImporter.BuildByItself = auto;
+                status = auto ? "Prefabs are made by themselves when models arrive." : "Prefabs are made only when you press the button.";
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUI.enabled = libraryPlan.CanBuild;
+                if (GUILayout.Button(new GUIContent("Make prefabs now", "Makes or updates one prefab per model listed above. Only files in the Library folder change.")))
+                {
+                    int n = LibraryImporter.Build(libraryPlan);
+                    status = LibraryImporter.LastResult;
+                    LibraryImporter.LastResult = "";
+                    libraryPlan = null;
+                    if (n > 0)
+                        EditorGUIUtility.PingObject(AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(LibraryImporter.Folder));
+                }
+                GUI.enabled = true;
+                if (GUILayout.Button(new GUIContent("Check again", "Reads the list TerraForge sent again.")))
+                    libraryPlan = null;
+            }
+            EditorGUILayout.Space(4);
+            EditorGUILayout.LabelField("Tip: tags from TerraForge become asset labels, so typing l:pirate in the Project window finds those models.", EditorStyles.wordWrappedMiniLabel);
         }
 
         // ---------- small helpers ----------

@@ -232,6 +232,9 @@ pub struct CharacterState {
     pub notes: Vec<String>,
     /// What the GPU last got, so it is only sent again when something changed.
     pub(crate) uploaded: Option<view::Uploaded>,
+    /// Box-projected texture positions for the character's rest shape, made
+    /// once per shape (`generation`), for drawing it with a material.
+    pub(crate) box_unwrap: Option<(u64, std::sync::Arc<tf_material::BoxUnwrap>)>,
     /// Set by the Timeline in Animate mode (and while rendering): the pose
     /// and place it gives the character at the play head.
     pub timeline: Option<TimelineShow>,
@@ -270,6 +273,7 @@ impl Default for CharacterState {
             new_pose_name: String::new(),
             notes: Vec::new(),
             uploaded: None,
+            box_unwrap: None,
             timeline: None,
         }
     }

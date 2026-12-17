@@ -4,6 +4,7 @@ use crate::guide::{GuideDef, RunningGuide};
 use crate::history::{Changed, History, SceneParts, Snapshot};
 use crate::layout::{LayoutState, Mode};
 use crate::left_off::{self, LeftOff};
+use crate::library_ui::LibraryState;
 use crate::materials::MaterialsState;
 use crate::plants_ui::{self, PlantBrush};
 use crate::scatter::Scatter;
@@ -28,6 +29,7 @@ pub const HILL_HEIGHT: f32 = 30.0;
 
 const LEFT_OFF_KEY: &str = "where_you_left_off";
 const LAYOUT_KEY: &str = "layout";
+const UNITY_PROJECT_KEY: &str = "unity_project";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -46,6 +48,8 @@ pub enum Tool {
     Pose,
     /// Drag a box to pick things and ground, then copy and paste them.
     Select,
+    /// Tidy Library models, make their detail levels and send them to Unity.
+    Prepare,
     /// Click low ground to fill it with water.
     Lake,
     /// Click along the ground to draw a river.
@@ -74,6 +78,7 @@ impl Tool {
             Self::Erase => "Erase objects",
             Self::Plants => "Paint plants",
             Self::Select => "Select",
+            Self::Prepare => "Prepare models",
             Self::Lake => "Add a lake",
             Self::River => "Draw a river",
             Self::Ripple => "Test ripples",
@@ -99,6 +104,9 @@ impl Tool {
                 "Paint grass, flowers, bushes and trees. They sway in wind and get wet or snowy."
             }
             Self::Select => "Drag a box to pick things and ground, then copy and paste them.",
+            Self::Prepare => {
+                "Sort Library models, make their detail levels, tidy their meshes and send them to Unity."
+            }
             Self::Lake => "Click low ground. Water fills it up to a level you choose.",
             Self::River => {
                 "Drag along the ground, or click point by point. The river flows from start to end."
@@ -117,7 +125,7 @@ impl Tool {
         match self {
             Self::Look => "1",
             Self::Sculpt | Self::Markers | Self::Select => "2",
-            Self::Paint | Self::Pose | Self::Lake | Self::Move => "3",
+            Self::Paint | Self::Pose | Self::Lake | Self::Move | Self::Prepare => "3",
             Self::Scatter | Self::River | Self::Turn => "4",
             Self::Erase | Self::Ripple | Self::Resize => "5",
             Self::Plants | Self::Knife => "6",
@@ -242,6 +250,8 @@ pub struct EditorApp {
     /// What Copy took, ready to paste.
     pub clipboard: Option<Clipboard>,
     pub select: SelectTool,
+    /// Library folders, tags, detail levels and sending to Unity.
+    pub lib: LibraryState,
     /// Effects mode: the particle effect being made and its stage.
     pub fx: EffectsState,
     /// Lakes, rivers and ripples.
@@ -262,6 +272,8 @@ impl EditorApp {
         let mut camera = FlyCamera::default();
         frame_camera(&mut camera, &terrain);
         let (scatter, model_problem) = Scatter::new();
+        let (lib, catalog_problem) = LibraryState::load(load(cc, UNITY_PROJECT_KEY));
+        let model_problem = model_problem.or(catalog_problem);
         let mut app = Self {
             settings,
             applied_settings: None,
@@ -319,6 +331,7 @@ impl EditorApp {
             selection: Selection::default(),
             clipboard: None,
             select: SelectTool::default(),
+            lib,
             fx: EffectsState::default(),
             water: Default::default(),
             models: Default::default(),
@@ -418,6 +431,7 @@ impl EditorApp {
             plants: &mut self.foliage,
             plant_tiles: &mut self.foliage_cache,
             materials: &mut self.materials.library,
+            library: &mut self.lib.catalog,
             textures: &mut self.textures.library,
             material_uses: &mut self.materials.uses.map,
             selection: &mut self.selection,
@@ -477,6 +491,9 @@ impl EditorApp {
         self.weather_committed = self.weather;
         if changed.materials {
             self.materials.after_undo();
+        }
+        if changed.library {
+            self.lib.after_undo();
         }
         if changed.textures {
             self.textures.after_undo();
@@ -619,14 +636,28 @@ impl EditorApp {
         }
     }
 
+    /// The node material the character uses, if any.
+    pub fn character_material(&self, ch: &tf_anim::Character) -> Option<tf_material::Material> {
+        self.materials
+            .uses
+            .material_for(
+                &self.materials.library,
+                &crate::material_uses::character_key(&ch.name),
+            )
+            .map(|e| e.material.clone())
+    }
+
     /// Write the character as a .glb file that Unity can read.
     pub fn export_character(&mut self) {
         let Some(ch) = self.chars.doc.character.clone() else {
             self.message = "There is no character to export yet.".into();
             return;
         };
-        let bytes = tf_anim::export::to_glb(&ch, self.chars.doc.pose.as_ref());
         let dir = std::env::current_dir().unwrap_or_default().join("exports");
+        let pose = self.chars.doc.pose.as_ref();
+        let material = self.character_material(&ch);
+        let (bytes, material_problems) =
+            character_glb(&ch, pose, material.as_ref(), &dir.join("materials"));
         let file: String = ch
             .name
             .chars()
@@ -641,10 +672,21 @@ impl EditorApp {
         let path = dir.join(format!("{file}.glb"));
         let result = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, &bytes));
         self.message = match result {
-            Ok(()) => format!(
-                "Saved {}. In Unity, add the glTFast package, then drag the file into Assets.",
-                path.display()
-            ),
+            Ok(()) => {
+                let mut text = format!(
+                    "Saved {}. In Unity, add the glTFast package, then drag the file into Assets.",
+                    path.display()
+                );
+                if let Some(m) = &material {
+                    text.push_str(&format!(
+                        " Its material {} is in exports/materials/{}: drag that folder in too and put it on the model.",
+                        m.name,
+                        tf_material::material::file_stem(&m.name)
+                    ));
+                }
+                self.notices.extend(material_problems);
+                text
+            }
             Err(e) => {
                 let text = format!("Could not save {}: {e}", path.display());
                 self.notices.push(text.clone());
@@ -839,6 +881,7 @@ impl eframe::App for EditorApp {
         self.commit_weather_change(ui.ctx());
         self.commit_effect_change(ui.ctx());
         self.commit_material_edits(ui.ctx());
+        self.commit_library_change(ui.ctx());
         self.commit_texture_edits(ui.ctx());
         self.commit_water_change(ui.ctx());
         self.commit_model_edits(ui.ctx());
@@ -848,6 +891,7 @@ impl eframe::App for EditorApp {
         eframe::set_value(storage, eframe::APP_KEY, &self.settings);
         eframe::set_value(storage, LEFT_OFF_KEY, &self.left_off_now());
         eframe::set_value(storage, LAYOUT_KEY, &self.layout_state);
+        eframe::set_value(storage, UNITY_PROJECT_KEY, &self.lib.unity_project);
     }
 }
 
@@ -880,4 +924,42 @@ pub fn frame_camera(camera: &mut FlyCamera, terrain: &Heightmap) {
 pub fn labeled(ui: &mut egui::Ui, label: &str, slider: egui::Slider<'_>) -> egui::Response {
     ui.label(label);
     ui.add(slider)
+}
+
+/// The character as a .glb file. With a node `material`, its points are cut
+/// apart the same way the 3D view does, so each side of the box projection
+/// gets texture positions of its own, the model's material is named after
+/// it, and the material's Unity files go into `materials_dir`. Returns the
+/// file and problems with the material that did not stop the export.
+pub fn character_glb(
+    ch: &tf_anim::Character,
+    pose: Option<&tf_anim::Pose>,
+    material: Option<&tf_material::Material>,
+    materials_dir: &std::path::Path,
+) -> (Vec<u8>, Vec<String>) {
+    let Some(m) = material else {
+        return (tf_anim::export::to_glb(ch, pose), Vec::new());
+    };
+    let rest: Vec<[f32; 3]> = ch.mesh.positions.iter().map(|p| p.to_array()).collect();
+    let unwrap = tf_material::box_unwrap(&rest, &ch.mesh.indices);
+    let cut = tf_anim::export::with_points_cut(ch, &unwrap.source, &unwrap.indices);
+    let extras = tf_anim::export::GlbExtras {
+        uvs: Some(&unwrap.uvs),
+        material: Some((
+            m.name.clone(),
+            serde_json::json!({
+                "terraforge_material": tf_material::material::file_stem(&m.name),
+                "unity_shader": tf_material::urp::shader_name(m),
+            }),
+        )),
+    };
+    let problems = match tf_material::export::export_unity(m, materials_dir) {
+        Ok(report) => report
+            .problems
+            .iter()
+            .map(|p| format!("{}: {p}", m.name))
+            .collect(),
+        Err(e) => vec![format!("{}: {e}", m.name)],
+    };
+    (tf_anim::export::to_glb_with(&cut, pose, &extras), problems)
 }

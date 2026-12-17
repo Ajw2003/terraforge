@@ -7,6 +7,7 @@
 //! the reusable graph canvas in `graph_view.rs`).
 //! How other tools use materials: /docs/MATERIALS.md.
 
+pub mod bake;
 pub mod codegen;
 pub mod eval;
 pub mod export;
@@ -21,13 +22,14 @@ pub mod types;
 pub mod urp;
 pub mod wgsl;
 
+pub use bake::{BakedTile, bake_tile};
 pub use codegen::{CodegenError, Lang, MAX_IMAGES};
 pub use eval::{Previews, Swatch, evaluate};
 pub use image::{ImageData, ImageStore};
 pub use material::{FILE_EXTENSION, Material, SurfaceMode};
 pub use nodes::{Group, ImageUse, MatNode, Op, PinDefault, PinType, ValueType};
 pub use preview::{MaterialPreview, PreviewShape, PreviewView};
-pub use scene::{SceneImage, SceneMaterial, scene_material};
+pub use scene::{BoxUnwrap, SceneImage, SceneMaterial, box_unwrap, box_uv, scene_material};
 pub use tf_graph;
 
 #[cfg(test)]

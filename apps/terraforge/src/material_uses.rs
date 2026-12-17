@@ -1,12 +1,18 @@
-//! Materials on placed objects: which library object uses which material,
-//! the "Use on placed objects" list in Materials mode, and sending the
-//! materials to the 3D view.
+//! Materials on scene parts: which placed object, character and ground
+//! layer uses which material, the "Use this material on" list in Materials
+//! mode, and sending the materials to the 3D view.
 //!
-//! A choice covers every placed copy of that object. It is kept in
-//! `materials/object_materials.json` (object key to material file name), goes
-//! into the one undo list, and is written into the Unity objects export.
-//! The 3D view draws the material with box-projected texture coordinates,
-//! because imported models carry no texture coordinates of their own.
+//! The choices are kept in `materials/object_materials.json` (a key to a
+//! material file name), go into the one undo list, and are written into the
+//! Unity exports. Keys: a library object's key (like `builtin:rock`) for
+//! every placed copy of it, `character:<name>` for a character and
+//! `ground:<layer name>` for a paint layer.
+//!
+//! Placed objects get box-projected texture coordinates in the 3D view,
+//! because imported models carry none of their own. Characters get the same
+//! projection made once on their rest shape ([`tf_material::box_unwrap`]),
+//! so pictures stay on the skin when they move. Ground layers repeat every
+//! 2 metres along x and z.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -26,6 +32,42 @@ use crate::materials::{MaterialEntry, MaterialsState};
 pub type MaterialUses = BTreeMap<String, String>;
 
 pub const USES_FILE: &str = "object_materials.json";
+
+/// The `MaterialUses` key for a character.
+pub fn character_key(name: &str) -> String {
+    format!("character:{name}")
+}
+
+/// The `MaterialUses` key for a ground paint layer.
+pub fn ground_key(layer: &str) -> String {
+    format!("ground:{layer}")
+}
+
+/// Points of a mesh that has texture positions of its own (such as a
+/// modelled mesh), ready for `ViewportRenderer::set_material_mesh`. `uvs` have
+/// (0, 0) at the bottom-left of a picture, as `tf_model` keeps them; the
+/// material reads them top-left first, like the glTF export.
+// Model mode calls this once it is in main; the allow can go then.
+#[allow(dead_code)]
+pub fn uv_mesh_vertices(
+    positions: &[[f32; 3]],
+    normals: &[[f32; 3]],
+    uvs: &[[f32; 2]],
+    colour: [f32; 3],
+) -> Vec<tf_render::MaterialMeshVertex> {
+    positions
+        .iter()
+        .zip(normals)
+        .zip(uvs)
+        .map(|((p, n), uv)| tf_render::MaterialMeshVertex {
+            position: *p,
+            normal: *n,
+            color: colour,
+            uv: [uv[0], 1.0 - uv[1]],
+            ..Default::default()
+        })
+        .collect()
+}
 
 /// The name a material is known by in `MaterialUses`: its file name
 /// without the extension. It stays the same when the material is renamed.
@@ -57,6 +99,8 @@ pub struct UsesState {
     on_gpu: HashMap<u32, Option<u64>>,
     /// Problems already shown, so each is said once.
     reported: HashSet<String>,
+    /// The ground layers last sent to the 3D view: layer index and material key.
+    ground_on_gpu: Option<Vec<(usize, u64)>>,
 }
 
 impl UsesState {
@@ -132,6 +176,96 @@ impl UsesState {
 }
 
 impl MaterialsState {
+    /// The 3D view's copy of the material used by `use_key`, if any. A
+    /// problem with it is added to `problems` once, naming `what`.
+    pub fn scene_for(
+        &mut self,
+        use_key: &str,
+        what: &str,
+        problems: &mut Vec<String>,
+    ) -> Option<&SceneMaterial> {
+        let stem = self.uses.map.get(use_key)?.clone();
+        self.scene_named(&stem, what, problems)
+    }
+
+    /// The 3D view's copy of the material whose file name without its
+    /// extension is `stem` (what [`material_key`] gives, and what a modelled
+    /// mesh's material slot keeps in `node_material`), if it is in the
+    /// library. A problem with it is added to `problems` once, naming `what`.
+    pub fn scene_named(
+        &mut self,
+        stem: &str,
+        what: &str,
+        problems: &mut Vec<String>,
+    ) -> Option<&SceneMaterial> {
+        let uses = &mut self.uses;
+        let entry = self.library.iter().find(|e| material_key(e) == stem)?;
+        let file = entry.file.clone();
+        if let Err(e) = uses.scene_material(entry, &mut self.images) {
+            let text = format!("{} cannot be shown on {what} yet: {e}", entry.material.name);
+            if uses.reported.insert(text.clone()) {
+                problems.push(text);
+            }
+            return None;
+        }
+        uses.built.get(&file)?.result.as_ref().ok()
+    }
+
+    /// Send the ground layers that use a material to the 3D view, with how
+    /// much of each is painted where. Sent again when the paint changed
+    /// (`paint_changed`) or the materials did.
+    pub fn upload_ground(
+        &mut self,
+        paint: &tf_terrain::PaintLayers,
+        renderer: &mut ViewportRenderer,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        paint_changed: bool,
+    ) -> Vec<String> {
+        let mut problems = Vec::new();
+        let mut chosen: Vec<(usize, u64)> = Vec::new();
+        for (i, layer) in paint.layers().iter().enumerate() {
+            let what = format!("the {} ground layer", layer.name);
+            if let Some(scene) = self.scene_for(&ground_key(&layer.name), &what, &mut problems) {
+                chosen.push((i, scene.key));
+            }
+        }
+        if !paint_changed && self.uses.ground_on_gpu.as_ref() == Some(&chosen) {
+            return problems;
+        }
+        let layers: Vec<usize> = chosen.iter().map(|(i, _)| *i).collect();
+        let covers = paint.material_cover(&layers);
+        let mut scenes: Vec<&SceneMaterial> = Vec::new();
+        for (i, _) in &chosen {
+            let name = &paint.layers()[*i].name;
+            let found = self
+                .uses
+                .material_for(&self.library, &ground_key(name))
+                .and_then(|e| self.uses.built.get(&e.file))
+                .and_then(|b| b.result.as_ref().ok());
+            if let Some(scene) = found {
+                scenes.push(scene);
+            }
+        }
+        let list: Vec<(&SceneMaterial, &[u8])> = scenes
+            .into_iter()
+            .zip(covers.iter().map(|c| c.as_slice()))
+            .collect();
+        for e in renderer.set_ground_materials(
+            device,
+            queue,
+            paint.width() as u32,
+            paint.depth() as u32,
+            &list,
+        ) {
+            if self.uses.reported.insert(e.clone()) {
+                problems.push(e);
+            }
+        }
+        self.uses.ground_on_gpu = Some(chosen);
+        problems
+    }
+
     /// Send each object's material to the 3D view, when it changed.
     /// Returns problems to show, each once.
     pub fn upload_to_objects(
@@ -143,10 +277,11 @@ impl MaterialsState {
     ) -> Vec<String> {
         let mut problems = Vec::new();
         let uses = &mut self.uses;
-        // Forget materials no object uses any more.
-        let wanted: HashSet<PathBuf> = objects
-            .iter()
-            .filter_map(|a| uses.material_for(&self.library, &a.key))
+        // Forget materials nothing uses any more.
+        let wanted: HashSet<PathBuf> = uses
+            .map
+            .values()
+            .filter_map(|m| self.library.iter().find(|e| material_key(e) == *m))
             .map(|e| e.file.clone())
             .collect();
         uses.built.retain(|file, _| wanted.contains(file));
@@ -195,18 +330,56 @@ impl MaterialsState {
 }
 
 impl EditorApp {
-    /// "Use on placed objects": tick the library objects that should be
-    /// drawn with the current material.
+    /// "Use this material on": tick the placed objects, the character and
+    /// the ground layers that should be drawn with the current material.
     pub fn material_uses_section(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Use on placed objects").strong()).on_hover_text(
-            "Every placed copy of a ticked object is drawn with this material in the 3D view, \
-             and the Unity objects export carries the choice. An object uses one material at a time.",
-        );
+        ui.label(RichText::new("Use this material on").strong())
+            .on_hover_text(
+                "Ticked parts of the scene are drawn with this material in the 3D view, and the \
+             Unity exports carry the choice. Each part uses one material at a time.",
+            );
         let current = material_key(&self.materials.library[self.materials.current]);
         let current_name = self.materials.material().name.clone();
-        let mut change: Option<(String, String, bool)> = None;
+
+        // (group heading, key, name shown, what ticking does)
+        let mut rows: Vec<(&str, String, String, String)> = Vec::new();
         for asset in self.scatter.library.iter() {
-            let used = self.materials.uses.map.get(&asset.key);
+            rows.push((
+                "Placed objects",
+                asset.key.clone(),
+                asset.name.clone(),
+                format!("Draw every placed {} with {current_name}.", asset.name),
+            ));
+        }
+        if let Some(ch) = &self.chars.doc.character {
+            rows.push((
+                "Character",
+                character_key(&ch.name),
+                ch.name.clone(),
+                format!("Draw {} with {current_name}.", ch.name),
+            ));
+        }
+        for layer in self.paint.layers() {
+            rows.push((
+                "Ground layers",
+                ground_key(&layer.name),
+                layer.name.clone(),
+                format!(
+                    "Draw the ground painted with {} with {current_name}.",
+                    layer.name
+                ),
+            ));
+        }
+
+        let mut change: Option<(String, String, bool)> = None;
+        let mut heading = "";
+        for (group, key, name, does) in &rows {
+            if *group != heading {
+                heading = group;
+                ui.add_space(4.0);
+                ui.label(RichText::new(*group).small());
+            }
+            let used = self.materials.uses.map.get(key);
             let mut on = used == Some(&current);
             let help = match used.filter(|u| **u != current) {
                 Some(other) => {
@@ -219,25 +392,30 @@ impl EditorApp {
                         .unwrap_or_else(|| format!("{other} (no longer in the library)"));
                     format!("Uses {other} now. Ticking moves it to {current_name}.")
                 }
-                None => format!("Draw every placed {} with {current_name}.", asset.name),
+                None => does.clone(),
             };
-            if ui
-                .checkbox(&mut on, &asset.name)
-                .on_hover_text(help)
-                .changed()
-            {
-                change = Some((asset.key.clone(), asset.name.clone(), on));
+            if ui.checkbox(&mut on, name).on_hover_text(help).changed() {
+                change = Some((key.clone(), name.clone(), on));
             }
         }
-        if let Some((key, object_name, on)) = change {
+        if self.chars.doc.character.is_none() {
+            ui.label(
+                RichText::new(
+                    "A character shows here once one is loaded in Characters and Rigging.",
+                )
+                .small()
+                .weak(),
+            );
+        }
+        if let Some((key, part_name, on)) = change {
             let uses = &mut self.materials.uses;
             let before = uses.map.clone();
             let label = if on {
                 uses.map.insert(key, current.clone());
-                format!("Used {current_name} on {object_name}")
+                format!("Used {current_name} on {part_name}")
             } else {
                 uses.map.remove(&key);
-                format!("Stopped using {current_name} on {object_name}")
+                format!("Stopped using {current_name} on {part_name}")
             };
             uses.committed = uses.map.clone();
             if let Err(e) = uses.save() {
@@ -247,10 +425,38 @@ impl EditorApp {
         }
         ui.label(
             RichText::new(
-                "Pictures are laid onto objects from the sides of a box, repeating once per metre.",
+                "Pictures are laid onto objects and characters from the sides of a box, \
+                 and onto the ground from above, repeating every metre (every 2 metres on the ground).",
             )
             .small()
             .weak(),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modelled_mesh_points_read_pictures_top_left_first() {
+        let v = uv_mesh_vertices(
+            &[[0.0, 1.0, 2.0]],
+            &[[0.0, 1.0, 0.0]],
+            &[[0.25, 0.0]],
+            [1.0, 0.5, 0.0],
+        );
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].position, [0.0, 1.0, 2.0]);
+        // tf_model's v = 0 is the bottom of the picture, the material's v = 1.
+        assert_eq!(v[0].uv, [0.25, 1.0]);
+        // No box projection: the shader uses the mesh's own texture positions.
+        assert_eq!(v[0].box_normal, [0.0; 3]);
+    }
+
+    #[test]
+    fn keys_name_what_they_are_for() {
+        assert_eq!(character_key("Knight"), "character:Knight");
+        assert_eq!(ground_key("Grass"), "ground:Grass");
     }
 }

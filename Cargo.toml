@@ -39,3 +39,8 @@ opt-level = 2
 # Plant building runs every brush stroke; keep it quick in debug builds too.
 [profile.dev.package.tf_foliage]
 opt-level = 2
+
+# Detail levels and mesh clean-up run on whole models while the editor is open,
+# so keep them quick in debug builds too.
+[profile.dev.package.tf_assets]
+opt-level = 2

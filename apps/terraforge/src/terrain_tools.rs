@@ -670,8 +670,32 @@ impl EditorApp {
             .unwrap_or_default()
             .join("exports")
             .join(format!("terrain_{}x{}", hm.width(), hm.depth()));
-        self.message = match write_unity_export(hm, &self.paint, &dir) {
-            Ok(note) => format!("Saved the terrain to {}. {note}", dir.display()),
+        let materials = &mut self.materials;
+        let entries: Vec<Option<tf_material::Material>> = self
+            .paint
+            .layers()
+            .iter()
+            .map(|l| {
+                let key = crate::material_uses::ground_key(&l.name);
+                materials
+                    .uses
+                    .material_for(&materials.library, &key)
+                    .map(|e| e.material.clone())
+            })
+            .collect();
+        let layer_materials: Vec<Option<&tf_material::Material>> =
+            entries.iter().map(Option::as_ref).collect();
+        self.message = match write_unity_export(
+            hm,
+            &self.paint,
+            &layer_materials,
+            &mut materials.images,
+            &dir,
+        ) {
+            Ok((note, problems)) => {
+                self.notices.extend(problems);
+                format!("Saved the terrain to {}. {note}", dir.display())
+            }
             Err(e) => {
                 let text = format!("Could not save to {}: {e}", dir.display());
                 self.notices.push(text.clone());
@@ -741,6 +765,9 @@ impl EditorApp {
                 "Left mouse: pick or drag a bone   Right mouse + W A S D: fly   Space: play"
             }
             Tool::Select => self.select_hint(),
+            Tool::Prepare => {
+                "Click a Library model: show it   Ctrl+click: choose more   Drag a model onto the ground: place it"
+            }
             Tool::Move | Tool::Turn | Tool::Resize | Tool::Knife => self.model_hint(),
         }
     }
@@ -749,11 +776,18 @@ impl EditorApp {
 /// Write everything Unity needs to rebuild this terrain into `dir`:
 /// heightmap, splat maps at Unity's alphamap size, one colour texture and one
 /// mask per layer, `terrain.json` for scripts and `unity-import.txt` for people.
+///
+/// A layer that uses a node material (from `layer_materials`, one entry per
+/// paint layer) gets one repeat of it worked out into a colour texture, a
+/// normal map and a mask map instead of its flat colour. Things those
+/// pictures cannot carry are listed in the second value returned.
 pub fn write_unity_export(
     hm: &Heightmap,
     paint: &PaintLayers,
+    layer_materials: &[Option<&tf_material::Material>],
+    images: &mut tf_material::ImageStore,
     dir: &Path,
-) -> std::io::Result<String> {
+) -> std::io::Result<(String, Vec<String>)> {
     let to_io = |e: tf_terrain::PngError| std::io::Error::other(e.to_string());
     std::fs::create_dir_all(dir)?;
     let raw = tf_terrain::to_raw16(hm);
@@ -772,17 +806,51 @@ pub fn write_unity_export(
         splats.push(name);
     }
     let mut layers = Vec::new();
+    let mut problems = Vec::new();
     for (i, (layer, mask)) in paint.layers().iter().zip(paint.alphamaps(res)).enumerate() {
         let base = format!("layer_{}_{}", i + 1, file_safe(&layer.name));
         let mask_file = format!("{base}_mask.png");
         let png = tf_terrain::encode_png8(&mask, res, res, false).map_err(to_io)?;
         std::fs::write(dir.join(&mask_file), png)?;
         let color_file = format!("{base}_color.png");
-        let [r, g, b] = layer.color;
-        let pixels = [r, g, b, 255].repeat(COLOR_TEXTURE_SIZE * COLOR_TEXTURE_SIZE);
-        let png = tf_terrain::encode_png8(&pixels, COLOR_TEXTURE_SIZE, COLOR_TEXTURE_SIZE, true)
-            .map_err(to_io)?;
-        std::fs::write(dir.join(&color_file), png)?;
+        let mut material = None;
+        if let Some(m) = layer_materials.get(i).copied().flatten() {
+            let tile = tf_material::bake_tile(m, BAKED_TILE_SIZE, GROUND_TILE_METRES, images);
+            let n = BAKED_TILE_SIZE;
+            let write = |file: &str, pixels: &[u8]| -> std::io::Result<()> {
+                let png = tf_terrain::encode_png8(pixels, n, n, true).map_err(to_io)?;
+                std::fs::write(dir.join(file), png)
+            };
+            write(&color_file, &tile.base_colour)?;
+            let normal = format!("{base}_normal.png");
+            write(&normal, &tile.normal)?;
+            let mask_map = format!("{base}_maskmap.png");
+            write(&mask_map, &tile.mask)?;
+            if tile.reads_place_or_time {
+                problems.push(format!(
+                    "{}: the material changes with place, direction or time, so the Unity ground layer shows one still repeat of it.",
+                    layer.name
+                ));
+            }
+            if tile.drops_glow_or_opacity {
+                problems.push(format!(
+                    "{}: Unity ground layers cannot glow or be see-through, so the material's glow and opacity are left out there.",
+                    layer.name
+                ));
+            }
+            material = Some(LayerMaterial {
+                name: m.name.clone(),
+                normal,
+                mask_map,
+            });
+        } else {
+            let [r, g, b] = layer.color;
+            let pixels = [r, g, b, 255].repeat(COLOR_TEXTURE_SIZE * COLOR_TEXTURE_SIZE);
+            let png =
+                tf_terrain::encode_png8(&pixels, COLOR_TEXTURE_SIZE, COLOR_TEXTURE_SIZE, true)
+                    .map_err(to_io)?;
+            std::fs::write(dir.join(&color_file), png)?;
+        }
         layers.push(ExportedLayer {
             name: layer.name.clone(),
             color: layer.color,
@@ -790,6 +858,7 @@ pub fn write_unity_export(
             channel: i % 4,
             mask: mask_file,
             texture: color_file,
+            material,
         });
     }
 
@@ -807,14 +876,32 @@ pub fn write_unity_export(
     };
     std::fs::write(dir.join("terrain.json"), info.json())?;
     std::fs::write(dir.join("unity-import.txt"), info.note())?;
-    Ok(format!(
-        "In Unity: Import Raw, Depth 16 bit, Byte Order Windows, Resolution {}, Terrain Size {} x {:.1} x {} m. The steps are in unity-import.txt.",
-        info.resolution, info.width_m, info.height_m, info.length_m
+    Ok((
+        format!(
+            "In Unity: Import Raw, Depth 16 bit, Byte Order Windows, Resolution {}, Terrain Size {} x {:.1} x {} m. The steps are in unity-import.txt.",
+            info.resolution, info.width_m, info.height_m, info.length_m
+        ),
+        problems,
     ))
 }
 
 /// Side of each layer's solid colour texture, in pixels.
 const COLOR_TEXTURE_SIZE: usize = 8;
+
+/// Side of the pictures one repeat of a layer's node material is worked out
+/// into, in pixels.
+const BAKED_TILE_SIZE: usize = 256;
+
+/// How wide one repeat of a node material is on the ground, in metres. The
+/// same as `TF_GROUND_TILE` in the 3D view's shader.
+const GROUND_TILE_METRES: f32 = 2.0;
+
+/// The pictures a paint layer that uses a node material is exported with.
+struct LayerMaterial {
+    name: String,
+    normal: String,
+    mask_map: String,
+}
 
 /// Unity's control texture (alphamap) size for a terrain with `points` grid
 /// points per side: the largest power of two up to `points - 1`, 16 to 4096.
@@ -831,6 +918,7 @@ struct ExportedLayer {
     channel: usize,
     mask: String,
     texture: String,
+    material: Option<LayerMaterial>,
 }
 
 struct ExportInfo {
@@ -860,8 +948,18 @@ impl ExportInfo {
             .iter()
             .map(|l| {
                 let [r, g, b] = l.color;
+                let material = match &l.material {
+                    Some(m) => format!(
+                        ",\n      \"material\": {},\n      \"normalMap\": {},\n      \"maskMap\": {},\n      \"tileOffset\": [{}, 0]",
+                        json_str(&m.name),
+                        json_str(&m.normal),
+                        json_str(&m.mask_map),
+                        -self.width_m,
+                    ),
+                    None => String::new(),
+                };
                 format!(
-                    "    {{\n      \"name\": {},\n      \"colorSrgb\": [{r}, {g}, {b}],\n      \"colorHex\": \"#{r:02X}{g:02X}{b:02X}\",\n      \"texture\": {},\n      \"tileSize\": [2, 2],\n      \"metallic\": 0,\n      \"smoothness\": 0,\n      \"splatmap\": {},\n      \"channel\": \"{}\",\n      \"mask\": {}\n    }}",
+                    "    {{\n      \"name\": {},\n      \"colorSrgb\": [{r}, {g}, {b}],\n      \"colorHex\": \"#{r:02X}{g:02X}{b:02X}\",\n      \"texture\": {},\n      \"tileSize\": [2, 2],\n      \"metallic\": 0,\n      \"smoothness\": 0,\n      \"splatmap\": {},\n      \"channel\": \"{}\",\n      \"mask\": {}{material}\n    }}",
                     json_str(&l.name),
                     json_str(&l.texture),
                     json_str(&l.splat),
@@ -900,7 +998,7 @@ impl ExportInfo {
     \"texelCenter\": \"texel x covers (x + 0.5) / resolution of the width, like Unity\",
     \"sumsTo\": 255
   }},
-  \"shading\": \"Each layer is a flat colour: diffuse texture only, no normal map, metallic 0, smoothness 0.\",
+  \"shading\": \"A layer without a material is a flat colour: diffuse texture only, no normal map, metallic 0, smoothness 0. A layer with a material has one repeat of it as texture, normalMap (tangent space, green up) and maskMap (Unity's layout: red metallic, green occlusion, blue height, alpha smoothness), with tileOffset so it lines up with TerraForge.\",
   \"layers\": [
 {layers}
   ]
@@ -941,6 +1039,12 @@ impl ExportInfo {
                 l.splat,
                 l.texture
             );
+            if let Some(m) = &l.material {
+                layer_lines += &format!(
+                    "     Uses the material {}: also set Normal Map {} and Mask Map {} (untick sRGB on both),\n     and Tile Offset X {}, Y 0, so it lines up with TerraForge.\n",
+                    m.name, m.normal, m.mask_map, -self.width_m
+                );
+            }
         }
         let masks: Vec<&str> = self.layers.iter().map(|l| l.mask.as_str()).collect();
         format!(
@@ -952,7 +1056,8 @@ Files
   heightmap.raw   16-bit heightmap for Unity (Byte Order: Windows)
   heightmap.png   the same heightmap as a 16-bit PNG, for other tools
   {splats}   paint layers, four per image (red, green, blue, alpha), {alpha} x {alpha}
-  layer_N_..._color.png   one flat colour texture per layer, to look the same as in TerraForge
+  layer_N_..._color.png   one colour texture per layer, to look the same as in TerraForge
+  layer_N_..._normal.png, layer_N_..._maskmap.png   only for layers that use a material
   {masks}   one greyscale mask per layer (white = fully covered)
 
 Heightmap in Unity
@@ -1021,7 +1126,7 @@ fn mode_hover(mode: BrushMode) -> String {
     format!("{}\n{} {key}", mode.label(), mode.help())
 }
 
-fn shown<'a>(
+pub(crate) fn shown<'a>(
     terrain: &'a Heightmap,
     paint: &'a PaintLayers,
     preview: &'a Option<Preview>,
@@ -1078,7 +1183,8 @@ mod tests {
         tf_terrain::add_hills(&mut hm, 1, 10.0);
         let mut paint = PaintLayers::for_heightmap(&hm);
         paint.auto_paint(&hm);
-        let note = write_unity_export(&hm, &paint, &dir).unwrap();
+        let (note, _) =
+            write_unity_export(&hm, &paint, &[], &mut Default::default(), &dir).unwrap();
         assert!(note.contains("Resolution 33"));
         for f in [
             "heightmap.raw",
@@ -1108,6 +1214,32 @@ mod tests {
     }
 
     #[test]
+    fn material_layer_exports_baked_pictures() {
+        let dir = std::env::temp_dir().join(format!("tf_export_material_{}", std::process::id()));
+        let hm = Heightmap::flat(33, 33, 1.0);
+        let paint = PaintLayers::for_heightmap(&hm);
+        let mud = tf_material::Material::new("Mud");
+        write_unity_export(&hm, &paint, &[Some(&mud)], &mut Default::default(), &dir).unwrap();
+        for f in [
+            "layer_1_Grass_color.png",
+            "layer_1_Grass_normal.png",
+            "layer_1_Grass_maskmap.png",
+        ] {
+            assert!(dir.join(f).exists(), "{f} missing");
+        }
+        // Other layers keep their flat colour and get no extra pictures.
+        assert!(!dir.join("layer_2_Rock_normal.png").exists());
+        let json = std::fs::read_to_string(dir.join("terrain.json")).unwrap();
+        assert!(json.contains("\"material\": \"Mud\""), "{json}");
+        assert!(json.contains("\"tileOffset\": [-32, 0]"), "{json}");
+        let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+        assert_eq!(parsed["layers"][0]["normalMap"], "layer_1_Grass_normal.png");
+        let text = std::fs::read_to_string(dir.join("unity-import.txt")).unwrap();
+        assert!(text.contains("Uses the material Mud"), "{text}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn unity_export_follows_the_flip_x_rule() {
         // Unity = (-x, y, z): terrain at (-width, lowest, 0), file row r = TerraForge z r,
         // column c = TerraForge x (width - 1 - c).
@@ -1115,7 +1247,7 @@ mod tests {
         let mut hm = Heightmap::flat(33, 33, 2.0);
         hm.set(32, 0, 10.0); // TerraForge: highest x, near edge
         let paint = PaintLayers::for_heightmap(&hm);
-        write_unity_export(&hm, &paint, &dir).unwrap();
+        write_unity_export(&hm, &paint, &[], &mut Default::default(), &dir).unwrap();
         let raw = std::fs::read(dir.join("heightmap.raw")).unwrap();
         let first = u16::from_le_bytes([raw[0], raw[1]]);
         assert_eq!(
