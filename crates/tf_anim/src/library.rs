@@ -179,7 +179,7 @@ pub fn starter_clips(skeleton: &Skeleton, body: BodyType) -> Vec<Clip> {
             ]);
             let walk: Vec<(f32, Pose)> = (0..=8)
                 .map(|k| {
-                    let phase = (k as f32 / 8.0 * TAU).sin();
+                    let phase = ((k % 8) as f32 / 8.0 * TAU).sin();
                     (k as f32 * 0.125, at(walk_frame(phase)))
                 })
                 .collect();
@@ -187,7 +187,7 @@ pub fn starter_clips(skeleton: &Skeleton, body: BodyType) -> Vec<Clip> {
                 .map(|k| {
                     (
                         k as f32 * 0.25,
-                        at(wave_frame((k as f32 / 4.0 * TAU).sin())),
+                        at(wave_frame(((k % 4) as f32 / 4.0 * TAU).sin())),
                     )
                 })
                 .collect();
@@ -219,7 +219,7 @@ pub fn starter_clips(skeleton: &Skeleton, body: BodyType) -> Vec<Clip> {
         BodyType::FourLegs => {
             let walk: Vec<(f32, Pose)> = (0..=8)
                 .map(|k| {
-                    let phase = (k as f32 / 8.0 * TAU).sin();
+                    let phase = ((k % 8) as f32 / 8.0 * TAU).sin();
                     (
                         k as f32 * 0.125,
                         run(skeleton, &rest, &four_leg_walk_frame(phase)),
@@ -228,7 +228,7 @@ pub fn starter_clips(skeleton: &Skeleton, body: BodyType) -> Vec<Clip> {
                 .collect();
             let wag: Vec<(f32, Pose)> = (0..=8)
                 .map(|k| {
-                    let s = (k as f32 / 8.0 * TAU).sin();
+                    let s = ((k % 8) as f32 / 8.0 * TAU).sin();
                     (
                         k as f32 * 0.1,
                         run(
@@ -263,7 +263,7 @@ pub fn starter_clips(skeleton: &Skeleton, body: BodyType) -> Vec<Clip> {
                 .collect();
             let sway: Vec<(f32, Pose)> = (0..=8)
                 .map(|k| {
-                    let s = (k as f32 / 8.0 * TAU).sin();
+                    let s = ((k % 8) as f32 / 8.0 * TAU).sin();
                     (k as f32 * 0.4, chain_wave(skeleton, &rest, |_| 6.0 * s))
                 })
                 .collect();
@@ -275,7 +275,7 @@ pub fn starter_clips(skeleton: &Skeleton, body: BodyType) -> Vec<Clip> {
         BodyType::OnePiece => {
             let bob: Vec<(f32, Pose)> = (0..=8)
                 .map(|k| {
-                    let s = (k as f32 / 8.0 * TAU).sin();
+                    let s = ((k % 8) as f32 / 8.0 * TAU).sin();
                     let height = skeleton.bones.first().map_or(1.0, |b| b.tip.length());
                     (
                         k as f32 * 0.25,

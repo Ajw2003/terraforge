@@ -15,7 +15,7 @@
 //! Unity reads .glb with the glTFast or UnityGLTF packages.
 
 use crate::character::Character;
-use crate::clip::{Clip, Interpolation, Key};
+use crate::clip::{Clip, Key};
 use crate::pose::Pose;
 use glam::{Mat4, Quat, Vec3};
 use serde_json::{Value, json};
@@ -199,17 +199,14 @@ pub fn to_glb(ch: &Character, current_pose: Option<&Pose>) -> Vec<u8> {
             ));
         }
         for clip in &clips {
+            let (clip, shapes) = crate::bake::for_gltf(clip, skel);
             let mut samplers = Vec::new();
             let mut channels = Vec::new();
-            for track in &clip.tracks {
+            for (track, &interpolation) in clip.tracks.iter().zip(&shapes) {
                 let Some(bone) = skel.find(&track.bone) else {
                     continue;
                 };
                 let node = first + bone;
-                let interpolation = match track.interpolation {
-                    Interpolation::Linear => "LINEAR",
-                    Interpolation::Step => "STEP",
-                };
                 let mut add = |path: &str, input: usize, output: usize| {
                     samplers.push(json!({
                         "input": input, "output": output, "interpolation": interpolation,
@@ -237,7 +234,11 @@ pub fn to_glb(ch: &Character, current_pose: Option<&Pose>) -> Vec<u8> {
                     "name": clip.name,
                     "samplers": samplers,
                     "channels": channels,
-                    "extras": { "loop": clip.looping, "length": clip.length },
+                    "extras": {
+                        "loop": clip.looping,
+                        "length": clip.length,
+                        "rootMotion": crate::motion::RootMotion::of(&clip, skel).id(),
+                    },
                 }));
             }
         }
