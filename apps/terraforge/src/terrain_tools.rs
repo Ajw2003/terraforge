@@ -666,6 +666,9 @@ impl EditorApp {
     }
 
     pub fn status_tool_name(&self) -> String {
+        if self.mode == crate::layout::Mode::Materials {
+            return format!("Material: {}", self.materials.material().name);
+        }
         match self.tool {
             Tool::Look => "Look around".into(),
             Tool::Sculpt => format!("Sculpt: {}", self.brush.mode.label()),
@@ -679,6 +682,9 @@ impl EditorApp {
     }
 
     pub fn status_hint(&self) -> &'static str {
+        if self.mode == crate::layout::Mode::Materials {
+            return "Drag title: move node   Drag dot to dot: link   Drag empty space: move view   Wheel: zoom   Delete: remove   F: whole graph";
+        }
         match self.tool {
             Tool::Look if self.mode == crate::layout::Mode::Characters => {
                 "Right mouse + W A S D: fly   Middle mouse: slide   F: whole character"

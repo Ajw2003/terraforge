@@ -1,4 +1,5 @@
 use crate::characters::CharacterDoc;
+use crate::materials::MaterialEntry;
 use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
 use tf_terrain::{Heightmap, PaintLayers};
@@ -22,6 +23,8 @@ pub struct Snapshot {
     pub characters: Option<Box<CharacterDoc>>,
     /// Sky and weather settings.
     pub weather: Option<WeatherSettings>,
+    /// The whole material library (materials are small).
+    pub materials: Option<Vec<MaterialEntry>>,
     /// What was selected.
     pub selection: Option<Selection>,
     /// What Copy held (`Some(None)`: nothing had been copied).
@@ -60,6 +63,13 @@ impl Snapshot {
     pub fn weather(w: WeatherSettings) -> Self {
         Self {
             weather: Some(w),
+            ..Default::default()
+        }
+    }
+
+    pub fn materials(m: Vec<MaterialEntry>) -> Self {
+        Self {
+            materials: Some(m),
             ..Default::default()
         }
     }
@@ -103,6 +113,7 @@ impl Snapshot {
             pools: self.pools.is_some(),
             characters: self.characters.is_some(),
             weather: self.weather.is_some(),
+            materials: self.materials.is_some(),
             selection: self.selection.is_some(),
             clipboard: self.clipboard.is_some(),
         }
@@ -124,6 +135,9 @@ impl Snapshot {
                 .characters
                 .map(|c| Box::new(std::mem::replace(scene.characters, *c))),
             weather: self.weather.map(|w| std::mem::replace(scene.weather, w)),
+            materials: self
+                .materials
+                .map(|m| std::mem::replace(scene.materials, m)),
             selection: self
                 .selection
                 .map(|x| std::mem::replace(scene.selection, x)),
@@ -142,6 +156,7 @@ pub struct SceneParts<'a> {
     pub pools: &'a mut Vec<Pool>,
     pub characters: &'a mut CharacterDoc,
     pub weather: &'a mut WeatherSettings,
+    pub materials: &'a mut Vec<MaterialEntry>,
     pub selection: &'a mut Selection,
     pub clipboard: &'a mut Option<Clipboard>,
 }
@@ -157,6 +172,8 @@ pub struct Changed {
     pub characters: bool,
     /// Sky and weather changed.
     pub weather: bool,
+    /// The material library changed.
+    pub materials: bool,
     pub selection: bool,
     pub clipboard: bool,
 }
@@ -254,6 +271,7 @@ mod tests {
         pools: Vec<Pool>,
         c: CharacterDoc,
         w: WeatherSettings,
+        m: Vec<MaterialEntry>,
         sel: Selection,
         clip: Option<Clipboard>,
     }
@@ -267,6 +285,7 @@ mod tests {
                 pools: Vec::new(),
                 c: CharacterDoc::default(),
                 w: WeatherSettings::default(),
+                m: vec![MaterialEntry::new_in(std::path::Path::new("m"), "Bark")],
                 sel: Selection::default(),
                 clip: None,
             }
@@ -280,6 +299,7 @@ mod tests {
                 pools: &mut self.pools,
                 characters: &mut self.c,
                 weather: &mut self.w,
+                materials: &mut self.m,
                 selection: &mut self.sel,
                 clipboard: &mut self.clip,
             }
@@ -366,6 +386,21 @@ mod tests {
         assert_eq!((s.h.clone(), s.p.clone()), (hm(4.0), paint(1)));
         assert_eq!(h.redo(s.parts()).unwrap().0, "Posed");
         assert_eq!(s.c.step, RigStep::Play);
+    }
+
+    #[test]
+    fn material_undo_leaves_terrain_alone() {
+        let mut h = History::default();
+        let mut s = Scene::new(1.0);
+        h.push("Added node", Snapshot::materials(s.m.clone()));
+        s.m[0].material.name = "Moss".into();
+        let (label, changed) = h.undo(s.parts()).unwrap();
+        assert_eq!(label, "Added node");
+        assert!(changed.materials && !changed.heights && !changed.paint);
+        assert_eq!(s.m[0].material.name, "Bark");
+        assert_eq!(s.h, hm(1.0));
+        h.redo(s.parts());
+        assert_eq!(s.m[0].material.name, "Moss");
     }
 
     #[test]

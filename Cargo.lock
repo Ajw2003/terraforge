@@ -2909,6 +2909,8 @@ dependencies = [
  "tf_anim",
  "tf_assets",
  "tf_core",
+ "tf_graph",
+ "tf_material",
  "tf_render",
  "tf_scatter",
  "tf_select",
@@ -2943,6 +2945,29 @@ name = "tf_core"
 version = "0.1.0"
 dependencies = [
  "glam",
+]
+
+[[package]]
+name = "tf_graph"
+version = "0.1.0"
+dependencies = [
+ "ron",
+ "serde",
+]
+
+[[package]]
+name = "tf_material"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "image",
+ "naga",
+ "ron",
+ "serde",
+ "serde_json",
+ "tf_core",
+ "tf_graph",
+ "wgpu",
 ]
 
 [[package]]

@@ -3,6 +3,7 @@ use crate::guide::{GuideDef, RunningGuide};
 use crate::history::{Changed, History, SceneParts, Snapshot};
 use crate::layout::{LayoutState, Mode};
 use crate::left_off::{self, LeftOff};
+use crate::materials::MaterialsState;
 use crate::scatter::Scatter;
 use crate::select_tool::SelectTool;
 use crate::settings::Settings;
@@ -159,6 +160,8 @@ pub struct EditorApp {
     pub message: String,
     pub renderer: Option<ViewportRenderer>,
     pub texture: Option<egui::TextureId>,
+    /// The material library and the Materials mode editor.
+    pub materials: MaterialsState,
     /// Where the brush would land, if the mouse is over the terrain.
     pub hover_hit: Option<Vec3>,
     /// The Library drawer, placed objects and the scatter brush.
@@ -218,6 +221,11 @@ impl EditorApp {
             }),
             renderer: None,
             texture: None,
+            materials: MaterialsState::load(
+                std::env::current_dir()
+                    .unwrap_or_default()
+                    .join("materials"),
+            ),
             hover_hit: None,
             scatter,
             selection: Selection::default(),
@@ -296,6 +304,8 @@ impl EditorApp {
 
     /// One undo (`back`) or redo step over every part of the project.
     fn history_step(&mut self, back: bool) {
+        // Typing or a drag still under way becomes its own step first.
+        self.flush_material_edits();
         let mut doc = std::mem::take(&mut self.chars.doc);
         let parts = SceneParts {
             heights: &mut self.terrain,
@@ -304,6 +314,7 @@ impl EditorApp {
             pools: &mut self.scatter.pools,
             characters: &mut doc,
             weather: &mut self.weather,
+            materials: &mut self.materials.library,
             selection: &mut self.selection,
             clipboard: &mut self.clipboard,
         };
@@ -349,6 +360,9 @@ impl EditorApp {
         }
         // Weather is already in the history, so don't record it a second time.
         self.weather_committed = self.weather;
+        if changed.materials {
+            self.materials.after_undo();
+        }
     }
 
     /// Write the weather to `exports/weather.json`.
@@ -480,8 +494,16 @@ impl EditorApp {
         } else if u {
             self.undo();
         }
-        self.select_shortcuts(ctx);
+        if self.mode != Mode::Materials {
+            // Copy and paste of scene things; the material graph has its own keys.
+            self.select_shortcuts(ctx);
+        }
 
+        if self.mode == Mode::Materials {
+            // Pictures go to the material; the terrain keys below do not apply.
+            self.material_dropped_files(ctx);
+            return;
+        }
         if let Some(path) = crate::terrain_tools::dropped_heightmap(ctx) {
             self.import_heightmap_file(&path);
         }
@@ -575,6 +597,7 @@ impl eframe::App for EditorApp {
 
         self.layout(ui, frame);
         self.commit_weather_change(ui.ctx());
+        self.commit_material_edits(ui.ctx());
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

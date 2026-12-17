@@ -5,10 +5,12 @@
 mod app;
 mod characters;
 mod export_objects;
+mod graph_view;
 mod guide;
 mod history;
 mod layout;
 mod left_off;
+mod materials;
 mod scatter;
 mod select_tool;
 mod settings;
