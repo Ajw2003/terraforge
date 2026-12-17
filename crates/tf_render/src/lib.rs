@@ -3,6 +3,7 @@
 //! cinematics export without a window.
 
 use bytemuck::{Pod, Zeroable};
+use tf_assets::{MeshData, ObjectVertex};
 use tf_core::glam::{Mat4, Vec3, Vec4};
 use tf_terrain::{TerrainMesh, TerrainVertex};
 use tf_weather::WeatherUniforms;
@@ -12,7 +13,10 @@ pub use wgpu;
 
 pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-const SCENE_SHADER: &str = include_str!("shaders/scene.wgsl");
+const SCENE_SHADER: &str = concat!(
+    include_str!("shaders/scene.wgsl"),
+    include_str!("shaders/objects.wgsl")
+);
 
 /// Most rain drops and snowflakes drawn at full rain or snow.
 pub const MAX_RAIN_DROPS: u32 = 12_000;
@@ -94,11 +98,102 @@ impl FrameSettings {
     }
 }
 
+/// One placed object as the GPU sees it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+pub struct InstanceData {
+    /// Model matrix, column by column.
+    pub model: [[f32; 4]; 4],
+    /// Preview colour (rgb, linear) and opacity (a). Solid objects ignore it.
+    pub tint: [f32; 4],
+}
+
+impl InstanceData {
+    pub fn new(model: Mat4, tint: [f32; 4]) -> Self {
+        Self {
+            model: model.to_cols_array_2d(),
+            tint,
+        }
+    }
+}
+
+/// Instances grouped by which object mesh they use, in one GPU buffer.
+#[derive(Default)]
+struct InstanceSet {
+    buffer: Option<wgpu::Buffer>,
+    capacity: usize,
+    /// (object mesh, first instance, count)
+    ranges: Vec<(u32, u32, u32)>,
+}
+
+impl InstanceSet {
+    fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        batches: &[(u32, Vec<InstanceData>)],
+    ) {
+        let total: usize = batches.iter().map(|(_, v)| v.len()).sum();
+        self.ranges.clear();
+        if total == 0 {
+            return;
+        }
+        if self.buffer.is_none() || self.capacity < total {
+            // Grow with room to spare so painting does not reallocate every frame.
+            let capacity = total.next_power_of_two().max(256);
+            self.buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("object instances"),
+                size: (capacity * std::mem::size_of::<InstanceData>()) as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
+            self.capacity = capacity;
+        }
+        let mut all = Vec::with_capacity(total);
+        for (mesh, instances) in batches {
+            if instances.is_empty() {
+                continue;
+            }
+            self.ranges
+                .push((*mesh, all.len() as u32, instances.len() as u32));
+            all.extend_from_slice(instances);
+        }
+        queue.write_buffer(
+            self.buffer.as_ref().expect("made above"),
+            0,
+            bytemuck::cast_slice(&all),
+        );
+    }
+
+    fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, meshes: &'a [Option<GpuMesh>]) {
+        let Some(buffer) = &self.buffer else { return };
+        pass.set_vertex_buffer(1, buffer.slice(..));
+        for &(mesh, start, count) in &self.ranges {
+            let Some(Some(mesh)) = meshes.get(mesh as usize) else {
+                continue;
+            };
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..mesh.index_count, 0, start..start + count);
+        }
+    }
+}
+
 struct Target {
     color: wgpu::Texture,
     color_view: wgpu::TextureView,
     depth_view: wgpu::TextureView,
     size: (u32, u32),
+}
+
+/// One corner of a character or object model. Positions are in world space.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct ModelVertex {
+    pub position: [f32; 3],
+    pub normal: [f32; 3],
+    /// Linear RGB.
+    pub color: [f32; 3],
 }
 
 struct GpuMesh {
@@ -112,11 +207,19 @@ pub struct ViewportRenderer {
     sky_pipeline: wgpu::RenderPipeline,
     terrain_pipeline: wgpu::RenderPipeline,
     precip_pipeline: wgpu::RenderPipeline,
+    model_pipeline: wgpu::RenderPipeline,
     uniforms: wgpu::Buffer,
     weather_uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     target: Option<Target>,
     terrain: Option<GpuMesh>,
+    object_pipeline: wgpu::RenderPipeline,
+    ghost_pipeline: wgpu::RenderPipeline,
+    /// Uploaded object meshes, by library index.
+    object_meshes: Vec<Option<GpuMesh>>,
+    objects: InstanceSet,
+    ghosts: InstanceSet,
+    model: Option<GpuMesh>,
 }
 
 impl ViewportRenderer {
@@ -208,7 +311,7 @@ impl ViewportRenderer {
         let vertex_layout = wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<TerrainVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4],
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2],
         };
         let terrain_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("terrain"),
@@ -241,6 +344,106 @@ impl ViewportRenderer {
             cache: None,
         });
 
+        let object_layouts = [
+            Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<ObjectVertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3],
+            }),
+            Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<InstanceData>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![
+                    3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4
+                ],
+            }),
+        ];
+        let object_pipeline_for = |label, fragment, blend, depth_write, depth_compare| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_object"),
+                    compilation_options: Default::default(),
+                    buffers: &object_layouts,
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(fragment),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: COLOR_FORMAT,
+                        blend,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                // Both sides are drawn: imported leaves are often single planes.
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(depth_write),
+                    depth_compare: Some(depth_compare),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let object_pipeline = object_pipeline_for(
+            "objects",
+            "fs_object",
+            None,
+            true,
+            wgpu::CompareFunction::Less,
+        );
+        // Ghosts sit on top of solid objects in the same place (erase preview),
+        // so they pass the depth test when equal and do not write depth.
+        let ghost_pipeline = object_pipeline_for(
+            "object ghosts",
+            "fs_ghost",
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+            false,
+            wgpu::CompareFunction::LessEqual,
+        );
+        let model_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<ModelVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3],
+        };
+        let model_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("model"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_model"),
+                compilation_options: Default::default(),
+                buffers: &[Some(model_layout)],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_model"),
+                compilation_options: Default::default(),
+                targets: &color_target,
+            }),
+            primitive: wgpu::PrimitiveState {
+                // Imported models are not always closed, so draw both sides.
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
         // Rain and snow: see-through quads made in the vertex shader, no buffers.
         // Tested against the terrain depth but never write it.
         let precip_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -279,11 +482,18 @@ impl ViewportRenderer {
             sky_pipeline,
             terrain_pipeline,
             precip_pipeline,
+            model_pipeline,
             uniforms,
             weather_uniforms,
             bind_group,
             target: None,
             terrain: None,
+            object_pipeline,
+            ghost_pipeline,
+            object_meshes: Vec::new(),
+            objects: InstanceSet::default(),
+            ghosts: InstanceSet::default(),
+            model: None,
         }
     }
 
@@ -369,6 +579,96 @@ impl ViewportRenderer {
         }
     }
 
+    /// Upload (or replace) the mesh for library object `index`.
+    pub fn set_object_mesh(&mut self, device: &wgpu::Device, index: u32, mesh: &MeshData) {
+        let i = index as usize;
+        if self.object_meshes.len() <= i {
+            self.object_meshes.resize_with(i + 1, || None);
+        }
+        if mesh.indices.is_empty() {
+            self.object_meshes[i] = None;
+            return;
+        }
+        self.object_meshes[i] = Some(GpuMesh {
+            vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("object vertices"),
+                contents: bytemuck::cast_slice(&mesh.vertices),
+                usage: wgpu::BufferUsages::VERTEX,
+            }),
+            indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("object indices"),
+                contents: bytemuck::cast_slice(&mesh.indices),
+                usage: wgpu::BufferUsages::INDEX,
+            }),
+            index_count: mesh.indices.len() as u32,
+            vertex_count: mesh.vertices.len(),
+        });
+    }
+
+    pub fn has_object_mesh(&self, index: u32) -> bool {
+        matches!(self.object_meshes.get(index as usize), Some(Some(_)))
+    }
+
+    /// Replace every placed object. Batches are (object mesh index, instances).
+    pub fn set_objects(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        batches: &[(u32, Vec<InstanceData>)],
+    ) {
+        self.objects.upload(device, queue, batches);
+    }
+
+    /// Replace the see-through preview objects. Pass nothing to hide them.
+    pub fn set_ghosts(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        batches: &[(u32, Vec<InstanceData>)],
+    ) {
+        self.ghosts.upload(device, queue, batches);
+    }
+
+    /// Upload a whole new model (a character). Replaces any earlier one.
+    pub fn set_model(&mut self, device: &wgpu::Device, vertices: &[ModelVertex], indices: &[u32]) {
+        if vertices.is_empty() || indices.is_empty() {
+            self.model = None;
+            return;
+        }
+        let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("model vertices"),
+            contents: bytemuck::cast_slice(vertices),
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        });
+        let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("model indices"),
+            contents: bytemuck::cast_slice(indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        self.model = Some(GpuMesh {
+            vertices: vertex_buffer,
+            indices: index_buffer,
+            index_count: indices.len() as u32,
+            vertex_count: vertices.len(),
+        });
+    }
+
+    /// Re-send a model's vertices after it moved (posing, animation).
+    /// Returns false if the count differs from `set_model`; then call `set_model`.
+    pub fn update_model_vertices(&self, queue: &wgpu::Queue, vertices: &[ModelVertex]) -> bool {
+        match &self.model {
+            Some(mesh) if mesh.vertex_count == vertices.len() => {
+                queue.write_buffer(&mesh.vertices, 0, bytemuck::cast_slice(vertices));
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn clear_model(&mut self) {
+        self.model = None;
+    }
+
     /// Draw one frame into the offscreen image.
     pub fn render(&self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &FrameSettings) {
         let Some(target) = &self.target else { return };
@@ -417,6 +717,16 @@ impl ViewportRenderer {
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
+            pass.set_pipeline(&self.object_pipeline);
+            self.objects.draw(&mut pass, &self.object_meshes);
+            pass.set_pipeline(&self.ghost_pipeline);
+            self.ghosts.draw(&mut pass, &self.object_meshes);
+            if let Some(mesh) = &self.model {
+                pass.set_pipeline(&self.model_pipeline);
+                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+            }
             if rain_drops + snowflakes > 0 {
                 pass.set_pipeline(&self.precip_pipeline);
                 pass.draw(0..6, 0..rain_drops + snowflakes);
@@ -452,7 +762,19 @@ mod tests {
     }
 
     #[test]
+    fn instance_and_object_vertex_sizes() {
+        // mat4 + vec4, and three vec3.
+        assert_eq!(std::mem::size_of::<InstanceData>(), 80);
+        assert_eq!(std::mem::size_of::<ObjectVertex>(), 36);
+    }
+
+    #[test]
+    fn model_vertex_has_no_padding() {
+        assert_eq!(std::mem::size_of::<ModelVertex>(), 36);
+    }
+
+    #[test]
     fn vertex_has_no_padding() {
-        assert_eq!(std::mem::size_of::<TerrainVertex>(), 40);
+        assert_eq!(std::mem::size_of::<TerrainVertex>(), 48);
     }
 }

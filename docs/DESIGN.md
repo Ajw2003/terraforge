@@ -61,10 +61,10 @@ already built.
 
 | Rule | Why | Built in this version |
 |---|---|---|
-| The same layout every time | Knowing what to expect lowers load and anxiety | Fixed panels: tools left, scene right, status bottom. Panels cannot be dragged around. |
+| The same layout every time | Knowing what to expect lowers load and anxiety | Nine fixed regions (see docs/UI-RULES.md). Mode tabs change what is inside the Tool shelf and Inspector, never where panels are. Sizes can be dragged and View > Reset layout puts them back. |
 | Plain words | Figures of speech and jargon are the hard part | "Raise", "Lower", "Smooth", "Flatten"; "Size", "Strength", "Haze". Every control has a one-sentence hover note. |
 | State is always visible | Nothing should rely on memory | The bottom bar always says the current tool, what the mouse buttons do, and the last thing that happened. The message stays until something new happens; it does not fade away. The brush's effect is written under the brush buttons. |
-| A visible history | Showing completed and next steps helps people follow along | History list in the tools panel, with undone steps marked. |
+| A visible history | Showing completed and next steps helps people follow along | History list in the Inspector, with undone steps marked. |
 | Safe to try | Fear of breaking things stops people from exploring | Every terrain change can be undone (50 steps). Replacing the terrain is undoable instead of asking "are you sure?". |
 | No interruptions | Switching focus costs a lot | No pop-up dialogs. Nothing steals focus. |
 | Calm look | Busy layouts overwhelm | Muted colours, three themes (calm dark, calm light, high contrast), adjustable text size, "Reduce motion". |
@@ -73,8 +73,8 @@ already built.
 
 Planned:
 
-- **"Where was I?" on open:** autosave plus a short note of the last session's steps.
-- **Step-by-step guides** for long jobs like rigging, one step at a time, with a "next" button.
+- **Project autosave.** The "Where you left off" card already brings back the mode, the guide step, the last changes and your own note; saving the scene itself comes with project files.
+- **More guides** for long jobs like rigging. The first guide, "Make a new terrain", is built.
 - **Focus mode** that hides every panel except the one in use.
 - **In-app glossary** of key words, opened from any hover note.
 - **Keyboard cheat sheet** panel that can stay open.
@@ -137,7 +137,9 @@ frames to disk for cinematics.
 |---|---|---|---|
 | 16-bit `.raw` heightmap | in and out | Unity Terrain "Import Raw" / "Export Raw" | Built |
 | 16-bit PNG heightmap | in and out (8-bit in too) | Any engine, image editors | Built |
-| glTF 2.0 (`.glb`) | in and out | Models, scenes, skinned characters, animation. Unity reads it with the glTFast package. | Planned (M2, M5, M7) |
+| glTF 2.0 (`.glb`, `.gltf`) | in and out | Models, scenes, skinned characters, animation. Unity reads it with the glTFast package. | Characters: built (M5). Scenes: planned (M2, M7) |
+| FBX binary (`.fbx`) | in | Model shape only; skeletons and animations from FBX are not read yet (auto-rig instead) | Built (shape) |
+| OBJ (`.obj`) | in | Model shape | Built |
 | Splat / layer masks (PNG) | out | Terrain paint layers for Unity and others | Built |
 | `terrain.json` + layer colour PNGs | out | Lets a Unity import script rebuild the terrain exactly (see docs/TERRAIN.md) | Built |
 | Image sequence (PNG) | out | Cinematics; turn into video with any editor | Planned (M7) |
@@ -176,6 +178,11 @@ Each milestone ends with something you can use. Order can change.
 - **M5 Characters and rigging:** import skinned glTF characters; auto-rig
   templates for two-legged, four-legged and simple chain creatures; bone
   handles; simple IK; a pose library.
+  Built so far: glTF/GLB with skeletons and clips, FBX and OBJ shapes; a
+  7-step guide; auto-rig for two legs (Unity Humanoid bone names), four legs,
+  bendy chains and stiff objects; automatic skin weights; drag a hand or foot
+  and the limb follows; ready-made and saved poses; clip playback; export as
+  .glb for Unity. See docs/CHARACTERS.md.
 - **M6 Timeline:** tracks for camera, objects, characters, weather and time
   of day; keyframes with easing curves; camera cuts; scrubbing and playback.
 - **M7 Export and render:** glTF export of whole scenes and animations;

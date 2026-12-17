@@ -274,12 +274,12 @@ impl PaintLayers {
     }
 
     /// Splat image `index` (layers `4*index .. 4*index+4` in R, G, B, A),
-    /// 8 bits per channel, first row = the far edge (+Z), as Unity and
-    /// most image tools expect. Missing layers are 0.
+    /// 8 bits per channel, one pixel per grid point, in the file layout of
+    /// [`crate::file_to_grid`]. Missing layers are 0.
     pub fn splat_rgba(&self, index: usize) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.width * self.depth * 4);
-        for z in (0..self.depth).rev() {
-            for x in 0..self.width {
+        for z in 0..self.depth {
+            for x in (0..self.width).rev() {
                 let i = z * self.width + x;
                 for c in 0..4 {
                     let l = index * 4 + c;
@@ -291,21 +291,23 @@ impl PaintLayers {
     }
 
     /// The layer weights resampled to a square Unity alphamap of `resolution`
-    /// texels, one `Vec<u8>` per layer, first row = far edge (+Z).
+    /// texels, one `Vec<u8>` per layer, in Unity's alphamap order under the
+    /// Unity = (-x, y, z) rule (see [`crate::file_to_grid`]): row r runs
+    /// along TerraForge z, and columns run from TerraForge's highest x down.
     ///
-    /// Texel `(x, z)` covers the terrain at `((x + 0.5) / resolution) * size`,
-    /// the way Unity samples its splat maps. At every texel the layers add up
-    /// to exactly 255, so Unity shows the same mix as TerrainForge.
+    /// Texel (col, row) is sampled at its centre, `(col + 0.5) / resolution`
+    /// across the terrain, the way Unity samples its splat maps. At every
+    /// texel the layers add up to exactly 255, so Unity shows the same mix
+    /// as TerraForge.
     pub fn alphamaps(&self, resolution: usize) -> Vec<Vec<u8>> {
         let res = resolution.max(1);
         let n = self.layers.len();
         let mut out = vec![Vec::with_capacity(res * res); n];
         let mut mix = vec![0.0f32; n];
         for row in 0..res {
-            let z = res - 1 - row;
-            let gz = (z as f32 + 0.5) / res as f32 * (self.depth - 1) as f32;
-            for x in 0..res {
-                let gx = (x as f32 + 0.5) / res as f32 * (self.width - 1) as f32;
+            let gz = (row as f32 + 0.5) / res as f32 * (self.depth - 1) as f32;
+            for col in 0..res {
+                let gx = (1.0 - (col as f32 + 0.5) / res as f32) * (self.width - 1) as f32;
                 for (l, m) in mix.iter_mut().enumerate() {
                     *m = self.grid_sample(l, gx, gz);
                 }
@@ -350,11 +352,12 @@ impl PaintLayers {
         self.layers.len().div_ceil(4)
     }
 
-    /// One layer as a greyscale mask, 8 bits, first row = far edge (+Z).
+    /// One layer as a greyscale mask, 8 bits, one pixel per grid point, in
+    /// the file layout of [`crate::file_to_grid`].
     pub fn mask(&self, layer: usize) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.width * self.depth);
-        for z in (0..self.depth).rev() {
-            for x in 0..self.width {
+        for z in 0..self.depth {
+            for x in (0..self.width).rev() {
                 out.push(to_u8(self.weights[layer][z * self.width + x]));
             }
         }
@@ -578,9 +581,10 @@ mod tests {
     }
 
     #[test]
-    fn splat_and_mask_rows_start_at_far_edge() {
+    fn splat_and_mask_follow_the_file_layout() {
         let mut p = PaintLayers::new(2, 2, default_layers());
-        // Point (1, 1) is far edge (+Z), right side.
+        // Point (1, 1): far edge (+Z), high x. In the file that is row 1
+        // (z = 1), column 0 (highest x first).
         let brush = PaintBrush {
             layer: 1,
             radius: 0.4,
@@ -591,11 +595,15 @@ mod tests {
         p.paint(&brush, Vec2::new(1.0, 1.0), 1.0, 1.0);
         let rgba = p.splat_rgba(0);
         assert_eq!(rgba.len(), 16);
-        // First row, second pixel: all dirt (G).
-        assert_eq!(&rgba[4..8], &[0, 255, 0, 0]);
-        // Last row: grass (R).
-        assert_eq!(&rgba[8..12], &[255, 0, 0, 0]);
-        assert_eq!(p.mask(1), vec![0, 255, 0, 0]);
+        // Second row, first pixel: all dirt (G).
+        assert_eq!(&rgba[8..12], &[0, 255, 0, 0]);
+        // First row: grass (R).
+        assert_eq!(&rgba[0..4], &[255, 0, 0, 0]);
+        assert_eq!(p.mask(1), vec![0, 0, 255, 0]);
+        for (i, v) in p.mask(1).iter().enumerate() {
+            let (x, z) = crate::file_to_grid(i / 2, i % 2, 2);
+            assert_eq!(*v == 255, (x, z) == (1, 1));
+        }
     }
 
     #[test]
@@ -626,6 +634,21 @@ mod tests {
         // Painted rock shows near the middle and not in a corner.
         assert!(maps[2][16 * 32 + 16] > 100);
         assert_eq!(maps[2][0], 0);
+        // Layout: paint near TerraForge (x high, z low) shows at row 0, column 0.
+        let mut corner = PaintLayers::new(33, 33, default_layers());
+        corner.paint(
+            &PaintBrush {
+                radius: 3.0,
+                ..brush
+            },
+            Vec2::new(32.0, 0.0),
+            1.0,
+            1.0,
+        );
+        let corner_maps = corner.alphamaps(32);
+        assert!(corner_maps[2][0] > 200, "row 0, column 0 is x high, z = 0");
+        assert_eq!(corner_maps[2][31], 0, "row 0, last column is x = 0");
+        assert_eq!(corner_maps[2][31 * 32], 0, "last row is z high");
         let images = paint.splat_images(32);
         assert_eq!(images.len(), 1);
         assert_eq!(images[0].len(), 32 * 32 * 4);
