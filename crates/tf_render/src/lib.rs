@@ -10,6 +10,9 @@ use tf_terrain::{TerrainMesh, TerrainVertex};
 use tf_weather::WeatherUniforms;
 use wgpu::util::DeviceExt;
 
+mod materials;
+pub use materials::object_material_shader;
+pub use tf_material::SceneMaterial;
 pub use wgpu;
 
 mod water;
@@ -184,10 +187,19 @@ impl InstanceSet {
         );
     }
 
-    fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, meshes: &'a [Option<GpuMesh>]) {
+    /// Draw the ranges whose mesh passes `keep`, with the pipeline already set.
+    fn draw<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'a>,
+        meshes: &'a [Option<GpuMesh>],
+        keep: impl Fn(u32) -> bool,
+    ) {
         let Some(buffer) = &self.buffer else { return };
         pass.set_vertex_buffer(1, buffer.slice(..));
         for &(mesh, start, count) in &self.ranges {
+            if !keep(mesh) {
+                continue;
+            }
             let Some(Some(mesh)) = meshes.get(mesh as usize) else {
                 continue;
             };
@@ -317,6 +329,8 @@ pub struct ViewportRenderer {
     objects: InstanceSet,
     ghosts: InstanceSet,
     model: Option<GpuMesh>,
+    /// Node-graph materials on object meshes.
+    materials: materials::ObjectMaterials,
     /// Lakes and rivers, drawn last.
     pub water: WaterRenderer,
 }
@@ -577,6 +591,7 @@ impl ViewportRenderer {
             cache: None,
         });
 
+        let materials = materials::ObjectMaterials::new(device, &layout);
         // Plants: mesh vertices (slot 0) and one instance per plant (slot 1).
         // Not culled: grass blades are seen from both sides.
         let plant_buffers = [
@@ -654,6 +669,7 @@ impl ViewportRenderer {
         };
 
         Self {
+            materials,
             sky_pipeline,
             terrain_pipeline,
             precip_pipeline,
@@ -798,6 +814,24 @@ impl ViewportRenderer {
         });
     }
 
+    /// Draw every placed copy of object mesh `index` with a node-graph
+    /// material (from `tf_material::scene_material`), or with its own
+    /// colours again when `material` is `None`. A material that does not
+    /// compile is refused with the reason, and the object looks as before.
+    pub fn set_object_material(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        index: u32,
+        material: Option<&SceneMaterial>,
+    ) -> Result<(), String> {
+        self.materials.set(device, queue, index, material)
+    }
+
+    pub fn has_object_material(&self, index: u32) -> bool {
+        self.materials.has(index)
+    }
+
     pub fn has_object_mesh(&self, index: u32) -> bool {
         matches!(self.object_meshes.get(index as usize), Some(Some(_)))
     }
@@ -936,11 +970,27 @@ impl ViewportRenderer {
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
             pass.set_pipeline(&self.object_pipeline);
-            self.objects.draw(&mut pass, &self.object_meshes);
+            self.objects
+                .draw(&mut pass, &self.object_meshes, |m| !self.materials.has(m));
+            // Solid materials first, then see-through ones over them.
+            for see_through in [false, true] {
+                for &(mesh, _, _) in &self.objects.ranges {
+                    let Some((pipeline, bind, blend)) = self.materials.for_mesh(mesh) else {
+                        continue;
+                    };
+                    if blend != see_through {
+                        continue;
+                    }
+                    pass.set_pipeline(pipeline);
+                    pass.set_bind_group(1, bind, &[]);
+                    self.objects
+                        .draw(&mut pass, &self.object_meshes, |m| m == mesh);
+                }
+            }
             pass.set_pipeline(&self.plant_pipeline);
             self.plants.draw(&mut pass, &self.plant_meshes);
             pass.set_pipeline(&self.ghost_pipeline);
-            self.ghosts.draw(&mut pass, &self.object_meshes);
+            self.ghosts.draw(&mut pass, &self.object_meshes, |_| true);
             pass.set_pipeline(&self.plant_ghost_pipeline);
             self.plant_preview.draw(&mut pass, &self.plant_meshes);
             if let Some(mesh) = &self.model {
@@ -1033,6 +1083,43 @@ mod tests {
         )
         .validate(&module)
         .expect("WGSL validation error");
+    }
+
+    #[test]
+    fn object_material_shaders_validate() {
+        use tf_material::tf_graph::{InPin, OutPin};
+        use tf_material::{ImageStore, ImageUse, MatNode, Material, Op, SurfaceMode};
+        for surface in [
+            SurfaceMode::Solid,
+            SurfaceMode::SeeThrough,
+            SurfaceMode::CutOut,
+        ] {
+            let mut m = Material::new("on objects");
+            m.surface = surface;
+            let out = m.output();
+            for (i, (usage, pin)) in [(ImageUse::Colour, 0), (ImageUse::NormalMap, 3)]
+                .into_iter()
+                .enumerate()
+            {
+                let img = m.graph.add(
+                    MatNode::new(Op::Image {
+                        path: format!("missing {i}.png"),
+                        usage,
+                        strength: 1.0,
+                        unity_name: String::new(),
+                    }),
+                    [-300.0, 200.0 * i as f32],
+                );
+                m.graph
+                    .connect(OutPin { node: img, pin: 0 }, InPin { node: out, pin })
+                    .expect("link");
+            }
+            let scene = tf_material::scene_material(&m, &mut ImageStore::default()).unwrap();
+            let src = object_material_shader(&scene);
+            if let Err(e) = tf_material::wgsl::validate(&src) {
+                panic!("{surface:?}: object material WGSL does not compile:\n{e}");
+            }
+        }
     }
 
     #[test]

@@ -380,6 +380,7 @@ impl EditorApp {
             plants: &mut self.foliage,
             plant_tiles: &mut self.foliage_cache,
             materials: &mut self.materials.library,
+            material_uses: &mut self.materials.uses.map,
             selection: &mut self.selection,
             clipboard: &mut self.clipboard,
             water: &mut self.water.doc,
@@ -428,6 +429,11 @@ impl EditorApp {
         self.weather_committed = self.weather;
         if changed.materials {
             self.materials.after_undo();
+        }
+        if changed.material_uses
+            && let Err(e) = self.materials.uses.after_undo()
+        {
+            self.notices.push(e);
         }
         if changed.water || changed.heights {
             // Lakes refill over new ground.
