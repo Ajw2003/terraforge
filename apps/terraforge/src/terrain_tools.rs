@@ -683,6 +683,9 @@ impl EditorApp {
             Tool::Look if self.mode == crate::layout::Mode::Characters => {
                 "Right mouse + W A S D: fly   Middle mouse: slide   F: whole character"
             }
+            Tool::Look if self.mode == crate::layout::Mode::Effects => {
+                "Drag: turn around the effect   Middle mouse: slide   Wheel: closer   Space: play   F: reset view"
+            }
             Tool::Look => "Right mouse + W A S D: fly   Middle mouse: slide   F: whole terrain",
             Tool::Sculpt if self.brush.mode == BrushMode::Ramp => {
                 if self.ramp_start.is_some() {

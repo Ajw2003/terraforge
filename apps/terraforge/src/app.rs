@@ -1,4 +1,5 @@
 use crate::characters::CharacterState;
+use crate::effects::EffectsState;
 use crate::guide::{GuideDef, RunningGuide};
 use crate::history::{Changed, History, SceneParts, Snapshot};
 use crate::layout::{LayoutState, Mode};
@@ -168,6 +169,8 @@ pub struct EditorApp {
     /// What Copy took, ready to paste.
     pub clipboard: Option<Clipboard>,
     pub select: SelectTool,
+    /// Effects mode: the particle effect being made and its stage.
+    pub fx: EffectsState,
 }
 
 impl EditorApp {
@@ -223,6 +226,7 @@ impl EditorApp {
             selection: Selection::default(),
             clipboard: None,
             select: SelectTool::default(),
+            fx: EffectsState::default(),
         };
         // A model file given on the command line (or by "Open with" on
         // Windows) is brought in straight away.
@@ -246,6 +250,7 @@ impl EditorApp {
         if self.preview.is_some() {
             self.cancel_preview();
         }
+        self.fx.preview = None;
     }
 
     /// Change mode. Only the Tool shelf and Inspector contents change.
@@ -306,6 +311,7 @@ impl EditorApp {
             weather: &mut self.weather,
             selection: &mut self.selection,
             clipboard: &mut self.clipboard,
+            effect: &mut self.fx.effect,
         };
         let done = if back {
             self.history.undo(parts)
@@ -346,6 +352,9 @@ impl EditorApp {
         }
         if changed.clipboard && self.clipboard.is_none() {
             self.select.pasting = false;
+        }
+        if changed.effect {
+            self.effect_restored();
         }
         // Weather is already in the history, so don't record it a second time.
         self.weather_committed = self.weather;
@@ -491,6 +500,8 @@ impl EditorApp {
                 self.cancel_ramp();
             } else if self.chars.preview.is_some() {
                 self.cancel_character_preview();
+            } else if self.fx.preview.is_some() {
+                self.cancel_effect_preview();
             } else {
                 self.cancel_preview();
             }
@@ -500,6 +511,8 @@ impl EditorApp {
                 self.apply_preview();
             } else if self.chars.preview.is_some() {
                 self.apply_character_preview();
+            } else if self.fx.preview.is_some() {
+                self.apply_effect_preview(false);
             }
         }
 
@@ -548,14 +561,20 @@ impl EditorApp {
             self.cancel_ramp();
         }
         if ctx.input(|i| i.key_pressed(Key::F)) {
-            if self.mode == Mode::Characters && self.chars.doc.character.is_some() {
+            if self.mode == Mode::Effects {
+                self.frame_effect();
+            } else if self.mode == Mode::Characters && self.chars.doc.character.is_some() {
                 self.frame_character();
             } else {
                 self.frame_terrain();
             }
         }
-        if self.mode == Mode::Characters && ctx.input(|i| i.key_pressed(Key::Space)) {
-            self.toggle_playing();
+        if ctx.input(|i| i.key_pressed(Key::Space)) {
+            match self.mode {
+                Mode::Characters => self.toggle_playing(),
+                Mode::Effects => self.toggle_effect_playing(),
+                _ => {}
+            }
         }
     }
 
@@ -575,6 +594,7 @@ impl eframe::App for EditorApp {
 
         self.layout(ui, frame);
         self.commit_weather_change(ui.ctx());
+        self.commit_effect_change(ui.ctx());
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
