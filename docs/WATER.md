@@ -1,0 +1,145 @@
+# Water: lakes, rivers and ripples
+
+TerraForge's water is built in `crates/tf_water` (shapes, looks, waves, ripples, export),
+drawn by `crates/tf_render/src/shaders/water.wgsl`, and recreated in Unity URP by
+`unity/com.terraforge.companion/Runtime/Water`. The three must stay in step: if a number on
+this page changes, change it in all three in the same pull request.
+
+## In the editor
+
+Terrain mode has three water tools:
+
+| Tool | Key | What it does |
+|---|---|---|
+| Add a lake | 3 | Click low ground. The lake fills that hollow up to the water level and shows as a preview: how big, how deep, and whether it spills over the lowest edge. Enter keeps it, Esc cancels. |
+| Draw a river | 4 | Click points along the ground, then press Enter. The river follows the ground downhill. With **Dig a bed for it** on, the bed is dug in the same step, so one undo takes back both. |
+| Test ripples | 5 | Click water to drop a stone. Shift-click to skip a stone along the water from that spot. |
+
+Pick a lake or river in the scene list to change its look. Presets come first
+(**Calm lake**, **Clear pond**, **River**, **Mountain stream**, **Stormy lake**,
+**Stylised ink water**), then colours, how clear, foam and wave height. Full panels
+show **More settings**: style, foam width, wave length, wind response, choppiness,
+reflections, refraction, ripple strength, flow speed and the ink settings.
+
+Lakes refill to their level when you reshape the ground. A river keeps the surface
+it was given when you drew it (digging its bed would otherwise lower it again).
+
+**Reduce motion** (on by default) stops the weather clock, so waves and ripples hold
+still: rings show frozen at 0.9 s old. Turn it off and set **Weather moves** to see them move.
+
+The water takes wind, rain, light, sky, clouds, fog and the clock from the weather
+(tf_weather). Stronger wind makes taller, longer waves and whitecaps; rain makes small rings.
+
+## water.json
+
+**File > Export water for Unity** writes `exports/water.json` (format
+`terraforge-water`, version 1). Positions are TerraForge space like every TerraForge file.
+
+```json
+{
+  "format": "terraforge-water",
+  "version": 1,
+  "axes": "TerraForge space (right-handed, Y up). Unity = (-x, y, z); flip the triangle winding too.",
+  "bodies": [
+    {
+      "id": 1, "name": "Lake 1", "kind": "lake", "level": 12.4,
+      "look": { "style": "realistic", "shallow_color": [0.2, 0.42, 0.4], "...": "every WaterLook field" },
+      "mesh": {
+        "positions": [x, y, z, ...],
+        "flow": [x, z, ...],
+        "depth": [d, ...],
+        "indices": [a, b, c, ...]
+      }
+    }
+  ]
+}
+```
+
+- `kind` is `lake` or `river`. `level` is the lake's water height, or the river's height at its source.
+- `flow` is the river's flow per vertex in m/s (TerraForge x, z); zero for lakes.
+- `depth` is metres of water under each vertex; waves shrink where it is under 1.5 m.
+- Colours are linear RGB.
+- A body that no longer fits the ground (a lake whose spot is now dry) is left out, and the
+  export says which.
+
+## Waves (tf_water `waves`, C# `WaterMath.Waves`)
+
+Four Gerstner waves. For a look and the weather's wind speed `w` (m/s):
+
+- height = `wave_height + wind_response * min(0.004 * w², 1.0)`
+- length = `wave_length * (1 + wind_response * w / 8)`
+- main direction: rivers (1, 0), turned into the local flow by the shader; lakes the wind
+  direction when `w > 0.1`, otherwise (0.6, 0.8).
+- Each wave i takes a share of height, length and a turn from the main direction:
+  (0.45, 1.00, 0°), (0.27, 0.61, 27°), (0.17, 0.39, -38°), (0.11, 0.24, 61°).
+  Wavelength is at least 0.05 m. Speed = `sqrt(9.81 * wavelength / 2π)`.
+- Steepness is `choppiness`, capped at `0.9 / Σ(k·A)` so crests never fold.
+- River waves also move downstream: speed + dot(direction, flow).
+
+## Ripples (tf_water `Ripples`, C# `TerraForgeRipples`)
+
+At most 16 rings at once; a new one replaces the oldest. A ring spreads at 0.9 m/s, lasts
+4 s and its little waves are 0.35 m apart. Height at distance `d`, `age` seconds after it starts:
+
+```
+front = age * 0.9
+x = (d - front) / (0.35 * 1.5)
+height = 0.04 * strength * exp(-x²) * (1 - age/4)² / (1 + 2 * front) * cos((d - front) * 2π / 0.35)
+```
+
+**Skipping a stone** (`skip_impacts` / `WaterMath.SkipImpacts`): from the first touch, each
+hop flies `2 * (0.2 v) / 9.81` seconds and covers `v * air` metres, then `v` drops by a fifth.
+The stone sinks after `max_skips` touches or once `v < 2 m/s`. Strength is
+`0.25 + 0.03 * min(v, 15)` per skip and 0.8 for the last splash.
+
+## Shader inputs
+
+Per body (WGSL `Body`, HLSL material properties, 12 float4):
+
+| WGSL | HLSL | Holds |
+|---|---|---|
+| shallow | _Shallow | rgb shallow colour, a clearness (m) |
+| deep | _Deep | rgb deep colour, a foam amount |
+| params | _Params | foam width (m), reflections, refraction, ripples |
+| ink | _Ink | style (0 realistic, 1 ink), ink lines, ink tones, flow speed |
+| ink_color | _InkColor | rgb |
+| paper | _Paper | rgb |
+| waves[0..3] | _Wave0.._Wave3 | direction x, z, amplitude (m), wavelength (m) |
+| wave_speed | _WaveSpeed | m/s per wave |
+| wave_shape | _WaveShape | x steepness |
+
+Per frame: the 16 rings (`frame.ripples` / global `tf_ripples`: x, z, age, strength), and
+the shared weather values (wind, precip, time, light, sky, clouds, fog).
+
+The water draws after everything solid. It reads that picture and its depth to tint and
+bend what lies below, fades into the deep colour with `exp(-distance / clearness)`, adds
+the sky's reflection (Fresnel) and the sun's glint, foam along the shore and on crests in
+strong wind, and fog. The ink style instead uses flat washes in a few tones, bare paper for
+foam, and inked lines on the shoreline, a fainter line further out, wave tops in wind, and
+every ripple ring.
+
+## Unity
+
+1. In the URP asset, turn on **Depth Texture** and **Opaque Texture**. The water looks
+   through itself with them; without them it shows only its own colour.
+2. Put `water.json` in `Assets`, add an empty GameObject with **TerraForge Water**, and
+   set **Water Json**. It builds one child per lake or river (or use the component's menu,
+   **Build water from file**, after a new export).
+3. Add **TerraForge Weather** to the scene for wind, rain, sky and the clock. Its
+   **Hold still** freezes waves and shows rings frozen, like Reduce motion.
+4. Each child has **TerraForge Water Body**: change its look there.
+
+For rock skips and splashes in game code:
+
+```csharp
+// Rings along the throw, with the touch points and their delays for splashes and sounds.
+var touches = TerraForgeRipples.Skip(hitPoint, throwDirection, speed: 12f, maxSkips: 8);
+TerraForgeRipples.AddImpact(splashPoint, strength: 0.6f);
+float lift = TerraForgeRipples.HeightAt(floatPosition); // for things that bob on the rings
+```
+
+All positions and directions there are Unity space.
+
+Not yet tested in Unity: the C# was compile-checked against a small stand-in of Unity's API,
+and the shader has not been compiled. A player build needs `TerraForge/Water` under Project
+Settings > Graphics > Always Included Shaders, like the other TerraForge shaders.
