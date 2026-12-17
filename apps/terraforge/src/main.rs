@@ -13,6 +13,7 @@ mod layout;
 mod left_off;
 mod material_uses;
 mod materials;
+mod modeling;
 mod plants_ui;
 mod scatter;
 mod select_tool;

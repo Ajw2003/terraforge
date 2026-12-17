@@ -2919,6 +2919,7 @@ dependencies = [
  "tf_fx",
  "tf_graph",
  "tf_material",
+ "tf_model",
  "tf_movie",
  "tf_render",
  "tf_scatter",

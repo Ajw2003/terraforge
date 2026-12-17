@@ -51,6 +51,14 @@ pub enum Tool {
     River,
     /// Click water to test ripples.
     Ripple,
+    /// Model mode: drag picked models or parts.
+    Move,
+    /// Model mode: turn picked models or parts.
+    Turn,
+    /// Model mode: resize picked models or parts.
+    Resize,
+    /// Model mode: cut new edges across faces.
+    Knife,
 }
 
 impl Tool {
@@ -68,6 +76,10 @@ impl Tool {
             Self::Lake => "Add a lake",
             Self::River => "Draw a river",
             Self::Ripple => "Test ripples",
+            Self::Move => "Move",
+            Self::Turn => "Turn",
+            Self::Resize => "Resize",
+            Self::Knife => "Knife",
         }
     }
 
@@ -93,6 +105,10 @@ impl Tool {
             Self::Ripple => {
                 "Click water to see ripples. Shift+click throws a skipping stone. Nothing is saved."
             }
+            Self::Move => "Drag in the view to move what is picked. Key: G",
+            Self::Turn => "Drag in the view to turn what is picked around its middle. Key: R",
+            Self::Resize => "Drag in the view to make what is picked bigger or smaller. Key: S",
+            Self::Knife => "Click points on edges to draw a cut, then press Enter. Key: K",
         }
     }
 
@@ -100,10 +116,10 @@ impl Tool {
         match self {
             Self::Look => "1",
             Self::Sculpt | Self::Markers | Self::Select => "2",
-            Self::Paint | Self::Pose | Self::Lake => "3",
-            Self::Scatter | Self::River => "4",
-            Self::Erase | Self::Ripple => "5",
-            Self::Plants => "6",
+            Self::Paint | Self::Pose | Self::Lake | Self::Move => "3",
+            Self::Scatter | Self::River | Self::Turn => "4",
+            Self::Erase | Self::Ripple | Self::Resize => "5",
+            Self::Plants | Self::Knife => "6",
         }
     }
 }
@@ -227,6 +243,8 @@ pub struct EditorApp {
     pub fx: EffectsState,
     /// Lakes, rivers and ripples.
     pub water: crate::water_ui::WaterState,
+    /// Model mode: models, edit tools and their previews.
+    pub models: crate::modeling::ModelState,
 }
 
 impl EditorApp {
@@ -297,6 +315,7 @@ impl EditorApp {
             select: SelectTool::default(),
             fx: EffectsState::default(),
             water: Default::default(),
+            models: Default::default(),
         };
         // A model file given on the command line (or by "Open with" on
         // Windows) is brought in straight away.
@@ -326,6 +345,9 @@ impl EditorApp {
             self.cancel_preview();
         }
         self.fx.preview = None;
+        self.cancel_model_op();
+        self.finish_model_drag();
+        self.models.knife.clear();
     }
 
     /// Change mode. Only the Tool shelf and Inspector contents change.
@@ -395,6 +417,7 @@ impl EditorApp {
             effect: &mut self.fx.effect,
             timeline: &mut self.tl.seq,
             water: &mut self.water.doc,
+            models: &mut self.models.doc,
         };
         let done = if back {
             self.history.undo(parts)
@@ -432,6 +455,9 @@ impl EditorApp {
         if changed.pools {
             let n = self.scatter.pools.len();
             self.scatter.active_pool = self.scatter.active_pool.min(n.saturating_sub(1));
+        }
+        if changed.models {
+            self.models.reset_after_history();
         }
         if changed.clipboard && self.clipboard.is_none() {
             self.select.pasting = false;
@@ -634,7 +660,9 @@ impl EditorApp {
         } else if u {
             self.undo();
         }
-        if self.mode != Mode::Materials {
+        if self.mode == Mode::Model {
+            self.model_shortcuts(ctx);
+        } else if self.mode != Mode::Materials {
             // Copy and paste of scene things; the material graph has its own keys.
             self.select_shortcuts(ctx);
         }
@@ -718,6 +746,8 @@ impl EditorApp {
         if ctx.input(|i| i.key_pressed(Key::F)) {
             if self.mode == Mode::Effects {
                 self.frame_effect();
+            } else if self.mode == Mode::Model {
+                self.frame_models();
             } else if self.mode == Mode::Characters && self.chars.doc.character.is_some() {
                 self.frame_character();
             } else {
@@ -776,6 +806,12 @@ impl EditorApp {
 }
 
 impl eframe::App for EditorApp {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        if self.mode == Mode::Model && crate::modeling::take_tab(ctx, raw_input) {
+            self.models.tab_pressed = true;
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         if self.applied_settings.as_ref() != Some(&self.settings) {
             theme::apply(ui.ctx(), &self.settings);
@@ -789,6 +825,7 @@ impl eframe::App for EditorApp {
         self.commit_effect_change(ui.ctx());
         self.commit_material_edits(ui.ctx());
         self.commit_water_change(ui.ctx());
+        self.commit_model_edits(ui.ctx());
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

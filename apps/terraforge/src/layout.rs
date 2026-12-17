@@ -20,12 +20,14 @@ use crate::settings::{Detail, GuidePacing, HoverSpeed, Settings, Theme, WeatherV
 use eframe::egui::{self, Align, Align2, Layout, RichText};
 use serde::{Deserialize, Serialize};
 
-/// The eight modes. A mode chooses which tools and settings are shown.
+/// The nine modes. A mode chooses which tools and settings are shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Mode {
     Scene,
     #[default]
     Terrain,
+    /// Build props and buildings from shapes, as in Blender.
+    Model,
     PaintScatter,
     Materials,
     SkyWeather,
@@ -35,9 +37,10 @@ pub enum Mode {
 }
 
 impl Mode {
-    pub const ALL: [Mode; 8] = [
+    pub const ALL: [Mode; 9] = [
         Self::Scene,
         Self::Terrain,
+        Self::Model,
         Self::PaintScatter,
         Self::Materials,
         Self::SkyWeather,
@@ -50,6 +53,7 @@ impl Mode {
         match self {
             Self::Scene => "Scene",
             Self::Terrain => "Terrain",
+            Self::Model => "Model",
             Self::PaintScatter => "Paint and Scatter",
             Self::Materials => "Materials",
             Self::SkyWeather => "Sky and Weather",
@@ -65,6 +69,9 @@ impl Mode {
                 "Look at the whole scene and change the object you pick in the Scene list."
             }
             Self::Terrain => "Shape the ground.",
+            Self::Model => {
+                "Build props, buildings and other models from shapes, then export them for Unity."
+            }
             Self::PaintScatter => {
                 "Paint ground materials, spread objects and paint plants that react to the weather."
             }
@@ -91,6 +98,14 @@ impl Mode {
                 Tool::River,
                 Tool::Ripple,
             ],
+            Self::Model => &[
+                Tool::Look,
+                Tool::Select,
+                Tool::Move,
+                Tool::Turn,
+                Tool::Resize,
+                Tool::Knife,
+            ],
             Self::PaintScatter => &[
                 Tool::Look,
                 Tool::Paint,
@@ -108,6 +123,7 @@ impl Mode {
         match self {
             Self::Scene
             | Self::Terrain
+            | Self::Model
             | Self::PaintScatter
             | Self::Materials
             | Self::SkyWeather
@@ -323,6 +339,18 @@ impl EditorApp {
                     self.export_character();
                 }
                 if ui
+                    .add_enabled(
+                        !self.models.doc.list.models.is_empty(),
+                        egui::Button::new("Export models for Unity (.glb)"),
+                    )
+                    .on_hover_text(
+                        "Saves the picked models (or all) from Model mode, with modifiers applied.",
+                    )
+                    .clicked()
+                {
+                    self.export_models(false);
+                }
+                if ui
                     .button("Export timeline for Unity")
                     .on_hover_text("Saves timeline.json and the character, for the TerraForge Unity tools to build a Timeline.")
                     .clicked()
@@ -380,6 +408,9 @@ impl EditorApp {
                 }
             });
             ui.menu_button("View", |ui| {
+                if self.mode == Mode::Model && ui.button("Show picked models   F").clicked() {
+                    self.frame_models();
+                }
                 if ui.button("Show whole terrain   F").clicked() {
                     self.frame_terrain();
                 }
@@ -446,6 +477,10 @@ impl EditorApp {
             .default_size(220.0)
             .size_range(120.0..=600.0)
             .show(ui, |ui| {
+                if self.mode == Mode::Model {
+                    egui::ScrollArea::vertical().show(ui, |ui| self.model_list(ui));
+                    return;
+                }
                 ui.label(RichText::new("Scene list").strong());
                 for item in SceneItem::ALL {
                     let row = egui::Button::selectable(self.selected == item, item.label())
@@ -487,6 +522,7 @@ impl EditorApp {
             ui.label(RichText::new(self.tool.label()).strong());
             ui.separator();
             match self.tool {
+                _ if self.mode == Mode::Model => self.model_tool_options(ui),
                 Tool::Look => {
                     ui.label("Only moves the camera. Nothing in the scene changes.");
                 }
@@ -516,6 +552,7 @@ impl EditorApp {
                     ui.label("Drag a box over the view. Shift adds, Ctrl takes away.");
                 }
                 Tool::Lake | Tool::River | Tool::Ripple => self.water_tool_options(ui),
+                Tool::Move | Tool::Turn | Tool::Resize | Tool::Knife => self.model_tool_options(ui),
             }
             ui.separator();
             ui.label(RichText::new("Settings are in the Inspector.").weak());
@@ -651,6 +688,7 @@ impl EditorApp {
                 _ => self.paint_panel(ui),
             },
             Mode::Materials => self.material_inspector(ui, frame),
+            Mode::Model => self.model_inspector(ui),
             Mode::SkyWeather => self.weather_section(ui),
             Mode::Characters => self.character_inspector(ui),
             Mode::Effects => self.effects_inspector(ui),

@@ -1,6 +1,7 @@
 use crate::characters::CharacterDoc;
 use crate::material_uses::MaterialUses;
 use crate::materials::MaterialEntry;
+use crate::modeling::ModelDoc;
 use tf_foliage::{FoliageCache, FoliageDiff, FoliageMap};
 use tf_fx::Effect;
 use tf_scatter::{Placements, Pool};
@@ -44,6 +45,8 @@ pub struct Snapshot {
     pub timeline: Option<Box<Sequence>>,
     /// Lakes and rivers.
     pub water: Option<WaterDoc>,
+    /// Model mode: models, what is picked and what Copy holds there.
+    pub models: Option<Box<ModelDoc>>,
 }
 
 impl Snapshot {
@@ -124,6 +127,13 @@ impl Snapshot {
         }
     }
 
+    pub fn models(doc: ModelDoc) -> Self {
+        Self {
+            models: Some(Box::new(doc)),
+            ..Default::default()
+        }
+    }
+
     pub fn timeline(seq: Sequence) -> Self {
         Self {
             timeline: Some(Box::new(seq)),
@@ -171,6 +181,7 @@ impl Snapshot {
             effect: self.effect.is_some(),
             timeline: self.timeline.is_some(),
             water: self.water.is_some(),
+            models: self.models.is_some(),
         }
     }
 
@@ -220,6 +231,9 @@ impl Snapshot {
                 scene.water.keep_ids_from(old.next_id());
                 old
             }),
+            models: self
+                .models
+                .map(|m| Box::new(std::mem::replace(scene.models, *m))),
         }
     }
 }
@@ -242,6 +256,7 @@ pub struct SceneParts<'a> {
     pub effect: &'a mut Effect,
     pub timeline: &'a mut Sequence,
     pub water: &'a mut WaterDoc,
+    pub models: &'a mut ModelDoc,
 }
 
 /// Which parts an undo or redo changed, so the editor refreshes only those.
@@ -269,6 +284,8 @@ pub struct Changed {
     pub timeline: bool,
     /// Lakes and rivers changed.
     pub water: bool,
+    /// Model mode changed.
+    pub models: bool,
 }
 
 /// Undo/redo of scene changes. Each entry keeps the parts of the scene
@@ -373,6 +390,7 @@ mod tests {
         fx: Effect,
         t: Sequence,
         water: WaterDoc,
+        models: ModelDoc,
     }
 
     impl Scene {
@@ -393,6 +411,7 @@ mod tests {
                 fx: Effect::default(),
                 t: Sequence::default(),
                 water: WaterDoc::default(),
+                models: ModelDoc::default(),
             }
         }
 
@@ -413,6 +432,7 @@ mod tests {
                 effect: &mut self.fx,
                 timeline: &mut self.t,
                 water: &mut self.water,
+                models: &mut self.models,
             }
         }
     }
@@ -701,5 +721,21 @@ mod tests {
         assert_eq!(scene.fx.name, "New effect");
         history.redo(scene.parts()).unwrap();
         assert_eq!(scene.fx.name, "Sparks");
+    }
+
+    #[test]
+    fn model_changes_undo_and_redo() {
+        let mut h = History::default();
+        let mut s = Scene::new(0.0);
+        h.push("Added a cube", Snapshot::models(s.models.clone()));
+        s.models.list.add(tf_model::Model::new(
+            "Cube",
+            tf_model::Primitive::Cube { size: 2.0 }.build(),
+        ));
+        let (_, changed) = h.undo(s.parts()).unwrap();
+        assert!(changed.models && !changed.heights);
+        assert!(s.models.list.models.is_empty());
+        h.redo(s.parts()).unwrap();
+        assert_eq!(s.models.list.names(), ["Cube"]);
     }
 }

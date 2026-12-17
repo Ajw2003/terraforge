@@ -1,0 +1,1193 @@
+//! Model mode's Scene list, Inspector and tool options.
+
+use super::{Axis, OpKind};
+use crate::app::{EditorApp, Tool};
+use crate::settings::Detail;
+use eframe::egui::{self, Color32, RichText};
+use tf_core::glam::{EulerRot, Quat, Vec3};
+use tf_model::check::{self, FindingKind};
+use tf_model::modifiers::{BoolOp, DecimateMode, Modifier, ModifierSlot};
+use tf_model::ops::{self, DeleteWhat, MergeAt};
+use tf_model::select::{edge_loop, edge_ring};
+use tf_model::{ElementMode, MaterialSlot, MeshSelection, Primitive};
+
+/// A full-width button with a hover note.
+fn tool_button(ui: &mut egui::Ui, label: &str, help: &str) -> bool {
+    ui.add_sized([ui.available_width(), 26.0], egui::Button::new(label))
+        .on_hover_text(help)
+        .clicked()
+}
+
+impl EditorApp {
+    /// The Scene list in Model mode: every model, click to pick.
+    pub fn model_list(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("Models").strong());
+        if self.models.doc.list.models.is_empty() {
+            ui.label(RichText::new("No models yet. Add a shape in the Inspector.").weak());
+            return;
+        }
+        let rows: Vec<(u64, String, bool)> = self
+            .models
+            .doc
+            .list
+            .models
+            .iter()
+            .map(|m| (m.id, m.name.clone(), m.visible))
+            .collect();
+        for (id, name, shown) in rows {
+            ui.horizontal(|ui| {
+                let picked = self.models.doc.picked.contains(&id);
+                let eye = if shown { "Shown" } else { "Hidden" };
+                if ui
+                    .small_button(eye)
+                    .on_hover_text("Show or hide this model in the 3D view. Hidden models are not exported unless picked.")
+                    .clicked()
+                {
+                    self.model_step(if shown { "Hid a model" } else { "Showed a model" }, |doc| {
+                        if let Some(m) = doc.list.get_mut(id) {
+                            m.visible = !shown;
+                        }
+                        Ok(())
+                    });
+                }
+                let text = if self.models.doc.active == Some(id) { RichText::new(&name).strong() } else { RichText::new(&name) };
+                let row = egui::Button::selectable(picked, text).min_size(egui::vec2(ui.available_width(), 24.0));
+                if ui.add(row).on_hover_text("Click to pick. Shift+click adds to the picked models.").clicked() {
+                    let shift = ui.input(|i| i.modifiers.shift);
+                    self.model_step(&format!("Picked {name}"), |doc| {
+                        if !shift {
+                            doc.picked.clear();
+                        }
+                        doc.picked.insert(id);
+                        if doc.active != Some(id) {
+                            doc.editing = false;
+                            doc.sel = MeshSelection::default();
+                        }
+                        doc.active = Some(id);
+                        Ok(())
+                    });
+                }
+            });
+        }
+    }
+
+    pub fn model_tool_options(&mut self, ui: &mut egui::Ui) {
+        match self.tool {
+            Tool::Move | Tool::Turn | Tool::Resize => {
+                ui.label("Drag in the view.");
+                ui.label("Keep to");
+                for a in Axis::ALL {
+                    ui.selectable_value(&mut self.models.axis, a, a.label());
+                }
+            }
+            Tool::Knife => {
+                ui.label("Click points on edges or corners, then press Enter to cut.");
+                if ui
+                    .add_enabled(self.models.knife.len() >= 2, egui::Button::new("Cut"))
+                    .clicked()
+                {
+                    self.finish_knife();
+                }
+            }
+            Tool::Select => {
+                ui.label("Click or drag a box. Shift adds, Ctrl takes away.");
+                ui.checkbox(&mut self.models.see_through, "See through")
+                    .on_hover_text("Also picks points and faces on the far side of the model.");
+            }
+            _ => {
+                ui.label("Left drag turns around the models. Right drag and W A S D fly.");
+            }
+        }
+    }
+
+    pub fn model_inspector(&mut self, ui: &mut egui::Ui) {
+        if self.models.pending.is_some() {
+            self.pending_panel(ui);
+            return;
+        }
+        self.add_shape_section(ui);
+        ui.separator();
+        if self.models.doc.active_model().is_none() {
+            ui.label(
+                RichText::new(
+                    "Pick a model in the Models list or with the Select tool to change it.",
+                )
+                .weak(),
+            );
+            self.copy_paste_row(ui);
+            return;
+        }
+        ui.horizontal(|ui| {
+            let editing = self.models.doc.editing;
+            if ui
+                .add(egui::Button::selectable(!editing, "Whole models"))
+                .on_hover_text("Move, turn and resize whole models, and set their modifiers and materials. Key: Tab")
+                .clicked()
+                && editing
+            {
+                self.toggle_edit_shape();
+            }
+            if ui
+                .add(egui::Button::selectable(editing, "Edit shape"))
+                .on_hover_text("Change the model's points, edges and faces. Key: Tab")
+                .clicked()
+                && !editing
+            {
+                self.toggle_edit_shape();
+            }
+        });
+        ui.separator();
+        if self.models.doc.editing {
+            self.edit_shape_sections(ui);
+        } else {
+            self.whole_model_sections(ui);
+        }
+    }
+
+    fn pending_panel(&mut self, ui: &mut egui::Ui) {
+        let Some(p) = self.models.pending.clone() else {
+            return;
+        };
+        ui.label(RichText::new(format!("Preview: {}", p.kind.label())).heading());
+        let mut changed = false;
+        let mut amount = p.amount;
+        let mut count = p.count;
+        let mut each = p.each;
+        if let Some(label) = p.kind.amount_label() {
+            ui.label(label);
+            let slider = match p.kind {
+                OpKind::LoopCut => egui::Slider::new(&mut amount, -1.0..=1.0),
+                OpKind::MergeByDistance => {
+                    egui::Slider::new(&mut amount, 0.0..=0.1).logarithmic(true)
+                }
+                _ => {
+                    egui::Slider::new(&mut amount, -2.0..=2.0).clamping(egui::SliderClamping::Never)
+                }
+            };
+            changed |= ui.add(slider).changed();
+        }
+        if let Some(label) = p.kind.count_label() {
+            ui.label(label);
+            changed |= ui.add(egui::Slider::new(&mut count, 1..=12)).changed();
+        }
+        if p.kind == OpKind::Inset {
+            changed |= ui.checkbox(&mut each, "Each face on its own").changed();
+        }
+        if changed && let Some(pm) = &mut self.models.pending {
+            pm.amount = amount;
+            pm.count = count;
+            pm.each = each;
+            self.rerun_model_op();
+        }
+        match &self.models.pending.as_ref().map(|p| p.outcome.clone()) {
+            Some(Ok(text)) => {
+                ui.label(format!("{text} You can undo this."));
+            }
+            Some(Err(why)) => {
+                ui.label(RichText::new(why).color(ui.visuals().warn_fg_color));
+            }
+            None => {}
+        }
+        ui.horizontal(|ui| {
+            if ui
+                .button("Apply")
+                .on_hover_text("Makes the change. Key: Enter. Ctrl+Z undoes it.")
+                .clicked()
+            {
+                self.apply_model_op();
+            }
+            if ui
+                .button("Cancel")
+                .on_hover_text("Drops the preview. Nothing changes. Key: Esc.")
+                .clicked()
+            {
+                self.cancel_model_op();
+            }
+        });
+    }
+
+    fn add_shape_section(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("Add a shape").strong());
+        let presets = Primitive::presets();
+        let choice = self.models.shape_choice.min(presets.len() - 1);
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("shape_choice")
+                .selected_text(presets[choice].0)
+                .show_ui(ui, |ui| {
+                    for (i, (name, _)) in presets.iter().enumerate() {
+                        ui.selectable_value(&mut self.models.shape_choice, i, *name);
+                    }
+                });
+            if ui
+                .button("Add")
+                .on_hover_text(
+                    "Puts the shape on the ground in the middle of the view. Ctrl+Z undoes it.",
+                )
+                .clicked()
+            {
+                let (name, shape) = presets[self.models.shape_choice.min(presets.len() - 1)];
+                self.add_shape(name, shape);
+            }
+        });
+    }
+
+    fn copy_paste_row(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .button("Copy")
+                .on_hover_text("Copies the picked models, or picked parts in Edit shape. Ctrl+C")
+                .clicked()
+            {
+                self.model_copy(&ui.ctx().clone());
+            }
+            let paste_help = match &self.models.doc.clip {
+                Some(c) => format!("Pastes {}. Ctrl+V", c.describe()),
+                None => "Nothing copied yet. Ctrl+V".into(),
+            };
+            if ui
+                .add_enabled(self.models.doc.clip.is_some(), egui::Button::new("Paste"))
+                .on_hover_text(paste_help)
+                .clicked()
+            {
+                self.model_paste();
+            }
+        });
+    }
+
+    // ---- Whole models ------------------------------------------------------
+
+    fn whole_model_sections(&mut self, ui: &mut egui::Ui) {
+        let full = self.settings.detail == Detail::Full;
+        let Some(id) = self.models.doc.active else {
+            return;
+        };
+        let others: Vec<(u64, String)> = self
+            .models
+            .doc
+            .list
+            .models
+            .iter()
+            .filter(|m| m.id != id)
+            .map(|m| (m.id, m.name.clone()))
+            .collect();
+        let stats = self.models.world_mesh(id).map(check::stats);
+        {
+            let Some(m) = self.models.doc.list.get_mut(id) else {
+                return;
+            };
+            ui.label("Name");
+            ui.text_edit_singleline(&mut m.name);
+            if let Some(s) = stats {
+                ui.label(
+                    RichText::new(format!(
+                        "{} faces, {} triangles, {} points (with modifiers).",
+                        s.faces, s.triangles, s.points
+                    ))
+                    .weak(),
+                );
+            }
+            // Place, turn and size as numbers.
+            egui::CollapsingHeader::new("Place, turn and size")
+                .default_open(full)
+                .show(ui, |ui| {
+                    let t = &mut m.transform;
+                    ui.label("Place (m)");
+                    ui.horizontal(|ui| {
+                        for (c, v) in ["x", "y", "z"].iter().zip(t.translation.as_mut()) {
+                            ui.label(*c);
+                            ui.add(egui::DragValue::new(v).speed(0.05).max_decimals(3));
+                        }
+                    });
+                    ui.label("Turn (degrees)");
+                    let (ex, ey, ez) = t.rotation.to_euler(EulerRot::YXZ);
+                    let mut deg = Vec3::new(ey.to_degrees(), ex.to_degrees(), ez.to_degrees());
+                    let mut turned = false;
+                    ui.horizontal(|ui| {
+                        for (c, v) in ["x", "y", "z"].iter().zip(deg.as_mut()) {
+                            ui.label(*c);
+                            turned |= ui
+                                .add(egui::DragValue::new(v).speed(1.0).max_decimals(1))
+                                .changed();
+                        }
+                    });
+                    if turned {
+                        t.rotation = Quat::from_euler(
+                            EulerRot::YXZ,
+                            deg.y.to_radians(),
+                            deg.x.to_radians(),
+                            deg.z.to_radians(),
+                        );
+                    }
+                    ui.label("Size");
+                    ui.horizontal(|ui| {
+                        for (c, v) in ["x", "y", "z"].iter().zip(t.scale.as_mut()) {
+                            ui.label(*c);
+                            ui.add(
+                                egui::DragValue::new(v)
+                                    .speed(0.01)
+                                    .range(0.001..=1000.0)
+                                    .max_decimals(3),
+                            );
+                        }
+                    });
+                });
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .button("Smooth")
+                    .on_hover_text("Shades every face smoothly.")
+                    .clicked()
+                {
+                    for f in &mut m.mesh.faces {
+                        f.smooth = true;
+                    }
+                }
+                if ui
+                    .button("Flat")
+                    .on_hover_text("Shades every face flat, like cut stone.")
+                    .clicked()
+                {
+                    for f in &mut m.mesh.faces {
+                        f.smooth = false;
+                    }
+                }
+            });
+        }
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::DragValue::new(&mut self.models.auto_smooth_angle)
+                    .range(1.0..=180.0)
+                    .suffix("°"),
+            );
+            if ui
+                .button("Auto smooth")
+                .on_hover_text(
+                    "Smooth shading, with hard edges where faces meet at more than this angle.",
+                )
+                .clicked()
+            {
+                let a = self.models.auto_smooth_angle;
+                self.model_step("Auto smooth", |doc| {
+                    let m = doc
+                        .active
+                        .and_then(|i| doc.list.get_mut(i))
+                        .ok_or("Pick a model first.")?;
+                    ops::auto_smooth(&mut m.mesh, a);
+                    Ok(())
+                });
+            }
+        });
+        ui.separator();
+        self.modifier_section(ui, id, &others);
+        ui.separator();
+        self.material_section(ui, id);
+        ui.separator();
+        ui.label(RichText::new("Models").strong());
+        ui.columns(2, |cols| {
+            if tool_button(
+                &mut cols[0],
+                "Duplicate",
+                "Copies the picked models in the same place, then Move. Shift+D",
+            ) {
+                self.duplicate_models();
+            }
+            if tool_button(
+                &mut cols[1],
+                "Delete",
+                "Deletes the picked models. Key: Delete. Ctrl+Z brings them back.",
+            ) {
+                self.delete_models();
+            }
+            if tool_button(
+                &mut cols[0],
+                "Join",
+                "Joins the other picked models into the one you picked last. Ctrl+J",
+            ) {
+                self.join_models();
+            }
+            if tool_button(
+                &mut cols[1],
+                "Frame",
+                "Moves the camera to show the picked models. Key: F",
+            ) {
+                self.frame_models();
+            }
+        });
+        self.copy_paste_row(ui);
+        egui::CollapsingHeader::new("Copy settings to other models")
+            .default_open(false)
+            .show(ui, |ui| {
+                let p = &mut self.models.pick;
+                ui.horizontal_wrapped(|ui| {
+                    ui.checkbox(&mut p.modifiers, "Modifiers");
+                    ui.checkbox(&mut p.materials, "Materials");
+                    ui.checkbox(&mut p.shading, "Shading");
+                    ui.checkbox(&mut p.place, "Place");
+                    ui.checkbox(&mut p.turn, "Turn");
+                    ui.checkbox(&mut p.size, "Size");
+                });
+                ui.horizontal(|ui| {
+                    if ui
+                        .button("Copy settings")
+                        .on_hover_text("Takes the ticked settings from the active model.")
+                        .clicked()
+                    {
+                        self.copy_settings();
+                    }
+                    let can = matches!(
+                        self.models.doc.clip,
+                        Some(tf_model::clipboard::ModelClip::Settings(_))
+                    );
+                    if ui
+                        .add_enabled(can, egui::Button::new("Paste settings"))
+                        .on_hover_text("Puts the copied settings onto every picked model.")
+                        .clicked()
+                    {
+                        self.paste_settings();
+                    }
+                });
+            });
+        ui.separator();
+        ui.label(RichText::new("Export").strong());
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .button("Export for Unity (.glb)")
+                .on_hover_text("Saves the picked models (or all) with modifiers applied to the exports folder.")
+                .clicked()
+            {
+                self.export_models(false);
+            }
+            if full && ui.button("Export .obj").on_hover_text("Plain shapes, UVs and colours for other tools.").clicked() {
+                self.export_models(true);
+            }
+        });
+        ui.separator();
+        self.check_section(ui);
+    }
+
+    fn modifier_section(&mut self, ui: &mut egui::Ui, id: u64, others: &[(u64, String)]) {
+        ui.label(RichText::new("Modifiers").strong())
+            .on_hover_text("Changes that run on a copy of the shape, top to bottom. The shape itself stays as you built it until you apply them.");
+        let mut add: Option<Modifier> = None;
+        egui::ComboBox::from_id_salt("add_modifier")
+            .selected_text("Add a modifier...")
+            .show_ui(ui, |ui| {
+                for m in Modifier::all_defaults() {
+                    if ui
+                        .selectable_label(false, m.label())
+                        .on_hover_text(m.help())
+                        .clicked()
+                    {
+                        add = Some(m);
+                    }
+                }
+            });
+        if let Some(m) = add {
+            let label = format!("Added {}", m.label());
+            self.model_step(&label, |doc| {
+                doc.list
+                    .get_mut(id)
+                    .ok_or("Pick a model first.")?
+                    .modifiers
+                    .push(ModifierSlot::new(m));
+                Ok(())
+            });
+        }
+        let Some(model) = self.models.doc.list.get_mut(id) else {
+            return;
+        };
+        let mut action: Option<(usize, &'static str)> = None;
+        let n = model.modifiers.len();
+        for (i, slot) in model.modifiers.iter_mut().enumerate() {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut slot.enabled, "").on_hover_text("Switch this modifier on or off.");
+                    ui.label(RichText::new(slot.modifier.label()).strong()).on_hover_text(slot.modifier.help());
+                });
+                modifier_settings(ui, &mut slot.modifier, others);
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(i > 0, egui::Button::new("Up")).clicked() {
+                        action = Some((i, "up"));
+                    }
+                    if ui.add_enabled(i + 1 < n, egui::Button::new("Down")).clicked() {
+                        action = Some((i, "down"));
+                    }
+                    if ui
+                        .add_enabled(i == 0, egui::Button::new("Apply"))
+                        .on_hover_text("Bakes this modifier into the shape. Only the top one can be applied, as in Blender.")
+                        .clicked()
+                    {
+                        action = Some((i, "apply"));
+                    }
+                    if ui.button("Remove").clicked() {
+                        action = Some((i, "remove"));
+                    }
+                });
+            });
+        }
+        if let Some((i, what)) = action {
+            let label = match what {
+                "up" | "down" => "Moved a modifier",
+                "apply" => "Applied a modifier",
+                _ => "Removed a modifier",
+            };
+            self.model_step(label, |doc| {
+                let world_of = |list: &tf_model::ModelList,
+                                o: u64|
+                 -> Option<(tf_model::Mesh, tf_core::glam::Mat4)> {
+                    let m = list.get(o)?;
+                    let none = |_: u64| None;
+                    Some((m.evaluated(&none), m.transform.matrix()))
+                };
+                let snapshot = doc.list.clone();
+                let m = doc.list.get_mut(id).ok_or("Pick a model first.")?;
+                match what {
+                    "up" => m.modifiers.swap(i, i - 1),
+                    "down" => m.modifiers.swap(i, i + 1),
+                    "apply" => {
+                        let lookup = |o: u64| {
+                            if o == id {
+                                None
+                            } else {
+                                world_of(&snapshot, o)
+                            }
+                        };
+                        let world = m.transform.matrix();
+                        tf_model::modifiers::apply_first(
+                            &mut m.mesh,
+                            &mut m.modifiers,
+                            1,
+                            world,
+                            &lookup,
+                        );
+                    }
+                    _ => {
+                        m.modifiers.remove(i);
+                    }
+                }
+                doc.sel = MeshSelection::default();
+                Ok(())
+            });
+        }
+        if n > 1 && ui.button("Apply all modifiers").clicked() {
+            self.apply_all_modifiers();
+        }
+    }
+
+    fn material_section(&mut self, ui: &mut egui::Ui, id: u64) {
+        ui.label(RichText::new("Materials").strong())
+            .on_hover_text("Each slot becomes one material in Unity, in this order.");
+        let Some(m) = self.models.doc.list.get_mut(id) else {
+            return;
+        };
+        if m.mesh.materials.is_empty() {
+            m.mesh.materials.push(MaterialSlot::default());
+        }
+        let mut remove = None;
+        let count = m.mesh.materials.len();
+        for (i, slot) in m.mesh.materials.iter_mut().enumerate() {
+            ui.horizontal(|ui| {
+                ui.label(format!("{}.", i + 1));
+                let mut rgb = [slot.color[0], slot.color[1], slot.color[2]];
+                if ui.color_edit_button_rgb(&mut rgb).changed() {
+                    slot.color = [rgb[0], rgb[1], rgb[2], slot.color[3]];
+                }
+                ui.add(egui::TextEdit::singleline(&mut slot.name).desired_width(110.0));
+                if count > 1 && ui.small_button("Remove").clicked() {
+                    remove = Some(i);
+                }
+            });
+            if let Some(node) = &slot.node_material {
+                ui.label(RichText::new(format!("Node material: {node}")).weak());
+            }
+        }
+        if let Some(i) = remove {
+            m.mesh.materials.remove(i);
+            for f in &mut m.mesh.faces {
+                if f.material as usize == i {
+                    f.material = 0;
+                } else if f.material as usize > i {
+                    f.material -= 1;
+                }
+            }
+        }
+        if ui.button("Add a material slot").clicked() {
+            let n = m.mesh.materials.len() + 1;
+            m.mesh.materials.push(MaterialSlot {
+                name: format!("Material {n}"),
+                ..Default::default()
+            });
+        }
+    }
+
+    fn check_section(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("Check for problems").strong())
+            .on_hover_text("Finds things that look wrong in game engines: holes, flipped faces, doubled points.");
+        if ui.button("Check this model").clicked() {
+            let found = self
+                .models
+                .doc
+                .active_model()
+                .map(|m| check::check_mesh(&m.mesh))
+                .unwrap_or_default();
+            self.message = if found.is_empty() {
+                "No problems found.".into()
+            } else {
+                format!("Found {}.", super::plural(found.len(), "kind of problem"))
+            };
+            self.models.findings = Some(found);
+        }
+        let Some(findings) = self.models.findings.clone() else {
+            return;
+        };
+        if findings.is_empty() {
+            ui.label("No problems found.");
+        }
+        for f in findings {
+            ui.label(&f.message);
+            ui.horizontal(|ui| {
+                if (!f.verts.is_empty() || !f.edges.is_empty() || !f.faces.is_empty())
+                    && ui.button("Show").clicked()
+                {
+                    let f2 = f.clone();
+                    if !self.models.doc.editing {
+                        self.toggle_edit_shape();
+                    }
+                    self.model_select(|mesh, _, _| {
+                        let mut s = MeshSelection::from_faces(mesh, f2.faces.iter().copied());
+                        s.verts.extend(f2.verts.iter().copied());
+                        s.edges.extend(f2.edges.iter().copied());
+                        for e in &f2.edges {
+                            s.verts.insert(e.0);
+                            s.verts.insert(e.1);
+                        }
+                        s
+                    });
+                }
+                if let Some(label) = f.kind.fix_label()
+                    && ui.button(label).clicked()
+                {
+                    let kind = f.kind;
+                    let faces = f.faces.clone();
+                    self.model_step(label, |doc| {
+                        let m = doc
+                            .active
+                            .and_then(|i| doc.list.get_mut(i))
+                            .ok_or("Pick a model first.")?;
+                        match kind {
+                            FindingKind::FlippedNeighbours | FindingKind::InsideOut => {
+                                ops::recalculate_outside(&mut m.mesh, None);
+                            }
+                            FindingKind::DoublePoints | FindingKind::ZeroArea => {
+                                ops::merge_by_distance(&mut m.mesh, None, 1e-4);
+                            }
+                            FindingKind::LoosePoints => {
+                                m.mesh.loose_edges.clear();
+                                m.mesh.remove_unused_vertices();
+                            }
+                            FindingKind::NotFlat => {
+                                ops::triangulate(&mut m.mesh, Some(&faces)).map_err(|e| e.0)?;
+                            }
+                            FindingKind::TooManyFacesOnEdge => {}
+                        }
+                        doc.sel = MeshSelection::default();
+                        Ok(())
+                    });
+                    self.models.findings = None;
+                }
+            });
+        }
+    }
+
+    // ---- Edit shape --------------------------------------------------------
+
+    fn edit_shape_sections(&mut self, ui: &mut egui::Ui) {
+        let full = self.settings.detail == Detail::Full;
+        ui.label(RichText::new("Pick").strong());
+        ui.horizontal(|ui| {
+            for mode in [ElementMode::Vertex, ElementMode::Edge, ElementMode::Face] {
+                if ui
+                    .add(egui::Button::selectable(
+                        self.models.doc.element == mode,
+                        mode.label(),
+                    ))
+                    .on_hover_text(match mode {
+                        ElementMode::Vertex => "Pick single points (corners).",
+                        ElementMode::Edge => "Pick edges between points.",
+                        ElementMode::Face => "Pick whole faces.",
+                    })
+                    .clicked()
+                {
+                    self.set_element_mode(mode);
+                }
+            }
+        });
+        let words = super::describe_sel(&self.models.doc.sel, self.models.doc.element);
+        ui.label(RichText::new(format!("Picked: {words}")).weak());
+        ui.columns(3, |c| {
+            if tool_button(&mut c[0], "All", "Picks everything. Key: A") {
+                self.model_select(|m, _, _| MeshSelection::all(m));
+            }
+            if tool_button(&mut c[1], "None", "Picks nothing. Key: Alt+A") {
+                self.model_select(|_, _, _| MeshSelection::default());
+            }
+            if tool_button(&mut c[2], "Invert", "Picks what is not picked, and drops what is. Ctrl+I") {
+                self.model_select(|m, s, mode| s.inverted(m, mode));
+            }
+            if tool_button(&mut c[0], "Linked", "Adds everything joined to what is picked. Ctrl+L") {
+                self.model_select(|m, s, mode| s.linked(m, mode));
+            }
+            if tool_button(&mut c[1], "Grow", "One ring more around what is picked.") {
+                self.model_select(|m, s, mode| s.grown(m, mode));
+            }
+            if tool_button(&mut c[2], "Shrink", "One ring less.") {
+                self.model_select(|m, s, mode| s.shrunk(m, mode));
+            }
+            if tool_button(&mut c[0], "Edge loop", "Picks the loop that runs through the picked edge. Alt+click in Blender.") {
+                self.model_select(|m, s, mode| match s.edges.iter().next() {
+                    Some(&e) => MeshSelection::from_edges(m, edge_loop(m, e)).flushed(m, mode),
+                    None => s.clone(),
+                });
+            }
+            if tool_button(&mut c[1], "Edge ring", "Picks the edges across the faces next to the picked edge. Ctrl+Alt+click in Blender.") {
+                self.model_select(|m, s, mode| match s.edges.iter().next() {
+                    Some(&e) => MeshSelection::from_edges(m, edge_ring(m, e).0.into_iter().map(|r| r.edge())).flushed(m, mode),
+                    None => s.clone(),
+                });
+            }
+        });
+        ui.separator();
+        ui.label(RichText::new("Shape tools").strong());
+        ui.label(RichText::new("Tools with amounts show a preview first.").weak());
+        ui.columns(2, |c| {
+            if tool_button(
+                &mut c[0],
+                "Extrude",
+                "Pulls the picked faces, edges or points out, making new sides. Key: E",
+            ) {
+                self.start_model_op(OpKind::Extrude);
+            }
+            if tool_button(
+                &mut c[1],
+                "Inset",
+                "Makes a smaller face inside the picked faces. Key: I",
+            ) {
+                self.start_model_op(OpKind::Inset);
+            }
+            if tool_button(
+                &mut c[0],
+                "Bevel",
+                "Rounds or cuts off the picked edges. Ctrl+B",
+            ) {
+                self.start_model_op(OpKind::Bevel);
+            }
+            if tool_button(
+                &mut c[1],
+                "Loop cut",
+                "Cuts a ring around the model across the picked edge. Ctrl+R",
+            ) {
+                self.start_model_op(OpKind::LoopCut);
+            }
+            if tool_button(
+                &mut c[0],
+                "Subdivide",
+                "Cuts the picked faces or edges into smaller ones.",
+            ) {
+                self.start_model_op(OpKind::Subdivide);
+            }
+            if tool_button(
+                &mut c[1],
+                "Merge",
+                "Joins the picked points into one, in their middle. Key: M",
+            ) {
+                self.model_edit("Merged points", |m, s| {
+                    ops::merge(m, &s.vert_list(), MergeAt::Centre)
+                });
+            }
+            if tool_button(
+                &mut c[0],
+                "Bridge",
+                "Joins two picked edge loops (or two faces) with a tube.",
+            ) {
+                self.model_edit("Bridged edge loops", ops::bridge);
+            }
+            if tool_button(
+                &mut c[1],
+                "Fill",
+                "Makes a face from the picked edges or points.",
+            ) {
+                self.model_edit("Filled a face", ops::fill);
+            }
+            if tool_button(
+                &mut c[0],
+                "Connect",
+                "Joins two picked points on the same face with a new edge. Key: J",
+            ) {
+                self.model_edit("Connected points", |m, s| ops::connect(m, &s.vert_list()));
+            }
+            if tool_button(
+                &mut c[1],
+                "Duplicate",
+                "Copies the picked parts in the same place, then Move. Shift+D",
+            ) {
+                self.model_edit("Duplicated parts", ops::duplicate);
+                self.tool = Tool::Move;
+            }
+            if tool_button(
+                &mut c[0],
+                "Delete",
+                "Deletes what is picked (points, edges or faces). Key: X or Delete",
+            ) {
+                self.delete_parts();
+            }
+            if tool_button(
+                &mut c[1],
+                "Dissolve edges",
+                "Removes the picked edges and joins the faces on each side.",
+            ) {
+                self.model_edit("Dissolved edges", |m, s| ops::dissolve_edges(m, &s.edges));
+            }
+        });
+        if full {
+            ui.columns(2, |c| {
+                if tool_button(
+                    &mut c[0],
+                    "Extrude each face",
+                    "Pulls each picked face out on its own.",
+                ) {
+                    self.start_model_op(OpKind::ExtrudeEach);
+                }
+                if tool_button(
+                    &mut c[1],
+                    "Merge touching",
+                    "Joins points closer than a distance (Merge by distance).",
+                ) {
+                    self.start_model_op(OpKind::MergeByDistance);
+                }
+                if tool_button(
+                    &mut c[0],
+                    "Delete only faces",
+                    "Removes the faces but keeps their edges.",
+                ) {
+                    self.model_edit("Deleted faces only", |m, s| {
+                        ops::delete(m, s, DeleteWhat::OnlyFaces)
+                    });
+                }
+                if tool_button(
+                    &mut c[1],
+                    "Triangulate",
+                    "Cuts the picked faces into triangles. Ctrl+T",
+                ) {
+                    self.model_edit("Cut into triangles", |m, s| {
+                        ops::triangulate(m, Some(&s.faces))
+                    });
+                }
+            });
+        }
+        ui.separator();
+        ui.label(RichText::new("Faces and edges").strong());
+        ui.columns(2, |c| {
+            if tool_button(&mut c[0], "Flip", "Turns the picked faces round.") {
+                self.model_edit("Flipped faces", |m, s| {
+                    ops::flip_faces(m, &s.faces);
+                    Ok(s.clone())
+                });
+            }
+            if tool_button(
+                &mut c[1],
+                "Point outside",
+                "Makes all faces point outwards (Recalculate normals). Shift+N",
+            ) {
+                self.model_edit("Made faces point outside", |m, s| {
+                    let only = (!s.faces.is_empty()).then_some(&s.faces);
+                    ops::recalculate_outside(m, only);
+                    Ok(s.clone())
+                });
+            }
+            if tool_button(&mut c[0], "Smooth", "Smooth shading on the picked faces.") {
+                self.model_edit("Smooth shading", |m, s| {
+                    ops::set_smooth(m, &s.faces, true);
+                    Ok(s.clone())
+                });
+            }
+            if tool_button(&mut c[1], "Flat", "Flat shading on the picked faces.") {
+                self.model_edit("Flat shading", |m, s| {
+                    ops::set_smooth(m, &s.faces, false);
+                    Ok(s.clone())
+                });
+            }
+            if tool_button(
+                &mut c[0],
+                "Mark hard edge",
+                "Smooth shading stops at the picked edges.",
+            ) {
+                self.model_edit("Marked hard edges", |m, s| {
+                    ops::set_sharp(m, &s.edges, true);
+                    Ok(s.clone())
+                });
+            }
+            if tool_button(
+                &mut c[1],
+                "Clear hard edge",
+                "The picked edges shade smoothly again.",
+            ) {
+                self.model_edit("Cleared hard edges", |m, s| {
+                    ops::set_sharp(m, &s.edges, false);
+                    Ok(s.clone())
+                });
+            }
+        });
+        // Material slot for picked faces.
+        let slots: Vec<String> = self
+            .models
+            .doc
+            .active_model()
+            .map(|m| m.mesh.materials.iter().map(|s| s.name.clone()).collect())
+            .unwrap_or_default();
+        if slots.len() > 1 {
+            ui.horizontal(|ui| {
+                let choice = (self.models.slot_choice as usize).min(slots.len() - 1);
+                egui::ComboBox::from_id_salt("slot_choice")
+                    .selected_text(&slots[choice])
+                    .show_ui(ui, |ui| {
+                        for (i, s) in slots.iter().enumerate() {
+                            ui.selectable_value(&mut self.models.slot_choice, i as u16, s);
+                        }
+                    });
+                if ui.button("Give picked faces this material").clicked() {
+                    let slot = self.models.slot_choice;
+                    self.model_edit("Set the material of faces", |m, s| {
+                        ops::set_material(m, &s.faces, slot);
+                        Ok(s.clone())
+                    });
+                }
+            });
+        }
+        ui.separator();
+        self.uv_section(ui);
+        ui.separator();
+        self.copy_paste_row(ui);
+        self.check_section(ui);
+    }
+
+    pub(super) fn delete_parts(&mut self) {
+        let what = match self.models.doc.element {
+            ElementMode::Vertex => DeleteWhat::Points,
+            ElementMode::Edge => DeleteWhat::Edges,
+            ElementMode::Face => DeleteWhat::Faces,
+        };
+        let words = super::describe_sel(&self.models.doc.sel, self.models.doc.element);
+        self.model_edit(&format!("Deleted {words}"), |m, s| ops::delete(m, s, what));
+    }
+
+    fn uv_section(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("UV map").strong())
+            .on_hover_text("How a flat picture (texture) wraps onto the model.");
+        ui.columns(2, |c| {
+            if tool_button(&mut c[0], "Mark seam", "UV unwrapping cuts the map open along the picked edges. Shown red.") {
+                self.model_edit("Marked seams", |m, s| {
+                    ops::set_seam(m, &s.edges, true);
+                    Ok(s.clone())
+                });
+            }
+            if tool_button(&mut c[1], "Clear seam", "Removes seams from the picked edges.") {
+                self.model_edit("Cleared seams", |m, s| {
+                    ops::set_seam(m, &s.edges, false);
+                    Ok(s.clone())
+                });
+            }
+            if tool_button(&mut c[0], "Unwrap", "Lays the picked faces (or all) flat, cutting along seams, with little stretching.") {
+                let mut report = None;
+                self.model_edit("Unwrapped the UV map", |m, s| {
+                    let only = (!s.faces.is_empty()).then_some(&s.faces);
+                    report = Some(tf_model::uv::unwrap(m, only, 0.02));
+                    Ok(s.clone())
+                });
+                if let Some(r) = report {
+                    self.message = r.message();
+                }
+            }
+            if tool_button(&mut c[1], "Smart project", "Cuts the faces into pieces by the way they face and lays them flat. Good for boxes and props, no seams needed.") {
+                let mut pieces = 0;
+                self.model_edit("Smart UV project", |m, s| {
+                    let only = (!s.faces.is_empty()).then_some(&s.faces);
+                    pieces = tf_model::uv::smart_project(m, only, 66.0, 0.02);
+                    Ok(s.clone())
+                });
+                if pieces > 0 {
+                    self.message = format!("Laid the faces flat in {}. Ctrl+Z undoes it.", super::plural(pieces, "piece"));
+                }
+            }
+            if tool_button(&mut c[0], "Seams from map", "Marks seams wherever the current UV map is cut.") {
+                self.model_edit("Marked seams from the UV map", |m, s| {
+                    tf_model::uv::seams_from_map(m);
+                    Ok(s.clone())
+                });
+            }
+            if tool_button(&mut c[1], "Reset", "Each picked face gets the whole square.") {
+                self.model_edit("Reset the UV map", |m, s| {
+                    let only = (!s.faces.is_empty()).then_some(&s.faces);
+                    tf_model::uv::reset(m, only);
+                    Ok(s.clone())
+                });
+            }
+        });
+        ui.checkbox(&mut self.models.show_uvs, "Show the UV map");
+        if !self.models.show_uvs {
+            return;
+        }
+        let Some(model) = self.models.doc.active_model() else {
+            return;
+        };
+        let side = ui.available_width().min(260.0);
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 2.0, ui.visuals().extreme_bg_color);
+        let to_screen = |uv: tf_core::glam::Vec2| {
+            egui::pos2(rect.min.x + uv.x * side, rect.max.y - uv.y * side)
+        };
+        let sel = &self.models.doc.sel.faces;
+        let line = ui.visuals().text_color().gamma_multiply(0.6);
+        let orange = Color32::from_rgb(255, 160, 40);
+        for (fi, f) in model.mesh.faces.iter().enumerate() {
+            let pts: Vec<egui::Pos2> = f.uvs.iter().map(|u| to_screen(*u)).collect();
+            if sel.contains(&(fi as u32)) {
+                for t in model.mesh.triangulate_face(fi as u32) {
+                    painter.add(egui::Shape::convex_polygon(
+                        t.iter().map(|&c| pts[c]).collect(),
+                        orange.gamma_multiply(0.3),
+                        egui::Stroke::NONE,
+                    ));
+                }
+            }
+            for i in 0..pts.len() {
+                painter.line_segment(
+                    [pts[i], pts[(i + 1) % pts.len()]],
+                    egui::Stroke::new(1.0, line),
+                );
+            }
+        }
+        let stretch = tf_model::uv::stretch(&model.mesh);
+        let overlap = tf_model::uv::has_overlap(&model.mesh);
+        let note = match (stretch > 1.3, overlap) {
+            (false, false) => format!(
+                "Stretch {:.0}%. No pieces overlap.",
+                (stretch - 1.0) * 100.0
+            ),
+            (true, false) => format!(
+                "Stretch {:.0}%: a texture will look pulled. Add seams and unwrap again.",
+                (stretch - 1.0) * 100.0
+            ),
+            (_, true) => {
+                "Some faces overlap in the map, so they share the same part of the texture.".into()
+            }
+        };
+        ui.label(RichText::new(note).weak());
+    }
+}
+
+/// The settings of one modifier, simple words first.
+fn modifier_settings(ui: &mut egui::Ui, m: &mut Modifier, others: &[(u64, String)]) {
+    match m {
+        Modifier::Mirror {
+            x,
+            y,
+            z,
+            merge,
+            clip,
+            ..
+        } => {
+            ui.horizontal(|ui| {
+                ui.label("Across");
+                ui.checkbox(x, "X");
+                ui.checkbox(y, "Y");
+                ui.checkbox(z, "Z");
+            });
+            ui.checkbox(merge, "Join the middle")
+                .on_hover_text("Merges points on the mirror line, so the halves are one piece.");
+            ui.checkbox(clip, "Keep points from crossing")
+                .on_hover_text("Points on the mirror line stay on it.");
+        }
+        Modifier::Array {
+            count,
+            relative_offset,
+            merge,
+            ..
+        } => {
+            ui.label("Copies");
+            ui.add(egui::Slider::new(count, 1..=50));
+            ui.label("Step, in model sizes (x y z)");
+            ui.horizontal(|ui| {
+                for v in relative_offset.as_mut() {
+                    ui.add(egui::DragValue::new(v).speed(0.05).max_decimals(2));
+                }
+            });
+            ui.checkbox(merge, "Join touching copies");
+        }
+        Modifier::Bevel {
+            width,
+            segments,
+            angle_limit,
+        } => {
+            ui.label("Width (m)");
+            ui.add(egui::Slider::new(width, 0.001..=1.0).logarithmic(true));
+            ui.label("Steps");
+            ui.add(egui::Slider::new(segments, 1..=8));
+            ui.label("Only edges sharper than (degrees)");
+            ui.add(egui::Slider::new(angle_limit, 0.0..=180.0));
+        }
+        Modifier::Subdivision { levels, smooth } => {
+            ui.label("Levels (each has 4 times the faces)");
+            ui.add(egui::Slider::new(levels, 1..=4));
+            ui.checkbox(smooth, "Round the shape")
+                .on_hover_text("Off: cut faces without rounding (Simple).");
+        }
+        Modifier::Solidify { thickness, rim, .. } => {
+            ui.label("Thickness (m)");
+            ui.add(egui::Slider::new(thickness, -1.0..=1.0));
+            ui.checkbox(rim, "Close the edges");
+        }
+        Modifier::Boolean { operation, object } => {
+            ui.horizontal(|ui| {
+                for op in [BoolOp::Join, BoolOp::Cut, BoolOp::Overlap] {
+                    ui.selectable_value(operation, op, op.label());
+                }
+            });
+            let name = object
+                .and_then(|o| others.iter().find(|(i, _)| *i == o))
+                .map_or("Pick a model...".to_string(), |(_, n)| n.clone());
+            egui::ComboBox::from_id_salt(("bool_with", others.len()))
+                .selected_text(name)
+                .show_ui(ui, |ui| {
+                    for (i, n) in others {
+                        ui.selectable_value(object, Some(*i), n);
+                    }
+                });
+            if object.is_some() {
+                ui.label(RichText::new("Hide the other model to see the result clearly.").weak());
+            }
+        }
+        Modifier::Decimate { mode } => {
+            let mut planar = matches!(mode, DecimateMode::Planar { .. });
+            ui.horizontal(|ui| {
+                if ui.selectable_label(!planar, "By amount").clicked() {
+                    planar = false;
+                }
+                if ui.selectable_label(planar, "Merge flat areas").clicked() {
+                    planar = true;
+                }
+            });
+            match (planar, &mut *mode) {
+                (false, DecimateMode::Collapse { ratio }) => {
+                    ui.label("Keep this share of faces");
+                    ui.add(egui::Slider::new(ratio, 0.02..=1.0));
+                }
+                (true, DecimateMode::Planar { angle }) => {
+                    ui.label("Faces closer than this angle merge (degrees)");
+                    ui.add(egui::Slider::new(angle, 0.1..=45.0));
+                }
+                (false, _) => *mode = DecimateMode::Collapse { ratio: 0.5 },
+                (true, _) => *mode = DecimateMode::Planar { angle: 5.0 },
+            }
+        }
+    }
+}
