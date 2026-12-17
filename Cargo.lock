@@ -2909,6 +2909,7 @@ dependencies = [
  "tf_anim",
  "tf_assets",
  "tf_core",
+ "tf_foliage",
  "tf_graph",
  "tf_material",
  "tf_render",
@@ -2948,6 +2949,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "tf_foliage"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "naga",
+ "serde",
+ "serde_json",
+ "tf_core",
+ "tf_terrain",
+ "tf_weather",
+]
+
+[[package]]
 name = "tf_graph"
 version = "0.1.0"
 dependencies = [
@@ -2976,8 +2990,11 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "naga",
+ "png",
+ "pollster",
  "tf_assets",
  "tf_core",
+ "tf_foliage",
  "tf_terrain",
  "tf_weather",
  "wgpu",

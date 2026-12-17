@@ -1,5 +1,6 @@
 use crate::characters::CharacterDoc;
 use crate::materials::MaterialEntry;
+use tf_foliage::{FoliageCache, FoliageDiff, FoliageMap};
 use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
 use tf_terrain::{Heightmap, PaintLayers};
@@ -23,6 +24,8 @@ pub struct Snapshot {
     pub characters: Option<Box<CharacterDoc>>,
     /// Sky and weather settings.
     pub weather: Option<WeatherSettings>,
+    /// Painted plants: only the cells a stroke changed, with their old values.
+    pub plants: Option<FoliageDiff>,
     /// The whole material library (materials are small).
     pub materials: Option<Vec<MaterialEntry>>,
     /// What was selected.
@@ -63,6 +66,13 @@ impl Snapshot {
     pub fn weather(w: WeatherSettings) -> Self {
         Self {
             weather: Some(w),
+            ..Default::default()
+        }
+    }
+
+    pub fn plants(diff: FoliageDiff) -> Self {
+        Self {
+            plants: Some(diff),
             ..Default::default()
         }
     }
@@ -113,6 +123,7 @@ impl Snapshot {
             pools: self.pools.is_some(),
             characters: self.characters.is_some(),
             weather: self.weather.is_some(),
+            plants: self.plants.is_some(),
             materials: self.materials.is_some(),
             selection: self.selection.is_some(),
             clipboard: self.clipboard.is_some(),
@@ -135,6 +146,12 @@ impl Snapshot {
                 .characters
                 .map(|c| Box::new(std::mem::replace(scene.characters, *c))),
             weather: self.weather.map(|w| std::mem::replace(scene.weather, w)),
+            plants: self.plants.map(|diff| {
+                if let Some((lo, hi)) = diff.bounds() {
+                    scene.plant_tiles.mark_rect(lo, hi);
+                }
+                scene.plants.swap(diff)
+            }),
             materials: self
                 .materials
                 .map(|m| std::mem::replace(scene.materials, m)),
@@ -156,6 +173,9 @@ pub struct SceneParts<'a> {
     pub pools: &'a mut Vec<Pool>,
     pub characters: &'a mut CharacterDoc,
     pub weather: &'a mut WeatherSettings,
+    pub plants: &'a mut FoliageMap,
+    /// Plants worked out from `plants`; undo marks the tiles it changed.
+    pub plant_tiles: &'a mut FoliageCache,
     pub materials: &'a mut Vec<MaterialEntry>,
     pub selection: &'a mut Selection,
     pub clipboard: &'a mut Option<Clipboard>,
@@ -172,6 +192,8 @@ pub struct Changed {
     pub characters: bool,
     /// Sky and weather changed.
     pub weather: bool,
+    /// Painted plants changed (their tiles are already marked for rebuilding).
+    pub plants: bool,
     /// The material library changed.
     pub materials: bool,
     pub selection: bool,
@@ -271,6 +293,8 @@ mod tests {
         pools: Vec<Pool>,
         c: CharacterDoc,
         w: WeatherSettings,
+        plants: FoliageMap,
+        tiles: FoliageCache,
         m: Vec<MaterialEntry>,
         sel: Selection,
         clip: Option<Clipboard>,
@@ -285,6 +309,8 @@ mod tests {
                 pools: Vec::new(),
                 c: CharacterDoc::default(),
                 w: WeatherSettings::default(),
+                plants: FoliageMap::default(),
+                tiles: FoliageCache::default(),
                 m: vec![MaterialEntry::new_in(std::path::Path::new("m"), "Bark")],
                 sel: Selection::default(),
                 clip: None,
@@ -299,6 +325,8 @@ mod tests {
                 pools: &mut self.pools,
                 characters: &mut self.c,
                 weather: &mut self.w,
+                plants: &mut self.plants,
+                plant_tiles: &mut self.tiles,
                 materials: &mut self.m,
                 selection: &mut self.sel,
                 clipboard: &mut self.clip,

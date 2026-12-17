@@ -51,9 +51,9 @@ impl WeatherView {
 
     pub fn help(self) -> &'static str {
         match self {
-            Self::Moving => "Rain and snow fall, and clouds drift with the wind.",
-            Self::Still => "Rain, snow and clouds are shown but hold still.",
-            Self::Hidden => "No falling rain or snow in the view. Clouds hold still.",
+            Self::Moving => "Rain and snow fall, clouds drift and plants sway with the wind.",
+            Self::Still => "Rain, snow, clouds and plants are shown but hold still.",
+            Self::Hidden => "No falling rain or snow in the view. Clouds and plants hold still.",
         }
     }
 }
