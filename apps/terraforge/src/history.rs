@@ -1,6 +1,7 @@
 use crate::characters::CharacterDoc;
 use tf_scatter::{Placements, Pool};
 use tf_terrain::{Heightmap, PaintLayers};
+use tf_weather::WeatherSettings;
 
 const MAX_STEPS: usize = 50;
 
@@ -18,6 +19,8 @@ pub struct Snapshot {
     /// Characters mode. The model itself is shared (`Arc`), so a pose
     /// change does not copy the mesh.
     pub characters: Option<Box<CharacterDoc>>,
+    /// Sky and weather settings.
+    pub weather: Option<WeatherSettings>,
 }
 
 impl Snapshot {
@@ -49,6 +52,13 @@ impl Snapshot {
         }
     }
 
+    pub fn weather(w: WeatherSettings) -> Self {
+        Self {
+            weather: Some(w),
+            ..Default::default()
+        }
+    }
+
     pub fn characters(doc: CharacterDoc) -> Self {
         Self {
             characters: Some(Box::new(doc)),
@@ -73,6 +83,7 @@ impl Snapshot {
             objects: self.objects.is_some(),
             pools: self.pools.is_some(),
             characters: self.characters.is_some(),
+            weather: self.weather.is_some(),
         }
     }
 
@@ -91,6 +102,7 @@ impl Snapshot {
             characters: self
                 .characters
                 .map(|c| Box::new(std::mem::replace(scene.characters, *c))),
+            weather: self.weather.map(|w| std::mem::replace(scene.weather, w)),
         }
     }
 }
@@ -102,6 +114,7 @@ pub struct SceneParts<'a> {
     pub objects: &'a mut Placements,
     pub pools: &'a mut Vec<Pool>,
     pub characters: &'a mut CharacterDoc,
+    pub weather: &'a mut WeatherSettings,
 }
 
 /// Which parts an undo or redo changed, so the editor refreshes only those.
@@ -113,6 +126,8 @@ pub struct Changed {
     pub pools: bool,
     /// Characters mode changed.
     pub characters: bool,
+    /// Sky and weather changed.
+    pub weather: bool,
 }
 
 /// Undo/redo of scene changes. Each entry keeps the parts of the scene
@@ -207,6 +222,7 @@ mod tests {
         o: Placements,
         pools: Vec<Pool>,
         c: CharacterDoc,
+        w: WeatherSettings,
     }
 
     impl Scene {
@@ -217,6 +233,7 @@ mod tests {
                 o: Placements::default(),
                 pools: Vec::new(),
                 c: CharacterDoc::default(),
+                w: WeatherSettings::default(),
             }
         }
 
@@ -227,8 +244,30 @@ mod tests {
                 objects: &mut self.o,
                 pools: &mut self.pools,
                 characters: &mut self.c,
+                weather: &mut self.w,
             }
         }
+    }
+
+    #[test]
+    fn terrain_and_weather_share_one_list() {
+        let mut h = History::default();
+        let mut s = Scene::new(0.0);
+        h.push("Raised ground", Snapshot::heights(s.h.clone()));
+        h.push("Changed fog to 40 %", Snapshot::weather(s.w));
+        s.h = hm(4.0);
+        s.w.fog = 0.4;
+        assert_eq!(
+            h.recent().collect::<Vec<_>>(),
+            ["Changed fog to 40 %", "Raised ground"]
+        );
+        let (label, changed) = h.undo(s.parts()).unwrap();
+        assert_eq!(label, "Changed fog to 40 %");
+        assert!(changed.weather && !changed.heights);
+        assert_eq!(s.w, WeatherSettings::default());
+        assert_eq!(s.h, hm(4.0), "weather undo leaves the ground alone");
+        assert_eq!(h.undo(s.parts()).unwrap().0, "Raised ground");
+        assert_eq!(s.h, hm(0.0));
     }
 
     #[test]

@@ -6,16 +6,26 @@ use bytemuck::{Pod, Zeroable};
 use tf_assets::{MeshData, ObjectVertex};
 use tf_core::glam::{Mat4, Vec3, Vec4};
 use tf_terrain::{TerrainMesh, TerrainVertex};
+use tf_weather::WeatherUniforms;
 use wgpu::util::DeviceExt;
 
 pub use wgpu;
 
 pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-const SHADER: &str = concat!(
+const SCENE_SHADER: &str = concat!(
     include_str!("shaders/scene.wgsl"),
     include_str!("shaders/objects.wgsl")
 );
+
+/// Most rain drops and snowflakes drawn at full rain or snow.
+pub const MAX_RAIN_DROPS: u32 = 12_000;
+pub const MAX_SNOWFLAKES: u32 = 8_000;
+
+/// The scene shader with the shared weather code in front of it.
+fn shader_source() -> String {
+    format!("{}\n{}", tf_weather::WGSL, SCENE_SHADER)
+}
 
 /// Everything the shader needs for one frame. Matches `Scene` in scene.wgsl.
 #[repr(C)]
@@ -24,10 +34,6 @@ pub struct SceneUniforms {
     pub view_proj: [[f32; 4]; 4],
     pub inv_view_proj: [[f32; 4]; 4],
     pub camera_pos: [f32; 4],
-    pub sun_dir: [f32; 4],
-    pub sun_color: [f32; 4],
-    pub fog: [f32; 4],
-    pub sky_top: [f32; 4],
     pub brush: [f32; 4],
     pub misc: [f32; 4],
     pub marker: [f32; 4],
@@ -38,11 +44,10 @@ pub struct SceneUniforms {
 pub struct FrameSettings {
     pub view_proj: Mat4,
     pub camera_pos: Vec3,
-    pub sun_dir: Vec3,
-    pub sun_color: Vec3,
-    pub horizon_color: Vec3,
-    pub sky_top_color: Vec3,
-    pub fog_density: f32,
+    /// Sky, light, fog, wind, rain and snow, from `WeatherState::uniforms`.
+    pub weather: WeatherUniforms,
+    /// How rain and snow are drawn in the view.
+    pub precipitation: Precipitation,
     /// (x, z, radius) of the brush outline, or None to hide it.
     pub brush: Option<(f32, f32, f32)>,
     /// (x, z, radius) of a second, fixed ring, such as where a ramp
@@ -63,14 +68,33 @@ impl From<&FrameSettings> for SceneUniforms {
             view_proj: f.view_proj.to_cols_array_2d(),
             inv_view_proj: f.view_proj.inverse().to_cols_array_2d(),
             camera_pos: f.camera_pos.extend(1.0).to_array(),
-            sun_dir: f.sun_dir.normalize_or(Vec3::Y).extend(0.0).to_array(),
-            sun_color: f.sun_color.extend(1.0).to_array(),
-            fog: f.horizon_color.extend(f.fog_density).to_array(),
-            sky_top: f.sky_top_color.extend(1.0).to_array(),
             brush: ring(f.brush),
             marker: ring(f.marker),
             misc: Vec4::new(f.grid_spacing, f.max_height, 0.0, 0.0).to_array(),
         }
+    }
+}
+
+/// Whether falling rain and snow are drawn in the view. The weather itself
+/// (wet ground, fog, dark sky) shows either way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Precipitation {
+    #[default]
+    Shown,
+    Hidden,
+}
+
+impl FrameSettings {
+    /// Number of rain drops and snowflakes to draw.
+    pub fn precipitation_counts(&self) -> (u32, u32) {
+        if self.precipitation == Precipitation::Hidden {
+            return (0, 0);
+        }
+        let [rain, snow, ..] = self.weather.precip;
+        (
+            (rain.clamp(0.0, 1.0) * MAX_RAIN_DROPS as f32) as u32,
+            (snow.clamp(0.0, 1.0) * MAX_SNOWFLAKES as f32) as u32,
+        )
     }
 }
 
@@ -182,8 +206,10 @@ struct GpuMesh {
 pub struct ViewportRenderer {
     sky_pipeline: wgpu::RenderPipeline,
     terrain_pipeline: wgpu::RenderPipeline,
+    precip_pipeline: wgpu::RenderPipeline,
     model_pipeline: wgpu::RenderPipeline,
     uniforms: wgpu::Buffer,
+    weather_uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     target: Option<Target>,
     terrain: Option<GpuMesh>,
@@ -200,7 +226,7 @@ impl ViewportRenderer {
     pub fn new(device: &wgpu::Device) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("scene shader"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl(shader_source().into()),
         });
         let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("scene uniforms"),
@@ -208,26 +234,39 @@ impl ViewportRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let weather_uniforms = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("weather uniforms"),
+            size: std::mem::size_of::<WeatherUniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let uniform_entry = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("scene layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
+            entries: &[uniform_entry(0), uniform_entry(1)],
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scene bind group"),
             layout: &layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniforms.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniforms.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: weather_uniforms.as_entire_binding(),
+                },
+            ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("scene pipeline layout"),
@@ -405,12 +444,47 @@ impl ViewportRenderer {
             multiview_mask: None,
             cache: None,
         });
+        // Rain and snow: see-through quads made in the vertex shader, no buffers.
+        // Tested against the terrain depth but never write it.
+        let precip_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("rain and snow"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_precip"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_precip"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: COLOR_FORMAT,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
 
         Self {
             sky_pipeline,
             terrain_pipeline,
+            precip_pipeline,
             model_pipeline,
             uniforms,
+            weather_uniforms,
             bind_group,
             target: None,
             terrain: None,
@@ -603,6 +677,10 @@ impl ViewportRenderer {
             0,
             bytemuck::bytes_of(&SceneUniforms::from(frame)),
         );
+        let (rain_drops, snowflakes) = frame.precipitation_counts();
+        let mut weather = frame.weather;
+        weather.time[1] = rain_drops as f32;
+        queue.write_buffer(&self.weather_uniforms, 0, bytemuck::bytes_of(&weather));
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("viewport"),
         });
@@ -649,6 +727,10 @@ impl ViewportRenderer {
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
+            if rain_drops + snowflakes > 0 {
+                pass.set_pipeline(&self.precip_pipeline);
+                pass.draw(0..6, 0..rain_drops + snowflakes);
+            }
         }
         queue.submit([encoder.finish()]);
     }
@@ -664,7 +746,7 @@ mod tests {
 
     #[test]
     fn shader_parses_and_validates() {
-        let module = naga::front::wgsl::parse_str(SHADER).expect("WGSL parse error");
+        let module = naga::front::wgsl::parse_str(&shader_source()).expect("WGSL parse error");
         naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
             naga::valid::Capabilities::all(),
@@ -675,8 +757,8 @@ mod tests {
 
     #[test]
     fn uniforms_match_shader_size() {
-        // 2 mat4 (128 bytes) + 8 vec4 (128 bytes).
-        assert_eq!(std::mem::size_of::<SceneUniforms>(), 256);
+        // 2 mat4 (128 bytes) + 4 vec4 (64 bytes).
+        assert_eq!(std::mem::size_of::<SceneUniforms>(), 192);
     }
 
     #[test]

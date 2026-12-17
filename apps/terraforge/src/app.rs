@@ -1,17 +1,18 @@
 use crate::characters::CharacterState;
 use crate::guide::{GuideDef, RunningGuide};
-use crate::history::{Changed, History, SceneParts};
+use crate::history::{Changed, History, SceneParts, Snapshot};
 use crate::layout::{LayoutState, Mode};
 use crate::left_off::{self, LeftOff};
 use crate::scatter::Scatter;
 use crate::settings::Settings;
 use crate::terrain_tools::{Preview, TerrainToolState};
 use crate::theme;
-use eframe::egui::{self, RichText};
+use eframe::egui;
 use tf_core::FlyCamera;
 use tf_core::glam::Vec3;
 use tf_render::ViewportRenderer;
 use tf_terrain::{Brush, Heightmap, PaintBrush, PaintLayers, TerrainMesh};
+use tf_weather::WeatherSettings;
 
 /// Point counts offered for new terrains. Unity needs 2^n + 1.
 pub const TERRAIN_SIZES: [usize; 4] = [129, 257, 513, 1025];
@@ -77,44 +78,23 @@ impl Tool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SceneItem {
     Terrain,
-    SunAndAir,
+    SkyAndWeather,
 }
 
 impl SceneItem {
-    pub const ALL: [SceneItem; 2] = [Self::Terrain, Self::SunAndAir];
+    pub const ALL: [SceneItem; 2] = [Self::Terrain, Self::SkyAndWeather];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Terrain => "Terrain",
-            Self::SunAndAir => "Sun and air",
+            Self::SkyAndWeather => "Sky and weather",
         }
     }
 
     pub fn help(self) -> &'static str {
         match self {
             Self::Terrain => "The ground. Pick it to see its size and export it.",
-            Self::SunAndAir => "Sun position and haze. Pick it to change them.",
-        }
-    }
-}
-
-/// Sun and air. Later milestones grow this into the weather system.
-#[derive(Clone, Copy, Debug)]
-pub struct Environment {
-    /// Degrees above the horizon.
-    pub sun_height: f32,
-    /// Compass direction of the sun, in degrees.
-    pub sun_turn: f32,
-    /// 0 = clear air, 1 = thick haze.
-    pub haze: f32,
-}
-
-impl Default for Environment {
-    fn default() -> Self {
-        Self {
-            sun_height: 40.0,
-            sun_turn: 135.0,
-            haze: 0.25,
+            Self::SkyAndWeather => "Sun, sky, fog, rain and snow. Pick it to change them.",
         }
     }
 }
@@ -151,7 +131,12 @@ pub struct EditorApp {
     /// A big change shown before it is applied (ramp, import, new terrain...).
     pub preview: Option<Preview>,
     pub tool_state: TerrainToolState,
-    pub env: Environment,
+    /// Sky, time of day, fog, rain, snow and wind.
+    pub weather: WeatherSettings,
+    /// Weather as last recorded in the history, to spot new changes.
+    weather_committed: WeatherSettings,
+    /// Seconds of weather animation. Stops while weather is held still.
+    pub weather_clock: f32,
     pub mode: Mode,
     pub selected: SceneItem,
     pub guide: Option<RunningGuide>,
@@ -204,7 +189,9 @@ impl EditorApp {
             ramp_start: None,
             preview: None,
             tool_state: TerrainToolState::default(),
-            env: Environment::default(),
+            weather: WeatherSettings::default(),
+            weather_committed: WeatherSettings::default(),
+            weather_clock: 0.0,
             mode: Mode::default(),
             selected: SceneItem::Terrain,
             guide: None,
@@ -302,6 +289,7 @@ impl EditorApp {
             objects: &mut self.scatter.placements,
             pools: &mut self.scatter.pools,
             characters: &mut doc,
+            weather: &mut self.weather,
         };
         let done = if back {
             self.history.undo(parts)
@@ -339,6 +327,22 @@ impl EditorApp {
         if changed.pools {
             let n = self.scatter.pools.len();
             self.scatter.active_pool = self.scatter.active_pool.min(n.saturating_sub(1));
+        }
+        // Weather is already in the history, so don't record it a second time.
+        self.weather_committed = self.weather;
+    }
+
+    /// Record a weather change in the history once the mouse is let go, so
+    /// one slider drag is one undo step.
+    fn commit_weather_change(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.pointer.any_down()) {
+            return;
+        }
+        if let Some(label) = self.weather.describe_change(&self.weather_committed) {
+            self.history
+                .push(label.clone(), Snapshot::weather(self.weather_committed));
+            self.weather_committed = self.weather;
+            self.message = format!("{label}. Ctrl+Z undoes it.");
         }
     }
 
@@ -503,21 +507,8 @@ impl EditorApp {
         }
     }
 
-    pub fn sun_section(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Sun and air").strong());
-        labeled(
-            ui,
-            "Sun height (°)",
-            egui::Slider::new(&mut self.env.sun_height, 2.0..=90.0),
-        )
-        .on_hover_text("Low sun gives long shadows and warm light. 90 is straight overhead.");
-        labeled(
-            ui,
-            "Sun direction (°)",
-            egui::Slider::new(&mut self.env.sun_turn, 0.0..=360.0),
-        );
-        labeled(ui, "Haze", egui::Slider::new(&mut self.env.haze, 0.0..=1.0))
-            .on_hover_text("How much far-away land fades into the sky colour.");
+    pub fn weather_section(&mut self, ui: &mut egui::Ui) {
+        crate::weather_ui::sky_and_weather_panel(ui, &mut self.weather, self.settings.detail);
     }
 }
 
@@ -531,6 +522,7 @@ impl eframe::App for EditorApp {
         self.handle_dropped_models(ui.ctx());
 
         self.layout(ui, frame);
+        self.commit_weather_change(ui.ctx());
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

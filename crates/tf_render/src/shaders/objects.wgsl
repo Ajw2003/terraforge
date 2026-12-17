@@ -1,6 +1,6 @@
 
 // ---------- Placed objects ----------
-// Appended to scene.wgsl, so it shares the Scene uniforms above.
+// Appended to scene.wgsl, so it shares the Scene and weather uniforms above.
 
 struct ObjectIn {
     @location(0) position: vec3<f32>,
@@ -43,13 +43,14 @@ fn shade_object(in: ObjectOut, front: bool) -> vec3<f32> {
     if (!front) {
         n = -n;
     }
-    let l = normalize(scene.sun_dir.xyz);
+    // Same light, sky, wet, snow and fog as the terrain, from the weather.
+    let albedo = apply_wet_and_snow(in.color, n, in.world);
+    let l = normalize(weather.light_dir.xyz);
+    let light = weather.light_color.rgb * cloud_shadow(in.world);
     let diffuse = max(dot(n, l), 0.0);
-    let ambient = mix(scene.fog.rgb, scene.sky_top.rgb, 0.5 + 0.5 * n.y) * 0.45;
-    var col = in.color * (scene.sun_color.rgb * diffuse + ambient);
-    let dist = distance(in.world, scene.camera_pos.xyz);
-    let fog_amount = 1.0 - exp(-dist * scene.fog.a);
-    return mix(col, scene.fog.rgb, clamp(fog_amount, 0.0, 1.0));
+    let ambient = mix(weather.sky_horizon.rgb, weather.sky_zenith.rgb, 0.5 + 0.5 * n.y) * 0.45;
+    let col = albedo * (light * diffuse + ambient);
+    return mix(col, weather.fog_color.rgb, fog_amount(scene.camera_pos.xyz, in.world));
 }
 
 @fragment

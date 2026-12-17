@@ -14,6 +14,7 @@ mod settings;
 mod terrain_tools;
 mod theme;
 mod viewport;
+mod weather_ui;
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {

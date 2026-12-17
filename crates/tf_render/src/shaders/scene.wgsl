@@ -1,17 +1,13 @@
-// Sky background, lit terrain and models, sharing one uniform block.
+// Sky, lit terrain, and falling rain and snow. The shared `weather`
+// uniform and its helpers (wind_at, fog_amount, cloud_density...) come from
+// tf_weather's weather.wgsl, which is placed in front of this file.
+// Characters and placed objects (objects.wgsl, appended) use the same
+// weather light and fog.
 
 struct Scene {
     view_proj: mat4x4<f32>,
     inv_view_proj: mat4x4<f32>,
     camera_pos: vec4<f32>,
-    // xyz: direction toward the sun. w: unused.
-    sun_dir: vec4<f32>,
-    // rgb: sun light colour. a: unused.
-    sun_color: vec4<f32>,
-    // rgb: sky colour at the horizon (also the fog colour). a: fog density.
-    fog: vec4<f32>,
-    // rgb: sky colour straight up.
-    sky_top: vec4<f32>,
     // xy: brush centre (world x, z). z: radius. w: 1 when the brush is shown.
     brush: vec4<f32>,
     // x: grid spacing in world units (0 = off). y: max terrain height for tinting.
@@ -40,17 +36,45 @@ fn vs_sky(@builtin(vertex_index) i: u32) -> SkyOut {
     return out;
 }
 
+fn hash13(p: vec3<f32>) -> f32 {
+    var q = fract(p * 0.1031);
+    q += dot(q, q.zyx + 31.32);
+    return fract((q.x + q.y) * q.z);
+}
+
 fn sky_color(dir: vec3<f32>) -> vec3<f32> {
     let up = clamp(dir.y, 0.0, 1.0);
-    var col = mix(scene.fog.rgb, scene.sky_top.rgb, pow(up, 0.6));
-    // Soft glow around the sun.
-    let sun = max(dot(dir, normalize(scene.sun_dir.xyz)), 0.0);
-    col += scene.sun_color.rgb * (pow(sun, 400.0) * 2.0 + pow(sun, 8.0) * 0.15);
-    // Below the horizon fades to fog.
-    if (dir.y < 0.0) {
-        col = scene.fog.rgb * 0.9;
+    var col = mix(weather.sky_horizon.rgb, weather.sky_zenith.rgb, pow(up, 0.5));
+
+    // Clouds on a flat layer high above, fading out toward the horizon.
+    var cloud = 0.0;
+    if (dir.y > 0.0) {
+        let xz = scene.camera_pos.xz + dir.xz / max(dir.y, 0.02) * CLOUD_HEIGHT;
+        cloud = cloud_density(xz) * smoothstep(0.0, 0.18, dir.y);
     }
-    return col;
+
+    // Stars at night, hidden by clouds.
+    let cell = floor(dir * 300.0);
+    let star = step(0.9975, hash13(cell)) * weather.sky_zenith.w * (1.0 - cloud) * step(0.0, dir.y);
+    col += vec3<f32>(star * 0.8);
+
+    // Sun glow and disc, and a small moon at night.
+    let sun = max(dot(dir, normalize(weather.sun_dir.xyz)), 0.0);
+    let light = weather.light_color.rgb;
+    col += light * (pow(sun, 8.0) * 0.15 + pow(sun, 600.0) * 3.0) * (1.0 - cloud);
+    let moon = max(dot(dir, normalize(weather.light_dir.xyz)), 0.0);
+    col += vec3<f32>(0.6, 0.65, 0.75) * step(0.9995, moon) * (1.0 - weather.sun_dir.w) * (1.0 - cloud);
+
+    // Cloud colour: lit from the sky and light, darker underneath in bad weather.
+    let lit = weather.sky_horizon.rgb * 1.1 + light * 0.3;
+    let cloud_col = mix(lit, weather.sky_horizon.rgb * 0.4, weather.clouds.y);
+    col = mix(col, cloud_col, cloud * 0.92);
+
+    // Below the horizon and through thick fog, fade to the fog colour.
+    // A short distance, so haze softens the horizon without washing out the sky.
+    let far = dir * 400.0;
+    let haze = select(fog_amount(scene.camera_pos.xyz, scene.camera_pos.xyz + far), 1.0, dir.y < 0.0);
+    return mix(col, weather.fog_color.rgb, haze);
 }
 
 @fragment
@@ -95,13 +119,20 @@ fn grid_line(coord: vec2<f32>) -> f32 {
 @fragment
 fn fs_terrain(in: TerrainOut) -> @location(0) vec4<f32> {
     let n = normalize(in.normal);
-    // Colour comes from the paint layers (grass, dirt, rock...).
-    let albedo = in.color.rgb;
+    // Colour comes from the paint layers (grass, dirt, rock...), then the
+    // weather makes it wet or snowy.
+    let albedo = apply_wet_and_snow(in.color.rgb, n, in.world);
 
-    let l = normalize(scene.sun_dir.xyz);
+    let l = normalize(weather.light_dir.xyz);
+    let light = weather.light_color.rgb * cloud_shadow(in.world);
     let diffuse = max(dot(n, l), 0.0);
-    let ambient = mix(scene.fog.rgb, scene.sky_top.rgb, 0.5 + 0.5 * n.y) * 0.45;
-    var col = albedo * (scene.sun_color.rgb * diffuse + ambient);
+    let ambient = mix(weather.sky_horizon.rgb, weather.sky_zenith.rgb, 0.5 + 0.5 * n.y) * 0.45;
+    var col = albedo * (light * diffuse + ambient);
+
+    // Wet ground shines where it reflects the light.
+    let view = normalize(scene.camera_pos.xyz - in.world);
+    let shine = pow(max(dot(reflect(-l, n), view), 0.0), 40.0);
+    col += light * shine * weather.precip.z * 0.35;
 
     // Faint grid so distances are easy to judge.
     if (scene.misc.x > 0.0) {
@@ -133,12 +164,81 @@ fn fs_terrain(in: TerrainOut) -> @location(0) vec4<f32> {
         col = mix(col, vec3<f32>(0.44, 0.66, 0.86), ring);
     }
 
-    // Distance fog toward the horizon colour.
-    let dist = distance(in.world, scene.camera_pos.xyz);
-    let fog_amount = 1.0 - exp(-dist * scene.fog.a);
-    col = mix(col, scene.fog.rgb, clamp(fog_amount, 0.0, 1.0));
+    // Height fog and distance haze.
+    col = mix(col, weather.fog_color.rgb, fog_amount(scene.camera_pos.xyz, in.world));
 
     return vec4<f32>(col, 1.0);
+}
+
+// ---------- Rain and snow ----------
+// Each drop or flake is one quad in a box that follows the camera. Its place
+// comes from its number and the clock, so nothing is stored. When the clock
+// is frozen (Reduce motion) they hang still.
+
+const PRECIP_BOX: f32 = 36.0;
+
+struct PrecipOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) alpha: f32,
+    @location(2) is_snow: f32,
+};
+
+fn hash11(n: f32) -> f32 {
+    return fract(sin(n * 12.9898) * 43758.5453);
+}
+
+@vertex
+fn vs_precip(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> PrecipOut {
+    let rain_count = u32(weather.time.y);
+    let is_snow = i >= rain_count;
+    let id = f32(i);
+    let seed = vec3<f32>(hash11(id + 0.1), hash11(id + 7.3), hash11(id + 13.7));
+    let t = weather.time.x;
+    let cam = scene.camera_pos.xyz;
+
+    var fall = 9.0;
+    var carried = 0.6;
+    if (is_snow) {
+        fall = 1.1 + seed.x * 0.5;
+        carried = 0.9;
+    }
+    let wind = wind_at(cam) * carried;
+    let vel = vec3<f32>(wind.x, -fall, wind.z);
+    var p = seed * PRECIP_BOX + vel * t;
+    if (is_snow) {
+        p.x += sin(t * 1.3 + seed.y * 40.0) * 0.4;
+        p.z += cos(t * 1.1 + seed.z * 40.0) * 0.4;
+    }
+    let local = (fract((p - cam) / PRECIP_BOX) - 0.5) * PRECIP_BOX;
+    let centre = cam + local;
+
+    // Corner of the quad: x across (-1..1), y along (0..1).
+    var corners = array<vec2<f32>, 6>(
+        vec2<f32>(-1.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(-1.0, 1.0),
+        vec2<f32>(-1.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
+    );
+    let c = corners[v];
+    let to_cam = normalize(cam - centre);
+    var world: vec3<f32>;
+    if (is_snow) {
+        let right = normalize(cross(to_cam, vec3<f32>(0.0, 1.0, 0.0)));
+        let up = cross(right, to_cam);
+        world = centre + (right * c.x + up * (c.y * 2.0 - 1.0)) * 0.035;
+    } else {
+        // A thin streak along the direction the drop falls.
+        let along = normalize(vel);
+        let side = normalize(cross(along, to_cam));
+        world = centre + side * c.x * 0.012 - along * c.y * 0.7;
+    }
+
+    var out: PrecipOut;
+    out.pos = scene.view_proj * vec4<f32>(world, 1.0);
+    out.uv = vec2<f32>(c.x, c.y * 2.0 - 1.0);
+    let edge_fade = 1.0 - smoothstep(PRECIP_BOX * 0.3, PRECIP_BOX * 0.5, length(local));
+    out.alpha = select(0.22, 0.85, is_snow) * edge_fade;
+    out.is_snow = select(0.0, 1.0, is_snow);
+    return out;
 }
 
 // ---------- Models (characters) ----------
@@ -167,18 +267,33 @@ fn vs_model(in: ModelIn) -> ModelOut {
 }
 
 @fragment
+fn fs_precip(in: PrecipOut) -> @location(0) vec4<f32> {
+    var a = in.alpha;
+    if (in.is_snow > 0.5) {
+        // Round flakes.
+        a *= 1.0 - smoothstep(0.6, 1.0, length(in.uv));
+    } else {
+        a *= 1.0 - abs(in.uv.x);
+    }
+    let brightness = 0.25 + 0.75 * weather.sun_dir.w;
+    let col = mix(weather.sky_horizon.rgb, vec3<f32>(0.95), 0.6) * brightness;
+    return vec4<f32>(col, a);
+}
+
+@fragment
 fn fs_model(in: ModelOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     var n = normalize(in.normal);
     if (!front) {
         n = -n;
     }
-    let l = normalize(scene.sun_dir.xyz);
+    // Same light, sky, wet, snow and fog as the terrain, from the weather.
+    let albedo = apply_wet_and_snow(in.color, n, in.world);
+    let l = normalize(weather.light_dir.xyz);
+    let light = weather.light_color.rgb * cloud_shadow(in.world);
     // Soft wrap lighting so the shaded side still shows its shape.
     let diffuse = clamp((dot(n, l) + 0.3) / 1.3, 0.0, 1.0);
-    let ambient = mix(scene.fog.rgb, scene.sky_top.rgb, 0.5 + 0.5 * n.y) * 0.5;
-    var col = in.color * (scene.sun_color.rgb * diffuse * 0.85 + ambient);
-    let dist = distance(in.world, scene.camera_pos.xyz);
-    let fog_amount = 1.0 - exp(-dist * scene.fog.a);
-    col = mix(col, scene.fog.rgb, clamp(fog_amount, 0.0, 1.0));
+    let ambient = mix(weather.sky_horizon.rgb, weather.sky_zenith.rgb, 0.5 + 0.5 * n.y) * 0.5;
+    var col = albedo * (light * diffuse * 0.85 + ambient);
+    col = mix(col, weather.fog_color.rgb, fog_amount(scene.camera_pos.xyz, in.world));
     return vec4<f32>(col, 1.0);
 }

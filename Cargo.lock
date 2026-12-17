@@ -2912,6 +2912,7 @@ dependencies = [
  "tf_render",
  "tf_scatter",
  "tf_terrain",
+ "tf_weather",
 ]
 
 [[package]]
@@ -2952,6 +2953,7 @@ dependencies = [
  "tf_assets",
  "tf_core",
  "tf_terrain",
+ "tf_weather",
  "wgpu",
 ]
 
@@ -2969,6 +2971,16 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "png",
+ "tf_core",
+]
+
+[[package]]
+name = "tf_weather"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "naga",
+ "serde",
  "tf_core",
 ]
 

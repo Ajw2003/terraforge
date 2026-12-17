@@ -16,7 +16,7 @@
 
 use crate::app::{EditorApp, SceneItem, Tool};
 use crate::guide::{self, StepState};
-use crate::settings::{Detail, GuidePacing, HoverSpeed, Settings, Theme};
+use crate::settings::{Detail, GuidePacing, HoverSpeed, Settings, Theme, WeatherView};
 use eframe::egui::{self, Align, Align2, Layout, RichText};
 use serde::{Deserialize, Serialize};
 
@@ -81,11 +81,12 @@ impl Mode {
     /// What is still to be built in this mode, said plainly.
     fn not_built_yet(self) -> Option<&'static str> {
         match self {
-            Self::SkyWeather => Some(
-                "Sky, clouds, fog and weather are not built yet. The sun and haze below already work.",
-            ),
             Self::Animate => Some("Keyframes and camera tracks are not built yet."),
-            Self::Scene | Self::Terrain | Self::PaintScatter | Self::Characters => None,
+            Self::Scene
+            | Self::Terrain
+            | Self::PaintScatter
+            | Self::SkyWeather
+            | Self::Characters => None,
         }
     }
 }
@@ -480,7 +481,7 @@ impl EditorApp {
         match self.mode {
             Mode::Scene => match self.selected {
                 SceneItem::Terrain => self.terrain_inspector(ui),
-                SceneItem::SunAndAir => self.sun_section(ui),
+                SceneItem::SkyAndWeather => self.weather_section(ui),
             },
             Mode::Terrain => {
                 if self.tool == Tool::Sculpt {
@@ -493,7 +494,7 @@ impl EditorApp {
                 Tool::Scatter | Tool::Erase => self.scatter_options(ui),
                 _ => self.paint_panel(ui),
             },
-            Mode::SkyWeather => self.sun_section(ui),
+            Mode::SkyWeather => self.weather_section(ui),
             Mode::Characters => self.character_inspector(ui),
             Mode::Animate => {}
         }
@@ -700,7 +701,22 @@ fn settings_contents(ui: &mut egui::Ui, s: &mut Settings, fly_speed: &mut f32) {
         }
     });
     ui.checkbox(&mut s.reduce_motion, "Reduce motion")
-        .on_hover_text("Turns off menu and panel animations.");
+        .on_hover_text(
+            "Turns off menu and panel animations, and holds rain, snow and clouds still.",
+        );
+    ui.horizontal(|ui| {
+        ui.label("Rain and snow in the view");
+        for v in WeatherView::ALL {
+            ui.selectable_value(&mut s.weather_view, v, v.label())
+                .on_hover_text(v.help());
+        }
+    });
+    let note = if s.reduce_motion && s.weather_view == WeatherView::Moving {
+        "Held still because Reduce motion is on."
+    } else {
+        s.weather_view.help()
+    };
+    ui.label(RichText::new(note).weak());
     ui.horizontal(|ui| {
         ui.label("Detail level");
         ui.selectable_value(&mut s.detail, Detail::Simple, "Simple");
