@@ -38,7 +38,7 @@ pub enum CleanupStep {
 impl CleanupStep {
     pub const MERGE_DEFAULT: Self = Self::MergeByDistance { distance: 0.001 };
     pub const LOOSE_DEFAULT: Self = Self::RemoveLooseParts {
-        max_size_percent: 1.0,
+        max_size_percent: 2.0,
         max_triangles: 0,
     };
     pub const NORMALS_DEFAULT: Self = Self::RecalculateNormals {
@@ -170,26 +170,35 @@ impl CleanupReport {
                 plural(self.faces_turned)
             ));
         }
-        if self.triangles_after != self.triangles_before {
-            parts.push(format!(
-                "triangles {} to {}",
-                count(self.triangles_before),
-                count(self.triangles_after)
-            ));
-        }
+        let mut sizes = Vec::new();
         if self.vertices_after != self.vertices_before {
-            parts.push(format!(
-                "vertices {} to {}",
+            sizes.push(format!(
+                "{} to {} points",
                 count(self.vertices_before),
                 count(self.vertices_after)
             ));
         }
-        if parts.is_empty() {
+        if self.triangles_after != self.triangles_before {
+            sizes.push(format!(
+                "{} to {} triangles",
+                count(self.triangles_before),
+                count(self.triangles_after)
+            ));
+        }
+        if parts.is_empty() && sizes.is_empty() {
             return "Changes nothing on this model.".into();
         }
         let mut s = parts.join(", ");
-        s[..1].make_ascii_uppercase();
-        s.push('.');
+        if !s.is_empty() {
+            s[..1].make_ascii_uppercase();
+            s.push('.');
+        }
+        if !sizes.is_empty() {
+            if !s.is_empty() {
+                s.push(' ');
+            }
+            s.push_str(&format!("The model goes from {}.", sizes.join(" and ")));
+        }
         s
     }
 }
@@ -724,5 +733,17 @@ mod tests {
             "Merge points closer than 1 mm"
         );
         assert_eq!(count(1234567), "1,234,567");
+    }
+    #[test]
+    fn default_steps_keep_the_built_in_models_whole() {
+        // Clean models (like the ones that come with the editor) keep every
+        // piece and every triangle. Merging may still join points that sit
+        // on top of each other.
+        for b in crate::builtin::all() {
+            let (_, loose) = CleanupStep::LOOSE_DEFAULT.apply(&b.mesh);
+            assert!(loose.changes_nothing(), "{}: {}", b.name, loose.summary());
+            let (_, merge) = CleanupStep::MERGE_DEFAULT.apply(&b.mesh);
+            assert_eq!(merge.triangles_after, merge.triangles_before, "{}", b.name);
+        }
     }
 }

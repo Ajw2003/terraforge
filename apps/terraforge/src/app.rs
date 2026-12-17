@@ -3,6 +3,7 @@ use crate::guide::{GuideDef, RunningGuide};
 use crate::history::{Changed, History, SceneParts, Snapshot};
 use crate::layout::{LayoutState, Mode};
 use crate::left_off::{self, LeftOff};
+use crate::library_ui::LibraryState;
 use crate::materials::MaterialsState;
 use crate::plants_ui::{self, PlantBrush};
 use crate::scatter::Scatter;
@@ -25,6 +26,7 @@ pub const HILL_HEIGHT: f32 = 30.0;
 
 const LEFT_OFF_KEY: &str = "where_you_left_off";
 const LAYOUT_KEY: &str = "layout";
+const UNITY_PROJECT_KEY: &str = "unity_project";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -43,6 +45,8 @@ pub enum Tool {
     Pose,
     /// Drag a box to pick things and ground, then copy and paste them.
     Select,
+    /// Tidy Library models, make their detail levels and send them to Unity.
+    Prepare,
 }
 
 impl Tool {
@@ -57,6 +61,7 @@ impl Tool {
             Self::Erase => "Erase objects",
             Self::Plants => "Paint plants",
             Self::Select => "Select",
+            Self::Prepare => "Prepare models",
         }
     }
 
@@ -75,6 +80,9 @@ impl Tool {
                 "Paint grass, flowers, bushes and trees. They sway in wind and get wet or snowy."
             }
             Self::Select => "Drag a box to pick things and ground, then copy and paste them.",
+            Self::Prepare => {
+                "Sort Library models, make their detail levels, tidy their meshes and send them to Unity."
+            }
         }
     }
 
@@ -82,7 +90,7 @@ impl Tool {
         match self {
             Self::Look => "1",
             Self::Sculpt | Self::Markers | Self::Select => "2",
-            Self::Paint | Self::Pose => "3",
+            Self::Paint | Self::Pose | Self::Prepare => "3",
             Self::Scatter => "4",
             Self::Erase => "5",
             Self::Plants => "6",
@@ -199,6 +207,8 @@ pub struct EditorApp {
     /// What Copy took, ready to paste.
     pub clipboard: Option<Clipboard>,
     pub select: SelectTool,
+    /// Library folders, tags, detail levels and sending to Unity.
+    pub lib: LibraryState,
 }
 
 impl EditorApp {
@@ -213,6 +223,8 @@ impl EditorApp {
         let mut camera = FlyCamera::default();
         frame_camera(&mut camera, &terrain);
         let (scatter, model_problem) = Scatter::new();
+        let (lib, catalog_problem) = LibraryState::load(load(cc, UNITY_PROJECT_KEY));
+        let model_problem = model_problem.or(catalog_problem);
         let mut app = Self {
             settings,
             applied_settings: None,
@@ -266,6 +278,7 @@ impl EditorApp {
             selection: Selection::default(),
             clipboard: None,
             select: SelectTool::default(),
+            lib,
         };
         // A model file given on the command line (or by "Open with" on
         // Windows) is brought in straight away.
@@ -357,6 +370,7 @@ impl EditorApp {
             plants: &mut self.foliage,
             plant_tiles: &mut self.foliage_cache,
             materials: &mut self.materials.library,
+            library: &mut self.lib.catalog,
             selection: &mut self.selection,
             clipboard: &mut self.clipboard,
         };
@@ -404,6 +418,9 @@ impl EditorApp {
         self.weather_committed = self.weather;
         if changed.materials {
             self.materials.after_undo();
+        }
+        if changed.library {
+            self.lib.after_undo();
         }
     }
 
@@ -684,12 +701,14 @@ impl eframe::App for EditorApp {
         self.layout(ui, frame);
         self.commit_weather_change(ui.ctx());
         self.commit_material_edits(ui.ctx());
+        self.commit_library_change(ui.ctx());
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, eframe::APP_KEY, &self.settings);
         eframe::set_value(storage, LEFT_OFF_KEY, &self.left_off_now());
         eframe::set_value(storage, LAYOUT_KEY, &self.layout_state);
+        eframe::set_value(storage, UNITY_PROJECT_KEY, &self.lib.unity_project);
     }
 }
 

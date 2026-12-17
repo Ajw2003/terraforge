@@ -51,6 +51,10 @@ Everything is in one window: **Window > TerraForge**.
 - **Plants**: a brush that paints how thick each plant kind grows, plus how far away plants are drawn.
 - **Ground paint**: a brush that paints the ground layers (grass, dirt, rock and so on).
 - **Settings**: **Reduce motion** stops all weather movement and keeps it still.
+- **Library**: models sent from TerraForge's Library (**Prepare models > Send to Unity**) become
+  prefabs with a LOD Group, one level per detail level, in `Assets/TerraForge/Library`. They are made
+  by themselves when the models arrive; **Make prefabs now** does it by hand. Needs glTFast.
+  Tags become asset labels, so `l:pirate` in the Project window finds those models.
 
 Press Esc in the Scene view to put a brush down. Every change can be undone with Edit > Undo.
 

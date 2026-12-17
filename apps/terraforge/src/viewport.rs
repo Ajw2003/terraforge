@@ -27,6 +27,7 @@ impl EditorApp {
         self.sculpt_input(ui, &response, aspect, dt);
         self.select_input(ui, &response, aspect);
         self.scatter_input(ui, &response);
+        self.library_drop_input(ui, &response, aspect);
         self.plants_input(ui, &response, dt);
         self.advance_playback(ui, dt);
         self.character_input(ui, &response);
@@ -414,7 +415,7 @@ impl EditorApp {
                 WeatherView::Moving | WeatherView::Still => Precipitation::Shown,
             },
             brush: self.hover_hit.and_then(|h| match self.tool {
-                Tool::Look | Tool::Markers | Tool::Pose | Tool::Select => None,
+                Tool::Look | Tool::Markers | Tool::Pose | Tool::Select | Tool::Prepare => None,
                 Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),
                 Tool::Paint => Some((h.x, h.z, self.paint_brush.radius)),
                 Tool::Scatter | Tool::Erase => Some((h.x, h.z, self.scatter.brush.radius)),

@@ -77,7 +77,7 @@ impl Mode {
     /// The tools this mode puts in the Tool shelf.
     pub fn tools(self) -> &'static [Tool] {
         match self {
-            Self::Scene => &[Tool::Look, Tool::Select],
+            Self::Scene => &[Tool::Look, Tool::Select, Tool::Prepare],
             Self::Terrain => &[Tool::Look, Tool::Sculpt],
             Self::PaintScatter => &[
                 Tool::Look,
@@ -440,6 +440,9 @@ impl EditorApp {
                 Tool::Select => {
                     ui.label("Drag a box over the view. Shift adds, Ctrl takes away.");
                 }
+                Tool::Prepare => {
+                    ui.label("Click a model in the Library to prepare it. Ctrl+click picks more to send to Unity.");
+                }
             }
             ui.separator();
             ui.label(RichText::new("Settings are in the Inspector.").weak());
@@ -554,6 +557,7 @@ impl EditorApp {
         }
         match self.mode {
             Mode::Scene if self.tool == Tool::Select => self.selection_panel(ui),
+            Mode::Scene if self.tool == Tool::Prepare => self.library_inspector(ui),
             Mode::Scene => match self.selected {
                 SceneItem::Terrain => self.terrain_inspector(ui),
                 SceneItem::SkyAndWeather => self.weather_section(ui),

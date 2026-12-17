@@ -10,6 +10,7 @@ mod guide;
 mod history;
 mod layout;
 mod left_off;
+mod library_ui;
 mod materials;
 mod plants_ui;
 mod scatter;

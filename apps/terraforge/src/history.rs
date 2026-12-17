@@ -1,5 +1,6 @@
 use crate::characters::CharacterDoc;
 use crate::materials::MaterialEntry;
+use tf_assets::Catalog;
 use tf_foliage::{FoliageCache, FoliageDiff, FoliageMap};
 use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
@@ -28,6 +29,8 @@ pub struct Snapshot {
     pub plants: Option<FoliageDiff>,
     /// The whole material library (materials are small).
     pub materials: Option<Vec<MaterialEntry>>,
+    /// Library folders, tags, favourites, detail levels and clean-up steps.
+    pub library: Option<Catalog>,
     /// What was selected.
     pub selection: Option<Selection>,
     /// What Copy held (`Some(None)`: nothing had been copied).
@@ -98,6 +101,13 @@ impl Snapshot {
         }
     }
 
+    pub fn library(c: Catalog) -> Self {
+        Self {
+            library: Some(c),
+            ..Default::default()
+        }
+    }
+
     pub fn characters(doc: CharacterDoc) -> Self {
         Self {
             characters: Some(Box::new(doc)),
@@ -125,6 +135,7 @@ impl Snapshot {
             weather: self.weather.is_some(),
             plants: self.plants.is_some(),
             materials: self.materials.is_some(),
+            library: self.library.is_some(),
             selection: self.selection.is_some(),
             clipboard: self.clipboard.is_some(),
         }
@@ -155,6 +166,7 @@ impl Snapshot {
             materials: self
                 .materials
                 .map(|m| std::mem::replace(scene.materials, m)),
+            library: self.library.map(|c| std::mem::replace(scene.library, c)),
             selection: self
                 .selection
                 .map(|x| std::mem::replace(scene.selection, x)),
@@ -177,6 +189,7 @@ pub struct SceneParts<'a> {
     /// Plants worked out from `plants`; undo marks the tiles it changed.
     pub plant_tiles: &'a mut FoliageCache,
     pub materials: &'a mut Vec<MaterialEntry>,
+    pub library: &'a mut Catalog,
     pub selection: &'a mut Selection,
     pub clipboard: &'a mut Option<Clipboard>,
 }
@@ -196,6 +209,8 @@ pub struct Changed {
     pub plants: bool,
     /// The material library changed.
     pub materials: bool,
+    /// Library folders, tags, detail levels or clean-up changed.
+    pub library: bool,
     pub selection: bool,
     pub clipboard: bool,
 }
@@ -298,6 +313,7 @@ mod tests {
         m: Vec<MaterialEntry>,
         sel: Selection,
         clip: Option<Clipboard>,
+        lib: Catalog,
     }
 
     impl Scene {
@@ -314,6 +330,7 @@ mod tests {
                 m: vec![MaterialEntry::new_in(std::path::Path::new("m"), "Bark")],
                 sel: Selection::default(),
                 clip: None,
+                lib: Catalog::default(),
             }
         }
 
@@ -328,6 +345,7 @@ mod tests {
                 plants: &mut self.plants,
                 plant_tiles: &mut self.tiles,
                 materials: &mut self.m,
+                library: &mut self.lib,
                 selection: &mut self.sel,
                 clipboard: &mut self.clip,
             }
@@ -543,5 +561,20 @@ mod tests {
         let mut s = Scene::new(3.0);
         assert_eq!(h.undo(s.parts()), None);
         assert_eq!(s.h, hm(3.0));
+    }
+
+    #[test]
+    fn library_changes_undo_on_their_own() {
+        let mut h = History::default();
+        let mut s = Scene::new(1.0);
+        h.push("Tagged Pine tree: pirate", Snapshot::library(s.lib.clone()));
+        s.lib.add_tag("builtin:pine_tree", "pirate");
+        let (label, changed) = h.undo(s.parts()).unwrap();
+        assert_eq!(label, "Tagged Pine tree: pirate");
+        assert!(changed.library && !changed.heights && !changed.objects);
+        assert!(s.lib.get("builtin:pine_tree").is_none());
+        h.redo(s.parts());
+        assert!(s.lib.info("builtin:pine_tree").has_tag("pirate"));
+        assert_eq!(s.h, hm(1.0));
     }
 }

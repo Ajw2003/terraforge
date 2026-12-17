@@ -180,7 +180,14 @@ pub fn build_lods(mesh: &MeshData, settings: &LodSettings) -> Vec<MeshData> {
 pub fn simplify(mesh: &MeshData, target: usize) -> MeshData {
     let shading = shading_of(mesh);
     let mut w = Welded::from_mesh(mesh);
-    Collapser::new(&w).run(&mut w, target.max(1));
+    // How far the surface may move, as a share of the model's size: more
+    // for the lower levels. A box or a few-sided rock stops early rather
+    // than caving in, so its level keeps more triangles than asked.
+    let keep = target as f64 / mesh.triangle_count().max(1) as f64;
+    let allowed = 0.02 + 0.08 * (1.0 - keep.clamp(0.0, 1.0));
+    let mut c = Collapser::new(&w);
+    c.max_shift = allowed * size_of(&w);
+    c.run(&mut w, target.max(1));
     build_mesh(&w, shading)
 }
 
@@ -292,12 +299,34 @@ struct Collapser {
     /// Points on an open edge (or where three or more faces meet).
     border: Vec<bool>,
     heap: BinaryHeap<Candidate>,
+    /// The planes of the original faces around each point, each counted
+    /// once, with how many there are: the mean distance from them says how
+    /// far a collapse moves the surface.
+    shape: Vec<(Quadric, f64)>,
+    /// The largest mean distance a collapse may move the surface (metres).
+    max_shift: f64,
+}
+
+/// The length of the box around a mesh, corner to corner.
+fn size_of(w: &Welded) -> f64 {
+    let mut lo = DVec3::splat(f64::INFINITY);
+    let mut hi = DVec3::splat(f64::NEG_INFINITY);
+    for p in &w.points {
+        lo = lo.min(p.as_dvec3());
+        hi = hi.max(p.as_dvec3());
+    }
+    if w.points.is_empty() {
+        0.0
+    } else {
+        lo.distance(hi)
+    }
 }
 
 impl Collapser {
     fn new(w: &Welded) -> Self {
         let points: Vec<DVec3> = w.points.iter().map(|p| p.as_dvec3()).collect();
         let mut quadrics = vec![Quadric::default(); points.len()];
+        let mut shape = vec![(Quadric::default(), 0.0); points.len()];
         let mut edge_tris: std::collections::BTreeMap<(u32, u32), Vec<usize>> =
             std::collections::BTreeMap::new();
         let mut normals = Vec::with_capacity(w.tris.len());
@@ -308,8 +337,12 @@ impl Collapser {
             let n = cross.normalize_or_zero();
             normals.push(n);
             let q = Quadric::plane(n, -n.dot(a), area);
+            let unit = Quadric::plane(n, -n.dot(a), 1.0);
             for &p in tri {
                 quadrics[p as usize].add(&q);
+                let s = &mut shape[p as usize];
+                s.0.add(&unit);
+                s.1 += 1.0;
             }
             for k in 0..3 {
                 let (u, v) = (tri[k], tri[(k + 1) % 3]);
@@ -376,6 +409,8 @@ impl Collapser {
             border,
             points,
             quadrics,
+            shape,
+            max_shift: f64::INFINITY,
             heap: BinaryHeap::new(),
         };
         for &(u, v) in edge_tris.keys() {
@@ -431,7 +466,8 @@ impl Collapser {
             if (self.stamp[c.a as usize], self.stamp[c.b as usize]) != c.stamps {
                 continue; // an older entry for an edge that changed
             }
-            if !self.can_collapse(w, c.a, c.b, c.to) {
+            if !self.can_collapse(w, c.a, c.b, c.to) || self.shift(c.a, c.b, c.to) > self.max_shift
+            {
                 continue;
             }
             count -= self.collapse(w, c.a, c.b, c.to);
@@ -480,6 +516,15 @@ impl Collapser {
         if shared_tris == 0 {
             return false;
         }
+        // Never let a whole piece vanish (a lone leaf card or a loose panel):
+        // that is what "Remove loose parts" is for, with a preview.
+        let only_shared = self
+            .live_around(a)
+            .chain(self.live_around(b))
+            .all(|t| w.tris[t as usize].contains(&a) && w.tris[t as usize].contains(&b));
+        if only_shared {
+            return false;
+        }
         // Open edges stay where they are: a point on one only slides along it,
         // and an inner point may only join it where it stands.
         match (self.border[a as usize], self.border[b as usize]) {
@@ -518,6 +563,14 @@ impl Collapser {
         true
     }
 
+    /// How far, on average, moving `a` and `b` to `to` moves the surface.
+    fn shift(&self, a: u32, b: u32, to: DVec3) -> f64 {
+        let (mut q, n) = self.shape[a as usize];
+        let (qb, nb) = self.shape[b as usize];
+        q.add(&qb);
+        (q.error(to).max(0.0) / (n + nb).max(1.0)).sqrt()
+    }
+
     /// Join b into a at `to`. Returns how many triangles went.
     fn collapse(&mut self, w: &mut Welded, a: u32, b: u32, to: DVec3) -> usize {
         let mut removed = 0;
@@ -541,6 +594,10 @@ impl Collapser {
         self.points[a as usize] = to;
         let qb = self.quadrics[b as usize];
         self.quadrics[a as usize].add(&qb);
+        let sb = self.shape[b as usize];
+        let sa = &mut self.shape[a as usize];
+        sa.0.add(&sb.0);
+        sa.1 += sb.1;
         self.stamp[a as usize] += 1;
         self.stamp[b as usize] += 1;
         for n in self.neighbours(w, a) {
@@ -737,5 +794,31 @@ mod tests {
             serde_json::from_str::<LodSettings>(&json).unwrap(),
             LodSettings::default()
         );
+    }
+    #[test]
+    fn a_box_keeps_its_corners() {
+        // Six sides of two triangles each: no edge can go without caving the
+        // box in, so every level keeps all twelve triangles.
+        let mut b = MeshBuilder::new();
+        let c = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+        let grey = Vec3::splat(0.5);
+        let quads = [
+            [c(0., 0., 0.), c(0., 0., 1.), c(0., 1., 1.), c(0., 1., 0.)],
+            [c(1., 0., 0.), c(1., 1., 0.), c(1., 1., 1.), c(1., 0., 1.)],
+            [c(0., 0., 0.), c(1., 0., 0.), c(1., 0., 1.), c(0., 0., 1.)],
+            [c(0., 1., 0.), c(0., 1., 1.), c(1., 1., 1.), c(1., 1., 0.)],
+            [c(0., 0., 0.), c(0., 1., 0.), c(1., 1., 0.), c(1., 0., 0.)],
+            [c(0., 0., 1.), c(1., 0., 1.), c(1., 1., 1.), c(0., 1., 1.)],
+        ];
+        for [p, q, r, s] in quads {
+            b.triangle(p, q, r, grey);
+            b.triangle(p, r, s, grey);
+        }
+        let cube = b.finish();
+        for level in build_lods(&cube, &LodSettings::preset(LodPreset::FarScenery)) {
+            assert_eq!(level.triangle_count(), 12);
+            let (lo, hi) = level.bounds();
+            assert!(lo.abs_diff_eq(Vec3::ZERO, 1e-5) && hi.abs_diff_eq(Vec3::ONE, 1e-5));
+        }
     }
 }
