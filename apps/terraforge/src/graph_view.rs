@@ -498,7 +498,7 @@ impl GraphView {
             }
             for k in kept {
                 events.push(GraphEvent::Message(format!(
-                    "{k} cannot be removed. Every material needs one."
+                    "{k} cannot be removed. Every graph needs one."
                 )));
             }
         }

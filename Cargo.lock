@@ -2916,6 +2916,7 @@ dependencies = [
  "tf_scatter",
  "tf_select",
  "tf_terrain",
+ "tf_texture",
  "tf_weather",
 ]
 
@@ -3024,6 +3025,17 @@ dependencies = [
  "bytemuck",
  "png",
  "tf_core",
+]
+
+[[package]]
+name = "tf_texture"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "ron",
+ "serde",
+ "serde_json",
+ "tf_graph",
 ]
 
 [[package]]

@@ -164,7 +164,9 @@ impl EditorApp {
             egui::Panel::top("tool_options")
                 .exact_size(TOP_BAR_HEIGHT)
                 .show(ui, |ui| {
-                    if self.mode == Mode::Materials {
+                    if self.mode == Mode::Materials && self.textures.open {
+                        self.texture_tool_options(ui);
+                    } else if self.mode == Mode::Materials {
                         self.material_tool_options(ui);
                     } else {
                         self.tool_options(ui);
@@ -172,7 +174,9 @@ impl EditorApp {
                 });
             egui::CentralPanel::no_frame().show(ui, |ui| {
                 // Materials mode shows its node graph where the 3D view is.
-                if self.mode == Mode::Materials {
+                if self.mode == Mode::Materials && self.textures.open {
+                    self.texture_canvas(ui);
+                } else if self.mode == Mode::Materials {
                     self.material_canvas(ui);
                 } else {
                     self.viewport(ui, frame);
@@ -360,7 +364,11 @@ impl EditorApp {
     fn tool_shelf(&mut self, ui: &mut egui::Ui) {
         ui.add_space(4.0);
         if self.mode == Mode::Materials {
-            self.material_shelf(ui);
+            if self.textures.open {
+                self.texture_shelf(ui);
+            } else {
+                self.material_shelf(ui);
+            }
             return;
         }
         ui.label(RichText::new("Tools").strong());
@@ -396,7 +404,9 @@ impl EditorApp {
                 }
             });
         egui::CentralPanel::default_margins().show(ui, |ui| {
-            if self.mode == Mode::Materials {
+            if self.mode == Mode::Materials && self.textures.open {
+                self.texture_library(ui);
+            } else if self.mode == Mode::Materials {
                 self.material_library(ui);
             } else {
                 self.library_drawer(ui);
@@ -570,6 +580,7 @@ impl EditorApp {
                 Tool::Plants => self.plants_section(ui),
                 _ => self.paint_panel(ui),
             },
+            Mode::Materials if self.textures.open => self.texture_inspector(ui, frame),
             Mode::Materials => self.material_inspector(ui, frame),
             Mode::SkyWeather => self.weather_section(ui),
             Mode::Characters => self.character_inspector(ui),

@@ -94,3 +94,4 @@ refuse loops, evaluation order (`order`) and **Tidy up**
 `GraphLook<K>` (titles, hover text, pin colours, previews) and returns
 `GraphEvent`s (a change to record for undo, or a message). Neither knows
 anything about materials.
+The texture maker on the Textures page (docs/TEXTURES.md) uses both.

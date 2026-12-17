@@ -168,7 +168,7 @@ impl MaterialsState {
         problems
     }
 
-    fn unused_file(&self, name: &str) -> PathBuf {
+    pub fn unused_file(&self, name: &str) -> PathBuf {
         let stem = tf_material::material::file_stem(name);
         let ext = tf_material::FILE_EXTENSION;
         let mut n = 1;
@@ -187,7 +187,7 @@ impl MaterialsState {
         }
     }
 
-    fn unused_name(&self, base: &str) -> String {
+    pub fn unused_name(&self, base: &str) -> String {
         let mut n = 1;
         loop {
             let name = if n == 1 {
@@ -523,6 +523,7 @@ impl EditorApp {
 
     pub fn material_tool_options(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_centered(|ui| {
+            self.material_page_switch(ui);
             ui.label(RichText::new(self.materials.material().name.clone()).strong());
             ui.separator();
             if ui

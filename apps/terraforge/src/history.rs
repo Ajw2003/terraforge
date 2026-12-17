@@ -1,5 +1,6 @@
 use crate::characters::CharacterDoc;
 use crate::materials::MaterialEntry;
+use crate::textures::TextureEntry;
 use tf_foliage::{FoliageCache, FoliageDiff, FoliageMap};
 use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
@@ -28,6 +29,8 @@ pub struct Snapshot {
     pub plants: Option<FoliageDiff>,
     /// The whole material library (materials are small).
     pub materials: Option<Vec<MaterialEntry>>,
+    /// The whole texture library (graphs only; maps are worked out again).
+    pub textures: Option<Vec<TextureEntry>>,
     /// What was selected.
     pub selection: Option<Selection>,
     /// What Copy held (`Some(None)`: nothing had been copied).
@@ -84,6 +87,13 @@ impl Snapshot {
         }
     }
 
+    pub fn textures(t: Vec<TextureEntry>) -> Self {
+        Self {
+            textures: Some(t),
+            ..Default::default()
+        }
+    }
+
     pub fn selection(s: Selection) -> Self {
         Self {
             selection: Some(s),
@@ -125,6 +135,7 @@ impl Snapshot {
             weather: self.weather.is_some(),
             plants: self.plants.is_some(),
             materials: self.materials.is_some(),
+            textures: self.textures.is_some(),
             selection: self.selection.is_some(),
             clipboard: self.clipboard.is_some(),
         }
@@ -155,6 +166,7 @@ impl Snapshot {
             materials: self
                 .materials
                 .map(|m| std::mem::replace(scene.materials, m)),
+            textures: self.textures.map(|t| std::mem::replace(scene.textures, t)),
             selection: self
                 .selection
                 .map(|x| std::mem::replace(scene.selection, x)),
@@ -177,6 +189,7 @@ pub struct SceneParts<'a> {
     /// Plants worked out from `plants`; undo marks the tiles it changed.
     pub plant_tiles: &'a mut FoliageCache,
     pub materials: &'a mut Vec<MaterialEntry>,
+    pub textures: &'a mut Vec<TextureEntry>,
     pub selection: &'a mut Selection,
     pub clipboard: &'a mut Option<Clipboard>,
 }
@@ -196,6 +209,8 @@ pub struct Changed {
     pub plants: bool,
     /// The material library changed.
     pub materials: bool,
+    /// The texture library changed.
+    pub textures: bool,
     pub selection: bool,
     pub clipboard: bool,
 }
@@ -297,6 +312,7 @@ mod tests {
         tiles: FoliageCache,
         m: Vec<MaterialEntry>,
         sel: Selection,
+        t: Vec<TextureEntry>,
         clip: Option<Clipboard>,
     }
 
@@ -312,6 +328,7 @@ mod tests {
                 plants: FoliageMap::default(),
                 tiles: FoliageCache::default(),
                 m: vec![MaterialEntry::new_in(std::path::Path::new("m"), "Bark")],
+                t: Vec::new(),
                 sel: Selection::default(),
                 clip: None,
             }
@@ -328,6 +345,7 @@ mod tests {
                 plants: &mut self.plants,
                 plant_tiles: &mut self.tiles,
                 materials: &mut self.m,
+                textures: &mut self.t,
                 selection: &mut self.sel,
                 clipboard: &mut self.clip,
             }

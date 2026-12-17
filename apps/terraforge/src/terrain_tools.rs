@@ -676,6 +676,9 @@ impl EditorApp {
     }
 
     pub fn status_tool_name(&self) -> String {
+        if self.mode == crate::layout::Mode::Materials && self.textures.open {
+            return format!("Texture: {}", self.textures.doc().name);
+        }
         if self.mode == crate::layout::Mode::Materials {
             return format!("Material: {}", self.materials.material().name);
         }
