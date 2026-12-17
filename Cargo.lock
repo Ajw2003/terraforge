@@ -2774,6 +2774,7 @@ dependencies = [
  "serde",
  "tf_core",
  "tf_render",
+ "tf_select",
  "tf_terrain",
 ]
 
@@ -2793,6 +2794,14 @@ dependencies = [
  "tf_core",
  "tf_terrain",
  "wgpu",
+]
+
+[[package]]
+name = "tf_select"
+version = "0.1.0"
+dependencies = [
+ "tf_core",
+ "tf_terrain",
 ]
 
 [[package]]

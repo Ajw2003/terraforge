@@ -20,7 +20,16 @@ impl EditorApp {
         let dt = ui.input(|i| i.stable_dt).min(0.1);
 
         self.camera_input(ui, &response, dt);
-        self.sculpt_input(ui, &response, aspect, dt);
+        self.hover_hit = response.hover_pos().and_then(|p| {
+            let uv = Vec2::new(
+                (p.x - rect.min.x) / rect.width(),
+                (p.y - rect.min.y) / rect.height(),
+            );
+            let ray = self.camera.screen_ray(uv, aspect);
+            self.terrain.raycast(&ray, self.camera.far)
+        });
+        self.select_input(ui, &response, aspect);
+        self.sculpt_input(ui, &response, dt);
 
         // Upload, render, show.
         let frame_settings = self.frame_settings(aspect);
@@ -59,6 +68,7 @@ impl EditorApp {
             let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
             ui.painter().image(id, rect, uv, egui::Color32::WHITE);
         }
+        self.draw_selection(ui, rect, aspect);
 
         if self.tool == Tool::Sculpt && self.hover_hit.is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
@@ -105,18 +115,9 @@ impl EditorApp {
         }
     }
 
-    fn sculpt_input(&mut self, ui: &egui::Ui, response: &egui::Response, aspect: f32, dt: f32) {
-        let rect = response.rect;
-        self.hover_hit = response.hover_pos().and_then(|p| {
-            let uv = Vec2::new(
-                (p.x - rect.min.x) / rect.width(),
-                (p.y - rect.min.y) / rect.height(),
-            );
-            let ray = self.camera.screen_ray(uv, aspect);
-            self.terrain.raycast(&ray, self.camera.far)
-        });
-
+    fn sculpt_input(&mut self, ui: &egui::Ui, response: &egui::Response, dt: f32) {
         let painting = self.tool == Tool::Sculpt
+            && !self.select.pasting
             && response.is_pointer_button_down_on()
             && ui.input(|i| i.pointer.primary_down() && !i.pointer.secondary_down());
 
@@ -124,7 +125,10 @@ impl EditorApp {
             if let Some(stroke) = self.stroke.take()
                 && stroke.changed
             {
-                self.history.push(stroke.label, stroke.before);
+                self.history.push(
+                    stroke.label,
+                    crate::history::Snapshot::Terrain(stroke.before),
+                );
                 self.message = format!("{}. Ctrl+Z undoes it.", stroke.label);
             }
             return;

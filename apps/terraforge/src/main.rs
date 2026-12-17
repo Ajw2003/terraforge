@@ -4,6 +4,7 @@
 
 mod app;
 mod history;
+mod select_tool;
 mod settings;
 mod theme;
 mod viewport;

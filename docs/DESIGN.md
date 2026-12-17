@@ -89,6 +89,7 @@ apps/terraforge        the editor: panels, input, settings
 crates/tf_core         rays, camera, shared math
 crates/tf_terrain      heightmap, brushes, terrain mesh, hill generator, Unity .raw export
 crates/tf_render       wgpu renderer: draws the 3D view into an image
+crates/tf_select       one selection and clipboard for things and ground (docs/SELECTION.md)
 ```
 
 Planned crates, added when their milestone starts:

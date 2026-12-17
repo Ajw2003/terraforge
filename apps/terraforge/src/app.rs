@@ -1,10 +1,12 @@
-use crate::history::History;
+use crate::history::{History, Snapshot};
+use crate::select_tool::SelectTool;
 use crate::settings::{Detail, Settings, Theme};
 use crate::theme;
 use eframe::egui::{self, RichText};
 use tf_core::FlyCamera;
 use tf_core::glam::Vec3;
 use tf_render::ViewportRenderer;
+use tf_select::{Clipboard, Selection};
 use tf_terrain::{Brush, BrushMode, Falloff, Heightmap, TerrainMesh};
 
 /// Point counts offered for new terrains. Unity needs 2^n + 1.
@@ -15,6 +17,7 @@ const HILL_HEIGHT: f32 = 30.0;
 pub enum Tool {
     Look,
     Sculpt,
+    Select,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +78,11 @@ pub struct EditorApp {
     pub texture: Option<egui::TextureId>,
     /// Where the brush would land, if the mouse is over the terrain.
     pub hover_hit: Option<Vec3>,
+    /// What is selected: things and an area of ground.
+    pub selection: Selection,
+    /// What Copy took, ready to paste.
+    pub clipboard: Option<Clipboard>,
+    pub select: SelectTool,
 }
 
 impl EditorApp {
@@ -105,12 +113,24 @@ impl EditorApp {
             renderer: None,
             texture: None,
             hover_hit: None,
+            selection: Selection::default(),
+            clipboard: None,
+            select: SelectTool::default(),
         }
     }
 
     /// Replace the whole terrain as one undoable step.
     fn replace_terrain(&mut self, label: &str, new: Heightmap) {
         let before = std::mem::replace(&mut self.terrain, new);
+        // The selected ground belonged to the old terrain, so it is let go.
+        let before = match self.selection.ground.take() {
+            Some(ground) => {
+                let mut old = self.selection.clone();
+                old.ground = Some(ground);
+                Snapshot::Many(vec![Snapshot::Terrain(before), Snapshot::Selection(old)])
+            }
+            None => Snapshot::Terrain(before),
+        };
         self.history.push(label, before);
         self.terrain_changed_shape();
         frame_camera(&mut self.camera, &self.terrain);
@@ -122,24 +142,45 @@ impl EditorApp {
         self.mesh_rebuild = true;
     }
 
-    pub fn undo(&mut self) {
-        match self.history.undo(&mut self.terrain) {
-            Some(label) => {
+    /// Put a snapshot into the project and return what was there.
+    fn swap_in(&mut self, snapshot: Snapshot) -> Snapshot {
+        match snapshot {
+            Snapshot::Terrain(t) => {
+                let old = std::mem::replace(&mut self.terrain, t);
                 self.terrain_changed_shape();
-                self.message = format!("Undid: {label}.");
+                Snapshot::Terrain(old)
             }
-            None => self.message = "Nothing to undo.".into(),
+            Snapshot::Selection(s) => {
+                Snapshot::Selection(std::mem::replace(&mut self.selection, s))
+            }
+            Snapshot::Clipboard(c) => {
+                if c.is_none() {
+                    self.select.pasting = false;
+                }
+                Snapshot::Clipboard(std::mem::replace(&mut self.clipboard, c))
+            }
+            Snapshot::Many(parts) => {
+                Snapshot::Many(parts.into_iter().map(|p| self.swap_in(p)).collect())
+            }
         }
     }
 
+    pub fn undo(&mut self) {
+        let mut history = std::mem::take(&mut self.history);
+        self.message = match history.undo(|s| self.swap_in(s)) {
+            Some(label) => format!("Undid: {label}."),
+            None => "Nothing to undo.".into(),
+        };
+        self.history = history;
+    }
+
     pub fn redo(&mut self) {
-        match self.history.redo(&mut self.terrain) {
-            Some(label) => {
-                self.terrain_changed_shape();
-                self.message = format!("Redid: {label}.");
-            }
-            None => self.message = "Nothing to redo.".into(),
-        }
+        let mut history = std::mem::take(&mut self.history);
+        self.message = match history.redo(|s| self.swap_in(s)) {
+            Some(label) => format!("Redid: {label}."),
+            None => "Nothing to redo.".into(),
+        };
+        self.history = history;
     }
 
     fn export_raw(&mut self) {
@@ -180,6 +221,7 @@ impl EditorApp {
         } else if u {
             self.undo();
         }
+        self.select_shortcuts(ctx);
 
         if ctx.egui_wants_keyboard_input() || ctx.input(|i| i.pointer.secondary_down()) {
             return; // typing in a field, or flying with WASD
@@ -190,6 +232,9 @@ impl EditorApp {
             }
             if i.key_pressed(Key::Num2) {
                 self.tool = Tool::Sculpt;
+            }
+            if i.key_pressed(Key::V) && !i.modifiers.command {
+                self.tool = Tool::Select;
             }
             if i.key_pressed(Key::OpenBracket) {
                 self.brush.radius = (self.brush.radius / 1.2).max(1.0);
@@ -262,6 +307,14 @@ impl EditorApp {
                 "Shape the terrain with the left mouse button.",
             );
         });
+        tool_button(
+            ui,
+            &mut self.tool,
+            Tool::Select,
+            "Select",
+            "V",
+            "Drag a box to pick things and ground, then copy and paste them.",
+        );
         ui.separator();
 
         match self.tool {
@@ -269,6 +322,7 @@ impl EditorApp {
                 ui.label(RichText::new("Camera").strong());
                 ui.label("Right mouse + W A S D: fly.\nQ / E: down / up.\nMiddle mouse: slide.\nWheel: move forward or back.\nF: show the whole terrain.");
             }
+            Tool::Select => self.selection_panel(ui),
             Tool::Sculpt => {
                 ui.label(RichText::new("Brush").strong());
                 egui::Grid::new("brush_modes")
@@ -500,6 +554,8 @@ impl EditorApp {
             let tool = match self.tool {
                 Tool::Look => "Look around".to_string(),
                 Tool::Sculpt => format!("Sculpt: {}", self.brush.mode.label()),
+                Tool::Select if self.select.pasting => "Select: pasting".to_string(),
+                Tool::Select => "Select".to_string(),
             };
             ui.label(RichText::new(tool).strong());
             if self.settings.show_hints {
@@ -511,9 +567,16 @@ impl EditorApp {
                     Tool::Sculpt => {
                         "Left mouse: sculpt   Right mouse + W A S D: fly   [ ]: brush size"
                     }
+                    Tool::Select => self.select_hint(),
                 };
                 ui.label(hint);
             }
+            ui.separator();
+            ui.label(if self.selection.is_empty() {
+                "Selected: nothing".to_string()
+            } else {
+                format!("Selected: {}", self.selection.describe())
+            });
             ui.separator();
             ui.label(&self.message);
         });
