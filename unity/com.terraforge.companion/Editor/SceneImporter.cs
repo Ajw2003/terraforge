@@ -76,7 +76,11 @@ namespace TerraForge.EditorTools
                     string path = SceneBundle.Resolve(full, kind.coverage);
                     int cells = s.plants.width * s.plants.depth;
                     if (CheckFile(plan, full, kind.coverage, cells, $"plant coverage \"{kind.asset}\""))
-                        estimate += (long)(File.ReadAllBytes(path).Sum(b => (long)b) / 255.0 * kind.per_cell);
+                    {
+                        var d = kind.WithDefaults();
+                        double slotsPerCell = (double)s.plants.cell_size * s.plants.cell_size / (d.slot * d.slot);
+                        estimate += (long)(File.ReadAllBytes(path).Sum(b => (long)b) / 255.0 * d.per_slot * slotsPerCell);
+                    }
                 }
                 plan.willMake.Add($"Plants: {s.plants.kinds.Length} kinds, about {estimate:N0} plants");
             }
@@ -157,21 +161,15 @@ namespace TerraForge.EditorTools
                 plants.cellSize = s.plants.cell_size;
                 plants.cellsX = s.plants.width;
                 plants.cellsZ = s.plants.depth;
+                plants.sink = s.plants.sink;
                 Material plantMat = SharedMaterial("TerraForge Plants", PlantMaterials.PlantShaderName, sway: 1f);
                 foreach (var k in s.plants.kinds)
                 {
-                    plants.kinds.Add(new PlantKind
-                    {
-                        asset = k.asset,
-                        perCell = k.per_cell,
-                        minScale = k.min_scale,
-                        maxScale = k.max_scale,
-                        stiffness = k.stiffness,
-                        file = k.coverage,
-                        coverage = SceneBundle.ReadBytes(SceneBundle.Resolve(full, k.coverage), s.plants.width * s.plants.depth),
-                        mesh = MeshFor(k.asset, s, full, assetFolder, meshes),
-                        material = plantMat,
-                    });
+                    var kind = PlantKind.From(k);
+                    kind.coverage = SceneBundle.ReadBytes(SceneBundle.Resolve(full, k.coverage), s.plants.width * s.plants.depth);
+                    kind.mesh = MeshFor(k.asset, s, full, assetFolder, meshes);
+                    kind.material = plantMat;
+                    plants.kinds.Add(kind);
                 }
                 plants.MarkChanged();
             }

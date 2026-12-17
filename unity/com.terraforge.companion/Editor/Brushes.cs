@@ -212,8 +212,8 @@ namespace TerraForge.EditorTools
                     if (plants == null || plants.kinds.Count == 0) return "This scene has no plants to paint.";
                     var kind = plants.kinds[Mathf.Clamp(Settings.plantIndex, 0, plants.kinds.Count - 1)];
                     return removing
-                        ? $"Thins out {kind.asset}. You can undo this."
-                        : $"Grows {kind.asset} up to {Settings.fillTo * 100f:0}% cover. Shift: thin out. You can undo this.";
+                        ? $"Thins out {kind.asset.Replace('_', ' ')}. You can undo this."
+                        : $"Grows {kind.asset.Replace('_', ' ')} up to {Settings.fillTo * 100f:0}% cover. Shift: thin out. You can undo this.";
                 }
                 case BrushKind.GroundPaint:
                 {

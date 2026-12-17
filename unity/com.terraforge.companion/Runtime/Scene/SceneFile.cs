@@ -78,20 +78,87 @@ namespace TerraForge
         public float cell_size = 1f;
         public int width;
         public int depth;
+        /// <summary>How far each plant's root sits below the ground, in metres.</summary>
+        public float sink = 0.03f;
         public PlantKindInfo[] kinds = new PlantKindInfo[0];
 
         public bool Present => width > 0 && depth > 0 && kinds != null && kinds.Length > 0;
     }
 
+    /// <summary>
+    /// One plant kind (export-notes.md, "Plants (foliage) in Unity", section 2).
+    /// Fields left out of scene.json get the kind's TerraForge numbers (see Defaults).
+    /// </summary>
     [Serializable]
     public class PlantKindInfo
     {
+        /// <summary>TerraForge kind id: short_grass, tall_grass, wildflowers, fern, bush, pine_tree, leafy_tree.</summary>
         public string asset = "";
         public string coverage = "";
-        public float per_cell = 4f;
-        public float min_scale = 0.8f;
-        public float max_scale = 1.2f;
-        public float stiffness = 1f;
+        /// <summary>Slot size in metres: one slot holds up to per_slot plants.</summary>
+        public float slot = -1f;
+        public float per_slot = -1f;
+        /// <summary>How far a plant may wander inside its slot, 0..1.</summary>
+        public float jitter = -1f;
+        public float min_scale = -1f;
+        public float max_scale = -1f;
+        /// <summary>Wind speed in m/s at which the top leans half of its furthest.</summary>
+        public float stiffness = -1f;
+        /// <summary>Small plants shrink away near this distance in metres. 0 = never.</summary>
+        public float fade_distance = -1f;
+
+        /// <summary>Fills fields that scene.json left out with this kind's TerraForge numbers.</summary>
+        public PlantKindInfo WithDefaults()
+        {
+            var d = PlantKindTable.For(asset);
+            var r = (PlantKindInfo)MemberwiseClone();
+            if (r.slot <= 0f) r.slot = d.slot;
+            if (r.per_slot < 0f) r.per_slot = d.per_slot;
+            if (r.jitter < 0f) r.jitter = d.jitter;
+            if (r.min_scale < 0f) r.min_scale = d.min_scale;
+            if (r.max_scale < 0f) r.max_scale = d.max_scale;
+            if (r.stiffness <= 0f) r.stiffness = d.stiffness;
+            if (r.fade_distance < 0f) r.fade_distance = d.fade_distance;
+            return r;
+        }
+    }
+
+    /// <summary>TerraForge's plant kinds, in TerraForge's order (the order sets the kind index the hash uses).</summary>
+    public static class PlantKindTable
+    {
+        public static readonly string[] Ids =
+            { "short_grass", "tall_grass", "wildflowers", "fern", "bush", "pine_tree", "leafy_tree" };
+
+        static readonly float[,] Numbers =
+        {
+            //  slot  per_slot jitter min   max    stiffness fade
+            {   1f,   3f,      1f,    0.75f, 1.3f,  6f,      110f },
+            {   1f,   2f,      1f,    0.75f, 1.3f,  4f,      150f },
+            {   1f,   1f,      1f,    0.75f, 1.3f,  5f,      110f },
+            {   1f,   0.6f,    1f,    0.75f, 1.3f,  8f,      150f },
+            {   2f,   0.5f,    0.8f,  0.7f,  1.3f,  14f,     350f },
+            {   4f,   1f,      0.6f,  0.75f, 1.25f, 30f,     0f },
+            {   4f,   1f,      0.6f,  0.75f, 1.25f, 22f,     0f },
+        };
+
+        /// <summary>The kind index k used by the placement hash. Unknown ids come after TerraForge's own.</summary>
+        public static int Index(string id, int positionInBundle)
+        {
+            int i = Array.IndexOf(Ids, id);
+            return i >= 0 ? i : Ids.Length + positionInBundle;
+        }
+
+        public static PlantKindInfo For(string id)
+        {
+            int i = Mathf.Max(Array.IndexOf(Ids, id), 0);
+            return new PlantKindInfo
+            {
+                asset = id,
+                slot = Numbers[i, 0], per_slot = Numbers[i, 1], jitter = Numbers[i, 2],
+                min_scale = Numbers[i, 3], max_scale = Numbers[i, 4],
+                stiffness = Numbers[i, 5], fade_distance = Numbers[i, 6],
+            };
+        }
     }
 
     /// <summary>Reads and writes the files of a scene bundle folder.</summary>
@@ -181,48 +248,74 @@ namespace TerraForge
         }
     }
 
-    /// <summary>The shared noise from export-notes.md section 4, in f32 like TerraForge.</summary>
-    public static class TerraForgeNoise
+    /// <summary>
+    /// TerraForge's plant hash (export-notes.md, "Plants (foliage) in Unity", section 3): pure 64-bit
+    /// integer maths, so it gives exactly the same numbers as TerraForge.
+    /// </summary>
+    public static class PlantHash
     {
-        public static float Hash12(float px, float py)
+        public static float Hash(long a, long b, uint c, uint d)
         {
-            float qx = Frac(px * 0.1031f), qy = Frac(py * 0.1030f);
-            float d = qx * (qy + 33.33f) + qy * (qx + 33.33f);
-            float rx = qx + d, ry = qy + d;
-            return Frac((rx + ry) * rx);
+            unchecked
+            {
+                ulong h = (ulong)a * 0x9E3779B97F4A7C15UL
+                        ^ (ulong)b * 0xC2B2AE3D27D4EB4FUL
+                        ^ (ulong)c * 0x165667B19E3779F9UL
+                        ^ (ulong)d * 0x27D4EB2F165667C5UL;
+                h ^= h >> 31; h *= 0x7FB5D329728EA185UL;
+                h ^= h >> 27; h *= 0x81DADEF4BC2B5B45UL;
+                h ^= h >> 33;
+                return (h >> 40) / 16777216f;
+            }
         }
-
-        public static float Frac(float v) => v - Mathf.Floor(v);
     }
 
-    /// <summary>One plant made from coverage (export-notes.md section 13, placement rule).</summary>
+    /// <summary>One plant worked out from coverage, in TerraForge space. yaw is in radians, TerraForge's turn.</summary>
     public struct PlantSpot
     {
-        public float x, z, yaw, scale;
+        public float x, z, yaw, scale, phase, shade;
     }
 
     public static class PlantPlacement
     {
-        public static void Cell(int kindIndex, int cx, int cz, float coverage, PlantKindInfo kind, float cellSize, List<PlantSpot> into)
+        const float TwoPi = 6.28318530718f;
+
+        /// <summary>
+        /// The plants of one slot (sx, sz) for kind index k. coverage is the 0..255 byte of the cell the slot
+        /// reads (see CellOf). sizeX and sizeZ are the terrain size in metres.
+        /// </summary>
+        public static void Slot(int k, int sx, int sz, byte coverage, PlantKindInfo kind, float sizeX, float sizeZ, List<PlantSpot> into)
         {
-            if (coverage <= 0f)
+            if (coverage == 0)
                 return;
-            float bx = cx + 31.7f * kindIndex, bz = cz + 17.3f * kindIndex;
-            int count = Mathf.FloorToInt(coverage * kind.per_cell + TerraForgeNoise.Hash12(bx + 0.5f, bz + 0.5f));
-            for (int j = 0; j < count; j++)
+            float expected = coverage / 255f * kind.per_slot;
+            float whole = Mathf.Floor(expected);
+            int count = (int)whole + (PlantHash.Hash(sx, sz, (uint)k, 1000) < expected - whole ? 1 : 0);
+            float S = kind.slot;
+            for (int i = 0; i < count; i++)
             {
-                float hx = TerraForgeNoise.Hash12(bx + 0.13f + 2.1f * j, bz + 0.71f);
-                float hz = TerraForgeNoise.Hash12(bx + 0.57f, bz + 0.39f + 2.1f * j);
-                float hy = TerraForgeNoise.Hash12(bx + 0.91f + 2.1f * j, bz + 0.23f + 1.3f * j);
-                float hs = TerraForgeNoise.Hash12(bx + 0.37f + 1.7f * j, bz + 0.83f + 2.3f * j);
+                uint n0 = (uint)(i * 8);
+                float px = (sx + 0.5f + (PlantHash.Hash(sx, sz, (uint)k, n0 + 1) - 0.5f) * kind.jitter) * S;
+                float pz = (sz + 0.5f + (PlantHash.Hash(sx, sz, (uint)k, n0 + 2) - 0.5f) * kind.jitter) * S;
+                if (px < 0f || pz < 0f || px > sizeX || pz > sizeZ)
+                    continue;
                 into.Add(new PlantSpot
                 {
-                    x = (cx + hx) * cellSize,
-                    z = (cz + hz) * cellSize,
-                    yaw = hy * 360f,
-                    scale = Mathf.Lerp(kind.min_scale, kind.max_scale, hs),
+                    x = px,
+                    z = pz,
+                    yaw = PlantHash.Hash(sx, sz, (uint)k, n0 + 3) * TwoPi,
+                    scale = kind.min_scale + (kind.max_scale - kind.min_scale) * PlantHash.Hash(sx, sz, (uint)k, n0 + 4),
+                    phase = PlantHash.Hash(sx, sz, (uint)k, n0 + 5) * TwoPi,
+                    shade = 0.85f + 0.3f * PlantHash.Hash(sx, sz, (uint)k, n0 + 6),
                 });
             }
         }
+
+        /// <summary>The coverage cell a slot reads: floor((slot + 0.5) * S / cell_size) on each axis.</summary>
+        public static int CellOf(int slotIndex, float slot, float cellSize) =>
+            Mathf.FloorToInt((slotIndex + 0.5f) * slot / cellSize);
+
+        /// <summary>Number of slots along a side: slots start at 0, S, 2S ... while still on the terrain.</summary>
+        public static int SlotCount(float size, float slot) => Mathf.Max(0, Mathf.CeilToInt(size / slot));
     }
 }

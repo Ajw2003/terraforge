@@ -28,7 +28,8 @@ Everything is in one window: **Window > TerraForge**.
    - the tall red post in the **top left** corner;
    - a row of eight rocks starting at the **bottom right** corner and running **left**;
    - four bushes starting at the same corner and running **up**;
-   - the hill and the pine trees on the **left** half, grass only on the **right** half;
+   - the hill and the pine trees on the **left** half, grass only on the **right** half,
+     and a patch of flowers in the **top right** corner;
    - in the morning light (8:00), the sun shining from the **left**.
    That is how TerraForge's own top view looks, with the same side up. If any of these is the
    other way round, tell me which one.

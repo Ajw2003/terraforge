@@ -7,6 +7,7 @@ What to look for in Unity, seen from above with TerraForge's camera:
 - A row of rocks runs from the (0, 0) corner along +X; a shorter row of bushes runs along +Z.
 - A dirt path runs along +X at z = 30. The hill is in the +X half.
 - The morning sun comes from +X (sunrise direction 90, time 8:00).
+- Short grass covers the low-x half; a patch of wildflowers sits in the low-x, high-z corner.
 
 Run: python3 make_test_scene.py <output folder>
 """
@@ -14,7 +15,7 @@ import json, math, os, struct, sys
 
 W = D = 63          # points
 SPACING = 2.0       # metres, so the ground is 124 x 124 m
-CELLS = 62          # plant cells, 2 m each
+CELLS = 124         # plant cells, 1 m each (TerraForge's plant grid)
 
 def height(x, z):
     hill = 18.0 * math.exp(-(((x - 90) / 22) ** 2 + ((z - 60) / 26) ** 2))
@@ -42,14 +43,17 @@ def main(out):
         with open(os.path.join(out, "terrain", name), "wb") as f:
             f.write(bytes(data))
 
-    cover = bytearray(CELLS * CELLS)
+    grass_cover, flower_cover = bytearray(CELLS * CELLS), bytearray(CELLS * CELLS)
     for cz in range(CELLS):
         for cx in range(CELLS):
-            x, z = (cx + 0.5) * 2.0, (cz + 0.5) * 2.0
-            if abs(z - 30) > 6 and x < 60:     # grass only in the -X half, away from the path
-                cover[cz * CELLS + cx] = 200
-    with open(os.path.join(out, "plants", "grass_tuft.u8"), "wb") as f:
-        f.write(bytes(cover))
+            x, z = cx + 0.5, cz + 0.5
+            if abs(z - 30) > 6 and x < 60:     # grass only in the low-x half, away from the path
+                grass_cover[cz * CELLS + cx] = 200
+            if x < 30 and z > 90:              # a patch of flowers in the low-x, high-z corner
+                flower_cover[cz * CELLS + cx] = 255
+    for name, data in (("short_grass.u8", grass_cover), ("wildflowers.u8", flower_cover)):
+        with open(os.path.join(out, "plants", name), "wb") as f:
+            f.write(bytes(data))
 
     objects, next_id = [], 1
     def add(asset, x, z, yaw=0.0, scale=1.0, offset=0.0):
@@ -85,13 +89,19 @@ def main(out):
             {"id": "rock", "name": "Rock", "mesh": ""},
             {"id": "bush", "name": "Bush", "mesh": ""},
             {"id": "pine_tree", "name": "Pine tree", "mesh": ""},
-            {"id": "grass_tuft", "name": "Grass tuft", "mesh": ""},
+            {"id": "short_grass", "name": "Short grass", "mesh": ""},
+            {"id": "wildflowers", "name": "Wildflowers", "mesh": ""},
         ],
         "objects": objects,
         "plants": {
-            "cell_size": 2.0, "width": CELLS, "depth": CELLS,
-            "kinds": [{"asset": "grass_tuft", "coverage": "plants/grass_tuft.u8", "per_cell": 6.0,
-                       "min_scale": 0.8, "max_scale": 1.3, "stiffness": 1.0}],
+            "cell_size": 1.0, "width": CELLS, "depth": CELLS, "sink": 0.03,
+            # Numbers from TerraForge's plant kinds (export-notes.md, "Plants (foliage) in Unity").
+            "kinds": [
+                {"asset": "short_grass", "coverage": "plants/short_grass.u8", "slot": 1.0, "per_slot": 3.0,
+                 "jitter": 1.0, "min_scale": 0.75, "max_scale": 1.3, "stiffness": 6.0, "fade_distance": 110.0},
+                {"asset": "wildflowers", "coverage": "plants/wildflowers.u8", "slot": 1.0, "per_slot": 1.0,
+                 "jitter": 1.0, "min_scale": 0.75, "max_scale": 1.3, "stiffness": 5.0, "fade_distance": 110.0},
+            ],
         },
     }
     with open(os.path.join(out, "scene.json"), "w") as f:

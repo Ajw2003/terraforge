@@ -406,26 +406,27 @@ namespace TerraForge.EditorTools
             }
             var s = Brushes.Settings;
             BrushToggle(BrushKind.Plants, "Paint plants");
-            var names = plants.kinds.Select(k => new GUIContent(k.asset)).ToArray();
+            var names = plants.kinds.Select(k => new GUIContent(PlantLabel(k.asset), k.asset)).ToArray();
             s.plantIndex = EditorGUILayout.Popup(new GUIContent("Plant", "Which plant the brush paints."), Mathf.Clamp(s.plantIndex, 0, names.Length - 1), names);
             s.radius = EditorGUILayout.Slider(new GUIContent("Brush size (m)", "Radius of the brush circle in metres."), s.radius, 0.5f, 100f);
             s.strength = EditorGUILayout.Slider(new GUIContent("Strength", "How fast the brush adds or thins plants: 0.1 = gently, 1 = at once."), s.strength, 0.05f, 1f);
             s.fillTo = EditorGUILayout.Slider(new GUIContent("Fill up to (%)", "The brush stops adding when the ground is this covered. 100% = as many as the plant allows."), s.fillTo * 100f, 5f, 100f) / 100f;
-            moreSettings = EditorGUILayout.Foldout(moreSettings, new GUIContent("More settings", "Plant density, size range, stiffness and how far plants are drawn."), true);
+            moreSettings = EditorGUILayout.Foldout(moreSettings, new GUIContent("More settings", "How thick a plant grows, its size range, how it bends in the wind and how far away it shows."), true);
             if (moreSettings)
             {
                 EditorGUI.indentLevel++;
                 var kind = plants.kinds[Mathf.Clamp(s.plantIndex, 0, plants.kinds.Count - 1)];
                 EditorGUI.BeginChangeCheck();
-                float perCell = EditorGUILayout.Slider(new GUIContent($"Plants per cell", $"Plants in a fully covered cell ({plants.cellSize:0.##} × {plants.cellSize:0.##} m)."), kind.perCell, 0.1f, 20f);
+                float perSlot = EditorGUILayout.Slider(new GUIContent("Plants per slot", $"Plants in a fully covered slot. This plant uses {kind.slot:0.##} × {kind.slot:0.##} m slots."), kind.perSlot, 0.1f, 10f);
                 float minS = EditorGUILayout.Slider(new GUIContent("Smallest size (×)", "Smallest plant, as a multiple of its own size."), kind.minScale, 0.05f, 5f);
                 float maxS = EditorGUILayout.Slider(new GUIContent("Largest size (×)", "Largest plant, as a multiple of its own size."), kind.maxScale, 0.05f, 5f);
-                float stiff = EditorGUILayout.Slider(new GUIContent("Stiffness", "How much the plant resists wind: 2 bends half as much as 1."), kind.stiffness, 0.1f, 10f);
-                float far = EditorGUILayout.Slider(new GUIContent("Draw distance (m)", "Plants farther than this from the camera are not drawn in Unity. TerraForge draws all of them."), plants.drawDistance, 20f, 5000f);
+                float stiff = EditorGUILayout.Slider(new GUIContent("Wind it bends at (m/s)", "Wind speed at which the top leans half of its furthest. Higher = stiffer."), kind.stiffness, 0.5f, 60f);
+                float fade = EditorGUILayout.Slider(new GUIContent("Fade distance (m)", "The plant shrinks away near this distance from the camera, as in TerraForge. 0 = never."), kind.fadeDistance, 0f, 2000f);
+                float far = EditorGUILayout.Slider(new GUIContent("Draw distance (m)", "Unity only: plants farther than this are not drawn. 0 = all, like TerraForge."), plants.drawDistance, 0f, 5000f);
                 if (EditorGUI.EndChangeCheck())
                 {
                     Undo.RecordObject(plants, "Change plant settings");
-                    kind.perCell = perCell; kind.minScale = minS; kind.maxScale = maxS; kind.stiffness = stiff;
+                    kind.perSlot = perSlot; kind.minScale = minS; kind.maxScale = maxS; kind.stiffness = stiff; kind.fadeDistance = fade;
                     plants.drawDistance = far;
                     plants.MarkChanged();
                     status = "Changed plant settings. You can undo this.";
@@ -434,6 +435,13 @@ namespace TerraForge.EditorTools
             }
             EditorGUILayout.Space(8);
             EditorGUILayout.LabelField($"Plants drawn: about {plants.PlantCount:N0}.", EditorStyles.wordWrappedMiniLabel);
+        }
+
+        static string PlantLabel(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return "(no name)";
+            string t = id.Replace('_', ' ');
+            return char.ToUpperInvariant(t[0]) + t.Substring(1);
         }
 
         // ---------- Ground paint ----------

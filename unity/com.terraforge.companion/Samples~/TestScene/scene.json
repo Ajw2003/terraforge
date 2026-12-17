@@ -61,8 +61,13 @@
       "mesh": ""
     },
     {
-      "id": "grass_tuft",
-      "name": "Grass tuft",
+      "id": "short_grass",
+      "name": "Short grass",
+      "mesh": ""
+    },
+    {
+      "id": "wildflowers",
+      "name": "Wildflowers",
       "mesh": ""
     }
   ],
@@ -239,17 +244,32 @@
     }
   ],
   "plants": {
-    "cell_size": 2.0,
-    "width": 62,
-    "depth": 62,
+    "cell_size": 1.0,
+    "width": 124,
+    "depth": 124,
+    "sink": 0.03,
     "kinds": [
       {
-        "asset": "grass_tuft",
-        "coverage": "plants/grass_tuft.u8",
-        "per_cell": 6.0,
-        "min_scale": 0.8,
+        "asset": "short_grass",
+        "coverage": "plants/short_grass.u8",
+        "slot": 1.0,
+        "per_slot": 3.0,
+        "jitter": 1.0,
+        "min_scale": 0.75,
         "max_scale": 1.3,
-        "stiffness": 1.0
+        "stiffness": 6.0,
+        "fade_distance": 110.0
+      },
+      {
+        "asset": "wildflowers",
+        "coverage": "plants/wildflowers.u8",
+        "slot": 1.0,
+        "per_slot": 1.0,
+        "jitter": 1.0,
+        "min_scale": 0.75,
+        "max_scale": 1.3,
+        "stiffness": 5.0,
+        "fade_distance": 110.0
       }
     ]
   }

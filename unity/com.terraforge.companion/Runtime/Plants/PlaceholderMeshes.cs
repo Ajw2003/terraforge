@@ -5,7 +5,7 @@ namespace TerraForge
 {
     /// <summary>
     /// Simple low-poly stand-ins, used when an export has no mesh file for an asset (or glTF import
-    /// is not installed). Picked by words in the asset id: tree, pine, grass, flower, bush, rock, boulder,
+    /// is not installed). Picked by words in the asset id: tree, pine, grass, flower, fern, bush, rock, boulder,
     /// stump, marker. Vertex colours are linear, like TerraForge's.
     /// </summary>
     public static class PlaceholderMeshes
@@ -31,8 +31,10 @@ namespace TerraForge
                 b.Cone(0f, 2.0f, 0.25f, 6, new Color(0.18f, 0.10f, 0.05f));
                 b.Blob(new Vector3(0f, 3.0f, 0f), 1.6f, new Color(0.10f, 0.25f, 0.06f));
             }
-            else if (id.Contains("grass") || id.Contains("flower"))
-                b.Grass(id.Contains("flower") ? new Color(0.6f, 0.45f, 0.08f) : new Color(0.12f, 0.30f, 0.06f));
+            else if (id.Contains("grass") || id.Contains("flower") || id.Contains("fern"))
+                b.Grass(id.Contains("flower") ? new Color(0.6f, 0.45f, 0.08f)
+                    : id.Contains("fern") ? new Color(0.07f, 0.24f, 0.05f)
+                    : new Color(0.12f, 0.30f, 0.06f));
             else if (id.Contains("bush"))
                 b.Blob(new Vector3(0f, 0.5f, 0f), 0.7f, new Color(0.09f, 0.22f, 0.06f));
             else if (id.Contains("stump"))

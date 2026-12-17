@@ -224,13 +224,18 @@ namespace TerraForge.EditorTools
                     var k = PlantKindDoc(pdoc, kind.asset);
                     k["asset"] = kind.asset;
                     k["coverage"] = kind.file;
-                    k["per_cell"] = kind.perCell;
+                    k.Remove("per_cell"); // the old rule's field, replaced by slot and per_slot
+                    k["slot"] = kind.slot;
+                    k["per_slot"] = kind.perSlot;
+                    k["jitter"] = kind.jitter;
                     k["min_scale"] = kind.minScale;
                     k["max_scale"] = kind.maxScale;
                     k["stiffness"] = kind.stiffness;
+                    k["fade_distance"] = kind.fadeDistance;
                     kinds.Add(k);
                 }
                 pdoc["kinds"] = kinds;
+                pdoc["sink"] = plants.sink;
             }
 
             SceneBundle.WriteText(scenePath, MiniJson.Write(doc));
