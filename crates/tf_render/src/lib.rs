@@ -12,6 +12,9 @@ use wgpu::util::DeviceExt;
 
 pub use wgpu;
 
+mod water;
+pub use water::{WaterFrameUniforms, WaterRenderer};
+
 pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SCENE_SHADER: &str = concat!(
@@ -198,7 +201,11 @@ impl InstanceSet {
 struct Target {
     color: wgpu::Texture,
     color_view: wgpu::TextureView,
+    depth: wgpu::Texture,
     depth_view: wgpu::TextureView,
+    /// What was drawn before the water, for the water to look through.
+    color_copy: wgpu::Texture,
+    depth_copy: wgpu::Texture,
     size: (u32, u32),
 }
 
@@ -310,6 +317,8 @@ pub struct ViewportRenderer {
     objects: InstanceSet,
     ghosts: InstanceSet,
     model: Option<GpuMesh>,
+    /// Lakes and rivers, drawn last.
+    pub water: WaterRenderer,
 }
 
 impl ViewportRenderer {
@@ -665,6 +674,7 @@ impl ViewportRenderer {
             objects: InstanceSet::default(),
             ghosts: InstanceSet::default(),
             model: None,
+            water: WaterRenderer::new(device),
         }
     }
 
@@ -702,12 +712,24 @@ impl ViewportRenderer {
         let depth = make(
             "viewport depth",
             DEPTH_FORMAT,
-            wgpu::TextureUsages::RENDER_ATTACHMENT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        );
+        let copy_usage = wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING;
+        let color_copy = make("viewport color for water", COLOR_FORMAT, copy_usage);
+        let depth_copy = make("viewport depth for water", DEPTH_FORMAT, copy_usage);
+        self.water.bind_targets(
+            device,
+            &self.weather_uniforms,
+            &color_copy.create_view(&Default::default()),
+            &depth_copy.create_view(&Default::default()),
         );
         self.target = Some(Target {
             color_view: color.create_view(&Default::default()),
             depth_view: depth.create_view(&Default::default()),
             color,
+            depth,
+            color_copy,
+            depth_copy,
             size,
         });
         true
@@ -895,7 +917,8 @@ impl ViewportRenderer {
                     view: &target.depth_view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Discard,
+                        // Kept for the water pass.
+                        store: wgpu::StoreOp::Store,
                     }),
                     stencil_ops: None,
                 }),
@@ -926,12 +949,70 @@ impl ViewportRenderer {
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
-            if rain_drops + snowflakes > 0 {
+            // With water in view, rain and snow come after it (see draw_water).
+            if rain_drops + snowflakes > 0 && !self.water.has_bodies() {
                 pass.set_pipeline(&self.precip_pipeline);
                 pass.draw(0..6, 0..rain_drops + snowflakes);
             }
         }
+        if self.water.has_bodies() {
+            self.draw_water(queue, &mut encoder, target, frame, rain_drops + snowflakes);
+        }
         queue.submit([encoder.finish()]);
+    }
+}
+
+impl ViewportRenderer {
+    /// Copy the picture and its depth, then draw the water over it, then
+    /// the falling rain and snow so drops show in front of the water.
+    fn draw_water(
+        &self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &Target,
+        frame: &FrameSettings,
+        falling: u32,
+    ) {
+        let extent = wgpu::Extent3d {
+            width: target.size.0,
+            height: target.size.1,
+            depth_or_array_layers: 1,
+        };
+        for (from, to) in [
+            (&target.color, &target.color_copy),
+            (&target.depth, &target.depth_copy),
+        ] {
+            encoder.copy_texture_to_texture(from.as_image_copy(), to.as_image_copy(), extent);
+        }
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("water pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target.color_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &target.depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        self.water.draw(queue, &mut pass, frame, target.size);
+        if falling > 0 {
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_pipeline(&self.precip_pipeline);
+            pass.draw(0..6, 0..falling);
+        }
     }
 }
 
