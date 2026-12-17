@@ -2941,6 +2941,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tf_timeline"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "serde",
+ "serde_json",
+ "tf_anim",
+]
+
+[[package]]
 name = "thiserror"
 version = "1.0.69"
 source = "registry+https://github.com/rust-lang/crates.io-index"
