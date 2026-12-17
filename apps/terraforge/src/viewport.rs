@@ -25,6 +25,10 @@ impl EditorApp {
 
         self.camera_input(ui, &response, dt);
         self.sculpt_input(ui, &response, aspect, dt);
+        self.scatter_input(ui, &response);
+        self.advance_playback(ui, dt);
+        self.character_input(ui, &response);
+        let character_offset = self.character_offset();
 
         // Weather moves only when allowed; otherwise its clock stands still.
         if self.settings.weather_moves() {
@@ -38,12 +42,22 @@ impl EditorApp {
         let renderer = self
             .renderer
             .get_or_insert_with(|| ViewportRenderer::new(&rs.device));
+        let terrain_moved = self.mesh_rebuild || self.vertices_dirty;
         if std::mem::take(&mut self.mesh_rebuild) {
             renderer.set_terrain(&rs.device, &self.mesh);
             self.vertices_dirty = false;
         } else if std::mem::take(&mut self.vertices_dirty) {
             renderer.update_terrain_vertices(&rs.queue, &self.mesh.vertices);
         }
+        // Objects stand on the ground that is shown, so they follow a preview too.
+        let ground = match &self.preview {
+            Some(p) => p.heights.as_ref().unwrap_or(&self.terrain),
+            None => &self.terrain,
+        };
+        self.scatter
+            .upload(renderer, &rs.device, &rs.queue, ground, terrain_moved);
+        self.chars
+            .upload(renderer, character_offset, &rs.device, &rs.queue);
         let ppp = ui.ctx().pixels_per_point();
         let (w, h) = ((rect.width() * ppp) as u32, (rect.height() * ppp) as u32);
         if renderer.resize(&rs.device, w, h) {
@@ -70,6 +84,7 @@ impl EditorApp {
             let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
             ui.painter().image(id, rect, uv, egui::Color32::WHITE);
         }
+        self.draw_character_overlay(ui, rect);
 
         if self.tool != Tool::Look && self.hover_hit.is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
@@ -323,9 +338,10 @@ impl EditorApp {
                 WeatherView::Moving | WeatherView::Still => Precipitation::Shown,
             },
             brush: self.hover_hit.and_then(|h| match self.tool {
-                Tool::Look => None,
+                Tool::Look | Tool::Markers | Tool::Pose => None,
                 Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),
                 Tool::Paint => Some((h.x, h.z, self.paint_brush.radius)),
+                Tool::Scatter | Tool::Erase => Some((h.x, h.z, self.scatter.brush.radius)),
             }),
             marker: self
                 .ramp_start

@@ -1,6 +1,8 @@
 // Sky, lit terrain, and falling rain and snow. The shared `weather`
 // uniform and its helpers (wind_at, fog_amount, cloud_density...) come from
 // tf_weather's weather.wgsl, which is placed in front of this file.
+// Characters and placed objects (objects.wgsl, appended) use the same
+// weather light and fog.
 
 struct Scene {
     view_proj: mat4x4<f32>,
@@ -239,6 +241,31 @@ fn vs_precip(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> 
     return out;
 }
 
+// ---------- Models (characters) ----------
+
+struct ModelIn {
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) color: vec3<f32>,
+};
+
+struct ModelOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) color: vec3<f32>,
+};
+
+@vertex
+fn vs_model(in: ModelIn) -> ModelOut {
+    var out: ModelOut;
+    out.pos = scene.view_proj * vec4<f32>(in.position, 1.0);
+    out.world = in.position;
+    out.normal = in.normal;
+    out.color = in.color;
+    return out;
+}
+
 @fragment
 fn fs_precip(in: PrecipOut) -> @location(0) vec4<f32> {
     var a = in.alpha;
@@ -251,4 +278,22 @@ fn fs_precip(in: PrecipOut) -> @location(0) vec4<f32> {
     let brightness = 0.25 + 0.75 * weather.sun_dir.w;
     let col = mix(weather.sky_horizon.rgb, vec3<f32>(0.95), 0.6) * brightness;
     return vec4<f32>(col, a);
+}
+
+@fragment
+fn fs_model(in: ModelOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    var n = normalize(in.normal);
+    if (!front) {
+        n = -n;
+    }
+    // Same light, sky, wet, snow and fog as the terrain, from the weather.
+    let albedo = apply_wet_and_snow(in.color, n, in.world);
+    let l = normalize(weather.light_dir.xyz);
+    let light = weather.light_color.rgb * cloud_shadow(in.world);
+    // Soft wrap lighting so the shaded side still shows its shape.
+    let diffuse = clamp((dot(n, l) + 0.3) / 1.3, 0.0, 1.0);
+    let ambient = mix(weather.sky_horizon.rgb, weather.sky_zenith.rgb, 0.5 + 0.5 * n.y) * 0.5;
+    var col = albedo * (light * diffuse * 0.85 + ambient);
+    col = mix(col, weather.fog_color.rgb, fog_amount(scene.camera_pos.xyz, in.world));
+    return vec4<f32>(col, 1.0);
 }
