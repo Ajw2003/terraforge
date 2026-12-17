@@ -227,9 +227,14 @@ impl EditorApp {
             }
             ui.ctx().request_repaint(); // keep moving while keys are held
         }
+        // In Model mode the wheel and middle drag scale with how far away
+        // the models are, so a 1 m prop is as easy to work on as a hill.
+        let model_dist = (self.mode == crate::layout::Mode::Model)
+            .then(|| self.model_view_distance())
+            .flatten();
         if response.dragged_by(PointerButton::Middle) {
             let d = response.drag_delta();
-            let scale = self.camera.speed * 0.01;
+            let scale = model_dist.map_or(self.camera.speed * 0.01, |dist| dist * 0.0015);
             self.camera.pan(Vec2::new(-d.x, d.y) * scale);
         }
         if response.hovered() {
@@ -239,6 +244,10 @@ impl EditorApp {
                     // Unreal-style: the wheel changes fly speed while looking.
                     self.camera.speed =
                         (self.camera.speed * 1.1f32.powf(scroll / 50.0)).clamp(2.0, 500.0);
+                } else if let Some(dist) = model_dist {
+                    // Each wheel step goes about 15% of the way to the models.
+                    let step = dist * (1.0 - 0.85f32.powf(scroll / 50.0));
+                    self.camera.dolly(step.min(dist - 0.05));
                 } else {
                     self.camera.dolly(scroll * 0.02 * self.camera.speed);
                 }

@@ -345,14 +345,14 @@ impl EditorApp {
                 if ui
                     .add_enabled(
                         !self.models.doc.list.models.is_empty(),
-                        egui::Button::new("Export models for Unity (.glb)"),
+                        egui::Button::new("Export models for Unity (.fbx)"),
                     )
                     .on_hover_text(
                         "Saves the picked models (or all) from Model mode, with modifiers applied.",
                     )
                     .clicked()
                 {
-                    self.export_models(false);
+                    self.export_models(crate::modeling::ExportFormat::Fbx);
                 }
                 if ui
                     .button("Export timeline for Unity")

@@ -150,6 +150,21 @@ impl EditorApp {
         (ray.origin, ray.dir)
     }
 
+    /// Where Look around turns about: the picked models, or all of them.
+    fn model_orbit_point(&mut self) -> Option<Vec3> {
+        self.model_pivot().or_else(|| {
+            let meshes = self.models.world_meshes();
+            super::bounds_of(meshes.iter().flat_map(|(_, m)| m.positions.iter().copied()))
+                .map(|(lo, hi)| (lo + hi) * 0.5)
+        })
+    }
+
+    /// How far the camera is from the models, or None with no models.
+    pub fn model_view_distance(&mut self) -> Option<f32> {
+        let p = self.model_orbit_point()?;
+        Some((self.camera.position - p).length().max(0.1))
+    }
+
     /// Mouse work in the 3D view while in Model mode.
     pub fn model_input(&mut self, ui: &egui::Ui, response: &egui::Response, aspect: f32) {
         self.models.view_aspect = aspect;
@@ -160,12 +175,7 @@ impl EditorApp {
         }
         // Look around: left drag turns the camera around the picked models.
         if self.tool == Tool::Look && response.dragged_by(PointerButton::Primary) {
-            let pivot = self.model_pivot().or_else(|| {
-                let meshes = self.models.world_meshes();
-                super::bounds_of(meshes.iter().flat_map(|(_, m)| m.positions.iter().copied()))
-                    .map(|(lo, hi)| (lo + hi) * 0.5)
-            });
-            if let Some(pivot) = pivot {
+            if let Some(pivot) = self.model_orbit_point() {
                 let d = response.drag_delta() * 0.006 * self.settings.look_speed;
                 let dist = (self.camera.position - pivot).length();
                 self.camera.look(Vec2::new(d.x, d.y));

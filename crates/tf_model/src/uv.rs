@@ -611,19 +611,36 @@ pub fn seams_from_map(mesh: &mut Mesh) {
     }
 }
 
+fn uv_area(f: &crate::mesh::Face) -> f32 {
+    let k = f.len();
+    let mut a = 0.0;
+    for i in 0..k {
+        a += f.uvs[i].perp_dot(f.uvs[(i + 1) % k]);
+    }
+    a.abs() * 0.5
+}
+
+/// Faces that have real size but no room in the map (all their UV corners
+/// on one spot or one line), such as faces added after unwrapping.
+pub fn faces_without_room(mesh: &Mesh) -> usize {
+    (0..mesh.faces.len())
+        .filter(|&fi| uv_area(&mesh.faces[fi]) < 1e-9 && mesh.face_area(fi as u32) > 1e-9)
+        .count()
+}
+
 /// How much the map stretches: 1.0 is none. Average over faces of the
 /// ratio between the face's share of UV area and its share of 3D area.
+/// Faces with no room in the map are left out (see [`faces_without_room`]).
 pub fn stretch(mesh: &Mesh) -> f32 {
     let mut a3 = Vec::new();
     let mut a2 = Vec::new();
     for (fi, f) in mesh.faces.iter().enumerate() {
-        a3.push(mesh.face_area(fi as u32));
-        let k = f.len();
-        let mut a = 0.0;
-        for i in 0..k {
-            a += f.uvs[i].perp_dot(f.uvs[(i + 1) % k]);
+        let a = uv_area(f);
+        if a < 1e-9 {
+            continue;
         }
-        a2.push(a.abs() * 0.5);
+        a3.push(mesh.face_area(fi as u32));
+        a2.push(a);
     }
     let (t3, t2): (f32, f32) = (a3.iter().sum(), a2.iter().sum());
     if t3 <= 0.0 || t2 <= 0.0 {
@@ -727,5 +744,15 @@ mod tests {
         smart_project(&mut m, None, 66.0, 0.02);
         seams_from_map(&mut m);
         assert_eq!(m.seams.len(), 12);
+    }
+
+    #[test]
+    fn a_face_added_after_unwrapping_has_no_room_and_no_wild_stretch() {
+        let mut m = cube(1.0);
+        let before = stretch(&m);
+        m.faces.remove(0);
+        crate::ops::fill_holes(&mut m);
+        assert_eq!(faces_without_room(&m), 1);
+        assert!(stretch(&m) < before + 0.5, "{}", stretch(&m));
     }
 }
