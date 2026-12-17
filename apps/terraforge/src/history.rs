@@ -1,4 +1,5 @@
 use crate::characters::CharacterDoc;
+use crate::materials::MaterialEntry;
 use tf_foliage::{FoliageCache, FoliageDiff, FoliageMap};
 use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
@@ -25,6 +26,8 @@ pub struct Snapshot {
     pub weather: Option<WeatherSettings>,
     /// Painted plants: only the cells a stroke changed, with their old values.
     pub plants: Option<FoliageDiff>,
+    /// The whole material library (materials are small).
+    pub materials: Option<Vec<MaterialEntry>>,
     /// What was selected.
     pub selection: Option<Selection>,
     /// What Copy held (`Some(None)`: nothing had been copied).
@@ -74,6 +77,13 @@ impl Snapshot {
         }
     }
 
+    pub fn materials(m: Vec<MaterialEntry>) -> Self {
+        Self {
+            materials: Some(m),
+            ..Default::default()
+        }
+    }
+
     pub fn selection(s: Selection) -> Self {
         Self {
             selection: Some(s),
@@ -114,6 +124,7 @@ impl Snapshot {
             characters: self.characters.is_some(),
             weather: self.weather.is_some(),
             plants: self.plants.is_some(),
+            materials: self.materials.is_some(),
             selection: self.selection.is_some(),
             clipboard: self.clipboard.is_some(),
         }
@@ -141,6 +152,9 @@ impl Snapshot {
                 }
                 scene.plants.swap(diff)
             }),
+            materials: self
+                .materials
+                .map(|m| std::mem::replace(scene.materials, m)),
             selection: self
                 .selection
                 .map(|x| std::mem::replace(scene.selection, x)),
@@ -162,6 +176,7 @@ pub struct SceneParts<'a> {
     pub plants: &'a mut FoliageMap,
     /// Plants worked out from `plants`; undo marks the tiles it changed.
     pub plant_tiles: &'a mut FoliageCache,
+    pub materials: &'a mut Vec<MaterialEntry>,
     pub selection: &'a mut Selection,
     pub clipboard: &'a mut Option<Clipboard>,
 }
@@ -179,6 +194,8 @@ pub struct Changed {
     pub weather: bool,
     /// Painted plants changed (their tiles are already marked for rebuilding).
     pub plants: bool,
+    /// The material library changed.
+    pub materials: bool,
     pub selection: bool,
     pub clipboard: bool,
 }
@@ -278,6 +295,7 @@ mod tests {
         w: WeatherSettings,
         plants: FoliageMap,
         tiles: FoliageCache,
+        m: Vec<MaterialEntry>,
         sel: Selection,
         clip: Option<Clipboard>,
     }
@@ -293,6 +311,7 @@ mod tests {
                 w: WeatherSettings::default(),
                 plants: FoliageMap::default(),
                 tiles: FoliageCache::default(),
+                m: vec![MaterialEntry::new_in(std::path::Path::new("m"), "Bark")],
                 sel: Selection::default(),
                 clip: None,
             }
@@ -308,6 +327,7 @@ mod tests {
                 weather: &mut self.w,
                 plants: &mut self.plants,
                 plant_tiles: &mut self.tiles,
+                materials: &mut self.m,
                 selection: &mut self.sel,
                 clipboard: &mut self.clip,
             }
@@ -394,6 +414,21 @@ mod tests {
         assert_eq!((s.h.clone(), s.p.clone()), (hm(4.0), paint(1)));
         assert_eq!(h.redo(s.parts()).unwrap().0, "Posed");
         assert_eq!(s.c.step, RigStep::Play);
+    }
+
+    #[test]
+    fn material_undo_leaves_terrain_alone() {
+        let mut h = History::default();
+        let mut s = Scene::new(1.0);
+        h.push("Added node", Snapshot::materials(s.m.clone()));
+        s.m[0].material.name = "Moss".into();
+        let (label, changed) = h.undo(s.parts()).unwrap();
+        assert_eq!(label, "Added node");
+        assert!(changed.materials && !changed.heights && !changed.paint);
+        assert_eq!(s.m[0].material.name, "Bark");
+        assert_eq!(s.h, hm(1.0));
+        h.redo(s.parts());
+        assert_eq!(s.m[0].material.name, "Moss");
     }
 
     #[test]

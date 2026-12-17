@@ -4,13 +4,14 @@ Every feature (terrain, scatter, weather, rigging, timeline and later ones) foll
 The layout itself is built in `apps/terraforge/src/layout.rs`.
 
 ## Fixed layout (never moves)
-- Top bar: menus in words, six mode tabs (Scene, Terrain, Paint and Scatter, Sky and Weather, Characters and Rigging, Animate), save state, Undo/Redo, Settings.
+- Top bar: menus in words, seven mode tabs (Scene, Terrain, Paint and Scatter, Materials, Sky and Weather, Characters and Rigging, Animate), save state, Undo/Redo, Settings.
 - Left edge: Tool shelf (tools for the current mode, icon + name).
 - Left column: Scene list (top), Library drawer of placeable objects (bottom).
 - Centre: Viewport, with a one-row tool options strip on top.
 - Right column: Guide (top, one line when idle), Inspector (below).
 - Bottom: Timeline (can shrink to one row, never hides), then Status bar (selection, tool hint, Notices count).
 - Modes change what is inside the Tool shelf and Inspector, never panel positions.
+- Materials mode shows its node graph in the Viewport region and its material list in the Library region; the regions stay where they are.
 
 ## Checklist for every feature
 1. Uses the fixed regions only: tools in the Tool shelf, settings in the Inspector, no new floating window.

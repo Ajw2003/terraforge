@@ -93,6 +93,8 @@ crates/tf_render       wgpu renderer: draws the 3D view into an image
 crates/tf_select       one selection and clipboard for things and ground (docs/SELECTION.md)
 crates/tf_weather      time of day, sun and moon, sky, clouds, fog, rain, snow, wind
 crates/tf_foliage      plant painting (coverage per kind), plant placement, sway, Unity plant export
+crates/tf_graph        node graphs: typed links, evaluation order, tidy layout (materials now, the texture maker next)
+crates/tf_material     material nodes, node previews, live GPU preview, WGSL and Unity URP shader code (docs/MATERIALS.md)
 ```
 
 Planned crates, added when their milestone starts:

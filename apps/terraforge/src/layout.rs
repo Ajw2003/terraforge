@@ -20,23 +20,25 @@ use crate::settings::{Detail, GuidePacing, HoverSpeed, Settings, Theme, WeatherV
 use eframe::egui::{self, Align, Align2, Layout, RichText};
 use serde::{Deserialize, Serialize};
 
-/// The six modes. A mode chooses which tools and settings are shown.
+/// The seven modes. A mode chooses which tools and settings are shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Mode {
     Scene,
     #[default]
     Terrain,
     PaintScatter,
+    Materials,
     SkyWeather,
     Characters,
     Animate,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 6] = [
+    pub const ALL: [Mode; 7] = [
         Self::Scene,
         Self::Terrain,
         Self::PaintScatter,
+        Self::Materials,
         Self::SkyWeather,
         Self::Characters,
         Self::Animate,
@@ -47,6 +49,7 @@ impl Mode {
             Self::Scene => "Scene",
             Self::Terrain => "Terrain",
             Self::PaintScatter => "Paint and Scatter",
+            Self::Materials => "Materials",
             Self::SkyWeather => "Sky and Weather",
             Self::Characters => "Characters and Rigging",
             Self::Animate => "Animate",
@@ -61,6 +64,9 @@ impl Mode {
             Self::Terrain => "Shape the ground.",
             Self::PaintScatter => {
                 "Paint ground materials, spread objects and paint plants that react to the weather."
+            }
+            Self::Materials => {
+                "Build how a surface looks by linking nodes, see it on a ball, and export it for Unity."
             }
             Self::SkyWeather => "Set the sun, sky, fog and weather.",
             Self::Characters => "Bring in characters and give them a skeleton so they can move.",
@@ -92,6 +98,7 @@ impl Mode {
             Self::Scene
             | Self::Terrain
             | Self::PaintScatter
+            | Self::Materials
             | Self::SkyWeather
             | Self::Characters => None,
         }
@@ -151,13 +158,26 @@ impl EditorApp {
             .resizable(true)
             .default_size(320.0)
             .size_range(260.0..=520.0)
-            .show(ui, |ui| self.right_column(ui));
+            .show(ui, |ui| self.right_column(ui, frame));
 
         egui::CentralPanel::no_frame().show(ui, |ui| {
             egui::Panel::top("tool_options")
                 .exact_size(TOP_BAR_HEIGHT)
-                .show(ui, |ui| self.tool_options(ui));
-            egui::CentralPanel::no_frame().show(ui, |ui| self.viewport(ui, frame));
+                .show(ui, |ui| {
+                    if self.mode == Mode::Materials {
+                        self.material_tool_options(ui);
+                    } else {
+                        self.tool_options(ui);
+                    }
+                });
+            egui::CentralPanel::no_frame().show(ui, |ui| {
+                // Materials mode shows its node graph where the 3D view is.
+                if self.mode == Mode::Materials {
+                    self.material_canvas(ui);
+                } else {
+                    self.viewport(ui, frame);
+                }
+            });
         });
 
         self.settings_window(ui.ctx());
@@ -339,6 +359,10 @@ impl EditorApp {
 
     fn tool_shelf(&mut self, ui: &mut egui::Ui) {
         ui.add_space(4.0);
+        if self.mode == Mode::Materials {
+            self.material_shelf(ui);
+            return;
+        }
         ui.label(RichText::new("Tools").strong());
         for &tool in self.mode.tools() {
             let button = egui::Button::selectable(self.tool == tool, tool.label())
@@ -371,7 +395,13 @@ impl EditorApp {
                     }
                 }
             });
-        egui::CentralPanel::default_margins().show(ui, |ui| self.library_drawer(ui));
+        egui::CentralPanel::default_margins().show(ui, |ui| {
+            if self.mode == Mode::Materials {
+                self.material_library(ui);
+            } else {
+                self.library_drawer(ui);
+            }
+        });
     }
 
     // ---- Tool options strip -------------------------------------------------
@@ -418,7 +448,7 @@ impl EditorApp {
 
     // ---- Right column: Guide and Inspector ----------------------------------
 
-    fn right_column(&mut self, ui: &mut egui::Ui) {
+    fn right_column(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         // The Guide keeps its place in both states: one line when idle,
         // room for the steps while a guide runs.
         let guide_height = if self.guide.is_some() || self.mode == Mode::Characters {
@@ -442,7 +472,7 @@ impl EditorApp {
         egui::CentralPanel::default_margins().show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .auto_shrink(false)
-                .show(ui, |ui| self.inspector(ui));
+                .show(ui, |ui| self.inspector(ui, frame));
         });
     }
 
@@ -516,7 +546,7 @@ impl EditorApp {
         });
     }
 
-    fn inspector(&mut self, ui: &mut egui::Ui) {
+    fn inspector(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         ui.label(RichText::new("Inspector").strong());
         if let Some(note) = self.mode.not_built_yet() {
             ui.label(RichText::new(note).weak());
@@ -540,6 +570,7 @@ impl EditorApp {
                 Tool::Plants => self.plants_section(ui),
                 _ => self.paint_panel(ui),
             },
+            Mode::Materials => self.material_inspector(ui, frame),
             Mode::SkyWeather => self.weather_section(ui),
             Mode::Characters => self.character_inspector(ui),
             Mode::Animate => {}
