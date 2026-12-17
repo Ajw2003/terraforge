@@ -662,6 +662,8 @@ impl EditorApp {
         }
         if self.mode == Mode::Model {
             self.model_shortcuts(ctx);
+        } else if self.mode == Mode::Characters && self.clip_shortcuts(ctx) {
+            // Copy, paste and delete of clip keys.
         } else if self.mode != Mode::Materials {
             // Copy and paste of scene things; the material graph has its own keys.
             self.select_shortcuts(ctx);
