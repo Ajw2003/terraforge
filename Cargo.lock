@@ -3090,6 +3090,7 @@ dependencies = [
 name = "tf_scatter"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "tf_core",
  "tf_select",
  "tf_terrain",

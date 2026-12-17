@@ -237,6 +237,18 @@ impl PaintState {
         }
     }
 
+    /// A new or opened scene: drop every painting and what was made from
+    /// it, so a new model that reuses an id doesn't pick up old paint.
+    pub fn clear_scene(&mut self) {
+        self.doc = PaintDoc::default();
+        self.committed = PaintDoc::default();
+        self.live.clear();
+        self.stroke = None;
+        self.clone_source = None;
+        self.clone_fresh = false;
+        self.hover = None;
+    }
+
     /// Textures or materials changed: make fill pictures again.
     pub fn library_changed(&mut self) {
         self.fills.clear();
@@ -370,10 +382,16 @@ impl EditorApp {
     /// Record Inspector edits (sliders, names, colours) once the mouse is
     /// let go, so one slider drag is one undo step.
     pub fn commit_paint_edits(&mut self, ctx: &egui::Context) {
-        let s = &mut self.texpaint;
-        if s.stroke.is_some() || ctx.input(|i| i.pointer.any_down()) {
+        if self.texpaint.stroke.is_some() || ctx.input(|i| i.pointer.any_down()) {
             return;
         }
+        self.flush_paint_edits();
+    }
+
+    /// Record Inspector edits now, mouse down or not: before the app closes
+    /// or another scene replaces this one.
+    pub fn flush_paint_edits(&mut self) {
+        let s = &mut self.texpaint;
         if s.doc != s.committed {
             let before = std::mem::replace(&mut s.committed, s.doc.clone());
             self.history.push(

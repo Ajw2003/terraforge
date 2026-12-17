@@ -174,6 +174,38 @@ impl MaterialsState {
         problems
     }
 
+    /// Bring in the materials an opened scene holds, by file name (without
+    /// extension). A material with the same file name is replaced; the
+    /// others in the library stay. Their files are saved straight away and
+    /// the change is not an undo step (opening clears the history).
+    /// Returns problems saving the files.
+    pub fn merge_from_scene(&mut self, items: Vec<(String, Material)>) -> Vec<String> {
+        let ext = tf_material::FILE_EXTENSION;
+        for (stem, material) in items {
+            let stem =
+                if stem.trim().is_empty() || stem.contains(['/', '\\']) || stem.starts_with('.') {
+                    tf_material::material::file_stem(&material.name)
+                } else {
+                    stem
+                };
+            let file = self.folder.join(format!("{stem}.{ext}"));
+            match self.library.iter_mut().find(|e| e.file == file) {
+                Some(e) => e.material = material,
+                None => self.library.push(MaterialEntry { file, material }),
+            }
+        }
+        let old = std::mem::take(&mut self.committed);
+        // Only save; nothing is moved to Removed, since nothing was removed.
+        let kept: Vec<MaterialEntry> = old
+            .into_iter()
+            .filter(|o| self.library.iter().any(|e| e.file == o.file))
+            .collect();
+        let problems = self.sync_files(&kept);
+        self.committed = self.library.clone();
+        self.current = self.current.min(self.library.len().saturating_sub(1));
+        problems
+    }
+
     pub fn unused_file(&self, name: &str) -> PathBuf {
         let stem = tf_material::material::file_stem(name);
         let ext = tf_material::FILE_EXTENSION;

@@ -337,6 +337,43 @@ impl TexturesState {
         self.sources.set_painted_dir(dir);
     }
 
+    /// The folder the library is saved in.
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// Bring in the textures an opened scene holds, by file name (without
+    /// extension), as `MaterialsState::merge_from_scene` does. Returns
+    /// problems saving the files.
+    pub fn merge_from_scene(&mut self, items: Vec<(String, TextureDoc)>) -> Vec<String> {
+        let ext = tf_texture::FILE_EXTENSION;
+        for (stem, doc) in items {
+            let stem =
+                if stem.trim().is_empty() || stem.contains(['/', '\\']) || stem.starts_with('.') {
+                    tf_texture::texture::file_stem(&doc.name)
+                } else {
+                    stem
+                };
+            let file = self.folder.join(format!("{stem}.{ext}"));
+            match self.library.iter_mut().find(|e| e.file == file) {
+                Some(e) => e.doc = doc,
+                None => self.library.push(TextureEntry { file, doc }),
+            }
+        }
+        let old = std::mem::take(&mut self.committed);
+        let kept: Vec<TextureEntry> = old
+            .into_iter()
+            .filter(|o| self.library.iter().any(|e| e.file == o.file))
+            .collect();
+        let problems = self.sync_files(&kept);
+        self.committed = self.library.clone();
+        self.current = self.current.min(self.library.len().saturating_sub(1));
+        // Painted layers may have been written: read them again.
+        self.sources.reload();
+        self.forget_previews();
+        problems
+    }
+
     /// After undo or redo replaced the library.
     pub fn after_undo(&mut self) {
         let old = std::mem::take(&mut self.committed);

@@ -9,3 +9,5 @@ rust-version.workspace = true
 tf_core.workspace = true
 tf_terrain.workspace = true
 tf_select.workspace = true
+# Placed objects and pools are saved in project files.
+serde.workspace = true

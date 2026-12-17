@@ -18,6 +18,7 @@ mod materials;
 mod mode_panels;
 mod modeling;
 mod plants_ui;
+mod project;
 mod render_art;
 mod scatter;
 mod select_tool;

@@ -50,8 +50,18 @@ then run again.
 | Play or pause a clip | Space (Characters mode) |
 | Apply or cancel a preview | Enter / Esc |
 | Undo / redo | Ctrl+Z / Ctrl+Y |
+| Save / save as / open / new scene | Ctrl+S / Ctrl+Shift+S / Ctrl+O / Ctrl+N |
 
 The bottom bar always shows what the mouse does with the current tool.
+
+## Saving scenes
+
+**File > Save scene** (Ctrl+S) saves everything in the scene to one
+`.tfscene` file, and **File > Open scene...** (Ctrl+O) brings it all back.
+The top bar says whether the scene is saved. Changes are also autosaved every
+2 minutes to `autosave/`, and when you close the app, without touching your
+scene file. Details, and how a new feature adds itself to scene files, are in
+[docs/PROJECT-FILES.md](docs/PROJECT-FILES.md).
 
 ## Comfort settings
 
@@ -170,3 +180,4 @@ cargo clippy --workspace   # lint
 | `docs/DESIGN.md` | Goals, accessibility rules, architecture, roadmap |
 | `docs/TERRAIN.md` | Terrain tools, file formats, and the height lookup other tools use |
 | `docs/CHARACTERS.md` | Characters: rig format, clips, the .glb file for Unity |
+| `docs/PROJECT-FILES.md` | Scene files, autosave, and how a feature adds itself to saves |

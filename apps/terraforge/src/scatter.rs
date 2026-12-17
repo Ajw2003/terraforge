@@ -81,16 +81,7 @@ impl Scatter {
     pub fn new() -> (Self, Option<String>) {
         let library = Library::with_builtins();
         let pine = library.by_key("builtin:pine_tree").map(|a| a.id);
-        let mut forest = Pool::new("Forest edge");
-        for (key, chance) in [
-            ("builtin:pine_tree", 50.0),
-            ("builtin:leafy_tree", 30.0),
-            ("builtin:bush", 20.0),
-        ] {
-            if let Some(a) = library.by_key(key) {
-                forest.add(a.id.0, chance);
-            }
-        }
+        let pools = starter_pools(&library);
         let mut scatter = Self {
             pending_meshes: library.iter().map(|a| a.id).collect(),
             library,
@@ -98,7 +89,7 @@ impl Scatter {
             brush: ScatterBrush::default(),
             object_mode: ObjectMode::One,
             highlighted: pine.into_iter().collect(),
-            pools: vec![forest],
+            pools,
             active_pool: 0,
             erase_filter: EraseFilter::Any,
             seed: 1,
@@ -984,6 +975,21 @@ pub fn is_model(path: &Path) -> bool {
 
 /// Copy a dropped `.glb` into the models folder so it loads next time.
 /// `.gltf` files often come with separate parts, so they are loaded where they are.
+/// The pools a new scene starts with.
+pub fn starter_pools(library: &Library) -> Vec<Pool> {
+    let mut forest = Pool::new("Forest edge");
+    for (key, chance) in [
+        ("builtin:pine_tree", 50.0),
+        ("builtin:leafy_tree", 30.0),
+        ("builtin:bush", 20.0),
+    ] {
+        if let Some(a) = library.by_key(key) {
+            forest.add(a.id.0, chance);
+        }
+    }
+    vec![forest]
+}
+
 fn copy_into_models_dir(path: &Path) -> Option<PathBuf> {
     let is_glb = path
         .extension()

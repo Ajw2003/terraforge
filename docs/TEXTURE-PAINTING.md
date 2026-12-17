@@ -51,9 +51,11 @@ Unity as a URP Lit texture set or inside the model's `.glb`.
 - Exporting the model as `.glb` carries the painted maps inside it (base
   colour, occlusion-roughness-metallic, normal, emission). `.fbx` does not; use
   the texture set with it.
-- **Save painting** keeps the layers in `paintings/<model>/` to carry on later;
-  **Open saved painting** reads them back. The models themselves are not saved
-  between sessions yet, only exported.
+- Paintings are saved with the scene (**File > Save scene** and autosave), so
+  opening the scene brings them back.
+- **Save painting** also keeps one model's layers in `paintings/<model>/`;
+  **Open saved painting** reads them back, to carry a painting to another
+  scene or model.
 
 ## How it is built
 

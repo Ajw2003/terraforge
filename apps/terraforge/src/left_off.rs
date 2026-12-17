@@ -18,17 +18,49 @@ pub struct LeftOff {
     pub recent: Vec<String>,
     /// A line the user writes for themselves, such as "next: paint the riverbank".
     pub note: String,
+    /// The scene file that was open.
+    pub scene: Option<std::path::PathBuf>,
+    /// The autosave that holds changes made after the scene was last saved.
+    pub unsaved: Option<std::path::PathBuf>,
 }
 
 impl LeftOff {
     /// True when there is anything worth showing on the card.
     pub fn has_content(&self) -> bool {
-        self.guide.is_some() || !self.recent.is_empty() || !self.note.trim().is_empty()
+        self.guide.is_some()
+            || !self.recent.is_empty()
+            || !self.note.trim().is_empty()
+            || self.scene_to_open().is_some()
     }
 
-    /// Plain lines for the card, in a fixed order: mode, guide, changes.
+    /// The file "Continue" opens: the autosave with unsaved changes if it
+    /// is still there, else the saved scene.
+    pub fn scene_to_open(&self) -> Option<&std::path::Path> {
+        self.unsaved
+            .as_deref()
+            .filter(|p| p.exists())
+            .or(self.scene.as_deref().filter(|p| p.exists()))
+    }
+
+    /// Plain lines for the card, in a fixed order: scene, mode, guide, changes.
     pub fn lines(&self) -> Vec<String> {
-        let mut out = vec![format!("Mode: {}", self.mode.label())];
+        let mut out = Vec::new();
+        if let Some(open) = self.scene_to_open() {
+            let name = self
+                .scene
+                .as_deref()
+                .and_then(|p| p.file_stem())
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "Untitled scene".into());
+            if self.unsaved.as_deref() == Some(open) {
+                out.push(format!(
+                    "Scene: {name}, with changes that were not saved (kept in its autosave)"
+                ));
+            } else {
+                out.push(format!("Scene: {name}"));
+            }
+        }
+        out.push(format!("Mode: {}", self.mode.label()));
         if let Some(g) = &self.guide
             && let Some(def) = g.def()
             && let Some(step) = def.steps.get(g.step)
@@ -72,6 +104,7 @@ mod tests {
             guide: Some(g),
             recent: vec!["Raise".into(), "Smooth".into()],
             note: String::new(),
+            ..Default::default()
         };
         assert!(lo.has_content());
         assert_eq!(
@@ -82,5 +115,29 @@ mod tests {
                 "Last changes: Raise, Smooth".to_string(),
             ]
         );
+    }
+
+    #[test]
+    fn the_scene_comes_first_and_unsaved_changes_win() {
+        let dir = std::env::temp_dir().join(format!("tf_left_off_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let scene = dir.join("Valley.tfscene");
+        let auto = dir.join("autosave_Valley.tfscene");
+        let mut lo = LeftOff {
+            scene: Some(scene.clone()),
+            unsaved: Some(auto.clone()),
+            ..Default::default()
+        };
+        // Neither file is there: nothing to open.
+        assert!(!lo.has_content());
+        std::fs::write(&scene, b"x").unwrap();
+        assert_eq!(lo.scene_to_open(), Some(scene.as_path()));
+        assert_eq!(lo.lines()[0], "Scene: Valley");
+        std::fs::write(&auto, b"x").unwrap();
+        assert_eq!(lo.scene_to_open(), Some(auto.as_path()));
+        assert!(lo.lines()[0].contains("not saved"));
+        lo.unsaved = None;
+        assert_eq!(lo.scene_to_open(), Some(scene.as_path()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

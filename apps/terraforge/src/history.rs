@@ -349,40 +349,83 @@ pub struct Changed {
     pub painting: bool,
 }
 
+impl Changed {
+    /// Every part of a scene: after a whole scene is opened.
+    pub fn all() -> Self {
+        Self {
+            heights: true,
+            paint: true,
+            objects: true,
+            pools: true,
+            characters: true,
+            weather: true,
+            look: true,
+            plants: true,
+            materials: true,
+            // Library folders and tags are not part of a scene.
+            library: false,
+            textures: true,
+            material_uses: true,
+            selection: true,
+            clipboard: true,
+            effect: true,
+            timeline: true,
+            water: true,
+            models: true,
+            painting: true,
+        }
+    }
+}
+
 /// Undo/redo of scene changes. Each entry keeps the parts of the scene
 /// a change touched as they were before it, plus a plain name for the change.
+///
+/// Every entry also has a number that is never reused, so [`History::state`]
+/// can tell whether the scene is the one that was saved: undoing back to
+/// the saved point counts as saved again.
 #[derive(Default)]
 pub struct History {
-    undo: Vec<(String, Snapshot)>,
-    redo: Vec<(String, Snapshot)>,
+    undo: Vec<(String, Snapshot, u64)>,
+    redo: Vec<(String, Snapshot, u64)>,
+    /// Number of the newest entry dropped off the bottom of the list.
+    floor: u64,
+    next: u64,
 }
 
 impl History {
     /// Record a change. `before` is the scene before it happened.
     pub fn push(&mut self, label: impl Into<String>, before: Snapshot) {
-        self.undo.push((label.into(), before));
+        self.next += 1;
+        self.undo.push((label.into(), before, self.next));
         if self.undo.len() > MAX_STEPS {
-            self.undo.remove(0);
+            self.floor = self.undo.remove(0).2;
         }
         self.redo.clear();
     }
 
     /// Step back. Returns the name of the undone change and what it changed.
     pub fn undo(&mut self, mut scene: SceneParts<'_>) -> Option<(String, Changed)> {
-        let (label, before) = self.undo.pop()?;
+        let (label, before, id) = self.undo.pop()?;
         let changed = before.parts();
         let after = before.swap_into(&mut scene);
-        self.redo.push((label.clone(), after));
+        self.redo.push((label.clone(), after, id));
         Some((label, changed))
     }
 
     /// Step forward again. Returns the name of the redone change and what it changed.
     pub fn redo(&mut self, mut scene: SceneParts<'_>) -> Option<(String, Changed)> {
-        let (label, after) = self.redo.pop()?;
+        let (label, after, id) = self.redo.pop()?;
         let changed = after.parts();
         let before = after.swap_into(&mut scene);
-        self.undo.push((label.clone(), before));
+        self.undo.push((label.clone(), before, id));
         Some((label, changed))
+    }
+
+    /// A number for the scene as it is now. It changes with every change,
+    /// undo and redo, and comes back when undo or redo return to the same
+    /// point. Saving remembers it.
+    pub fn state(&self) -> u64 {
+        self.undo.last().map_or(self.floor, |e| e.2)
     }
 
     pub fn can_undo(&self) -> bool {
@@ -395,12 +438,12 @@ impl History {
 
     /// Names of past changes, newest first.
     pub fn recent(&self) -> impl Iterator<Item = &str> {
-        self.undo.iter().rev().map(|(l, _)| l.as_str())
+        self.undo.iter().rev().map(|(l, _, _)| l.as_str())
     }
 
     /// Names of undone changes that can be redone, next one first.
     pub fn upcoming(&self) -> impl Iterator<Item = &str> {
-        self.redo.iter().rev().map(|(l, _)| l.as_str())
+        self.redo.iter().rev().map(|(l, _, _)| l.as_str())
     }
 }
 
@@ -529,6 +572,41 @@ mod tests {
         assert_eq!(s.h, hm(4.0));
         assert_eq!(h.undo(s.parts()).unwrap().0, "Raised ground");
         assert_eq!(s.h, hm(0.0));
+    }
+
+    #[test]
+    fn state_comes_back_when_undo_returns_to_it() {
+        let mut h = History::default();
+        let mut s = Scene::new(0.0);
+        let fresh = h.state();
+        h.push("Raised ground", Snapshot::heights(s.h.clone()));
+        s.h = hm(1.0);
+        let saved = h.state();
+        assert_ne!(saved, fresh);
+        h.push("Raised ground", Snapshot::heights(s.h.clone()));
+        s.h = hm(2.0);
+        assert_ne!(h.state(), saved);
+        h.undo(s.parts());
+        assert_eq!(h.state(), saved, "undo back to the saved point");
+        h.undo(s.parts());
+        assert_eq!(h.state(), fresh);
+        h.redo(s.parts());
+        assert_eq!(h.state(), saved, "redo back to it too");
+        // A new change after undo is a new state, never an old number.
+        h.undo(s.parts());
+        h.push("Lowered ground", Snapshot::heights(s.h.clone()));
+        assert_ne!(h.state(), saved);
+        assert_ne!(h.state(), fresh);
+        // Dropping old steps off the bottom keeps the number of the scene.
+        for _ in 0..MAX_STEPS + 5 {
+            h.push("Raised ground", Snapshot::heights(s.h.clone()));
+        }
+        let top = h.state();
+        for _ in 0..MAX_STEPS {
+            h.undo(s.parts());
+        }
+        assert_ne!(h.state(), top);
+        assert_ne!(h.state(), fresh);
     }
 
     #[test]
