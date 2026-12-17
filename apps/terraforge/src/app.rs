@@ -65,6 +65,8 @@ pub enum Tool {
     Resize,
     /// Model mode: cut new edges across faces.
     Knife,
+    /// Model mode: paint colour, roughness, metal, height and glow on a model.
+    PaintTexture,
     /// Save item icons, card art, sprite sheets and store images.
     RenderImages,
 }
@@ -89,6 +91,7 @@ impl Tool {
             Self::Turn => "Turn",
             Self::Resize => "Resize",
             Self::Knife => "Knife",
+            Self::PaintTexture => "Paint texture",
             Self::RenderImages => "Render images",
         }
     }
@@ -122,6 +125,9 @@ impl Tool {
             Self::Turn => "Drag in the view to turn what is picked around its middle. Key: R",
             Self::Resize => "Drag in the view to make what is picked bigger or smaller. Key: S",
             Self::Knife => "Click points on edges to draw a cut, then press Enter. Key: K",
+            Self::PaintTexture => {
+                "Paint colour, roughness, metal, height and glow straight onto the picked model, in layers. Key: 7"
+            }
             Self::RenderImages => {
                 "Save item icons, card art, sprite sheets and store images as PNG files. The scene is not changed."
             }
@@ -136,6 +142,7 @@ impl Tool {
             Self::Scatter | Self::River | Self::Turn | Self::RenderImages => "4",
             Self::Erase | Self::Ripple | Self::Resize => "5",
             Self::Plants | Self::Knife => "6",
+            Self::PaintTexture => "7",
         }
     }
 }
@@ -278,6 +285,8 @@ pub struct EditorApp {
     pub water: crate::water_ui::WaterState,
     /// Model mode: models, edit tools and their previews.
     pub models: crate::modeling::ModelState,
+    /// Texture painting on models: layers, brushes and finished pictures.
+    pub texpaint: crate::texture_paint::PaintState,
     /// The Render images tool: icons, sprite sheets and stills.
     pub art: crate::render_art::ArtState,
 }
@@ -361,6 +370,7 @@ impl EditorApp {
             fx: EffectsState::default(),
             water: Default::default(),
             models: Default::default(),
+            texpaint: Default::default(),
             art: Default::default(),
         };
         // A model file given on the command line (or by "Open with" on
@@ -468,6 +478,7 @@ impl EditorApp {
             timeline: &mut self.tl.seq,
             water: &mut self.water.doc,
             models: &mut self.models.doc,
+            painting: &mut self.texpaint.doc,
         };
         let done = if back {
             self.history.undo(parts)
@@ -529,6 +540,12 @@ impl EditorApp {
         }
         if changed.textures {
             self.textures.after_undo();
+        }
+        if changed.painting {
+            self.texpaint.after_history();
+        }
+        if changed.materials || changed.textures {
+            self.texpaint.library_changed();
         }
         if changed.timeline {
             self.timeline_restored();
@@ -866,6 +883,7 @@ impl EditorApp {
                 (Key::Num4, "4"),
                 (Key::Num5, "5"),
                 (Key::Num6, "6"),
+                (Key::Num7, "7"),
             ] {
                 if !i.key_pressed(key) {
                     continue;
@@ -882,6 +900,16 @@ impl EditorApp {
                         .collect();
                     self.message = format!("{}.", elsewhere.join(", and "));
                 }
+            }
+            if self.tool == Tool::PaintTexture {
+                let r = &mut self.texpaint.brush.radius;
+                if i.key_pressed(Key::OpenBracket) {
+                    *r = (*r / 1.2).max(0.002);
+                }
+                if i.key_pressed(Key::CloseBracket) {
+                    *r = (*r * 1.2).min(5.0);
+                }
+                return;
             }
             let (radius, max) = match self.tool {
                 Tool::Paint => (&mut self.paint_brush.radius, 128.0),
@@ -987,6 +1015,7 @@ impl eframe::App for EditorApp {
         self.commit_texture_edits(ui.ctx());
         self.commit_water_change(ui.ctx());
         self.commit_model_edits(ui.ctx());
+        self.commit_paint_edits(ui.ctx());
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

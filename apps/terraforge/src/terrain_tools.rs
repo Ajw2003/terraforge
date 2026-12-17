@@ -772,6 +772,9 @@ impl EditorApp {
                 "Click a Library model: show it   Ctrl+click: choose more   Drag a model onto the ground: place it"
             }
             Tool::Move | Tool::Turn | Tool::Resize | Tool::Knife => self.model_hint(),
+            Tool::PaintTexture => {
+                "Left drag paints on the picked model. [ and ] change the size. Ctrl+Z undoes a stroke."
+            }
         }
     }
 }

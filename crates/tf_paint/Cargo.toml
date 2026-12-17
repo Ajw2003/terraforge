@@ -1,0 +1,16 @@
+[package]
+name = "tf_paint"
+description = "3D texture painting for TerraForge: layers, masks, brushes, baked helper maps and texture sets for Unity URP"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+glam = { workspace = true, features = ["serde"] }
+serde.workspace = true
+serde_json.workspace = true
+ron = "0.12"
+tf_model.workspace = true
+tf_texture.workspace = true
+tf_material.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tga", "bmp"] }
