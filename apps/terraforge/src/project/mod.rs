@@ -191,6 +191,7 @@ impl EditorApp {
     pub fn save_scene_to(&mut self, path: &Path) -> bool {
         self.flush_material_edits();
         self.flush_texture_edits();
+        self.flush_paint_edits();
         let result = self.scene_file(None).and_then(|f| f.write(path));
         match result {
             Ok(()) => {
@@ -387,6 +388,7 @@ impl EditorApp {
         if self.has_unsaved_changes() {
             self.flush_material_edits();
             self.flush_texture_edits();
+            self.flush_paint_edits();
             // Even if the last autosave is up to date, say where it is.
             self.autosave_now()
                 .or_else(|| self.project.last_autosave.as_ref().map(|(_, p)| p.clone()))

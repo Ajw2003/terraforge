@@ -105,6 +105,7 @@ impl Mode {
                 Tool::Turn,
                 Tool::Resize,
                 Tool::Knife,
+                Tool::PaintTexture,
             ],
             Self::PaintScatter => &[
                 Tool::Look,
@@ -164,25 +165,33 @@ impl EditorApp {
             .exact_size(STATUS_HEIGHT)
             .show(ui, |ui| self.status_bar(ui));
 
-        let timeline = egui::Panel::bottom(format!("timeline_{g}"));
-        let timeline = if self.layout_state.timeline_small {
-            timeline.exact_size(TIMELINE_ROW)
-        } else {
-            timeline
-                .resizable(true)
-                .default_size(190.0)
-                .size_range(80.0..=400.0)
-        };
-        timeline.show(ui, |ui| self.timeline(ui));
+        // Each mode shows only the regions it needs (mode_panels.rs).
+        let shown = self.shown_panels();
+        if shown.timeline {
+            let timeline = egui::Panel::bottom(format!("timeline_{g}"));
+            let timeline = if self.layout_state.timeline_small {
+                timeline.exact_size(TIMELINE_ROW)
+            } else {
+                timeline
+                    .resizable(true)
+                    .default_size(190.0)
+                    .size_range(80.0..=400.0)
+            };
+            timeline.show(ui, |ui| self.timeline(ui));
+        }
 
-        egui::Panel::left("tool_shelf")
-            .exact_size(SHELF_WIDTH)
-            .show(ui, |ui| self.tool_shelf(ui));
-        egui::Panel::left(format!("left_column_{g}"))
-            .resizable(true)
-            .default_size(230.0)
-            .size_range(180.0..=420.0)
-            .show(ui, |ui| self.left_column(ui));
+        if shown.tool_shelf {
+            egui::Panel::left("tool_shelf")
+                .exact_size(SHELF_WIDTH)
+                .show(ui, |ui| self.tool_shelf(ui));
+        }
+        if shown.left_column() {
+            egui::Panel::left(format!("left_column_{g}"))
+                .resizable(true)
+                .default_size(230.0)
+                .size_range(180.0..=420.0)
+                .show(ui, |ui| self.left_column(ui));
+        }
         egui::Panel::right(format!("right_column_{g}"))
             .resizable(true)
             .default_size(320.0)
@@ -345,148 +354,180 @@ impl EditorApp {
                 {
                     self.open_model_dialog();
                 }
-                ui.separator();
-                if ui
-                    .button("Import heightmap (.raw or .png)")
-                    .on_hover_text("Shows the file as a preview first. You can undo it.")
-                    .clicked()
-                    && let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Heightmap", &["raw", "r16", "png"])
-                        .pick_file()
-                {
-                    self.import_heightmap_file(&path);
+                // Each mode lists only its own exports (mode_panels.rs).
+                if self.file_menu_shows(&[Mode::Scene, Mode::Terrain, Mode::PaintScatter]) {
+                    ui.separator();
+                    if ui
+                        .button("Import heightmap (.raw or .png)")
+                        .on_hover_text("Shows the file as a preview first. You can undo it.")
+                        .clicked()
+                        && let Some(path) = rfd::FileDialog::new()
+                            .add_filter("Heightmap", &["raw", "r16", "png"])
+                            .pick_file()
+                    {
+                        self.import_heightmap_file(&path);
+                    }
+                    if ui
+                        .button("Export terrain for Unity")
+                        .on_hover_text("Heightmap, paint layers and a note with the Unity settings.")
+                        .clicked()
+                    {
+                        self.export_terrain();
+                    }
                 }
-                if ui
-                    .button("Export terrain for Unity")
-                    .on_hover_text("Heightmap, paint layers and a note with the Unity settings.")
-                    .clicked()
-                {
-                    self.export_terrain();
+                if self.file_menu_shows(&[Mode::Scene, Mode::Terrain]) {
+                    ui.separator();
+                    if ui
+                        .button("Export water for Unity (water.json)")
+                        .on_hover_text(
+                            "Lakes and rivers with their looks, for the TerraForge package in Unity.",
+                        )
+                        .clicked()
+                    {
+                        self.export_water();
+                    }
                 }
-                if ui
-                    .button("Export weather for Unity (weather.json)")
-                    .on_hover_text(
-                        "Time of day, sky and weather, for the TerraForge package in Unity.",
-                    )
-                    .clicked()
-                {
-                    self.export_weather();
+                if self.file_menu_shows(&[Mode::Scene, Mode::SkyWeather]) {
+                    ui.separator();
+                    if ui
+                        .button("Export weather for Unity (weather.json)")
+                        .on_hover_text(
+                            "Time of day, sky and weather, for the TerraForge package in Unity.",
+                        )
+                        .clicked()
+                    {
+                        self.export_weather();
+                    }
+                    if ui
+                        .button("Load weather (weather.json)")
+                        .on_hover_text("For example weather changed in Unity. You can undo it.")
+                        .clicked()
+                        && let Some(path) = rfd::FileDialog::new()
+                            .add_filter("Weather", &["json"])
+                            .pick_file()
+                    {
+                        self.load_weather(&path);
+                    }
                 }
-                if ui
-                    .button("Export water for Unity (water.json)")
-                    .on_hover_text(
-                        "Lakes and rivers with their looks, for the TerraForge package in Unity.",
-                    )
-                    .clicked()
-                {
-                    self.export_water();
+                if self.file_menu_shows(&[Mode::Scene, Mode::Animate]) {
+                    ui.separator();
+                    if ui
+                        .button("Export look for Unity (look.json)")
+                        .on_hover_text(
+                            "The scene look (outlines, hatching, paper, light bands), for the TerraForge package in Unity.",
+                        )
+                        .clicked()
+                    {
+                        self.export_look();
+                    }
+                    if ui
+                        .button("Load look (look.json)")
+                        .on_hover_text("A look saved from TerraForge or Unity. You can undo it.")
+                        .clicked()
+                        && let Some(path) = rfd::FileDialog::new()
+                            .add_filter("Look", &["json"])
+                            .pick_file()
+                    {
+                        self.load_look(&path);
+                    }
                 }
-                if ui
-                    .button("Load weather (weather.json)")
-                    .on_hover_text("For example weather changed in Unity. You can undo it.")
-                    .clicked()
-                    && let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Weather", &["json"])
-                        .pick_file()
-                {
-                    self.load_weather(&path);
+                if self.file_menu_shows(&[Mode::Scene, Mode::PaintScatter]) {
+                    ui.separator();
+                    if ui
+                        .button("Export placed objects for Unity")
+                        .on_hover_text(
+                            "Saves every placed object, its model and your pools to the exports/unity_objects folder.",
+                        )
+                        .clicked()
+                    {
+                        self.export_objects_for_unity();
+                    }
+                    if ui
+                        .button("Export plants for Unity (plants.json)")
+                        .on_hover_text(
+                            "Saves every plant's mesh, place, size and sway to exports/plants.json.",
+                        )
+                        .clicked()
+                    {
+                        self.export_plants();
+                    }
                 }
-                if ui
-                    .button("Export look for Unity (look.json)")
-                    .on_hover_text(
-                        "The scene look (outlines, hatching, paper, light bands), for the TerraForge package in Unity.",
-                    )
-                    .clicked()
-                {
-                    self.export_look();
+                if self.file_menu_shows(&[Mode::Characters, Mode::Animate]) {
+                    ui.separator();
+                    if ui
+                        .add_enabled(
+                            self.chars.doc.character.is_some(),
+                            egui::Button::new("Export character for Unity (.glb)"),
+                        )
+                        .on_hover_text("Saves the model, skeleton and clips as a .glb file.")
+                        .clicked()
+                    {
+                        self.export_character();
+                    }
                 }
-                if ui
-                    .button("Load look (look.json)")
-                    .on_hover_text("A look saved from TerraForge or Unity. You can undo it.")
-                    .clicked()
-                    && let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Look", &["json"])
-                        .pick_file()
-                {
-                    self.load_look(&path);
+                if self.file_menu_shows(&[Mode::Model]) {
+                    ui.separator();
+                    if ui
+                        .add_enabled(
+                            !self.models.doc.list.models.is_empty(),
+                            egui::Button::new("Export models for Unity (.fbx)"),
+                        )
+                        .on_hover_text(
+                            "Saves the picked models (or all) from Model mode, with modifiers applied.",
+                        )
+                        .clicked()
+                    {
+                        self.export_models(crate::modeling::ExportFormat::Fbx);
+                    }
                 }
-                if ui
-                    .button("Export placed objects for Unity")
-                    .on_hover_text(
-                        "Saves every placed object, its model and your pools to the exports/unity_objects folder.",
-                    )
-                    .clicked()
-                {
-                    self.export_objects_for_unity();
+                if self.file_menu_shows(&[Mode::Animate]) {
+                    ui.separator();
+                    if ui
+                        .button("Export timeline for Unity")
+                        .on_hover_text("Saves timeline.json and the character, for the TerraForge Unity tools to build a Timeline.")
+                        .clicked()
+                    {
+                        self.export_timeline();
+                    }
+                    if ui
+                        .add_enabled(self.tl.job.is_none(), egui::Button::new("Render movie"))
+                        .on_hover_text("Renders the shot with the settings under Render out in Animate mode.")
+                        .clicked()
+                    {
+                        self.start_render();
+                    }
                 }
-                if ui
-                    .button("Export plants for Unity (plants.json)")
-                    .on_hover_text(
-                        "Saves every plant's mesh, place, size and sway to exports/plants.json.",
-                    )
-                    .clicked()
-                {
-                    self.export_plants();
+                if self.file_menu_shows(&[Mode::Effects]) {
+                    ui.separator();
+                    if ui
+                        .button("Open effect...")
+                        .on_hover_text("A TerraForge effect file. Shown first; you can undo it.")
+                        .clicked()
+                    {
+                        self.open_effect_dialog();
+                    }
+                    if ui
+                        .button("Save effect...")
+                        .on_hover_text("The effect from Effects mode, as a .tfx.json file.")
+                        .clicked()
+                    {
+                        self.save_effect_dialog();
+                    }
+                    if ui
+                        .button("Export effect for Unity")
+                        .on_hover_text(
+                            "Unity Particle Systems, with pictures and shapes, in the exports/unity_effects folder.",
+                        )
+                        .clicked()
+                    {
+                        self.export_effect_for_unity();
+                    }
                 }
-                if ui
-                    .add_enabled(
-                        self.chars.doc.character.is_some(),
-                        egui::Button::new("Export character for Unity (.glb)"),
-                    )
-                    .on_hover_text("Saves the model, skeleton and clips as a .glb file.")
-                    .clicked()
-                {
-                    self.export_character();
-                }
-                if ui
-                    .add_enabled(
-                        !self.models.doc.list.models.is_empty(),
-                        egui::Button::new("Export models for Unity (.fbx)"),
-                    )
-                    .on_hover_text(
-                        "Saves the picked models (or all) from Model mode, with modifiers applied.",
-                    )
-                    .clicked()
-                {
-                    self.export_models(crate::modeling::ExportFormat::Fbx);
-                }
-                if ui
-                    .button("Export timeline for Unity")
-                    .on_hover_text("Saves timeline.json and the character, for the TerraForge Unity tools to build a Timeline.")
-                    .clicked()
-                {
-                    self.export_timeline();
-                }
-                if ui
-                    .add_enabled(self.tl.job.is_none(), egui::Button::new("Render movie"))
-                    .on_hover_text("Renders the shot with the settings under Render out in Animate mode.")
-                    .clicked()
-                {
-                    self.start_render();
-                }
-                ui.separator();
-                if ui
-                    .button("Open effect...")
-                    .on_hover_text("A TerraForge effect file. Shown first; you can undo it.")
-                    .clicked()
-                {
-                    self.open_effect_dialog();
-                }
-                if ui
-                    .button("Save effect...")
-                    .on_hover_text("The effect from Effects mode, as a .tfx.json file.")
-                    .clicked()
-                {
-                    self.save_effect_dialog();
-                }
-                if ui
-                    .button("Export effect for Unity")
-                    .on_hover_text(
-                        "Unity Particle Systems, with pictures and shapes, in the exports/unity_effects folder.",
-                    )
-                    .clicked()
-                {
-                    self.export_effect_for_unity();
+                if !self.settings.show_every_panel {
+                    ui.label(RichText::new("Other modes list their own exports here.").weak())
+                        .on_hover_text(
+                            "Switch to a mode to see its exports, or turn on Settings > Show every panel in every mode.",
+                        );
                 }
                 ui.separator();
                 if ui.button("Quit").clicked() {
@@ -576,39 +617,21 @@ impl EditorApp {
 
     fn left_column(&mut self, ui: &mut egui::Ui) {
         let g = self.layout_state.generation;
-        egui::Panel::top(format!("scene_list_{g}"))
-            .resizable(true)
-            .default_size(220.0)
-            .size_range(120.0..=600.0)
-            .show(ui, |ui| {
-                if self.mode == Mode::Model {
-                    egui::ScrollArea::vertical().show(ui, |ui| self.model_list(ui));
-                    return;
-                }
-                ui.label(RichText::new("Scene list").strong());
-                for item in SceneItem::ALL {
-                    let row = egui::Button::selectable(self.selected == item, item.label())
-                        .min_size(egui::vec2(ui.available_width(), 28.0));
-                    if ui.add(row).on_hover_text(item.help()).clicked() {
-                        self.selected = item;
-                    }
-                }
-                let water: Vec<_> = self
-                    .water
-                    .doc
-                    .bodies
-                    .iter()
-                    .map(|b| (b.id, b.name.clone()))
-                    .collect();
-                for (id, name) in water {
-                    let item = SceneItem::Water(id);
-                    let row = egui::Button::selectable(self.selected == item, name)
-                        .min_size(egui::vec2(ui.available_width(), 28.0));
-                    if ui.add(row).on_hover_text(item.help()).clicked() {
-                        self.selected = item;
-                    }
-                }
+        let shown = self.shown_panels();
+        if !shown.library {
+            // The Scene list has the whole column.
+            egui::CentralPanel::default_margins().show(ui, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| self.scene_list(ui));
             });
+            return;
+        }
+        if shown.scene_list {
+            egui::Panel::top(format!("scene_list_{g}"))
+                .resizable(true)
+                .default_size(220.0)
+                .size_range(120.0..=600.0)
+                .show(ui, |ui| self.scene_list(ui));
+        }
         egui::CentralPanel::default_margins().show(ui, |ui| {
             if self.mode == Mode::Materials && self.textures.open {
                 self.texture_library(ui);
@@ -620,6 +643,37 @@ impl EditorApp {
         });
     }
 
+    /// The Scene list, or the model list in Model mode.
+    fn scene_list(&mut self, ui: &mut egui::Ui) {
+        if self.mode == Mode::Model {
+            egui::ScrollArea::vertical().show(ui, |ui| self.model_list(ui));
+            return;
+        }
+        ui.label(RichText::new("Scene list").strong());
+        for item in SceneItem::ALL {
+            let row = egui::Button::selectable(self.selected == item, item.label())
+                .min_size(egui::vec2(ui.available_width(), 28.0));
+            if ui.add(row).on_hover_text(item.help()).clicked() {
+                self.selected = item;
+            }
+        }
+        let water: Vec<_> = self
+            .water
+            .doc
+            .bodies
+            .iter()
+            .map(|b| (b.id, b.name.clone()))
+            .collect();
+        for (id, name) in water {
+            let item = SceneItem::Water(id);
+            let row = egui::Button::selectable(self.selected == item, name)
+                .min_size(egui::vec2(ui.available_width(), 28.0));
+            if ui.add(row).on_hover_text(item.help()).clicked() {
+                self.selected = item;
+            }
+        }
+    }
+
     // ---- Tool options strip -------------------------------------------------
 
     fn tool_options(&mut self, ui: &mut egui::Ui) {
@@ -628,6 +682,7 @@ impl EditorApp {
             ui.label(RichText::new(self.tool.label()).strong());
             ui.separator();
             match self.tool {
+                Tool::PaintTexture if self.mode == Mode::Model => self.paint_tool_options(ui),
                 _ if self.mode == Mode::Model => self.model_tool_options(ui),
                 Tool::Look => {
                     ui.label("Only moves the camera. Nothing in the scene changes.");
@@ -662,6 +717,7 @@ impl EditorApp {
                 }
                 Tool::Lake | Tool::River | Tool::Ripple => self.water_tool_options(ui),
                 Tool::Move | Tool::Turn | Tool::Resize | Tool::Knife => self.model_tool_options(ui),
+                Tool::PaintTexture => self.paint_tool_options(ui),
                 Tool::RenderImages => {
                     ui.label("Pick what to make in the Inspector. Preview it there, then save.");
                 }
@@ -681,19 +737,21 @@ impl EditorApp {
         } else {
             GUIDE_IDLE
         };
-        egui::Panel::top("guide")
-            .exact_size(guide_height)
-            .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .auto_shrink(false)
-                    .show(ui, |ui| {
-                        if self.mode == Mode::Characters {
-                            self.character_guide(ui);
-                        } else {
-                            self.guide_panel(ui);
-                        }
-                    });
-            });
+        if self.shown_panels().guide {
+            egui::Panel::top("guide")
+                .exact_size(guide_height)
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .auto_shrink(false)
+                        .show(ui, |ui| {
+                            if self.mode == Mode::Characters {
+                                self.character_guide(ui);
+                            } else {
+                                self.guide_panel(ui);
+                            }
+                        });
+                });
+        }
         egui::CentralPanel::default_margins().show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .auto_shrink(false)
@@ -1050,6 +1108,10 @@ fn settings_contents(ui: &mut egui::Ui, s: &mut Settings, fly_speed: &mut f32) {
         &mut s.show_left_off,
         "Show \"Where you left off\" when TerraForge opens",
     );
+    ui.checkbox(&mut s.show_every_panel, "Show every panel in every mode")
+        .on_hover_text(
+            "Off: each mode shows only the panels it needs. On: every panel stays on screen in every mode.",
+        );
     ui.checkbox(&mut s.show_hints, "Control hints in the bottom bar");
     ui.label("Autosave every (minutes)").on_hover_text(
         "While a scene has changes not saved, TerraForge keeps a copy in the autosave folder this often. 0 turns it off. Ctrl+S always saves the scene itself.",

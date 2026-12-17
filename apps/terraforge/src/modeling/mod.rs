@@ -292,6 +292,11 @@ impl ModelState {
             .map(|(_, m)| m)
     }
 
+    /// Send the plain models to the GPU again on the next frame.
+    pub fn reupload(&mut self) {
+        self.uploaded = None;
+    }
+
     /// After undo, redo or loading: the doc is new, so nothing is pending.
     pub fn reset_after_history(&mut self) {
         self.pending = None;
@@ -827,19 +832,40 @@ impl EditorApp {
             return;
         }
         let list = &self.models.doc.list;
-        let finished: Vec<(String, Mesh, tf_model::Transform)> = ids
+        let finished: Vec<(u64, String, Mesh, tf_model::Transform)> = ids
             .iter()
             .filter_map(|&id| {
                 Some((
+                    id,
                     list.get(id)?.name.clone(),
                     list.evaluated(id)?,
                     list.get(id)?.transform,
                 ))
             })
             .collect();
+        // Painted models carry their texture sets inside the .glb.
+        let painted: Vec<Option<tf_model::export::GlbTextures>> = if format == ExportFormat::Glb {
+            finished
+                .iter()
+                .map(|(id, ..)| self.painted_glb(*id))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let painted_refs: Vec<Option<&tf_model::export::GlbTextures>> =
+            painted.iter().map(Option::as_ref).collect();
+        let painted_note = if format == ExportFormat::Fbx
+            && finished
+                .iter()
+                .any(|(id, ..)| self.texpaint.is_painted(*id))
+        {
+            " Painted maps are not inside .fbx files: save the texture set for Unity from the Paint texture tool, or export .glb."
+        } else {
+            ""
+        };
         let mut objects: Vec<tf_model::export::ExportObject> = finished
             .iter()
-            .map(|(name, mesh, t)| tf_model::export::ExportObject {
+            .map(|(_, name, mesh, t)| tf_model::export::ExportObject {
                 name,
                 mesh,
                 transform: *t,
@@ -875,12 +901,12 @@ impl EditorApp {
                 let path = dir.join(format!("{base}.fbx"));
                 std::fs::write(&path, tf_model::fbx::to_fbx(&objects))?;
                 Ok(format!(
-                    "Saved {}. Unity opens .fbx with no extra package.",
+                    "Saved {}. Unity opens .fbx with no extra package.{painted_note}",
                     path.display()
                 ))
             }
             ExportFormat::Glb => {
-                let (bytes, summary) = tf_model::export::to_glb(&objects);
+                let (bytes, summary) = tf_model::export::to_glb_textured(&objects, &painted_refs);
                 let path = dir.join(format!("{base}.glb"));
                 std::fs::write(&path, bytes)?;
                 Ok(summary.message(&path.display().to_string()))

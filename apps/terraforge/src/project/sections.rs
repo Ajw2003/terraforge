@@ -117,6 +117,13 @@ pub const SECTIONS: &[Section] = &[
         reset: |app| app.models.doc = Default::default(),
     },
     Section {
+        key: "painting",
+        what: "painted textures on models",
+        save: painting::save,
+        load: painting::load,
+        reset: |app| app.texpaint.clear_scene(),
+    },
+    Section {
         key: "effect",
         what: "the effect",
         save: |app, out| out.json("effect.json", &app.fx.effect),
@@ -621,6 +628,36 @@ mod models {
             active,
             ..Default::default()
         };
+        Ok(())
+    }
+}
+
+/// Each painted model's layers and planes, under `<model id>/`, in the same
+/// files "Save painting" writes.
+mod painting {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    pub fn save(app: &EditorApp, out: &mut Out<'_>) -> Result<(), String> {
+        for (id, project) in &app.texpaint.doc.projects {
+            for (name, bytes) in tf_paint::save::to_files(project)? {
+                out.put(&format!("{id}/{name}"), bytes);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn load(app: &mut EditorApp, i: &In<'_>) -> Result<(), String> {
+        let ids: BTreeSet<u64> = i
+            .starting_with("")
+            .filter_map(|(name, _)| name.split_once('/')?.0.parse().ok())
+            .collect();
+        for id in ids {
+            let project =
+                tf_paint::save::from_files(|n| i.get(&format!("{id}/{n}")).map(<[u8]>::to_vec))
+                    .map_err(|e| format!("the painting of model {id}: {e}"))?;
+            app.texpaint.doc.projects.insert(id, project);
+        }
         Ok(())
     }
 }

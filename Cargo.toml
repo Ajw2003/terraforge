@@ -27,6 +27,7 @@ tf_movie = { path = "crates/tf_movie" }
 tf_model = { path = "crates/tf_model" }
 tf_foliage = { path = "crates/tf_foliage" }
 tf_water = { path = "crates/tf_water" }
+tf_paint = { path = "crates/tf_paint" }
 tf_art = { path = "crates/tf_art" }
 glam = { version = "0.30", features = ["bytemuck"] }
 bytemuck = { version = "1", features = ["derive"] }
@@ -40,6 +41,11 @@ opt-level = 2
 
 # Plant building runs every brush stroke; keep it quick in debug builds too.
 [profile.dev.package.tf_foliage]
+opt-level = 2
+
+# Brush strokes and layer mixing run while dragging; keep them quick in
+# debug builds too.
+[profile.dev.package.tf_paint]
 opt-level = 2
 
 # Outlines, shadows and supersampling touch every pixel of big pictures.

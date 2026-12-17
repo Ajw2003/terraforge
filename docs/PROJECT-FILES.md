@@ -3,7 +3,7 @@
 A scene is saved as one `.tfscene` file: the terrain and its paint, placed
 objects and pools, painted plants, sky and weather, the scene look, lakes
 and rivers, the
-character, models, the effect, the timeline, the materials and textures the
+character, models and their painted textures, the effect, the timeline, the materials and textures the
 scene uses, and the camera and mode you were in.
 
 - **File > Save scene** (Ctrl+S) saves to the scene's file. The first time it

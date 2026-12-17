@@ -7,6 +7,7 @@ use tf_assets::Catalog;
 use tf_foliage::{FoliageCache, FoliageDiff, FoliageMap};
 use tf_fx::Effect;
 use tf_look::LookSettings;
+use tf_paint::{PaintDoc, PaintUndo};
 use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
 use tf_terrain::{Heightmap, PaintLayers};
@@ -56,6 +57,9 @@ pub struct Snapshot {
     pub water: Option<WaterDoc>,
     /// Model mode: models, what is picked and what Copy holds there.
     pub models: Option<Box<ModelDoc>>,
+    /// Texture painting: a whole paint document, or the tiles one brush
+    /// stroke changed.
+    pub painting: Option<PaintUndo>,
 }
 
 impl Snapshot {
@@ -164,6 +168,13 @@ impl Snapshot {
         }
     }
 
+    pub fn painting(undo: PaintUndo) -> Self {
+        Self {
+            painting: Some(undo),
+            ..Default::default()
+        }
+    }
+
     pub fn timeline(seq: Sequence) -> Self {
         Self {
             timeline: Some(Box::new(seq)),
@@ -215,6 +226,7 @@ impl Snapshot {
             timeline: self.timeline.is_some(),
             water: self.water.is_some(),
             models: self.models.is_some(),
+            painting: self.painting.is_some(),
         }
     }
 
@@ -270,6 +282,7 @@ impl Snapshot {
             models: self
                 .models
                 .map(|m| Box::new(std::mem::replace(scene.models, *m))),
+            painting: self.painting.map(|u| u.swap(scene.painting)),
         }
     }
 }
@@ -296,6 +309,7 @@ pub struct SceneParts<'a> {
     pub timeline: &'a mut Sequence,
     pub water: &'a mut WaterDoc,
     pub models: &'a mut ModelDoc,
+    pub painting: &'a mut PaintDoc,
 }
 
 /// Which parts an undo or redo changed, so the editor refreshes only those.
@@ -331,6 +345,8 @@ pub struct Changed {
     pub water: bool,
     /// Model mode changed.
     pub models: bool,
+    /// Texture painting changed.
+    pub painting: bool,
 }
 
 impl Changed {
@@ -356,6 +372,7 @@ impl Changed {
             timeline: true,
             water: true,
             models: true,
+            painting: true,
         }
     }
 }
@@ -481,6 +498,7 @@ mod tests {
         t: Sequence,
         water: WaterDoc,
         models: ModelDoc,
+        painting: PaintDoc,
     }
 
     impl Scene {
@@ -505,6 +523,7 @@ mod tests {
                 t: Sequence::default(),
                 water: WaterDoc::default(),
                 models: ModelDoc::default(),
+                painting: PaintDoc::default(),
             }
         }
 
@@ -529,6 +548,7 @@ mod tests {
                 timeline: &mut self.t,
                 water: &mut self.water,
                 models: &mut self.models,
+                painting: &mut self.painting,
             }
         }
     }
@@ -902,5 +922,21 @@ mod tests {
         assert!(s.models.list.models.is_empty());
         h.redo(s.parts()).unwrap();
         assert_eq!(s.models.list.names(), ["Cube"]);
+    }
+
+    #[test]
+    fn painting_changes_undo_and_redo() {
+        let mut h = History::default();
+        let mut s = Scene::new(0.0);
+        h.push(
+            "Started painting Cube",
+            Snapshot::painting(PaintUndo::Whole(Box::new(s.painting.clone()))),
+        );
+        s.painting.projects.insert(7, tf_paint::Project::new(64));
+        let (_, changed) = h.undo(s.parts()).unwrap();
+        assert!(changed.painting && !changed.models);
+        assert!(s.painting.projects.is_empty());
+        h.redo(s.parts()).unwrap();
+        assert_eq!(s.painting.projects[&7].resolution, 64);
     }
 }

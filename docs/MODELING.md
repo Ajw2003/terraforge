@@ -163,3 +163,7 @@ fine on flat parts like leaves, so they are not counted as a problem.
 A `MaterialSlot` has a name, a colour and an optional `node_material` name.
 The node material editor fills in that name; export writes it to the glTF
 material's extras as `terraforge_material`.
+
+## Texture painting
+
+The Paint texture tool (key 7) paints colour, roughness, metal, height and glow onto a model in layers. See [TEXTURE-PAINTING.md](TEXTURE-PAINTING.md).

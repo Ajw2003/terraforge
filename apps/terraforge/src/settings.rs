@@ -128,6 +128,8 @@ pub struct Settings {
     pub weather_view: WeatherView,
     /// Minutes between autosaves of changed scenes. 0 turns autosave off.
     pub autosave_minutes: u32,
+    /// Show every region in every mode, instead of only what the mode needs.
+    pub show_every_panel: bool,
 }
 
 impl Settings {
@@ -153,6 +155,7 @@ impl Default for Settings {
             hover_speed: HoverSpeed::Fast,
             guide_pacing: GuidePacing::ShowAll,
             show_left_off: true,
+            show_every_panel: false,
         }
     }
 }

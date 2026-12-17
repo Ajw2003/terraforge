@@ -2909,6 +2909,7 @@ version = "0.1.0"
 dependencies = [
  "eframe",
  "egui-wgpu",
+ "image",
  "rfd",
  "serde",
  "serde_json",
@@ -2923,6 +2924,7 @@ dependencies = [
  "tf_material",
  "tf_model",
  "tf_movie",
+ "tf_paint",
  "tf_render",
  "tf_scatter",
  "tf_select",
@@ -3049,6 +3051,20 @@ version = "0.1.0"
 dependencies = [
  "jpeg-encoder",
  "png",
+]
+
+[[package]]
+name = "tf_paint"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "image",
+ "ron",
+ "serde",
+ "serde_json",
+ "tf_material",
+ "tf_model",
+ "tf_texture",
 ]
 
 [[package]]

@@ -243,6 +243,16 @@ pub struct TexturesState {
 }
 
 impl TexturesState {
+    /// Bake a library texture by its file name (stem), for fill layers in
+    /// texture painting.
+    pub fn bake_by_stem(&self, stem: &str, size: usize) -> Option<tf_texture::TextureMaps> {
+        let e = self
+            .library
+            .iter()
+            .find(|e| e.file.file_stem().is_some_and(|s| s == stem))?;
+        Some(tf_texture::bake(&e.doc.graph, size, &self.sources))
+    }
+
     /// Load every texture in `folder`. With none, start with a stone
     /// preset so there is something to look at.
     pub fn load(folder: PathBuf) -> Self {

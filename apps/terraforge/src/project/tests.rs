@@ -109,6 +109,14 @@ fn change_everything(a: &mut EditorApp, rock: &std::path::Path) {
         tf_model::Primitive::Cube { size: 2.0 }.build(),
     ));
     a.models.doc.active = Some(id);
+    // Painting: a small painting on the box with one painted plane.
+    let mut painting = tf_paint::Project::new(64);
+    let layer = painting.add_layer(tf_paint::Layer::paint("Rust"));
+    let part = tf_paint::Part::Channel(tf_paint::Channel::BaseColour);
+    let mut plane = tf_paint::Plane::new(64, part.comps());
+    plane.texel_mut(5).fill(200);
+    painting.replace_plane(layer, part, Some(std::sync::Arc::new(plane)));
+    a.texpaint.doc.projects.insert(id, painting);
     a.fx.effect = tf_fx::Preset::ALL[1].effect();
     a.tl.seq.length = 12.5;
     a.tl.seq.add_track(
@@ -189,6 +197,8 @@ fn check_everything(a: &EditorApp, b: &EditorApp) {
     assert_eq!(b.chars.doc, a.chars.doc, "character");
     assert_eq!(b.models.doc.list, a.models.doc.list, "models");
     assert_eq!(b.models.doc.active, a.models.doc.active);
+    assert!(!a.texpaint.doc.projects.is_empty());
+    assert_eq!(b.texpaint.doc, a.texpaint.doc, "painting");
     assert_eq!(b.fx.effect, a.fx.effect, "effect");
     assert_eq!(b.tl.seq, a.tl.seq, "timeline");
     for e in &a.materials.library {
@@ -396,12 +406,17 @@ fn new_scene_starts_fresh() {
     let fresh = editor(&temp_dir("new_fresh"));
     a.weather.rain = 1.0;
     a.terrain.set(1, 1, 99.0);
-    a.models.doc.list.add(tf_model::Model::new(
+    let id = a.models.doc.list.add(tf_model::Model::new(
         "Box",
         tf_model::Primitive::Cube { size: 1.0 }.build(),
     ));
+    a.texpaint
+        .doc
+        .projects
+        .insert(id, tf_paint::Project::new(64));
     a.project.path = Some(d.join("old.tfscene"));
     a.new_scene();
+    assert!(a.texpaint.doc.projects.is_empty(), "painting");
     assert_eq!(a.weather, fresh.weather);
     assert_eq!(a.terrain, fresh.terrain);
     assert!(a.models.doc.list.models.is_empty());
