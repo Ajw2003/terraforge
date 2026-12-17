@@ -872,7 +872,13 @@ fn color_row(
     word: &'static str,
 ) -> Option<&'static str> {
     ui.horizontal(|ui| {
-        let changed = ui.color_edit_button_rgb(c).changed();
+        // Edit a copy: the colour button turns the value into hue and back
+        // every frame, which moves it a tiny bit even when nobody touches it.
+        let mut edit = *c;
+        let changed = ui.color_edit_button_rgb(&mut edit).changed();
+        if changed {
+            *c = edit;
+        }
         ui.label(label);
         changed.then_some(word)
     })

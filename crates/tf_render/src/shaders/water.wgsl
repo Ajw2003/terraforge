@@ -329,7 +329,7 @@ fn fs_water(in: WaterOut) -> @location(0) vec4<f32> {
         let far_line = (1.0 - smoothstep(0.0, fw, abs(vertical - foam_w * 2.0))) * 0.5;
         let top = in.crest + (value_noise(in.rest * 1.3 + drift) - 0.5) * 0.5;
         let fc = fwidth(top) * 1.5 + 0.01;
-        let crest_line = (1.0 - smoothstep(0.0, fc, abs(top - 0.85))) * smoothstep(1.0, 4.0, weather.wind.z);
+        let crest_line = (1.0 - smoothstep(0.0, fc, abs(top - 0.85))) * smoothstep(2.5, 6.0, weather.wind.z);
         let lines = max(max(shore_line, far_line), max(crest_line, max(hits.ink, rain.ink * 0.7) * ripple_amount));
         col = mix(col, body.ink_color.rgb, clamp(lines * body.ink.y, 0.0, 1.0) * edge);
     }

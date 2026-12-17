@@ -115,7 +115,7 @@ The water draws after everything solid. It reads that picture and its depth to t
 bend what lies below, fades into the deep colour with `exp(-distance / clearness)`, adds
 the sky's reflection (Fresnel) and the sun's glint, foam along the shore and on crests in
 strong wind, and fog. The ink style instead uses flat washes in a few tones, bare paper for
-foam, and inked lines on the shoreline, a fainter line further out, wave tops in wind, and
+foam, and inked lines on the shoreline, a fainter line further out, wave tops once the wind passes about 3 m/s, and
 every ripple ring.
 
 ## Unity
