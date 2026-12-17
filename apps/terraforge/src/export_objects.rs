@@ -1,0 +1,351 @@
+//! "Export objects for Unity": every placed object, its mesh and the pools,
+//! written to one folder a Unity importer can rebuild them from.
+//!
+//! The format is described in `docs/export-objects.md`. Positions are world
+//! positions in TerraForge's own axes; the doc says how to turn them into Unity's.
+//! The ground itself is exported separately (heightmap export).
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+use tf_assets::{Asset, Category, Library, Source, write_glb};
+use tf_scatter::{Instance, Placements, Pool};
+use tf_terrain::Heightmap;
+
+use crate::app::EditorApp;
+
+pub const FORMAT: &str = "terraforge.objects";
+pub const VERSION: u32 = 1;
+pub const FOLDER: &str = "unity_objects";
+pub const OBJECTS_FILE: &str = "objects.json";
+pub const MESH_FOLDER: &str = "meshes";
+
+#[derive(Serialize)]
+pub struct SceneObjects {
+    pub format: &'static str,
+    pub version: u32,
+    pub axes: &'static str,
+    pub terrain: TerrainInfo,
+    pub objects: Vec<ObjectInfo>,
+    pub pools: Vec<PoolInfo>,
+    pub instances: Vec<InstanceInfo>,
+}
+
+#[derive(Serialize)]
+pub struct TerrainInfo {
+    pub resolution_x: usize,
+    pub resolution_z: usize,
+    pub size_x: f32,
+    pub size_z: f32,
+    /// Lowest and highest ground height when exported, for checking the ground lines up.
+    pub min_height: f32,
+    pub max_height: f32,
+}
+
+#[derive(Serialize)]
+pub struct ObjectInfo {
+    /// What `instances[].object` and `pools[].entries[].object` refer to.
+    pub id: u32,
+    /// Stable name, like `builtin:pine_tree` or `file:C:/models/oak.glb`.
+    pub key: String,
+    pub name: String,
+    pub category: &'static str,
+    /// The mesh exactly as the editor draws it, relative to this file.
+    pub mesh_file: String,
+    /// For your own models: the file it was loaded from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_file: Option<String>,
+    /// Height of the mesh at size 1, in metres.
+    pub height: f32,
+}
+
+#[derive(Serialize)]
+pub struct PoolInfo {
+    pub name: String,
+    pub entries: Vec<PoolEntryInfo>,
+}
+
+#[derive(Serialize)]
+pub struct PoolEntryInfo {
+    pub object: u32,
+    /// The chance slider value, 0 to 100.
+    pub chance: f32,
+    /// This object's share of the pool, 0 to 100. Shares add up to 100.
+    pub percent: f32,
+}
+
+#[derive(Serialize)]
+pub struct InstanceInfo {
+    pub id: u64,
+    pub object: u32,
+    /// Where the base of the object sits, in metres.
+    pub position: [f32; 3],
+    /// Quaternion x, y, z, w.
+    pub rotation: [f32; 4],
+    /// Same on every axis.
+    pub scale: f32,
+    /// How the object was placed, so it can be put back on changed ground.
+    pub ground: GroundInfo,
+}
+
+#[derive(Serialize)]
+pub struct GroundInfo {
+    pub x: f32,
+    pub z: f32,
+    /// Metres pushed down into the ground.
+    pub sink: f32,
+    /// Turn around the up axis, in degrees.
+    pub turn_degrees: f32,
+    /// 0 stands straight up, 1 leans fully with the slope.
+    pub lean_with_slope: f32,
+}
+
+pub const AXES: &str = "TerraForge axes: metres, +Y up, right-handed. The terrain runs from \
+    x = 0 to size_x and z = 0 to size_z, and heights are world heights. Unity is left-handed; \
+    see docs/export-objects.md for the conversion.";
+
+/// Collect everything for the file. Only objects that are placed or in a pool are listed.
+pub fn collect(
+    library: &Library,
+    placements: &Placements,
+    pools: &[Pool],
+    terrain: &Heightmap,
+) -> SceneObjects {
+    let mut used: BTreeSet<u32> = placements.iter().map(|i| i.object).collect();
+    used.extend(
+        pools
+            .iter()
+            .flat_map(|p| p.entries.iter().map(|e| e.object)),
+    );
+    let objects = used
+        .iter()
+        .filter_map(|&id| library.get(tf_assets::AssetId(id)))
+        .map(object_info)
+        .collect();
+    let pools = pools
+        .iter()
+        .map(|p| PoolInfo {
+            name: p.name.clone(),
+            entries: p
+                .entries
+                .iter()
+                .enumerate()
+                .map(|(i, e)| PoolEntryInfo {
+                    object: e.object,
+                    chance: e.chance,
+                    percent: (p.percent(i) * 100.0).round() / 100.0,
+                })
+                .collect(),
+        })
+        .collect();
+    let instances = placements
+        .iter()
+        .map(|i| instance_info(i, terrain))
+        .collect();
+    let (lo, hi) = terrain.range();
+    let size = terrain.size();
+    SceneObjects {
+        format: FORMAT,
+        version: VERSION,
+        axes: AXES,
+        terrain: TerrainInfo {
+            resolution_x: terrain.width(),
+            resolution_z: terrain.depth(),
+            size_x: size.x,
+            size_z: size.y,
+            min_height: lo,
+            max_height: hi,
+        },
+        objects,
+        pools,
+        instances,
+    }
+}
+
+fn object_info(a: &Asset) -> ObjectInfo {
+    ObjectInfo {
+        id: a.id.0,
+        key: a.key.clone(),
+        name: a.name.clone(),
+        category: category_key(a.category),
+        mesh_file: format!("{MESH_FOLDER}/{}.glb", mesh_file_stem(a)),
+        source_file: match &a.source {
+            Source::File(p) => Some(p.display().to_string()),
+            Source::BuiltIn => None,
+        },
+        height: a.mesh.height(),
+    }
+}
+
+fn instance_info(i: &Instance, terrain: &Heightmap) -> InstanceInfo {
+    let (pos, rot, scale) = i.placement(terrain);
+    InstanceInfo {
+        id: i.id,
+        object: i.object,
+        position: pos.to_array(),
+        rotation: rot.to_array(),
+        scale,
+        ground: GroundInfo {
+            x: i.x,
+            z: i.z,
+            sink: i.sink,
+            turn_degrees: i.yaw.to_degrees(),
+            lean_with_slope: i.follow_slope,
+        },
+    }
+}
+
+fn category_key(c: Category) -> &'static str {
+    match c {
+        Category::Trees => "trees",
+        Category::Plants => "plants",
+        Category::Rocks => "rocks",
+        Category::MyModels => "my_models",
+    }
+}
+
+/// A file name that is safe on Windows and unique per object.
+fn mesh_file_stem(a: &Asset) -> String {
+    let base = match &a.source {
+        Source::BuiltIn => a.key.trim_start_matches("builtin:").to_owned(),
+        Source::File(p) => format!(
+            "model_{}_{}",
+            p.file_stem().and_then(|s| s.to_str()).unwrap_or("object"),
+            a.id.0
+        ),
+    };
+    base.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+/// Write objects.json and one .glb per object into `dir`.
+/// Returns how many objects were written.
+pub fn write_all(
+    dir: &Path,
+    library: &Library,
+    placements: &Placements,
+    pools: &[Pool],
+    terrain: &Heightmap,
+) -> std::io::Result<usize> {
+    let scene = collect(library, placements, pools, terrain);
+    std::fs::create_dir_all(dir.join(MESH_FOLDER))?;
+    for o in &scene.objects {
+        if let Some(a) = library.get(tf_assets::AssetId(o.id)) {
+            std::fs::write(dir.join(&o.mesh_file), write_glb(&a.mesh, &a.name))?;
+        }
+    }
+    let json = serde_json::to_string_pretty(&scene).map_err(std::io::Error::other)?;
+    std::fs::write(dir.join(OBJECTS_FILE), json)?;
+    Ok(scene.instances.len())
+}
+
+pub fn export_folder() -> PathBuf {
+    std::env::current_dir()
+        .unwrap_or_default()
+        .join("exports")
+        .join(FOLDER)
+}
+
+impl EditorApp {
+    pub fn export_objects_for_unity(&mut self) {
+        let dir = export_folder();
+        let s = &self.scatter;
+        self.message = match write_all(&dir, &s.library, &s.placements, &s.pools, &self.terrain) {
+            Ok(n) => format!(
+                "Saved {n} placed {} and their models to {}. Unity can rebuild them from {OBJECTS_FILE} there.",
+                if n == 1 { "object" } else { "objects" },
+                dir.display()
+            ),
+            Err(e) => format!("Could not save to {}: {e}", dir.display()),
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tf_scatter::PoolEntry;
+
+    fn tree(x: f32, z: f32) -> Instance {
+        Instance {
+            id: 0,
+            object: 0,
+            x,
+            z,
+            sink: 0.0,
+            yaw: std::f32::consts::FRAC_PI_2,
+            follow_slope: 0.0,
+            scale: 2.0,
+        }
+    }
+
+    #[test]
+    fn lists_placed_and_pooled_objects_with_their_meshes() {
+        let library = Library::with_builtins();
+        let pine = library.by_key("builtin:pine_tree").unwrap().id;
+        let bush = library.by_key("builtin:bush").unwrap().id;
+        let mut placements = Placements::default();
+        placements.extend([Instance {
+            object: pine.0,
+            ..tree(3.0, 4.0)
+        }]);
+        let pool = Pool {
+            name: "Edge".into(),
+            entries: vec![
+                PoolEntry {
+                    object: pine.0,
+                    chance: 30.0,
+                },
+                PoolEntry {
+                    object: bush.0,
+                    chance: 10.0,
+                },
+            ],
+        };
+        let terrain = Heightmap::flat(11, 11, 1.0);
+        let scene = collect(&library, &placements, &[pool], &terrain);
+        assert_eq!(scene.objects.len(), 2);
+        assert_eq!(scene.objects[0].mesh_file, "meshes/pine_tree.glb");
+        assert_eq!(scene.pools[0].entries[0].percent, 75.0);
+        let i = &scene.instances[0];
+        assert_eq!(i.id, 1);
+        assert_eq!(i.position, [3.0, 0.0, 4.0]);
+        assert_eq!(i.scale, 2.0);
+        assert!((i.ground.turn_degrees - 90.0).abs() < 1e-4);
+        let json = serde_json::to_value(&scene).unwrap();
+        assert_eq!(json["format"], FORMAT);
+        assert_eq!(json["terrain"]["size_x"], 10.0);
+    }
+
+    #[test]
+    fn writes_every_file() {
+        let library = Library::with_builtins();
+        let pine = library.by_key("builtin:pine_tree").unwrap().id;
+        let mut placements = Placements::default();
+        placements.extend([Instance {
+            object: pine.0,
+            ..tree(1.0, 1.0)
+        }]);
+        let dir = std::env::temp_dir().join(format!("tf_export_{}", std::process::id()));
+        let n = write_all(
+            &dir,
+            &library,
+            &placements,
+            &[],
+            &Heightmap::flat(5, 5, 1.0),
+        )
+        .unwrap();
+        assert_eq!(n, 1);
+        assert!(dir.join("objects.json").exists());
+        assert!(dir.join("meshes/pine_tree.glb").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

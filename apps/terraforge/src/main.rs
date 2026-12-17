@@ -3,16 +3,20 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")] // no console window in release builds
 
 mod app;
+mod characters;
+mod export_objects;
 mod graph_view;
 mod guide;
 mod history;
 mod layout;
 mod left_off;
 mod materials;
+mod scatter;
 mod settings;
 mod terrain_tools;
 mod theme;
 mod viewport;
+mod weather_ui;
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {

@@ -82,7 +82,7 @@ impl EditorApp {
         let before = Snapshot {
             heights: p.heights.map(|h| std::mem::replace(&mut self.terrain, h)),
             paint: p.paint.map(|x| std::mem::replace(&mut self.paint, x)),
-            materials: None,
+            ..Default::default()
         };
         self.history.push(&p.label, before);
         self.terrain_changed_shape();
@@ -670,6 +670,7 @@ impl EditorApp {
                 "Paint: {}",
                 self.paint.layers()[self.paint_brush.layer].name
             ),
+            other => other.label().into(),
         }
     }
 
@@ -678,6 +679,9 @@ impl EditorApp {
             return "Drag title: move node   Drag dot to dot: link   Drag empty space: move view   Wheel: zoom   Delete: remove   F: whole graph";
         }
         match self.tool {
+            Tool::Look if self.mode == crate::layout::Mode::Characters => {
+                "Right mouse + W A S D: fly   Middle mouse: slide   F: whole character"
+            }
             Tool::Look => "Right mouse + W A S D: fly   Middle mouse: slide   F: whole terrain",
             Tool::Sculpt if self.brush.mode == BrushMode::Ramp => {
                 if self.ramp_start.is_some() {
@@ -689,6 +693,14 @@ impl EditorApp {
             Tool::Sculpt => "Left mouse: sculpt   Right mouse + W A S D: fly   [ ]: brush size",
             Tool::Paint => {
                 "Left mouse: paint   Shift: remove   Right mouse + W A S D: fly   [ ]: brush size"
+            }
+            Tool::Scatter => "Left mouse: place   Shift: erase   [ ]: brush size",
+            Tool::Erase => "Left mouse: erase   Shift: place   [ ]: brush size",
+            Tool::Markers => {
+                "Left mouse: drag a dot   Right mouse + W A S D: fly   F: whole character"
+            }
+            Tool::Pose => {
+                "Left mouse: pick or drag a bone   Right mouse + W A S D: fly   Space: play"
             }
         }
     }

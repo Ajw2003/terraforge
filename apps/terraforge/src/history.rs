@@ -1,14 +1,27 @@
+use crate::characters::CharacterDoc;
 use crate::materials::MaterialEntry;
+use tf_scatter::{Placements, Pool};
 use tf_terrain::{Heightmap, PaintLayers};
+use tf_weather::WeatherSettings;
 
 const MAX_STEPS: usize = 50;
 
-/// The parts of the project a change touched, as they were before it.
-/// Only what changed is kept, so paint strokes do not store heights.
-#[derive(Clone, Debug, PartialEq)]
+/// The parts of the scene a change touched, as they were before it.
+/// Only what changed is kept, so paint strokes do not store heights and
+/// object strokes do not store the terrain.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
     pub heights: Option<Heightmap>,
     pub paint: Option<PaintLayers>,
+    /// Placed objects (trees, rocks, your models).
+    pub objects: Option<Placements>,
+    /// The scatter brush's saved pools.
+    pub pools: Option<Vec<Pool>>,
+    /// Characters mode. The model itself is shared (`Arc`), so a pose
+    /// change does not copy the mesh.
+    pub characters: Option<Box<CharacterDoc>>,
+    /// Sky and weather settings.
+    pub weather: Option<WeatherSettings>,
     /// The whole material library (materials are small).
     pub materials: Option<Vec<MaterialEntry>>,
 }
@@ -17,16 +30,49 @@ impl Snapshot {
     pub fn heights(h: Heightmap) -> Self {
         Self {
             heights: Some(h),
-            paint: None,
-            materials: None,
+            ..Default::default()
         }
     }
 
     pub fn paint(p: PaintLayers) -> Self {
         Self {
-            heights: None,
             paint: Some(p),
-            materials: None,
+            ..Default::default()
+        }
+    }
+
+    pub fn objects(o: Placements) -> Self {
+        Self {
+            objects: Some(o),
+            ..Default::default()
+        }
+    }
+
+    pub fn pools(p: Vec<Pool>) -> Self {
+        Self {
+            pools: Some(p),
+            ..Default::default()
+        }
+    }
+
+    pub fn weather(w: WeatherSettings) -> Self {
+        Self {
+            weather: Some(w),
+            ..Default::default()
+        }
+    }
+
+    pub fn materials(m: Vec<MaterialEntry>) -> Self {
+        Self {
+            materials: Some(m),
+            ..Default::default()
+        }
+    }
+
+    pub fn characters(doc: CharacterDoc) -> Self {
+        Self {
+            characters: Some(Box::new(doc)),
+            ..Default::default()
         }
     }
 
@@ -35,38 +81,73 @@ impl Snapshot {
         Self {
             heights: Some(h),
             paint: Some(p),
-            materials: None,
+            ..Default::default()
         }
     }
 
-    pub fn materials(m: Vec<MaterialEntry>) -> Self {
-        Self {
-            heights: None,
-            paint: None,
-            materials: Some(m),
+    /// Which parts this snapshot holds.
+    fn parts(&self) -> Changed {
+        Changed {
+            heights: self.heights.is_some(),
+            paint: self.paint.is_some(),
+            objects: self.objects.is_some(),
+            pools: self.pools.is_some(),
+            characters: self.characters.is_some(),
+            weather: self.weather.is_some(),
+            materials: self.materials.is_some(),
         }
     }
 
-    /// Put this snapshot into the project and return what it replaced.
-    fn swap_into(self, parts: Parts<'_>) -> Self {
+    /// Put this snapshot into the scene and return what it replaced.
+    fn swap_into(self, scene: &mut SceneParts<'_>) -> Self {
         Self {
-            heights: self.heights.map(|h| std::mem::replace(parts.heights, h)),
-            paint: self.paint.map(|p| std::mem::replace(parts.paint, p)),
+            heights: self.heights.map(|h| std::mem::replace(scene.heights, h)),
+            paint: self.paint.map(|p| std::mem::replace(scene.paint, p)),
+            objects: self.objects.map(|o| {
+                let old = std::mem::replace(scene.objects, o);
+                // Ids only go up, so an object added after an undo never reuses one.
+                scene.objects.keep_ids_from(old.next_id());
+                old
+            }),
+            pools: self.pools.map(|p| std::mem::replace(scene.pools, p)),
+            characters: self
+                .characters
+                .map(|c| Box::new(std::mem::replace(scene.characters, *c))),
+            weather: self.weather.map(|w| std::mem::replace(scene.weather, w)),
             materials: self
                 .materials
-                .map(|m| std::mem::replace(parts.materials, m)),
+                .map(|m| std::mem::replace(scene.materials, m)),
         }
     }
 }
 
-/// Everything undo can change.
-pub struct Parts<'a> {
+/// Everything undo and redo can change.
+pub struct SceneParts<'a> {
     pub heights: &'a mut Heightmap,
     pub paint: &'a mut PaintLayers,
+    pub objects: &'a mut Placements,
+    pub pools: &'a mut Vec<Pool>,
+    pub characters: &'a mut CharacterDoc,
+    pub weather: &'a mut WeatherSettings,
     pub materials: &'a mut Vec<MaterialEntry>,
 }
 
-/// Undo/redo of terrain and material changes. Each entry keeps the parts of the terrain
+/// Which parts an undo or redo changed, so the editor refreshes only those.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Changed {
+    pub heights: bool,
+    pub paint: bool,
+    pub objects: bool,
+    pub pools: bool,
+    /// Characters mode changed.
+    pub characters: bool,
+    /// Sky and weather changed.
+    pub weather: bool,
+    /// The material library changed.
+    pub materials: bool,
+}
+
+/// Undo/redo of scene changes. Each entry keeps the parts of the scene
 /// a change touched as they were before it, plus a plain name for the change.
 #[derive(Default)]
 pub struct History {
@@ -75,7 +156,7 @@ pub struct History {
 }
 
 impl History {
-    /// Record a change. `before` is the terrain before it happened.
+    /// Record a change. `before` is the scene before it happened.
     pub fn push(&mut self, label: impl Into<String>, before: Snapshot) {
         self.undo.push((label.into(), before));
         if self.undo.len() > MAX_STEPS {
@@ -84,20 +165,22 @@ impl History {
         self.redo.clear();
     }
 
-    /// Step back. Returns the name of the undone change.
-    pub fn undo(&mut self, parts: Parts<'_>) -> Option<String> {
+    /// Step back. Returns the name of the undone change and what it changed.
+    pub fn undo(&mut self, mut scene: SceneParts<'_>) -> Option<(String, Changed)> {
         let (label, before) = self.undo.pop()?;
-        let after = before.swap_into(parts);
+        let changed = before.parts();
+        let after = before.swap_into(&mut scene);
         self.redo.push((label.clone(), after));
-        Some(label)
+        Some((label, changed))
     }
 
-    /// Step forward again. Returns the name of the redone change.
-    pub fn redo(&mut self, parts: Parts<'_>) -> Option<String> {
+    /// Step forward again. Returns the name of the redone change and what it changed.
+    pub fn redo(&mut self, mut scene: SceneParts<'_>) -> Option<(String, Changed)> {
         let (label, after) = self.redo.pop()?;
-        let before = after.swap_into(parts);
+        let changed = after.parts();
+        let before = after.swap_into(&mut scene);
         self.undo.push((label.clone(), before));
-        Some(label)
+        Some((label, changed))
     }
 
     pub fn can_undo(&self) -> bool {
@@ -122,47 +205,12 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tf_scatter::{Instance, PoolEntry};
 
     fn hm(h: f32) -> Heightmap {
         let mut m = Heightmap::flat(2, 2, 1.0);
         m.set(0, 0, h);
         m
-    }
-
-    fn parts<'a>(heights: &'a mut Heightmap, paint: &'a mut PaintLayers) -> Parts<'a> {
-        Parts {
-            heights,
-            paint,
-            materials: Box::leak(Box::default()),
-        }
-    }
-
-    #[test]
-    fn material_undo_leaves_terrain_alone() {
-        let mut h = History::default();
-        let (mut cur, mut p) = (hm(1.0), paint(0));
-        let mut mats = vec![crate::materials::MaterialEntry::new_in(
-            std::path::Path::new("m"),
-            "Bark",
-        )];
-        h.push("Added node", Snapshot::materials(mats.clone()));
-        mats[0].material.name = "Moss".into();
-        let undo = |h: &mut History, m: &mut Vec<_>, c: &mut Heightmap, p: &mut PaintLayers| {
-            h.undo(Parts {
-                heights: c,
-                paint: p,
-                materials: m,
-            })
-        };
-        assert!(undo(&mut h, &mut mats, &mut cur, &mut p).is_some());
-        assert_eq!(mats[0].material.name, "Bark");
-        assert_eq!(cur, hm(1.0));
-        h.redo(Parts {
-            heights: &mut cur,
-            paint: &mut p,
-            materials: &mut mats,
-        });
-        assert_eq!(mats[0].material.name, "Moss");
     }
 
     fn paint(layer: usize) -> PaintLayers {
@@ -171,53 +219,202 @@ mod tests {
         p
     }
 
+    fn tree(x: f32) -> Instance {
+        Instance {
+            id: 0,
+            object: 0,
+            x,
+            z: 0.0,
+            sink: 0.0,
+            yaw: 0.0,
+            follow_slope: 0.0,
+            scale: 1.0,
+        }
+    }
+
+    /// A whole scene owned by the test.
+    struct Scene {
+        h: Heightmap,
+        p: PaintLayers,
+        o: Placements,
+        pools: Vec<Pool>,
+        c: CharacterDoc,
+        w: WeatherSettings,
+        m: Vec<MaterialEntry>,
+    }
+
+    impl Scene {
+        fn new(h: f32) -> Self {
+            Self {
+                h: hm(h),
+                p: paint(0),
+                o: Placements::default(),
+                pools: Vec::new(),
+                c: CharacterDoc::default(),
+                w: WeatherSettings::default(),
+                m: vec![MaterialEntry::new_in(std::path::Path::new("m"), "Bark")],
+            }
+        }
+
+        fn parts(&mut self) -> SceneParts<'_> {
+            SceneParts {
+                heights: &mut self.h,
+                paint: &mut self.p,
+                objects: &mut self.o,
+                pools: &mut self.pools,
+                characters: &mut self.c,
+                weather: &mut self.w,
+                materials: &mut self.m,
+            }
+        }
+    }
+
+    #[test]
+    fn terrain_and_weather_share_one_list() {
+        let mut h = History::default();
+        let mut s = Scene::new(0.0);
+        h.push("Raised ground", Snapshot::heights(s.h.clone()));
+        h.push("Changed fog to 40 %", Snapshot::weather(s.w));
+        s.h = hm(4.0);
+        s.w.fog = 0.4;
+        assert_eq!(
+            h.recent().collect::<Vec<_>>(),
+            ["Changed fog to 40 %", "Raised ground"]
+        );
+        let (label, changed) = h.undo(s.parts()).unwrap();
+        assert_eq!(label, "Changed fog to 40 %");
+        assert!(changed.weather && !changed.heights);
+        assert_eq!(s.w, WeatherSettings::default());
+        assert_eq!(s.h, hm(4.0), "weather undo leaves the ground alone");
+        assert_eq!(h.undo(s.parts()).unwrap().0, "Raised ground");
+        assert_eq!(s.h, hm(0.0));
+    }
+
+    #[test]
+    fn character_steps_leave_the_terrain_alone() {
+        use crate::characters::RigStep;
+        let mut h = History::default();
+        let mut s = Scene::new(4.0);
+        s.p = paint(1);
+        h.push("Posed", Snapshot::characters(s.c.clone()));
+        s.c.step = RigStep::Play;
+        let (label, changed) = h.undo(s.parts()).unwrap();
+        assert_eq!(label, "Posed");
+        assert!(changed.characters && !changed.heights && !changed.paint && !changed.objects);
+        assert_eq!(s.c.step, CharacterDoc::default().step);
+        assert_eq!((s.h.clone(), s.p.clone()), (hm(4.0), paint(1)));
+        assert_eq!(h.redo(s.parts()).unwrap().0, "Posed");
+        assert_eq!(s.c.step, RigStep::Play);
+    }
+
+    #[test]
+    fn material_undo_leaves_terrain_alone() {
+        let mut h = History::default();
+        let mut s = Scene::new(1.0);
+        h.push("Added node", Snapshot::materials(s.m.clone()));
+        s.m[0].material.name = "Moss".into();
+        let (label, changed) = h.undo(s.parts()).unwrap();
+        assert_eq!(label, "Added node");
+        assert!(changed.materials && !changed.heights && !changed.paint);
+        assert_eq!(s.m[0].material.name, "Bark");
+        assert_eq!(s.h, hm(1.0));
+        h.redo(s.parts());
+        assert_eq!(s.m[0].material.name, "Moss");
+    }
+
     #[test]
     fn undo_then_redo_round_trips() {
         let mut h = History::default();
-        let mut cur = hm(1.0);
-        let mut p = paint(0);
-        h.push("Raise", Snapshot::heights(cur.clone()));
-        cur = hm(2.0);
-        assert_eq!(h.undo(parts(&mut cur, &mut p)).as_deref(), Some("Raise"));
-        assert_eq!(cur, hm(1.0));
-        assert_eq!(h.redo(parts(&mut cur, &mut p)).as_deref(), Some("Raise"));
-        assert_eq!(cur, hm(2.0));
+        let mut s = Scene::new(1.0);
+        h.push("Raise", Snapshot::heights(s.h.clone()));
+        s.h = hm(2.0);
+        let (label, changed) = h.undo(s.parts()).unwrap();
+        assert_eq!(label, "Raise");
+        assert!(changed.heights && !changed.paint && !changed.objects);
+        assert_eq!(s.h, hm(1.0));
+        assert_eq!(h.redo(s.parts()).unwrap().0, "Raise");
+        assert_eq!(s.h, hm(2.0));
         assert!(!h.can_redo());
     }
 
     #[test]
     fn paint_undo_leaves_heights_alone() {
         let mut h = History::default();
-        let mut cur = hm(5.0);
-        let mut p = paint(0);
-        h.push("Painted Rock", Snapshot::paint(p.clone()));
-        p = paint(2);
-        h.undo(parts(&mut cur, &mut p));
-        assert_eq!(p, paint(0));
-        assert_eq!(cur, hm(5.0));
-        h.redo(parts(&mut cur, &mut p));
-        assert_eq!(p, paint(2));
+        let mut s = Scene::new(5.0);
+        h.push("Painted Rock", Snapshot::paint(s.p.clone()));
+        s.p = paint(2);
+        h.undo(s.parts());
+        assert_eq!(s.p, paint(0));
+        assert_eq!(s.h, hm(5.0));
+        h.redo(s.parts());
+        assert_eq!(s.p, paint(2));
     }
 
     #[test]
     fn both_parts_swap_together() {
         let mut h = History::default();
-        let (mut cur, mut p) = (hm(1.0), paint(0));
-        h.push("Imported", Snapshot::both(cur.clone(), p.clone()));
-        (cur, p) = (hm(9.0), paint(3));
-        h.undo(parts(&mut cur, &mut p));
-        assert_eq!((cur.clone(), p.clone()), (hm(1.0), paint(0)));
-        h.redo(parts(&mut cur, &mut p));
-        assert_eq!((cur, p), (hm(9.0), paint(3)));
+        let mut s = Scene::new(1.0);
+        h.push("Imported", Snapshot::both(s.h.clone(), s.p.clone()));
+        (s.h, s.p) = (hm(9.0), paint(3));
+        h.undo(s.parts());
+        assert_eq!((s.h.clone(), s.p.clone()), (hm(1.0), paint(0)));
+        h.redo(s.parts());
+        assert_eq!((s.h, s.p), (hm(9.0), paint(3)));
+    }
+
+    #[test]
+    fn objects_and_terrain_undo_separately() {
+        let mut h = History::default();
+        let mut s = Scene::new(0.0);
+        h.push("Raise", Snapshot::heights(s.h.clone()));
+        s.h = hm(3.0);
+        h.push("Scattered 1 object", Snapshot::objects(s.o.clone()));
+        s.o.extend([tree(1.0)]);
+        let (_, changed) = h.undo(s.parts()).unwrap();
+        assert!(changed.objects && !changed.heights);
+        assert!(s.o.is_empty());
+        assert_eq!(s.h, hm(3.0));
+        h.undo(s.parts());
+        assert_eq!(s.h, hm(0.0));
+        h.redo(s.parts());
+        h.redo(s.parts());
+        assert_eq!(s.o.len(), 1);
+    }
+
+    #[test]
+    fn ids_stay_unique_across_undo() {
+        let mut h = History::default();
+        let mut s = Scene::new(0.0);
+        h.push("Scattered", Snapshot::objects(s.o.clone()));
+        s.o.extend([tree(1.0)]);
+        h.undo(s.parts());
+        assert_eq!(s.o.extend([tree(2.0)]), vec![2]);
+    }
+
+    #[test]
+    fn pools_undo() {
+        let mut h = History::default();
+        let mut s = Scene::new(0.0);
+        h.push("Added pool", Snapshot::pools(s.pools.clone()));
+        s.pools.push(Pool {
+            name: "Rocks".into(),
+            entries: vec![PoolEntry {
+                object: 1,
+                chance: 50.0,
+            }],
+        });
+        let (_, changed) = h.undo(s.parts()).unwrap();
+        assert!(changed.pools);
+        assert!(s.pools.is_empty());
     }
 
     #[test]
     fn new_change_clears_redo() {
         let mut h = History::default();
-        let (mut cur, mut p) = (hm(0.0), paint(0));
-        h.push("A", Snapshot::heights(cur.clone()));
-        h.undo(parts(&mut cur, &mut p));
-        h.push("B", Snapshot::heights(cur.clone()));
+        let mut s = Scene::new(0.0);
+        h.push("A", Snapshot::heights(s.h.clone()));
+        h.undo(s.parts());
+        h.push("B", Snapshot::heights(s.h.clone()));
         assert!(!h.can_redo());
     }
 
@@ -234,8 +431,8 @@ mod tests {
     #[test]
     fn empty_history_does_nothing() {
         let mut h = History::default();
-        let (mut cur, mut p) = (hm(3.0), paint(0));
-        assert_eq!(h.undo(parts(&mut cur, &mut p)), None);
-        assert_eq!(cur, hm(3.0));
+        let mut s = Scene::new(3.0);
+        assert_eq!(h.undo(s.parts()), None);
+        assert_eq!(s.h, hm(3.0));
     }
 }

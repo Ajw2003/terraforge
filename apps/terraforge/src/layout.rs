@@ -16,7 +16,7 @@
 
 use crate::app::{EditorApp, SceneItem, Tool};
 use crate::guide::{self, StepState};
-use crate::settings::{Detail, GuidePacing, HoverSpeed, Settings, Theme};
+use crate::settings::{Detail, GuidePacing, HoverSpeed, Settings, Theme, WeatherView};
 use eframe::egui::{self, Align, Align2, Layout, RichText};
 use serde::{Deserialize, Serialize};
 
@@ -78,7 +78,8 @@ impl Mode {
     pub fn tools(self) -> &'static [Tool] {
         match self {
             Self::Terrain => &[Tool::Look, Tool::Sculpt],
-            Self::PaintScatter => &[Tool::Look, Tool::Paint],
+            Self::PaintScatter => &[Tool::Look, Tool::Paint, Tool::Scatter, Tool::Erase],
+            Self::Characters => &[Tool::Look, Tool::Markers, Tool::Pose],
             _ => &[Tool::Look],
         }
     }
@@ -86,13 +87,13 @@ impl Mode {
     /// What is still to be built in this mode, said plainly.
     fn not_built_yet(self) -> Option<&'static str> {
         match self {
-            Self::PaintScatter => Some("The scatter brush is not built yet."),
-            Self::SkyWeather => Some(
-                "Sky, clouds, fog and weather are not built yet. The sun and haze below already work.",
-            ),
-            Self::Characters => Some("Character import and rigging are not built yet."),
             Self::Animate => Some("Keyframes and camera tracks are not built yet."),
-            Self::Scene | Self::Terrain | Self::Materials => None,
+            Self::Scene
+            | Self::Terrain
+            | Self::PaintScatter
+            | Self::Materials
+            | Self::SkyWeather
+            | Self::Characters => None,
         }
     }
 }
@@ -221,6 +222,14 @@ impl EditorApp {
         {
             ui.menu_button("File", |ui| {
                 if ui
+                    .button("Open a model...")
+                    .on_hover_text("Bring in a character or object: .glb, .gltf, .fbx or .obj.")
+                    .clicked()
+                {
+                    self.open_model_dialog();
+                }
+                ui.separator();
+                if ui
                     .button("Import heightmap (.raw or .png)")
                     .on_hover_text("Shows the file as a preview first. You can undo it.")
                     .clicked()
@@ -236,6 +245,44 @@ impl EditorApp {
                     .clicked()
                 {
                     self.export_terrain();
+                }
+                if ui
+                    .button("Export weather for Unity (weather.json)")
+                    .on_hover_text(
+                        "Time of day, sky and weather, for the TerraForge package in Unity.",
+                    )
+                    .clicked()
+                {
+                    self.export_weather();
+                }
+                if ui
+                    .button("Load weather (weather.json)")
+                    .on_hover_text("For example weather changed in Unity. You can undo it.")
+                    .clicked()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Weather", &["json"])
+                        .pick_file()
+                {
+                    self.load_weather(&path);
+                }
+                if ui
+                    .button("Export placed objects for Unity")
+                    .on_hover_text(
+                        "Saves every placed object, its model and your pools to the exports/unity_objects folder.",
+                    )
+                    .clicked()
+                {
+                    self.export_objects_for_unity();
+                }
+                if ui
+                    .add_enabled(
+                        self.chars.doc.character.is_some(),
+                        egui::Button::new("Export character for Unity (.glb)"),
+                    )
+                    .on_hover_text("Saves the model, skeleton and clips as a .glb file.")
+                    .clicked()
+                {
+                    self.export_character();
                 }
                 ui.separator();
                 if ui.button("Quit").clicked() {
@@ -335,15 +382,9 @@ impl EditorApp {
         egui::CentralPanel::default_margins().show(ui, |ui| {
             if self.mode == Mode::Materials {
                 self.material_library(ui);
-                return;
+            } else {
+                self.library_drawer(ui);
             }
-            ui.label(RichText::new("Library").strong());
-            ui.label(
-                RichText::new(
-                    "No objects in the Library yet. Trees, rocks and other objects to place will be listed here.",
-                )
-                .weak(),
-            );
         });
     }
 
@@ -367,6 +408,13 @@ impl EditorApp {
                         "Paints {layer} under the circle. Hold Shift to remove it."
                     ));
                 }
+                Tool::Markers | Tool::Pose => self.character_tool_options(ui),
+                Tool::Scatter => {
+                    ui.label("Places Library objects under the circle. Hold Shift to erase.");
+                }
+                Tool::Erase => {
+                    ui.label("Removes placed objects under the circle. Hold Shift to place.");
+                }
             }
             ui.separator();
             ui.label(RichText::new("Settings are in the Inspector.").weak());
@@ -378,7 +426,7 @@ impl EditorApp {
     fn right_column(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         // The Guide keeps its place in both states: one line when idle,
         // room for the steps while a guide runs.
-        let guide_height = if self.guide.is_some() {
+        let guide_height = if self.guide.is_some() || self.mode == Mode::Characters {
             GUIDE_RUNNING
         } else {
             GUIDE_IDLE
@@ -388,7 +436,13 @@ impl EditorApp {
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .auto_shrink(false)
-                    .show(ui, |ui| self.guide_panel(ui));
+                    .show(ui, |ui| {
+                        if self.mode == Mode::Characters {
+                            self.character_guide(ui);
+                        } else {
+                            self.guide_panel(ui);
+                        }
+                    });
             });
         egui::CentralPanel::default_margins().show(ui, |ui| {
             egui::ScrollArea::vertical()
@@ -476,7 +530,7 @@ impl EditorApp {
         match self.mode {
             Mode::Scene => match self.selected {
                 SceneItem::Terrain => self.terrain_inspector(ui),
-                SceneItem::SunAndAir => self.sun_section(ui),
+                SceneItem::SkyAndWeather => self.weather_section(ui),
             },
             Mode::Terrain => {
                 if self.tool == Tool::Sculpt {
@@ -485,10 +539,14 @@ impl EditorApp {
                 }
                 self.terrain_inspector(ui);
             }
-            Mode::PaintScatter => self.paint_panel(ui),
+            Mode::PaintScatter => match self.tool {
+                Tool::Scatter | Tool::Erase => self.scatter_options(ui),
+                _ => self.paint_panel(ui),
+            },
             Mode::Materials => self.material_inspector(ui, frame),
-            Mode::SkyWeather => self.sun_section(ui),
-            Mode::Characters | Mode::Animate => {}
+            Mode::SkyWeather => self.weather_section(ui),
+            Mode::Characters => self.character_inspector(ui),
+            Mode::Animate => {}
         }
         ui.separator();
         self.history_section(ui);
@@ -555,7 +613,11 @@ impl EditorApp {
                 ui.label(self.status_hint());
             }
             ui.separator();
-            ui.label(&self.message);
+            // While a scatter tool hovers the ground, say what a click will do.
+            let preview = matches!(self.tool, Tool::Scatter | Tool::Erase)
+                .then(|| self.scatter.status_line())
+                .flatten();
+            ui.label(preview.as_deref().unwrap_or(&self.message));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let label = format!("Notices: {}", self.notices.len());
                 if ui
@@ -689,7 +751,22 @@ fn settings_contents(ui: &mut egui::Ui, s: &mut Settings, fly_speed: &mut f32) {
         }
     });
     ui.checkbox(&mut s.reduce_motion, "Reduce motion")
-        .on_hover_text("Turns off menu and panel animations.");
+        .on_hover_text(
+            "Turns off menu and panel animations, and holds rain, snow and clouds still.",
+        );
+    ui.horizontal(|ui| {
+        ui.label("Rain and snow in the view");
+        for v in WeatherView::ALL {
+            ui.selectable_value(&mut s.weather_view, v, v.label())
+                .on_hover_text(v.help());
+        }
+    });
+    let note = if s.reduce_motion && s.weather_view == WeatherView::Moving {
+        "Held still because Reduce motion is on."
+    } else {
+        s.weather_view.help()
+    };
+    ui.label(RichText::new(note).weak());
     ui.horizontal(|ui| {
         ui.label("Detail level");
         ui.selectable_value(&mut s.detail, Detail::Simple, "Simple");
