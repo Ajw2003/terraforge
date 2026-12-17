@@ -7,8 +7,8 @@ use crate::settings::Detail;
 use eframe::egui::{self, RichText};
 use std::path::{Path, PathBuf};
 use tf_terrain::{
-    BrushMode, ByteOrder, Falloff, Heightmap, ImportSettings, MAX_LAYERS, PaintLayer, PaintLayers,
-    WaterErosion,
+    BrushMode, ByteOrder, ErosionSettings, Falloff, Heightmap, ImportSettings, MAX_LAYERS,
+    PaintLayer, PaintLayers,
 };
 
 /// A grid area, `(x0, z0, x1, z1)` inclusive.
@@ -33,22 +33,11 @@ pub struct Preview {
 }
 
 /// Settings that belong to the terrain tools and are not saved between runs.
+#[derive(Default)]
 pub struct TerrainToolState {
     pub import: ImportSettings,
-    /// 1 = normal amount of water erosion for "Erode whole terrain".
-    pub erosion_amount: f32,
     /// A new layer's name being typed in.
     pub new_layer_name: String,
-}
-
-impl Default for TerrainToolState {
-    fn default() -> Self {
-        Self {
-            import: ImportSettings::default(),
-            erosion_amount: 1.0,
-            new_layer_name: String::new(),
-        }
-    }
 }
 
 impl EditorApp {
@@ -206,6 +195,90 @@ impl EditorApp {
         }
         if self.settings.detail == Detail::Full {
             falloff_row(ui, &mut self.brush.falloff);
+        }
+        if self.brush.mode == BrushMode::Erode {
+            ui.add_space(6.0);
+            self.erosion_settings(ui);
+        }
+    }
+
+    /// The erosion settings, shared by the Erode brush and "Erode whole terrain".
+    fn erosion_settings(&mut self, ui: &mut egui::Ui) {
+        let full = self.settings.detail == Detail::Full;
+        let e = &mut self.brush.erosion;
+        ui.label(RichText::new("Erosion settings").strong())
+            .on_hover_text(
+                "Used by the Erode brush and by Erode whole terrain in the Scene panel.",
+            );
+        labeled(
+            ui,
+            "Rain",
+            egui::Slider::new(&mut e.rain, 0.1..=8.0).logarithmic(true),
+        )
+        .on_hover_text("How much rain falls. More rain cuts deeper channels. 1 is normal.");
+        labeled(
+            ui,
+            "Channel width (m)",
+            egui::Slider::new(&mut e.channel_width, 0.5..=20.0).logarithmic(true),
+        )
+        .on_hover_text("How wide each rain channel is. Wider channels look softer.");
+        labeled(
+            ui,
+            "Soften after",
+            egui::Slider::new(&mut e.soften, 0.0..=1.0),
+        )
+        .on_hover_text("Smooths the ground a little after the rain. 0 keeps every detail.");
+        ui.checkbox(&mut e.remove_spikes, "Remove spikes").on_hover_text(
+            "Pulls lone points, and ridges or cracks only one point wide, back in line with their neighbours, so the lighting stays smooth.",
+        );
+        if full {
+            labeled(ui, "Digging", egui::Slider::new(&mut e.digging, 0.0..=1.0))
+                .on_hover_text("How fast running water picks up soil.");
+            labeled(ui, "Soil settling", egui::Slider::new(&mut e.settling, 0.0..=1.0))
+                .on_hover_text("How fast water lets soil drop when it slows down. Higher builds bigger fans of soil.");
+            labeled(
+                ui,
+                "Soil carried",
+                egui::Slider::new(&mut e.carry, 0.5..=32.0).logarithmic(true),
+            )
+            .on_hover_text("How much soil fast water can carry before it has to drop some.");
+            labeled(
+                ui,
+                "Straight channels",
+                egui::Slider::new(&mut e.straightness, 0.0..=0.95),
+            )
+            .on_hover_text(
+                "How much water keeps going the same way. Higher makes straighter channels.",
+            );
+            labeled(ui, "Drying", egui::Slider::new(&mut e.drying, 0.0..=0.5))
+                .on_hover_text("How fast the water dries up. Higher makes shorter channels.");
+            labeled(
+                ui,
+                "Water travel (steps)",
+                egui::Slider::new(&mut e.drop_steps, 5..=200),
+            )
+            .on_hover_text(
+                "How far each rain drop can run before it stops, in steps of about one point.",
+            );
+            labeled(
+                ui,
+                "Crumble slopes steeper than (°)",
+                egui::Slider::new(&mut e.crumble_angle, 10.0..=80.0),
+            )
+            .on_hover_text("Loose soil slides off slopes steeper than this angle.");
+            labeled(
+                ui,
+                "Pattern number",
+                egui::Slider::new(&mut e.seed, 1..=999),
+            )
+            .on_hover_text("The same number gives the same rain pattern every time.");
+            if ui
+                .button("Reset erosion settings")
+                .on_hover_text("Puts every erosion setting back to its starting value.")
+                .clicked()
+            {
+                *e = ErosionSettings::default();
+            }
         }
     }
 
@@ -478,12 +551,12 @@ impl EditorApp {
             ui.add_space(6.0);
             ui.label(RichText::new("Erosion").strong())
                 .on_hover_text("Erosion is how rain and loose soil wear land down over time.");
-            labeled(
-                ui,
-                "Rain amount",
-                egui::Slider::new(&mut self.tool_state.erosion_amount, 0.1..=5.0),
-            )
-            .on_hover_text("1 is one rain drop for every two heightmap points. More rain cuts deeper channels.");
+            ui.label(
+                RichText::new(
+                    "Uses the erosion settings of the Erode brush (Sculpt ground, Erode).",
+                )
+                .small(),
+            );
             if ui
                 .button("Erode whole terrain")
                 .on_hover_text(
@@ -492,12 +565,18 @@ impl EditorApp {
                 .clicked()
             {
                 let mut hm = self.terrain.clone();
-                let seed = (ui.input(|i| i.time) * 1000.0) as u32;
-                let settings = WaterErosion::for_terrain(&hm, self.tool_state.erosion_amount, seed);
-                tf_terrain::erode_with_water(&mut hm, &settings);
+                let report = tf_terrain::erode_terrain(&mut hm, &self.brush.erosion);
+                let mut summary =
+                    format!("Runs {} rain drops over the whole terrain.", report.drops);
+                if report.spikes_fixed > 0 {
+                    summary += &format!(" Smooths {} spikes afterwards.", report.spikes_fixed);
+                }
+                if report.repaired > 0 {
+                    summary += &format!(" Repairs {} broken points.", report.repaired);
+                }
                 self.set_preview(Preview {
                     label: "Eroded the whole terrain".into(),
-                    summary: format!("Runs {} rain drops over the whole terrain.", settings.drops),
+                    summary,
                     heights: Some(hm),
                     paint: None,
                     area: None,
@@ -738,8 +817,8 @@ impl ExportInfo {
   \"format\": \"terraforge-terrain\",
   \"version\": 1,
   \"units\": \"metres\",
-  \"axes\": \"TerraForge is right-handed and Unity left-handed, so Unity position = (x, y, -z). Values below are already in Unity's axes.\",
-  \"position\": [0, {lowest}, {unity_z}],
+  \"axes\": \"TerraForge is right-handed and Unity left-handed, so Unity = (-x, y, z). Values below are already in Unity's axes.\",
+  \"position\": [{unity_x}, {lowest}, 0],
   \"size\": {{ \"width\": {width}, \"height\": {height}, \"length\": {length} }},
   \"pointSpacing\": {spacing},
   \"heightmap\": {{
@@ -748,7 +827,8 @@ impl ExportInfo {
     \"resolution\": {res},
     \"bits\": 16,
     \"byteOrder\": \"little-endian\",
-    \"firstRow\": \"TerraForge's far edge (+Z), which is Unity's row 0 (nearest Unity -Z)\",
+    \"firstRow\": \"TerraForge's near edge (z = 0), which is Unity's row 0\",
+    \"columns\": \"column 0 is TerraForge's highest x, which is Unity's x = position.x\",
     \"meaning\": \"0 = position.y, 65535 = position.y + size.height\",
     \"unityResolutionOk\": {ok}
   }},
@@ -756,7 +836,8 @@ impl ExportInfo {
     \"resolution\": {alpha},
     \"files\": [{splats}],
     \"channelsPerFile\": 4,
-    \"firstRow\": \"TerraForge's far edge (+Z), which is Unity's row 0, so the image's top row is alphamap row 0\",
+    \"firstRow\": \"TerraForge's near edge (z = 0), which is Unity's row 0, so the image's top row is alphamap row 0\",
+    \"columns\": \"column 0 is TerraForge's highest x, which is Unity's x = position.x\",
     \"texelCenter\": \"texel x covers (x + 0.5) / resolution of the width, like Unity\",
     \"sumsTo\": 255
   }},
@@ -767,7 +848,7 @@ impl ExportInfo {
 }}
 ",
             lowest = self.lowest,
-            unity_z = -self.length_m,
+            unity_x = -self.width_m,
             width = self.width_m,
             height = self.height_m,
             length = self.length_m,
@@ -821,11 +902,12 @@ Heightmap in Unity
   3. Click Import Raw... and choose heightmap.raw.
   4. Use Depth: Bit 16, Resolution: {res}, Byte Order: Windows, Flip Vertically: off.
   5. Set Control Texture Resolution to {alpha}.
-  If the hills come out mirrored front to back, import again with Flip Vertically: on,
+  6. Set the terrain's Position to X -{width}, Y {lowest:.2}, Z 0.
+  Unity is left-handed, so TerraForge's +X becomes Unity's -X. The files already hold the
+  columns from high x to low, so with this position the terrain sits where TerraForge's
+  scene export expects it and is not mirrored.
+  If the hills still come out mirrored front to back, import again with Flip Vertically: on,
   and tell us, so the export can be fixed.
-  6. Set the terrain's Position to X 0, Y {lowest:.2}, Z -{length}.
-  Unity is left-handed, so TerraForge's +Z becomes Unity's -Z; with this position the
-  terrain sits where TerraForge's scene export expects it and is not mirrored.
 {res_note}
 Paint layers in Unity
   Make one Terrain Layer per line below, in this order, so the splat map channels line up.
@@ -963,6 +1045,29 @@ mod tests {
         assert!(json.contains("\"colorHex\": \"#608042\""));
         assert!(json.contains("\"files\": [\"splatmap_0.png\"]"));
         assert!(!text.contains("Note: Unity needs"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn unity_export_follows_the_flip_x_rule() {
+        // Unity = (-x, y, z): terrain at (-width, lowest, 0), file row r = TerraForge z r,
+        // column c = TerraForge x (width - 1 - c).
+        let dir = std::env::temp_dir().join(format!("tf_export_axes_{}", std::process::id()));
+        let mut hm = Heightmap::flat(33, 33, 2.0);
+        hm.set(32, 0, 10.0); // TerraForge: highest x, near edge
+        let paint = PaintLayers::for_heightmap(&hm);
+        write_unity_export(&hm, &paint, &dir).unwrap();
+        let raw = std::fs::read(dir.join("heightmap.raw")).unwrap();
+        let first = u16::from_le_bytes([raw[0], raw[1]]);
+        assert_eq!(
+            first, 65535,
+            "file row 0, column 0 is TerraForge (x high, z 0)"
+        );
+        let json = std::fs::read_to_string(dir.join("terrain.json")).unwrap();
+        assert!(json.contains("\"position\": [-64, 0, 0]"), "{json}");
+        assert!(json.contains("Unity = (-x, y, z)"));
+        let text = std::fs::read_to_string(dir.join("unity-import.txt")).unwrap();
+        assert!(text.contains("Position to X -64, Y 0.00, Z 0."));
         std::fs::remove_dir_all(&dir).ok();
     }
 

@@ -169,7 +169,7 @@ impl ViewportRenderer {
         let vertex_layout = wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<TerrainVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4],
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2],
         };
         let terrain_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("terrain"),
@@ -370,6 +370,6 @@ mod tests {
 
     #[test]
     fn vertex_has_no_padding() {
-        assert_eq!(std::mem::size_of::<TerrainVertex>(), 40);
+        assert_eq!(std::mem::size_of::<TerrainVertex>(), 48);
     }
 }
