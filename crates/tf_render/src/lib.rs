@@ -15,6 +15,9 @@ pub use materials::object_material_shader;
 pub use tf_material::SceneMaterial;
 pub use wgpu;
 
+mod painted;
+pub use painted::{PaintedMaps, PaintedVertex, painted_shader};
+
 mod water;
 pub use water::{WaterFrameUniforms, WaterRenderer};
 
@@ -394,6 +397,8 @@ pub struct ViewportRenderer {
     built_models: Option<GpuMesh>,
     /// Node-graph materials on object meshes.
     materials: materials::ObjectMaterials,
+    /// Models with painted texture sets, by model id.
+    painted: painted::PaintedModels,
     /// Lakes and rivers, drawn last.
     pub water: WaterRenderer,
 }
@@ -655,6 +660,7 @@ impl ViewportRenderer {
         });
 
         let materials = materials::ObjectMaterials::new(device, &layout);
+        let painted = painted::PaintedModels::new(device, &layout);
         // Plants: mesh vertices (slot 0) and one instance per plant (slot 1).
         // Not culled: grass blades are seen from both sides.
         let plant_buffers = [
@@ -733,6 +739,7 @@ impl ViewportRenderer {
 
         Self {
             materials,
+            painted,
             sky_pipeline,
             terrain_pipeline,
             precip_pipeline,
@@ -945,6 +952,40 @@ impl ViewportRenderer {
         });
     }
 
+    /// Send a painted model's maps. Pass `rect` ([x0, y0, x1, y1] texels,
+    /// end not included) to send only the part that changed; a new model or
+    /// a new map size always sends everything.
+    pub fn set_painted_maps(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u64,
+        maps: &PaintedMaps,
+        rect: Option<[u32; 4]>,
+    ) {
+        self.painted.set_maps(device, queue, id, maps, rect);
+    }
+
+    /// Replace a painted model's shape (world space). Send its maps first.
+    pub fn set_painted_mesh(
+        &mut self,
+        device: &wgpu::Device,
+        id: u64,
+        vertices: &[PaintedVertex],
+        indices: &[u32],
+    ) {
+        self.painted.set_mesh(device, id, vertices, indices);
+    }
+
+    /// Forget painted models that `keep` says no to.
+    pub fn retain_painted(&mut self, keep: impl Fn(u64) -> bool) {
+        self.painted.retain(keep);
+    }
+
+    pub fn has_painted(&self, id: u64) -> bool {
+        self.painted.has(id)
+    }
+
     /// Replace every plant. `plants` is grouped by kind as `ranges` says.
     pub fn set_plants(
         &mut self,
@@ -1101,6 +1142,7 @@ impl ViewportRenderer {
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
+            self.painted.draw(&mut pass);
             // With water in view, rain and snow come after it (see draw_water).
             if rain_drops + snowflakes > 0 && !self.water.has_bodies() {
                 pass.set_pipeline(&self.precip_pipeline);
@@ -1249,6 +1291,12 @@ mod tests {
         )
         .validate(&module)
         .expect("WGSL validation error");
+    }
+
+    #[test]
+    fn painted_model_shader_validates() {
+        tf_material::wgsl::validate(&painted_shader()).expect("painted shader");
+        assert_eq!(std::mem::size_of::<PaintedVertex>(), 48);
     }
 
     #[test]
