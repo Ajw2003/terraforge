@@ -77,6 +77,46 @@ struct Target {
     size: (u32, u32),
 }
 
+impl Target {
+    fn new(device: &wgpu::Device, size: (u32, u32)) -> Self {
+        let extent = wgpu::Extent3d {
+            width: size.0,
+            height: size.1,
+            depth_or_array_layers: 1,
+        };
+        let make = |label, format, usage| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+            })
+        };
+        let color = make(
+            "viewport color",
+            COLOR_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+        );
+        let depth = make(
+            "viewport depth",
+            DEPTH_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+        );
+        Self {
+            color_view: color.create_view(&Default::default()),
+            depth_view: depth.create_view(&Default::default()),
+            color,
+            size,
+        }
+    }
+}
+
 /// One corner of a character or object model. Positions are in world space.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
@@ -101,6 +141,9 @@ pub struct ViewportRenderer {
     uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     target: Option<Target>,
+    /// A second image for render out, so rendering a movie never resizes
+    /// the image the editor shows.
+    export_target: Option<Target>,
     terrain: Option<GpuMesh>,
     model: Option<GpuMesh>,
 }
@@ -258,6 +301,7 @@ impl ViewportRenderer {
             uniforms,
             bind_group,
             target: None,
+            export_target: None,
             terrain: None,
             model: None,
         }
@@ -270,41 +314,7 @@ impl ViewportRenderer {
         if self.target.as_ref().is_some_and(|t| t.size == size) {
             return false;
         }
-        let extent = wgpu::Extent3d {
-            width: size.0,
-            height: size.1,
-            depth_or_array_layers: 1,
-        };
-        let make = |label, format, usage| {
-            device.create_texture(&wgpu::TextureDescriptor {
-                label: Some(label),
-                size: extent,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage,
-                view_formats: &[],
-            })
-        };
-        let color = make(
-            "viewport color",
-            COLOR_FORMAT,
-            wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC,
-        );
-        let depth = make(
-            "viewport depth",
-            DEPTH_FORMAT,
-            wgpu::TextureUsages::RENDER_ATTACHMENT,
-        );
-        self.target = Some(Target {
-            color_view: color.create_view(&Default::default()),
-            depth_view: depth.create_view(&Default::default()),
-            color,
-            size,
-        });
+        self.target = Some(Target::new(device, size));
         true
     }
 
@@ -387,7 +397,43 @@ impl ViewportRenderer {
 
     /// Draw one frame into the offscreen image.
     pub fn render(&self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &FrameSettings) {
-        let Some(target) = &self.target else { return };
+        if let Some(target) = &self.target {
+            self.draw_into(target, device, queue, frame);
+        }
+    }
+
+    /// Draw one frame at `width` x `height` into a separate image and read it
+    /// back: RGBA, 8 bits per channel, sRGB, rows top to bottom, no padding.
+    /// Used for render out; the image the editor shows is left alone.
+    pub fn render_image(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame: &FrameSettings,
+        width: u32,
+        height: u32,
+    ) -> Result<Vec<u8>, String> {
+        let size = (width.max(1), height.max(1));
+        if self.export_target.as_ref().is_none_or(|t| t.size != size) {
+            self.export_target = Some(Target::new(device, size));
+        }
+        let target = self.export_target.as_ref().expect("just made");
+        self.draw_into(target, device, queue, frame);
+        read_back(device, queue, &target.color, size)
+    }
+
+    /// Let go of the render out image.
+    pub fn drop_export_image(&mut self) {
+        self.export_target = None;
+    }
+
+    fn draw_into(
+        &self,
+        target: &Target,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame: &FrameSettings,
+    ) {
         queue.write_buffer(
             &self.uniforms,
             0,
@@ -438,6 +484,70 @@ impl ViewportRenderer {
         }
         queue.submit([encoder.finish()]);
     }
+}
+
+
+/// Copy a texture into memory. Waits for the GPU.
+fn read_back(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    (width, height): (u32, u32),
+) -> Result<Vec<u8>, String> {
+    let row = width * 4;
+    let padded = row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("render out read back"),
+        size: padded as u64 * height as u64,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("render out copy"),
+    });
+    encoder.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded),
+                rows_per_image: Some(height),
+            },
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+    queue.submit([encoder.finish()]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    buffer.map_async(wgpu::MapMode::Read, .., move |r| {
+        let _ = tx.send(r);
+    });
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map_err(|e| format!("the graphics card did not finish the frame: {e}"))?;
+    rx.recv()
+        .map_err(|_| "the graphics card did not answer".to_string())?
+        .map_err(|e| format!("could not read the frame back: {e}"))?;
+    let view = buffer
+        .get_mapped_range(..)
+        .map_err(|e| format!("could not read the frame back: {e}"))?;
+    let mut out = Vec::with_capacity((row * height) as usize);
+    for y in 0..height as usize {
+        let start = y * padded as usize;
+        out.extend_from_slice(&view[start..start + row as usize]);
+    }
+    drop(view);
+    buffer.unmap();
+    Ok(out)
 }
 
 fn vertex_bytes(vertices: &[TerrainVertex]) -> &[u8] {
