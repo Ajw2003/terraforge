@@ -1,0 +1,16 @@
+[package]
+name = "tf_render"
+description = "wgpu renderer for the TerraForge viewport"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tf_core.workspace = true
+tf_terrain.workspace = true
+bytemuck.workspace = true
+# Same major version eframe/egui-wgpu 0.38 uses, so textures can be shared.
+wgpu = { version = "30", default-features = false, features = ["wgsl"] }
+
+[dev-dependencies]
+naga = { version = "30", default-features = false, features = ["wgsl-in"] }

@@ -1,0 +1,25 @@
+//! TerraForge editor entry point.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")] // no console window in release builds
+
+mod app;
+mod history;
+mod settings;
+mod theme;
+mod viewport;
+
+fn main() -> eframe::Result {
+    let options = eframe::NativeOptions {
+        renderer: eframe::Renderer::Wgpu,
+        viewport: eframe::egui::ViewportBuilder::default()
+            .with_title("TerraForge")
+            .with_inner_size([1600.0, 900.0])
+            .with_min_inner_size([1024.0, 640.0]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "TerraForge",
+        options,
+        Box::new(|cc| Ok(Box::new(app::EditorApp::new(cc)))),
+    )
+}

@@ -1,0 +1,182 @@
+# TerraForge design
+
+**In short:** TerraForge is one desktop app, written in Rust, for building
+terrain, scenes, characters, animation and cinematics. It works like
+Unreal's built-in world and Sequencer tools, but it is not a game engine.
+Everything it makes is exported in open formats, so it works with Unity,
+Godot, Unreal, or a film pipeline. The screen is designed to be calm and
+predictable for ADHD and autistic users.
+
+How this doc is laid out:
+
+1. Key words
+2. Goals and non-goals
+3. How the screen is designed (ADHD and autism friendly)
+4. How the code is organised
+5. Technology choices
+6. Formats in and out
+7. Roadmap
+8. Open decisions
+
+---
+
+## 1. Key words
+
+- **Heightmap:** a grid of numbers, one height per point. Terrain is drawn from it.
+- **Brush:** a circle you drag over the scene that changes what is under it.
+- **Scatter:** placing many copies of objects (trees, rocks) by painting.
+- **Rig:** the hidden skeleton inside a character that makes it bendable.
+- **Timeline:** a strip of time where you set what happens when (camera moves, animations, weather).
+- **Crate:** a Rust library. The project is split into several crates.
+- **glTF:** an open 3D file format that Unity, Godot, Blender and Unreal all read.
+
+## 2. Goals and non-goals
+
+Goals:
+
+- **Unreal-style world building without the engine.** Landscape sculpting
+  and painting, an object and foliage drawer with paint brushes, sky,
+  fog and weather that affect foliage, character rigging and animation, and
+  a Sequencer-style timeline.
+- **Engine-agnostic.** No runtime is required in the game. Output is plain
+  files (glTF, heightmaps, image sequences).
+- **Fast and light.** Starts in seconds, no multi-gigabyte install.
+- **Low to medium poly first.** Tuned for stylised work like yours in Unity.
+- **Calm, clear interface.** See section 3.
+
+Non-goals (for now):
+
+- Playing games or running game logic.
+- Photoreal film rendering. Preview quality first; offline rendering later.
+- Replacing Blender for detailed high-poly sculpting.
+
+## 3. How the screen is designed
+
+These rules come from the research in your Clear Path plan (the W3C
+cognitive accessibility guidance, the UK Home Office accessibility posters,
+Mayer's multimedia learning studies, and the studies on uncertainty,
+attention switching and ADHD working memory). Each rule says what is
+already built.
+
+| Rule | Why | Built in this version |
+|---|---|---|
+| The same layout every time | Knowing what to expect lowers load and anxiety | Fixed panels: tools left, scene right, status bottom. Panels cannot be dragged around. |
+| Plain words | Figures of speech and jargon are the hard part | "Raise", "Lower", "Smooth", "Flatten"; "Size", "Strength", "Haze". Every control has a one-sentence hover note. |
+| State is always visible | Nothing should rely on memory | The bottom bar always says the current tool, what the mouse buttons do, and the last thing that happened. The message stays until something new happens; it does not fade away. The brush's effect is written under the brush buttons. |
+| A visible history | Showing completed and next steps helps people follow along | History list in the tools panel, with undone steps marked. |
+| Safe to try | Fear of breaking things stops people from exploring | Every terrain change can be undone (50 steps). Replacing the terrain is undoable instead of asking "are you sure?". |
+| No interruptions | Switching focus costs a lot | No pop-up dialogs. Nothing steals focus. |
+| Calm look | Busy layouts overwhelm | Muted colours, three themes (calm dark, calm light, high contrast), adjustable text size, "Reduce motion". |
+| Less on screen | Cutting extra material lowers load | "Simple" panels by default; "Full" shows every option. |
+| Say what will happen first | Surprises cause anxiety | Hover notes on big actions say what they replace and whether they can be undone. |
+
+Planned:
+
+- **"Where was I?" on open:** autosave plus a short note of the last session's steps.
+- **Step-by-step guides** for long jobs like rigging, one step at a time, with a "next" button.
+- **Focus mode** that hides every panel except the one in use.
+- **In-app glossary** of key words, opened from any hover note.
+- **Keyboard cheat sheet** panel that can stay open.
+
+## 4. How the code is organised
+
+A Cargo workspace. The rule: only the `terraforge` app knows about windows
+and UI. Everything else can be tested without a screen and reused by other
+tools (for example a command-line exporter).
+
+```
+apps/terraforge        the editor: panels, input, settings
+crates/tf_core         rays, camera, shared math
+crates/tf_terrain      heightmap, brushes, terrain mesh, hill generator, Unity .raw export
+crates/tf_render       wgpu renderer: draws the 3D view into an image
+```
+
+Planned crates, added when their milestone starts:
+
+```
+crates/tf_scene        objects, hierarchy, transforms, selection
+crates/tf_project      saving and loading projects, autosave
+crates/tf_assets       importing glTF models and textures, thumbnails for the drawer
+crates/tf_scatter      object and foliage brushes, object pools, instancing data
+crates/tf_weather      time of day, sun, clouds, fog, rain, snow, wind
+crates/tf_anim         skeletons, auto-rigging, IK, poses, animation clips
+crates/tf_timeline     tracks, keyframes, curves, camera cuts, playback
+crates/tf_export       glTF scene and animation export, image sequence render
+```
+
+How the pieces talk:
+
+```
+ [ editor UI ] --edits--> [ scene + terrain data ] --draw--> [ renderer ] --> image in viewport
+       |                          |                                          \--> frames for video export
+       |                          \--save--> project file
+       \--undo/redo history
+ [ weather state ] --wind, wetness, snow--> foliage and terrain shaders
+ [ timeline ] --drives over time--> camera, characters, weather
+```
+
+The renderer draws into an offscreen image rather than straight to the
+window. The editor shows that image, and the same path will later write
+frames to disk for cinematics.
+
+## 5. Technology choices
+
+| Choice | Why |
+|---|---|
+| **Rust** | Fast, safe with memory, good for long-running tools that must not crash. |
+| **wgpu** for graphics | One API over DirectX 12 and Vulkan on Windows, Metal on Mac. Mature, used by many Rust tools. |
+| **egui (through eframe)** for the interface | Quick to build and change, easy to restyle for calm themes, supports screen readers through AccessKit, runs on wgpu so the 3D view and the UI share one GPU device. Alternatives considered: Slint (nicer looks, slower to iterate) and iced (less suited to editor tools). |
+| **No game engine** (for example not Bevy) | You asked to avoid engine overhead. Plain wgpu keeps us in control of what loads. |
+| **glam** for math | The standard small math library in Rust graphics. |
+| **RON files** for projects (planned) | Plain text, easy to read, and changes show up clearly in git. |
+
+## 6. Formats in and out
+
+| Format | Direction | Use | Status |
+|---|---|---|---|
+| 16-bit `.raw` heightmap | out | Unity Terrain "Import Raw" | Built |
+| 16-bit PNG heightmap | in and out | Any engine, image editors | Planned (M1) |
+| glTF 2.0 (`.glb`) | in and out | Models, scenes, skinned characters, animation. Unity reads it with the glTFast package. | Planned (M2, M5, M7) |
+| Splat / layer masks (PNG) | out | Terrain paint layers for Unity and others | Planned (M1) |
+| Image sequence (PNG) | out | Cinematics; turn into video with any editor | Planned (M7) |
+| FBX | out | Only if a target needs it. FBX's official SDK is closed, so glTF comes first. | Open decision |
+| USD | in and out | Film pipelines | Later |
+
+## 7. Roadmap
+
+Each milestone ends with something you can use. Order can change.
+
+- **M0 Foundation** (this first version): editor window, 3D view, fly
+  camera, heightmap terrain, raise/lower/smooth/flatten brushes, undo,
+  Unity heightmap export, accessibility settings.
+- **M1 Terrain, finished:** more brushes (noise, erode, terrace, ramp,
+  paint height), material painting with layers (grass, dirt, rock), heightmap
+  import, large terrains split into chunks, save and load projects, autosave.
+- **M2 Scene and object drawer:** objects with move/rotate/scale handles,
+  glTF import, a drawer of placeable objects with thumbnails.
+- **M3 Scatter and foliage:** paint objects from the drawer with fixed size,
+  random size, clamped random size, a random object from a pool, random
+  rotation, align to slope, spacing and density; an erase brush; GPU
+  instancing for thousands of plants; grass.
+- **M4 Sky and weather:** time of day, clouds, height fog, rain and snow,
+  wind. Weather drives foliage: wind sway, wet look in rain, snow build-up.
+  Presets like "foggy morning" and "storm".
+- **M5 Characters and rigging:** import skinned glTF characters; auto-rig
+  templates for two-legged, four-legged and simple chain creatures; bone
+  handles; simple IK; a pose library.
+- **M6 Timeline:** tracks for camera, objects, characters, weather and time
+  of day; keyframes with easing curves; camera cuts; scrubbing and playback.
+- **M7 Export and render:** glTF export of whole scenes and animations;
+  terrain plus layer export; render the timeline to an image sequence.
+- **M8 Low-poly modelling:** make and edit simple meshes in the app
+  (extrude, bevel, loop cut, vertex colours), with the same calm interface.
+
+## 8. Open decisions
+
+- **Name:** "TerraForge" is a placeholder. The GitHub repo can be renamed
+  any time without losing anything.
+- **License:** none yet, and the repo is private.
+- **Interface toolkit:** egui is the current choice (section 5).
+- **Dockable panels:** the fixed layout is on purpose. A "rearrange panels"
+  option could come later, off by default.
+- **FBX export:** only if you need it for a specific tool.

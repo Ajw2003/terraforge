@@ -1,0 +1,9 @@
+[package]
+name = "tf_core"
+description = "Shared math, camera and ray types for TerraForge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+glam.workspace = true
