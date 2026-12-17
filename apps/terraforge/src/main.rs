@@ -7,6 +7,7 @@ mod history;
 mod settings;
 mod theme;
 mod viewport;
+mod weather_ui;
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {

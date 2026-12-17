@@ -12,6 +12,7 @@ rust-version = "1.95"
 tf_core = { path = "crates/tf_core" }
 tf_terrain = { path = "crates/tf_terrain" }
 tf_render = { path = "crates/tf_render" }
+tf_weather = { path = "crates/tf_weather" }
 glam = { version = "0.30", features = ["bytemuck"] }
 bytemuck = { version = "1", features = ["derive"] }
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "persistence", "x11", "wayland"] }

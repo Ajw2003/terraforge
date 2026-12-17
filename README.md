@@ -6,8 +6,9 @@ any engine: everything it makes is exported as plain files.
 
 ![TerraForge editor with a hilly terrain and the sculpt brush](docs/screenshot.png)
 
-**Status:** first version (milestone M0). You can sculpt terrain, change the
-sun and haze, undo anything, and export the heightmap to Unity. The plan
+**Status:** first version (milestone M0) plus sky and weather (M4). You can
+sculpt terrain, set the time of day and the weather (clouds, fog, rain, snow,
+wind), undo anything, and export the heightmap to Unity. The plan
 and roadmap are in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Run it on Windows

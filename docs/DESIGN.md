@@ -17,6 +17,7 @@ How this doc is laid out:
 6. Formats in and out
 7. Roadmap
 8. Open decisions
+9. Weather for other systems
 
 ---
 
@@ -89,6 +90,7 @@ apps/terraforge        the editor: panels, input, settings
 crates/tf_core         rays, camera, shared math
 crates/tf_terrain      heightmap, brushes, terrain mesh, hill generator, Unity .raw export
 crates/tf_render       wgpu renderer: draws the 3D view into an image
+crates/tf_weather      time of day, sun and moon, sky, clouds, fog, rain, snow, wind
 ```
 
 Planned crates, added when their milestone starts:
@@ -98,7 +100,6 @@ crates/tf_scene        objects, hierarchy, transforms, selection
 crates/tf_project      saving and loading projects, autosave
 crates/tf_assets       importing glTF models and textures, thumbnails for the drawer
 crates/tf_scatter      object and foliage brushes, object pools, instancing data
-crates/tf_weather      time of day, sun, clouds, fog, rain, snow, wind
 crates/tf_anim         skeletons, auto-rigging, IK, poses, animation clips
 crates/tf_timeline     tracks, keyframes, curves, camera cuts, playback
 crates/tf_export       glTF scene and animation export, image sequence render
@@ -161,6 +162,13 @@ Each milestone ends with something you can use. Order can change.
 - **M4 Sky and weather:** time of day, clouds, height fog, rain and snow,
   wind. Weather drives foliage: wind sway, wet look in rain, snow build-up.
   Presets like "foggy morning" and "storm".
+  *Built:* the Sky and weather panel (six time presets, eight weather
+  presets, six sliders, the rest under Advanced), sun and moon path, stars,
+  drifting clouds with cloud shadows, height fog, rain and snow with wet and
+  snowy ground, gusting wind. Every change is one undo step. "Rain and snow
+  in the view" (Moving, Still, Hidden) and Reduce motion keep the view calm.
+  Lightning flashes are left out on purpose. Foliage will read the shared
+  `WeatherState` (see section 9).
 - **M5 Characters and rigging:** import skinned glTF characters; auto-rig
   templates for two-legged, four-legged and simple chain creatures; bone
   handles; simple IK; a pose library.
@@ -180,3 +188,22 @@ Each milestone ends with something you can use. Order can change.
 - **Dockable panels:** the fixed layout is on purpose. A "rearrange panels"
   option could come later, off by default.
 - **FBX export:** only if you need it for a specific tool.
+
+## 9. Weather for other systems
+
+`tf_weather` has two halves. `WeatherSettings` is what the user sets; it is
+saved and undoable, and the timeline will blend between two of them with
+`lerp`. `WeatherState::compute(&settings, seconds)` works out everything
+else reads once per frame: the main light (sun by day, moon at night), sky
+and fog colours, wind direction and speed, rain, snow, wetness and snow on
+the ground.
+
+- Wind for plants: `state.wind_at(position)` in Rust, or `wind_at()` in
+  WGSL. Both give the same gusting wind in metres per second.
+- Shaders prepend `tf_weather::WGSL` and bind `WeatherUniforms` at group 0,
+  binding 1. That gives `wind_at`, `fog_amount`, `cloud_shadow` and
+  `apply_wet_and_snow`.
+- When Reduce motion is on, the weather clock stops, so anything driven by
+  `seconds` holds still without extra code.
+
+![Weather presets rendered by the editor](weather-presets.png)

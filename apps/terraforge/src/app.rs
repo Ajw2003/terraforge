@@ -1,11 +1,12 @@
-use crate::history::History;
-use crate::settings::{Detail, Settings, Theme};
+use crate::history::{History, Snapshot};
+use crate::settings::{Detail, Settings, Theme, WeatherView};
 use crate::theme;
 use eframe::egui::{self, RichText};
 use tf_core::FlyCamera;
 use tf_core::glam::Vec3;
 use tf_render::ViewportRenderer;
 use tf_terrain::{Brush, BrushMode, Falloff, Heightmap, TerrainMesh};
+use tf_weather::WeatherSettings;
 
 /// Point counts offered for new terrains. Unity needs 2^n + 1.
 pub const TERRAIN_SIZES: [usize; 4] = [129, 257, 513, 1025];
@@ -19,29 +20,9 @@ pub enum Tool {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RightTab {
-    Environment,
+    Scene,
+    SkyAndWeather,
     Settings,
-}
-
-/// Sun and air. Later milestones grow this into the weather system.
-#[derive(Clone, Copy, Debug)]
-pub struct Environment {
-    /// Degrees above the horizon.
-    pub sun_height: f32,
-    /// Compass direction of the sun, in degrees.
-    pub sun_turn: f32,
-    /// 0 = clear air, 1 = thick haze.
-    pub haze: f32,
-}
-
-impl Default for Environment {
-    fn default() -> Self {
-        Self {
-            sun_height: 40.0,
-            sun_turn: 135.0,
-            haze: 0.25,
-        }
-    }
 }
 
 /// A sculpt stroke in progress: from mouse press to release.
@@ -66,7 +47,12 @@ pub struct EditorApp {
     pub tool: Tool,
     pub brush: Brush,
     pub stroke: Option<Stroke>,
-    pub env: Environment,
+    /// Sky, time of day, fog, rain, snow and wind.
+    pub weather: WeatherSettings,
+    /// Weather as last recorded in the history, to spot new changes.
+    weather_committed: WeatherSettings,
+    /// Seconds of weather animation. Stops while weather is held still.
+    pub weather_clock: f32,
     right_tab: RightTab,
     new_size: usize,
     /// Last thing that happened, shown in the bottom bar until replaced.
@@ -98,8 +84,10 @@ impl EditorApp {
             tool: Tool::Sculpt,
             brush: Brush::default(),
             stroke: None,
-            env: Environment::default(),
-            right_tab: RightTab::Environment,
+            weather: WeatherSettings::default(),
+            weather_committed: WeatherSettings::default(),
+            weather_clock: 0.0,
+            right_tab: RightTab::Scene,
             new_size: 257,
             message: "Ready. Hold the right mouse button and use W A S D to fly around.".into(),
             renderer: None,
@@ -111,7 +99,7 @@ impl EditorApp {
     /// Replace the whole terrain as one undoable step.
     fn replace_terrain(&mut self, label: &str, new: Heightmap) {
         let before = std::mem::replace(&mut self.terrain, new);
-        self.history.push(label, before);
+        self.history.push(label, Snapshot::Terrain(before));
         self.terrain_changed_shape();
         frame_camera(&mut self.camera, &self.terrain);
         self.message = format!("{label}. You can undo this with Ctrl+Z.");
@@ -122,23 +110,51 @@ impl EditorApp {
         self.mesh_rebuild = true;
     }
 
-    pub fn undo(&mut self) {
-        match self.history.undo(&mut self.terrain) {
-            Some(label) => {
+    /// Put a snapshot into the project, returning what was there.
+    fn swap_in(&mut self, snapshot: Snapshot) -> Snapshot {
+        match snapshot {
+            Snapshot::Terrain(t) => {
+                let old = std::mem::replace(&mut self.terrain, t);
                 self.terrain_changed_shape();
-                self.message = format!("Undid: {label}.");
+                Snapshot::Terrain(old)
             }
-            None => self.message = "Nothing to undo.".into(),
+            Snapshot::Weather(w) => {
+                let old = std::mem::replace(&mut self.weather, w);
+                self.weather_committed = w;
+                Snapshot::Weather(old)
+            }
         }
     }
 
+    pub fn undo(&mut self) {
+        let mut history = std::mem::take(&mut self.history);
+        self.message = match history.undo(|s| self.swap_in(s)) {
+            Some(label) => format!("Undid: {label}."),
+            None => "Nothing to undo.".into(),
+        };
+        self.history = history;
+    }
+
     pub fn redo(&mut self) {
-        match self.history.redo(&mut self.terrain) {
-            Some(label) => {
-                self.terrain_changed_shape();
-                self.message = format!("Redid: {label}.");
-            }
-            None => self.message = "Nothing to redo.".into(),
+        let mut history = std::mem::take(&mut self.history);
+        self.message = match history.redo(|s| self.swap_in(s)) {
+            Some(label) => format!("Redid: {label}."),
+            None => "Nothing to redo.".into(),
+        };
+        self.history = history;
+    }
+
+    /// Record a weather change in the history once the mouse is let go, so
+    /// one slider drag is one undo step.
+    fn commit_weather_change(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.pointer.any_down()) {
+            return;
+        }
+        if let Some(label) = self.weather.describe_change(&self.weather_committed) {
+            self.history
+                .push(label.clone(), Snapshot::Weather(self.weather_committed));
+            self.weather_committed = self.weather;
+            self.message = format!("{label}. Ctrl+Z undoes it.");
         }
     }
 
@@ -356,33 +372,27 @@ impl EditorApp {
 
     fn right_panel(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.right_tab, RightTab::Environment, "Scene");
+            ui.selectable_value(&mut self.right_tab, RightTab::Scene, "Scene");
+            ui.selectable_value(
+                &mut self.right_tab,
+                RightTab::SkyAndWeather,
+                "Sky and weather",
+            );
             ui.selectable_value(&mut self.right_tab, RightTab::Settings, "Settings");
         });
         ui.separator();
         match self.right_tab {
-            RightTab::Environment => self.scene_tab(ui),
+            RightTab::Scene => self.scene_tab(ui),
+            RightTab::SkyAndWeather => crate::weather_ui::sky_and_weather_panel(
+                ui,
+                &mut self.weather,
+                self.settings.detail,
+            ),
             RightTab::Settings => self.settings_tab(ui),
         }
     }
 
     fn scene_tab(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Sun and air").strong());
-        labeled(
-            ui,
-            "Sun height (°)",
-            egui::Slider::new(&mut self.env.sun_height, 2.0..=90.0),
-        )
-        .on_hover_text("Low sun gives long shadows and warm light. 90 is straight overhead.");
-        labeled(
-            ui,
-            "Sun direction (°)",
-            egui::Slider::new(&mut self.env.sun_turn, 0.0..=360.0),
-        );
-        labeled(ui, "Haze", egui::Slider::new(&mut self.env.haze, 0.0..=1.0))
-            .on_hover_text("How much far-away land fades into the sky colour.");
-
-        ui.separator();
         ui.label(RichText::new("Terrain").strong());
         let size = self.terrain.size();
         ui.label(format!(
@@ -434,7 +444,7 @@ impl EditorApp {
 
         ui.separator();
         ui.label(RichText::new("Coming next").strong());
-        ui.label(RichText::new("Object and foliage painting, weather, characters and the timeline. See docs/DESIGN.md for the order.").weak());
+        ui.label(RichText::new("Object and foliage painting, characters and the timeline. See docs/DESIGN.md for the order.").weak());
     }
 
     fn settings_tab(&mut self, ui: &mut egui::Ui) {
@@ -451,7 +461,22 @@ impl EditorApp {
             }
         });
         ui.checkbox(&mut s.reduce_motion, "Reduce motion")
-            .on_hover_text("Turns off menu and panel animations.");
+            .on_hover_text(
+                "Turns off menu and panel animations, and holds rain, snow and clouds still.",
+            );
+        ui.label("Rain and snow in the view");
+        ui.horizontal(|ui| {
+            for v in WeatherView::ALL {
+                ui.selectable_value(&mut s.weather_view, v, v.label())
+                    .on_hover_text(v.help());
+            }
+        });
+        let note = if s.reduce_motion && s.weather_view == WeatherView::Moving {
+            "Held still because Reduce motion is on."
+        } else {
+            s.weather_view.help()
+        };
+        ui.label(RichText::new(note).weak());
 
         ui.separator();
         ui.label(RichText::new("Panels").strong());
@@ -550,6 +575,7 @@ impl eframe::App for EditorApp {
                     .show(ui, |ui| self.right_panel(ui));
             });
         egui::CentralPanel::no_frame().show(ui, |ui| self.viewport(ui, frame));
+        self.commit_weather_change(ui.ctx());
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

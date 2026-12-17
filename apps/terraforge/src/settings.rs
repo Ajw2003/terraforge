@@ -29,6 +29,35 @@ pub enum Detail {
     Full,
 }
 
+/// How falling rain and snow, and drifting clouds, look in the editor view.
+/// The weather itself (wet ground, fog, grey sky) shows either way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WeatherView {
+    Moving,
+    Still,
+    Hidden,
+}
+
+impl WeatherView {
+    pub const ALL: [Self; 3] = [Self::Moving, Self::Still, Self::Hidden];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Moving => "Moving",
+            Self::Still => "Still",
+            Self::Hidden => "Hidden",
+        }
+    }
+
+    pub fn help(self) -> &'static str {
+        match self {
+            Self::Moving => "Rain and snow fall, and clouds drift with the wind.",
+            Self::Still => "Rain, snow and clouds are shown but hold still.",
+            Self::Hidden => "No falling rain or snow in the view. Clouds hold still.",
+        }
+    }
+}
+
 /// Personal preferences. Saved when the app closes and loaded on start.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -45,6 +74,15 @@ pub struct Settings {
     /// Mouse look speed multiplier.
     pub look_speed: f32,
     pub invert_y: bool,
+    /// Rain, snow and clouds in the editor view. Reduce motion makes Moving act as Still.
+    pub weather_view: WeatherView,
+}
+
+impl Settings {
+    /// Whether weather may move in the view right now.
+    pub fn weather_moves(&self) -> bool {
+        self.weather_view == WeatherView::Moving && !self.reduce_motion
+    }
 }
 
 impl Default for Settings {
@@ -58,6 +96,7 @@ impl Default for Settings {
             show_hints: true,
             look_speed: 1.0,
             invert_y: false,
+            weather_view: WeatherView::Moving,
         }
     }
 }

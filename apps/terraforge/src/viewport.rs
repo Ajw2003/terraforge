@@ -1,10 +1,12 @@
 //! The 3D view: camera controls, sculpting, and showing the rendered image.
 
 use crate::app::{EditorApp, Stroke, Tool};
+use crate::settings::WeatherView;
 use eframe::egui::{self, Key, PointerButton, Sense};
 use tf_core::glam::{Vec2, Vec3};
-use tf_render::{FrameSettings, ViewportRenderer};
+use tf_render::{FrameSettings, Precipitation, ViewportRenderer};
 use tf_terrain::BrushMode;
+use tf_weather::WeatherState;
 
 const LOOK_RADIANS_PER_POINT: f32 = 0.004;
 
@@ -21,6 +23,13 @@ impl EditorApp {
 
         self.camera_input(ui, &response, dt);
         self.sculpt_input(ui, &response, aspect, dt);
+
+        // Weather moves only when allowed; otherwise its clock stands still.
+        if self.settings.weather_moves() {
+            self.weather_clock += dt;
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(33));
+        }
 
         // Upload, render, show.
         let frame_settings = self.frame_settings(aspect);
@@ -124,7 +133,10 @@ impl EditorApp {
             if let Some(stroke) = self.stroke.take()
                 && stroke.changed
             {
-                self.history.push(stroke.label, stroke.before);
+                self.history.push(
+                    stroke.label,
+                    crate::history::Snapshot::Terrain(stroke.before),
+                );
                 self.message = format!("{}. Ctrl+Z undoes it.", stroke.label);
             }
             return;
@@ -164,23 +176,16 @@ impl EditorApp {
     }
 
     fn frame_settings(&self, aspect: f32) -> FrameSettings {
-        let elev = self.env.sun_height.to_radians();
-        let turn = self.env.sun_turn.to_radians();
-        let sun_dir = Vec3::new(elev.cos() * turn.sin(), elev.sin(), elev.cos() * turn.cos());
-        // Low sun: warmer light and a warmer horizon.
-        let low = 1.0 - (self.env.sun_height / 45.0).clamp(0.0, 1.0);
-        let sun_color = Vec3::new(1.0, 0.96, 0.9).lerp(Vec3::new(1.0, 0.7, 0.45), low) * 1.1;
-        let horizon = Vec3::new(0.72, 0.79, 0.86).lerp(Vec3::new(0.88, 0.70, 0.55), low);
-        let sky_top = Vec3::new(0.30, 0.50, 0.78).lerp(Vec3::new(0.32, 0.40, 0.62), low);
+        let weather = WeatherState::compute(&self.weather, self.weather_clock);
         let (_, max_h) = self.terrain.range();
         FrameSettings {
             view_proj: self.camera.view_projection(aspect),
             camera_pos: self.camera.position,
-            sun_dir,
-            sun_color,
-            horizon_color: horizon,
-            sky_top_color: sky_top,
-            fog_density: self.env.haze * self.env.haze * 0.01,
+            weather: weather.uniforms(),
+            precipitation: match self.settings.weather_view {
+                WeatherView::Hidden => Precipitation::Hidden,
+                WeatherView::Moving | WeatherView::Still => Precipitation::Shown,
+            },
             brush: (self.tool == Tool::Sculpt)
                 .then_some(self.hover_hit)
                 .flatten()
