@@ -171,8 +171,33 @@ impl ExportSummary {
     }
 }
 
+/// Painted maps for one model, as PNG files, to carry inside a .glb.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GlbTextures {
+    /// sRGB colour.
+    pub base_color: Vec<u8>,
+    /// Occlusion in red, roughness in green, metallic in blue.
+    pub orm: Vec<u8>,
+    /// Tangent-space normal, green up.
+    pub normal: Vec<u8>,
+    /// sRGB glow, if anything glows.
+    pub emissive: Option<Vec<u8>>,
+}
+
 /// Write models as one binary glTF (.glb) file.
 pub fn to_glb(objects: &[ExportObject]) -> (Vec<u8>, ExportSummary) {
+    to_glb_textured(objects, &[])
+}
+
+/// Write models as one .glb. `textures[i]`, when given, is painted onto
+/// `objects[i]`: the model gets one material that uses the maps, in place
+/// of its material slots.
+pub fn to_glb_textured(
+    objects: &[ExportObject],
+    textures: &[Option<&GlbTextures>],
+) -> (Vec<u8>, ExportSummary) {
+    let mut images: Vec<Value> = Vec::new();
+    let mut gl_textures: Vec<Value> = Vec::new();
     let mut bin: Vec<u8> = Vec::new();
     let mut views: Vec<Value> = Vec::new();
     let mut accessors: Vec<Value> = Vec::new();
@@ -191,13 +216,16 @@ pub fn to_glb(objects: &[ExportObject]) -> (Vec<u8>, ExportSummary) {
         }
         let offset = bin.len();
         bin.extend_from_slice(bytes);
-        views.push(
-            json!({"buffer": 0, "byteOffset": offset, "byteLength": bytes.len(), "target": target}),
-        );
+        let mut view = json!({"buffer": 0, "byteOffset": offset, "byteLength": bytes.len()});
+        if target != 0 {
+            view["target"] = json!(target);
+        }
+        views.push(view);
         views.len() - 1
     };
 
-    for obj in objects {
+    for (oi, obj) in objects.iter().enumerate() {
+        let painted = textures.get(oi).copied().flatten();
         let rm = render_mesh(obj.mesh);
         let mut prims = Vec::new();
         if rm.positions.is_empty() {
@@ -242,13 +270,49 @@ pub fn to_glb(objects: &[ExportObject]) -> (Vec<u8>, ExportSummary) {
             let vi = push_view(&mut bin, &bytes, 34963);
             accessors.push(json!({"bufferView": vi, "componentType": if small { 5123 } else { 5125 }, "count": idx.len(), "type": "SCALAR"}));
             let a_idx = accessors.len() - 1;
-            let slot_def = obj.mesh.materials.get(slot).cloned().unwrap_or_default();
-            let mi = *material_index
-                .entry(slot_def.name.clone())
-                .or_insert_with(|| {
-                    materials.push(material_json(&slot_def));
+            let mi = if let Some(tex) = painted {
+                let key = format!("\u{0}painted {oi}");
+                if let Some(mi) = material_index.get(&key) {
+                    *mi
+                } else {
+                    let mut image = |bytes: &[u8]| -> usize {
+                        let v = push_view(&mut bin, bytes, 0);
+                        images.push(json!({"bufferView": v, "mimeType": "image/png"}));
+                        gl_textures.push(json!({"sampler": 0, "source": images.len() - 1}));
+                        gl_textures.len() - 1
+                    };
+                    let t_base = image(&tex.base_color);
+                    let t_orm = image(&tex.orm);
+                    let t_normal = image(&tex.normal);
+                    let t_glow = tex.emissive.as_deref().map(&mut image);
+                    let mut m = json!({
+                        "name": format!("{} painted", obj.name),
+                        "pbrMetallicRoughness": {
+                            "baseColorTexture": {"index": t_base},
+                            "metallicRoughnessTexture": {"index": t_orm},
+                            "metallicFactor": 1.0,
+                            "roughnessFactor": 1.0
+                        },
+                        "normalTexture": {"index": t_normal},
+                        "occlusionTexture": {"index": t_orm},
+                    });
+                    if let Some(t) = t_glow {
+                        m["emissiveTexture"] = json!({"index": t});
+                        m["emissiveFactor"] = json!([1.0, 1.0, 1.0]);
+                    }
+                    materials.push(m);
+                    material_index.insert(key, materials.len() - 1);
                     materials.len() - 1
-                });
+                }
+            } else {
+                let slot_def = obj.mesh.materials.get(slot).cloned().unwrap_or_default();
+                *material_index
+                    .entry(slot_def.name.clone())
+                    .or_insert_with(|| {
+                        materials.push(material_json(&slot_def));
+                        materials.len() - 1
+                    })
+            };
             prims.push(json!({
                 "attributes": {"POSITION": a_pos, "NORMAL": a_nrm, "TEXCOORD_0": a_uv},
                 "indices": a_idx,
@@ -275,6 +339,13 @@ pub fn to_glb(objects: &[ExportObject]) -> (Vec<u8>, ExportSummary) {
         "accessors": accessors,
         "bufferViews": views,
     });
+    if !images.is_empty() {
+        doc["images"] = json!(images);
+        doc["textures"] = json!(gl_textures);
+        // Smooth, mipmapped, repeating.
+        doc["samplers"] =
+            json!([{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}]);
+    }
     if !bin.is_empty() {
         doc["buffers"] = json!([{"byteLength": bin.len()}]);
     }
@@ -481,6 +552,71 @@ mod tests {
         assert_eq!(tris, 12);
         let metal = doc.materials().find(|m| m.name() == Some("Metal")).unwrap();
         assert!(metal.extras().as_ref().unwrap().get().contains("brushed"));
+    }
+
+    #[test]
+    fn painted_maps_ride_inside_the_glb() {
+        let mut m = cube(1.0);
+        m.materials = vec![MaterialSlot::default(), MaterialSlot::default()];
+        m.faces[0].material = 1;
+        // A tiny valid PNG (1x1).
+        let png = image_png_1x1();
+        let tex = GlbTextures {
+            base_color: png.clone(),
+            orm: png.clone(),
+            normal: png.clone(),
+            emissive: Some(png),
+        };
+        let objs = [
+            ExportObject {
+                name: "Rock",
+                mesh: &m,
+                transform: Transform::default(),
+            },
+            ExportObject {
+                name: "Plain",
+                mesh: &m,
+                transform: Transform::default(),
+            },
+        ];
+        let (bytes, summary) = to_glb_textured(&objs, &[Some(&tex), None]);
+        let glb = gltf::Gltf::from_slice(&bytes).expect("valid glb");
+        let doc = glb.document;
+        assert_eq!(doc.images().count(), 4);
+        // One painted material for the rock, its slots for the plain copy.
+        assert_eq!(summary.materials, 2);
+        let painted = doc
+            .materials()
+            .find(|m| m.name() == Some("Rock painted"))
+            .unwrap();
+        let pbr = painted.pbr_metallic_roughness();
+        assert!(pbr.base_color_texture().is_some());
+        assert!(pbr.metallic_roughness_texture().is_some());
+        assert!(painted.normal_texture().is_some());
+        assert!(painted.occlusion_texture().is_some());
+        assert!(painted.emissive_texture().is_some());
+        let rock = doc.nodes().next().unwrap().mesh().unwrap();
+        assert!(
+            rock.primitives()
+                .all(|p| p.material().name() == Some("Rock painted"))
+        );
+        for img in doc.images() {
+            match img.source() {
+                gltf::image::Source::View { mime_type, .. } => assert_eq!(mime_type, "image/png"),
+                _ => panic!("image should be inside the file"),
+            }
+        }
+    }
+
+    /// The bytes of a 1x1 white PNG.
+    fn image_png_1x1() -> Vec<u8> {
+        vec![
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00,
+            0x00, 0x90, 0x77, 0x53, 0xDE, 0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41, 0x54, 0x08,
+            0xD7, 0x63, 0xF8, 0xFF, 0xFF, 0x3F, 0x00, 0x05, 0xFE, 0x02, 0xFE, 0xDC, 0xCC, 0x59,
+            0xE7, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+        ]
     }
 
     #[test]
