@@ -10,6 +10,7 @@ use crate::select_tool::SelectTool;
 use crate::settings::Settings;
 use crate::terrain_tools::{Preview, TerrainToolState};
 use crate::theme;
+use crate::timeline::TimelineState;
 use eframe::egui;
 use tf_core::FlyCamera;
 use tf_core::glam::Vec3;
@@ -181,6 +182,8 @@ pub struct EditorApp {
     pub history: History,
     /// Characters and Rigging mode.
     pub chars: CharacterState,
+    /// Animate mode: the sequence, the play head and render out.
+    pub tl: TimelineState,
     pub tool: Tool,
     pub brush: Brush,
     pub paint_brush: PaintBrush,
@@ -264,6 +267,7 @@ impl EditorApp {
             vertices_dirty: false,
             history: History::default(),
             chars: CharacterState::default(),
+            tl: TimelineState::default(),
             tool: Tool::Sculpt,
             brush: Brush::default(),
             paint_brush: PaintBrush::default(),
@@ -405,6 +409,7 @@ impl EditorApp {
             material_uses: &mut self.materials.uses.map,
             selection: &mut self.selection,
             clipboard: &mut self.clipboard,
+            timeline: &mut self.tl.seq,
             water: &mut self.water.doc,
             models: &mut self.models.doc,
         };
@@ -455,6 +460,9 @@ impl EditorApp {
         self.weather_committed = self.weather;
         if changed.materials {
             self.materials.after_undo();
+        }
+        if changed.timeline {
+            self.timeline_restored();
         }
         if changed.material_uses
             && let Err(e) = self.materials.uses.after_undo()
@@ -733,6 +741,43 @@ impl EditorApp {
         }
         if self.mode == Mode::Characters && ctx.input(|i| i.key_pressed(Key::Space)) {
             self.toggle_playing();
+        }
+        if self.mode == Mode::Animate {
+            self.timeline_keys(ctx);
+        }
+    }
+
+    /// Animate mode keys: Space plays, arrows step a frame, Home and End
+    /// jump, K keys the camera, Delete removes what is picked.
+    fn timeline_keys(&mut self, ctx: &egui::Context) {
+        use egui::Key;
+        let pressed = |k| ctx.input(|i| i.key_pressed(k));
+        if pressed(Key::Space) {
+            self.toggle_play();
+        }
+        if pressed(Key::ArrowLeft) {
+            self.step_frames(-1);
+        }
+        if pressed(Key::ArrowRight) {
+            self.step_frames(1);
+        }
+        if pressed(Key::Home) {
+            self.seek(0.0);
+        }
+        if pressed(Key::End) {
+            self.seek(self.tl.seq.length);
+        }
+        if pressed(Key::K) {
+            match self.focus_camera() {
+                Some(id) => self.key_camera(id),
+                None => {
+                    self.message =
+                        "There is no camera track to key. Add one in the Inspector.".into()
+                }
+            }
+        }
+        if pressed(Key::Delete) && self.tl.picked.is_some() {
+            self.remove_picked();
         }
     }
 

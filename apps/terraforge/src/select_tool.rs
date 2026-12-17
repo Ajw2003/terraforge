@@ -11,8 +11,8 @@ use crate::layout::Mode;
 use eframe::egui::{self, PointerButton, Pos2, RichText, Stroke};
 use tf_core::glam::{Vec2, Vec3};
 use tf_select::{
-    Clipboard, Combine, ItemId, PasteHeights, PasteOptions, SceneItems, ScreenBox, Segment,
-    Selection,
+    Clipboard, Combine, ItemId, ItemKind, PasteHeights, PasteOptions, SceneItems, ScreenBox,
+    Segment, Selection,
 };
 use tf_terrain::{Heightmap, PaintLayers};
 
@@ -112,7 +112,21 @@ impl EditorApp {
                     .into_iter()
                     .map(move |(id, p)| (ItemId { kind, id }, p))
             })
+            .map(|(item, p)| (item, self.timeline_moved(item).unwrap_or(p)))
             .collect()
+    }
+
+    /// Where the Timeline shows an object right now, if it moves it.
+    fn timeline_moved(&self, item: ItemId) -> Option<Vec3> {
+        if item.kind != ItemKind::Object {
+            return None;
+        }
+        let m = self
+            .scatter
+            .timeline_moves
+            .iter()
+            .find(|m| m.id == item.id)?;
+        Some(Vec3::new(m.x, self.terrain.sample(m.x, m.z) - m.sink, m.z))
     }
 
     /// Change the selection as one undo step. Does nothing if it is the same.

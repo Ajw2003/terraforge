@@ -32,7 +32,7 @@ pub(crate) struct Uploaded {
     pose: Option<Pose>,
     /// Some when weight colours are shown: the picked bone, if any.
     weights: Option<Option<usize>>,
-    offset: Vec3,
+    placement: Mat4,
 }
 
 /// Calm colours for "which bone moves this part". Muted so none shouts.
@@ -73,7 +73,7 @@ impl CharacterState {
     pub fn upload(
         &mut self,
         renderer: &mut ViewportRenderer,
-        offset: Vec3,
+        placement: Mat4,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
     ) {
@@ -89,7 +89,7 @@ impl CharacterState {
             generation: self.generation,
             pose,
             weights,
-            offset,
+            placement,
         };
         if self.uploaded.as_ref() == Some(&now) {
             return;
@@ -105,8 +105,11 @@ impl CharacterState {
             .zip(&normals)
             .zip(&colours)
             .map(|((p, n), c)| ModelVertex {
-                position: (*p + offset).to_array(),
-                normal: n.to_array(),
+                position: placement.transform_point3(*p).to_array(),
+                normal: placement
+                    .transform_vector3(*n)
+                    .normalize_or_zero()
+                    .to_array(),
                 color: *c,
             })
             .collect();
