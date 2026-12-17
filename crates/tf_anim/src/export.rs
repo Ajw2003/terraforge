@@ -98,8 +98,49 @@ fn le_bytes<T: Copy, const N: usize>(data: &[T], to: impl Fn(T) -> [u8; N]) -> V
     data.iter().flat_map(|v| to(*v)).collect()
 }
 
+/// More to write with [`to_glb_with`].
+#[derive(Clone, Debug, Default)]
+pub struct GlbExtras<'a> {
+    /// Texture positions (`TEXCOORD_0`), one per point of the mesh, (0, 0) at
+    /// the top-left of a picture as glTF has it.
+    pub uvs: Option<&'a [[f32; 2]]>,
+    /// The model's material in place of the plain vertex-colour one: its
+    /// name and the glTF `extras` to give it (for example the node-graph
+    /// material it stands for).
+    pub material: Option<(String, serde_json::Value)>,
+}
+
+/// A copy of the character whose points are cut apart as `source` says:
+/// new point `k` copies point `source[k]` of the original (position, normal,
+/// colour and skin weights), and `indices` are the new triangles. Used to give
+/// each triangle texture positions of its own before [`to_glb_with`].
+pub fn with_points_cut(ch: &Character, source: &[u32], indices: &[u32]) -> Character {
+    fn pick<T: Clone>(from: &[T], source: &[u32]) -> Vec<T> {
+        source
+            .iter()
+            .filter_map(|&i| from.get(i as usize).cloned())
+            .collect()
+    }
+    let mut out = ch.clone();
+    out.mesh.positions = pick(&ch.mesh.positions, source);
+    out.mesh.normals = pick(&ch.mesh.normals, source);
+    out.mesh.colors = pick(&ch.mesh.colors, source);
+    out.mesh.indices = indices.to_vec();
+    if let (Some(skin), Some(old)) = (&mut out.skin, &ch.skin) {
+        skin.joints = pick(&old.joints, source);
+        skin.weights = pick(&old.weights, source);
+    }
+    out
+}
+
 /// The character as a .glb file.
 pub fn to_glb(ch: &Character, current_pose: Option<&Pose>) -> Vec<u8> {
+    to_glb_with(ch, current_pose, &GlbExtras::default())
+}
+
+/// The character as a .glb file, with texture positions or a named
+/// material when `extras` has them.
+pub fn to_glb_with(ch: &Character, current_pose: Option<&Pose>, extras: &GlbExtras) -> Vec<u8> {
     let mut b = Builder {
         bin: Vec::new(),
         views: Vec::new(),
@@ -123,6 +164,13 @@ pub fn to_glb(ch: &Character, current_pose: Option<&Pose>) -> Vec<u8> {
         "COLOR_0".into(),
         json!(b.floats(&colours, "VEC3", 3, Some(ARRAY_BUFFER))),
     );
+    if let Some(uvs) = extras.uvs.filter(|u| u.len() == mesh.positions.len()) {
+        let flat: Vec<f32> = uvs.iter().flatten().copied().collect();
+        attributes.insert(
+            "TEXCOORD_0".into(),
+            json!(b.floats(&flat, "VEC2", 2, Some(ARRAY_BUFFER))),
+        );
+    }
     if let (true, Some(skin)) = (rigged, &ch.skin) {
         let joints: Vec<u16> = skin.joints.iter().flatten().copied().collect();
         let view = b.view(&le_bytes(&joints, u16::to_le_bytes), Some(ARRAY_BUFFER));
@@ -268,6 +316,10 @@ pub fn to_glb(ch: &Character, current_pose: Option<&Pose>) -> Vec<u8> {
         "bufferViews": b.views,
         "accessors": b.accessors,
     });
+    if let Some((name, material_extras)) = &extras.material {
+        root["materials"][0]["name"] = json!(name);
+        root["materials"][0]["extras"] = material_extras.clone();
+    }
     if !skins.is_empty() {
         root["skins"] = json!(skins);
     }

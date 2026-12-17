@@ -571,8 +571,48 @@ impl EditorApp {
             self.message = "There is no character to export yet.".into();
             return;
         };
-        let bytes = tf_anim::export::to_glb(&ch, self.chars.doc.pose.as_ref());
         let dir = std::env::current_dir().unwrap_or_default().join("exports");
+        let pose = self.chars.doc.pose.as_ref();
+        let material = self
+            .materials
+            .uses
+            .material_for(
+                &self.materials.library,
+                &crate::material_uses::character_key(&ch.name),
+            )
+            .map(|e| e.material.clone());
+        let mut material_problem = None;
+        let bytes = match &material {
+            // With a material: cut the points apart the same way the 3D view
+            // does, so each side of the box projection gets its own texture
+            // positions, and name the material for Unity.
+            Some(m) => {
+                let rest: Vec<[f32; 3]> = ch.mesh.positions.iter().map(|p| p.to_array()).collect();
+                let unwrap = tf_material::box_unwrap(&rest, &ch.mesh.indices);
+                let cut = tf_anim::export::with_points_cut(&ch, &unwrap.source, &unwrap.indices);
+                let stem = tf_material::material::file_stem(&m.name);
+                let extras = tf_anim::export::GlbExtras {
+                    uvs: Some(&unwrap.uvs),
+                    material: Some((
+                        m.name.clone(),
+                        serde_json::json!({
+                            "terraforge_material": stem,
+                            "unity_shader": tf_material::urp::shader_name(m),
+                            "unity_folder": format!("materials/{stem}"),
+                        }),
+                    )),
+                };
+                match tf_material::export::export_unity(m, &dir.join("materials")) {
+                    Ok(report) => {
+                        material_problem =
+                            report.problems.first().map(|p| format!("{}: {p}", m.name))
+                    }
+                    Err(e) => material_problem = Some(format!("{}: {e}", m.name)),
+                }
+                tf_anim::export::to_glb_with(&cut, pose, &extras)
+            }
+            None => tf_anim::export::to_glb(&ch, pose),
+        };
         let file: String = ch
             .name
             .chars()
@@ -587,10 +627,23 @@ impl EditorApp {
         let path = dir.join(format!("{file}.glb"));
         let result = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, &bytes));
         self.message = match result {
-            Ok(()) => format!(
-                "Saved {}. In Unity, add the glTFast package, then drag the file into Assets.",
-                path.display()
-            ),
+            Ok(()) => {
+                let mut text = format!(
+                    "Saved {}. In Unity, add the glTFast package, then drag the file into Assets.",
+                    path.display()
+                );
+                if let Some(m) = &material {
+                    text.push_str(&format!(
+                        " Its material {} is in exports/materials/{}: drag that folder in too and put it on the model.",
+                        m.name,
+                        tf_material::material::file_stem(&m.name)
+                    ));
+                }
+                if let Some(p) = material_problem {
+                    self.notices.push(p);
+                }
+                text
+            }
             Err(e) => {
                 let text = format!("Could not save {}: {e}", path.display());
                 self.notices.push(text.clone());

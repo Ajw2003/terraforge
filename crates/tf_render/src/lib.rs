@@ -11,7 +11,7 @@ use tf_weather::WeatherUniforms;
 use wgpu::util::DeviceExt;
 
 mod materials;
-pub use materials::object_material_shader;
+pub use materials::{MaterialMeshVertex, object_material_shader};
 pub use tf_material::SceneMaterial;
 pub use wgpu;
 
@@ -832,6 +832,60 @@ impl ViewportRenderer {
         self.materials.has(index)
     }
 
+    /// Draw a whole mesh with a node-graph material: a character, a
+    /// modelled mesh, anything shown once. `id` is yours; a second call
+    /// with the same id replaces the mesh. Vertices are in world space, as
+    /// shown. A material whose shader does not compile is refused with the
+    /// reason, and nothing changes.
+    pub fn set_material_mesh(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u64,
+        vertices: &[MaterialMeshVertex],
+        indices: &[u32],
+        material: &SceneMaterial,
+    ) -> Result<(), String> {
+        self.materials
+            .set_mesh(device, queue, id, vertices, indices, material)
+    }
+
+    /// Move mesh `id`'s points (posing, animation). Returns false if there
+    /// is no such mesh or the count differs; then call `set_material_mesh`.
+    pub fn update_material_mesh_vertices(
+        &self,
+        queue: &wgpu::Queue,
+        id: u64,
+        vertices: &[MaterialMeshVertex],
+    ) -> bool {
+        self.materials.update_mesh_vertices(queue, id, vertices)
+    }
+
+    pub fn remove_material_mesh(&mut self, id: u64) {
+        self.materials.remove_mesh(id);
+    }
+
+    pub fn has_material_mesh(&self, id: u64) -> bool {
+        self.materials.has_mesh(id)
+    }
+
+    /// Ground layers drawn with a material, in order, each with its cover:
+    /// one byte per ground grid point (`width` x `depth`, rows from z = 0),
+    /// from `tf_terrain::PaintLayers::material_cover`. Replaces the earlier
+    /// list; pass none to show the plain ground. Returns the reasons for any
+    /// layer that could not be drawn.
+    pub fn set_ground_materials(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        width: u32,
+        depth: u32,
+        layers: &[(&SceneMaterial, &[u8])],
+    ) -> Vec<String> {
+        self.materials
+            .set_ground(device, queue, width, depth, layers)
+    }
+
     pub fn has_object_mesh(&self, index: u32) -> bool {
         matches!(self.object_meshes.get(index as usize), Some(Some(_)))
     }
@@ -968,6 +1022,8 @@ impl ViewportRenderer {
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+                // Ground layers that use a material, over the ground.
+                self.materials.draw_ground(&mut pass, mesh.index_count);
             }
             pass.set_pipeline(&self.object_pipeline);
             self.objects
@@ -987,6 +1043,8 @@ impl ViewportRenderer {
                         .draw(&mut pass, &self.object_meshes, |m| m == mesh);
                 }
             }
+            self.materials.draw_meshes(&mut pass, false);
+            self.materials.draw_meshes(&mut pass, true);
             pass.set_pipeline(&self.plant_pipeline);
             self.plants.draw(&mut pass, &self.plant_meshes);
             pass.set_pipeline(&self.ghost_pipeline);

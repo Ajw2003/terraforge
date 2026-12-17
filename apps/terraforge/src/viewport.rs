@@ -2,6 +2,7 @@
 
 use crate::app::{EditorApp, PlantStroke, Stroke, Tool};
 use crate::history::Snapshot;
+use crate::material_uses::character_key;
 use crate::settings::WeatherView;
 use crate::terrain_tools::Preview;
 use eframe::egui::{self, Key, PointerButton, RichText, Sense};
@@ -71,8 +72,33 @@ impl EditorApp {
             &rs.queue,
         );
         self.notices.extend(problems);
-        self.chars
-            .upload(renderer, character_offset, &rs.device, &rs.queue);
+        let mut problems = Vec::new();
+        let character_material = match &self.chars.doc.character {
+            Some(ch) => {
+                let what = ch.name.clone();
+                self.materials
+                    .scene_for(&character_key(&what), &what, &mut problems)
+            }
+            None => None,
+        };
+        if let Some(problem) = self.chars.upload(
+            renderer,
+            character_offset,
+            &rs.device,
+            &rs.queue,
+            character_material,
+        ) {
+            problems.push(problem);
+        }
+        let paint = crate::terrain_tools::shown(&self.terrain, &self.paint, &self.preview).1;
+        problems.extend(self.materials.upload_ground(
+            paint,
+            renderer,
+            &rs.device,
+            &rs.queue,
+            terrain_moved,
+        ));
+        self.notices.extend(problems);
         // Plants stand on the shown ground too.
         if self.foliage_cache.rebuild(&self.foliage, ground) {
             let (plants, ranges) = self.foliage_cache.gather();
