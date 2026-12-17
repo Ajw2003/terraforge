@@ -1,0 +1,12 @@
+[package]
+name = "tf_graph"
+description = "Node graphs for TerraForge: nodes, links, order and tidy layout. Shared by the material editor and the texture maker."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+ron = "0.12"

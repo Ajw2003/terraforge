@@ -50,6 +50,9 @@ Everything is in one window: **Window > TerraForge**.
   reshape the ground.
 - **Plants**: a brush that paints how thick each plant kind grows, plus how far away plants are drawn.
 - **Ground paint**: a brush that paints the ground layers (grass, dirt, rock and so on).
+- **Water**: add **TerraForge Water** to a GameObject and give it TerraForge's `water.json`.
+  Turn on **Depth Texture** and **Opaque Texture** in the URP asset first. Game code can make
+  ripples and rock skips with `TerraForgeRipples` (docs/WATER.md, "Unity").
 - **Settings**: **Reduce motion** stops all weather movement and keeps it still.
 
 Press Esc in the Scene view to put a brush down. Every change can be undone with Edit > Undo.

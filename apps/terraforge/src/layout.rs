@@ -20,7 +20,7 @@ use crate::settings::{Detail, GuidePacing, HoverSpeed, Settings, Theme, WeatherV
 use eframe::egui::{self, Align, Align2, Layout, RichText};
 use serde::{Deserialize, Serialize};
 
-/// The six modes. A mode chooses which tools and settings are shown.
+/// The seven modes. A mode chooses which tools and settings are shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Mode {
     Scene,
@@ -29,17 +29,19 @@ pub enum Mode {
     /// Build props and buildings from shapes, as in Blender.
     Model,
     PaintScatter,
+    Materials,
     SkyWeather,
     Characters,
     Animate,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 7] = [
+    pub const ALL: [Mode; 8] = [
         Self::Scene,
         Self::Terrain,
         Self::Model,
         Self::PaintScatter,
+        Self::Materials,
         Self::SkyWeather,
         Self::Characters,
         Self::Animate,
@@ -51,6 +53,7 @@ impl Mode {
             Self::Terrain => "Terrain",
             Self::Model => "Model",
             Self::PaintScatter => "Paint and Scatter",
+            Self::Materials => "Materials",
             Self::SkyWeather => "Sky and Weather",
             Self::Characters => "Characters and Rigging",
             Self::Animate => "Animate",
@@ -67,7 +70,10 @@ impl Mode {
                 "Build props, buildings and other models from shapes, then export them for Unity."
             }
             Self::PaintScatter => {
-                "Paint ground materials and spread objects such as trees and rocks."
+                "Paint ground materials, spread objects and paint plants that react to the weather."
+            }
+            Self::Materials => {
+                "Build how a surface looks by linking nodes, see it on a ball, and export it for Unity."
             }
             Self::SkyWeather => "Set the sun, sky, fog and weather.",
             Self::Characters => "Bring in characters and give them a skeleton so they can move.",
@@ -79,7 +85,13 @@ impl Mode {
     pub fn tools(self) -> &'static [Tool] {
         match self {
             Self::Scene => &[Tool::Look, Tool::Select],
-            Self::Terrain => &[Tool::Look, Tool::Sculpt],
+            Self::Terrain => &[
+                Tool::Look,
+                Tool::Sculpt,
+                Tool::Lake,
+                Tool::River,
+                Tool::Ripple,
+            ],
             Self::Model => &[
                 Tool::Look,
                 Tool::Select,
@@ -88,7 +100,13 @@ impl Mode {
                 Tool::Resize,
                 Tool::Knife,
             ],
-            Self::PaintScatter => &[Tool::Look, Tool::Paint, Tool::Scatter, Tool::Erase],
+            Self::PaintScatter => &[
+                Tool::Look,
+                Tool::Paint,
+                Tool::Scatter,
+                Tool::Erase,
+                Tool::Plants,
+            ],
             Self::Characters => &[Tool::Look, Tool::Markers, Tool::Pose],
             _ => &[Tool::Look],
         }
@@ -102,6 +120,7 @@ impl Mode {
             | Self::Terrain
             | Self::Model
             | Self::PaintScatter
+            | Self::Materials
             | Self::SkyWeather
             | Self::Characters => None,
         }
@@ -161,13 +180,26 @@ impl EditorApp {
             .resizable(true)
             .default_size(320.0)
             .size_range(260.0..=520.0)
-            .show(ui, |ui| self.right_column(ui));
+            .show(ui, |ui| self.right_column(ui, frame));
 
         egui::CentralPanel::no_frame().show(ui, |ui| {
             egui::Panel::top("tool_options")
                 .exact_size(TOP_BAR_HEIGHT)
-                .show(ui, |ui| self.tool_options(ui));
-            egui::CentralPanel::no_frame().show(ui, |ui| self.viewport(ui, frame));
+                .show(ui, |ui| {
+                    if self.mode == Mode::Materials {
+                        self.material_tool_options(ui);
+                    } else {
+                        self.tool_options(ui);
+                    }
+                });
+            egui::CentralPanel::no_frame().show(ui, |ui| {
+                // Materials mode shows its node graph where the 3D view is.
+                if self.mode == Mode::Materials {
+                    self.material_canvas(ui);
+                } else {
+                    self.viewport(ui, frame);
+                }
+            });
         });
 
         self.settings_window(ui.ctx());
@@ -253,6 +285,15 @@ impl EditorApp {
                     self.export_weather();
                 }
                 if ui
+                    .button("Export water for Unity (water.json)")
+                    .on_hover_text(
+                        "Lakes and rivers with their looks, for the TerraForge package in Unity.",
+                    )
+                    .clicked()
+                {
+                    self.export_water();
+                }
+                if ui
                     .button("Load weather (weather.json)")
                     .on_hover_text("For example weather changed in Unity. You can undo it.")
                     .clicked()
@@ -270,6 +311,15 @@ impl EditorApp {
                     .clicked()
                 {
                     self.export_objects_for_unity();
+                }
+                if ui
+                    .button("Export plants for Unity (plants.json)")
+                    .on_hover_text(
+                        "Saves every plant's mesh, place, size and sway to exports/plants.json.",
+                    )
+                    .clicked()
+                {
+                    self.export_plants();
                 }
                 if ui
                     .add_enabled(
@@ -355,6 +405,10 @@ impl EditorApp {
 
     fn tool_shelf(&mut self, ui: &mut egui::Ui) {
         ui.add_space(4.0);
+        if self.mode == Mode::Materials {
+            self.material_shelf(ui);
+            return;
+        }
         ui.label(RichText::new("Tools").strong());
         for &tool in self.mode.tools() {
             let button = egui::Button::selectable(self.tool == tool, tool.label())
@@ -390,8 +444,29 @@ impl EditorApp {
                         self.selected = item;
                     }
                 }
+                let water: Vec<_> = self
+                    .water
+                    .doc
+                    .bodies
+                    .iter()
+                    .map(|b| (b.id, b.name.clone()))
+                    .collect();
+                for (id, name) in water {
+                    let item = SceneItem::Water(id);
+                    let row = egui::Button::selectable(self.selected == item, name)
+                        .min_size(egui::vec2(ui.available_width(), 28.0));
+                    if ui.add(row).on_hover_text(item.help()).clicked() {
+                        self.selected = item;
+                    }
+                }
             });
-        egui::CentralPanel::default_margins().show(ui, |ui| self.library_drawer(ui));
+        egui::CentralPanel::default_margins().show(ui, |ui| {
+            if self.mode == Mode::Materials {
+                self.material_library(ui);
+            } else {
+                self.library_drawer(ui);
+            }
+        });
     }
 
     // ---- Tool options strip -------------------------------------------------
@@ -422,9 +497,16 @@ impl EditorApp {
                 Tool::Erase => {
                     ui.label("Removes placed objects under the circle. Hold Shift to place.");
                 }
+                Tool::Plants => {
+                    ui.label(format!(
+                        "Paints {} under the circle. Hold Shift to remove plants.",
+                        self.plant_brush.mix_name()
+                    ));
+                }
                 Tool::Select => {
                     ui.label("Drag a box over the view. Shift adds, Ctrl takes away.");
                 }
+                Tool::Lake | Tool::River | Tool::Ripple => self.water_tool_options(ui),
                 Tool::Move | Tool::Turn | Tool::Resize | Tool::Knife => self.model_tool_options(ui),
             }
             ui.separator();
@@ -434,7 +516,7 @@ impl EditorApp {
 
     // ---- Right column: Guide and Inspector ----------------------------------
 
-    fn right_column(&mut self, ui: &mut egui::Ui) {
+    fn right_column(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         // The Guide keeps its place in both states: one line when idle,
         // room for the steps while a guide runs.
         let guide_height = if self.guide.is_some() || self.mode == Mode::Characters {
@@ -458,7 +540,7 @@ impl EditorApp {
         egui::CentralPanel::default_margins().show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .auto_shrink(false)
-                .show(ui, |ui| self.inspector(ui));
+                .show(ui, |ui| self.inspector(ui, frame));
         });
     }
 
@@ -532,7 +614,7 @@ impl EditorApp {
         });
     }
 
-    fn inspector(&mut self, ui: &mut egui::Ui) {
+    fn inspector(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         ui.label(RichText::new("Inspector").strong());
         if let Some(note) = self.mode.not_built_yet() {
             ui.label(RichText::new(note).weak());
@@ -543,7 +625,11 @@ impl EditorApp {
             Mode::Scene => match self.selected {
                 SceneItem::Terrain => self.terrain_inspector(ui),
                 SceneItem::SkyAndWeather => self.weather_section(ui),
+                SceneItem::Water(id) => self.water_inspector(ui, id),
             },
+            Mode::Terrain if matches!(self.tool, Tool::Lake | Tool::River | Tool::Ripple) => {
+                self.water_panel(ui);
+            }
             Mode::Terrain => {
                 if self.tool == Tool::Sculpt {
                     self.sculpt_panel(ui);
@@ -553,8 +639,10 @@ impl EditorApp {
             }
             Mode::PaintScatter => match self.tool {
                 Tool::Scatter | Tool::Erase => self.scatter_options(ui),
+                Tool::Plants => self.plants_section(ui),
                 _ => self.paint_panel(ui),
             },
+            Mode::Materials => self.material_inspector(ui, frame),
             Mode::Model => self.model_inspector(ui),
             Mode::SkyWeather => self.weather_section(ui),
             Mode::Characters => self.character_inspector(ui),

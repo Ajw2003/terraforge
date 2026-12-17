@@ -5,17 +5,22 @@
 mod app;
 mod characters;
 mod export_objects;
+mod graph_view;
 mod guide;
 mod history;
 mod layout;
 mod left_off;
+mod material_uses;
+mod materials;
 mod modeling;
+mod plants_ui;
 mod scatter;
 mod select_tool;
 mod settings;
 mod terrain_tools;
 mod theme;
 mod viewport;
+mod water_ui;
 mod weather_ui;
 
 fn main() -> eframe::Result {
