@@ -2894,6 +2894,7 @@ dependencies = [
  "egui-wgpu",
  "rfd",
  "serde",
+ "tf_anim",
  "tf_core",
  "tf_render",
  "tf_terrain",

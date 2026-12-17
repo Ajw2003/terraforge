@@ -73,6 +73,7 @@ impl Mode {
         match self {
             Self::Terrain => &[Tool::Look, Tool::Sculpt],
             Self::PaintScatter => &[Tool::Look, Tool::Paint],
+            Self::Characters => &[Tool::Look, Tool::Markers, Tool::Pose],
             _ => &[Tool::Look],
         }
     }
@@ -84,9 +85,8 @@ impl Mode {
             Self::SkyWeather => Some(
                 "Sky, clouds, fog and weather are not built yet. The sun and haze below already work.",
             ),
-            Self::Characters => Some("Character import and rigging are not built yet."),
             Self::Animate => Some("Keyframes and camera tracks are not built yet."),
-            Self::Scene | Self::Terrain => None,
+            Self::Scene | Self::Terrain | Self::Characters => None,
         }
     }
 }
@@ -202,6 +202,14 @@ impl EditorApp {
         {
             ui.menu_button("File", |ui| {
                 if ui
+                    .button("Open a model...")
+                    .on_hover_text("Bring in a character or object: .glb, .gltf, .fbx or .obj.")
+                    .clicked()
+                {
+                    self.open_model_dialog();
+                }
+                ui.separator();
+                if ui
                     .button("Import heightmap (.raw or .png)")
                     .on_hover_text("Shows the file as a preview first. You can undo it.")
                     .clicked()
@@ -217,6 +225,16 @@ impl EditorApp {
                     .clicked()
                 {
                     self.export_terrain();
+                }
+                if ui
+                    .add_enabled(
+                        self.chars.doc.character.is_some(),
+                        egui::Button::new("Export character for Unity (.glb)"),
+                    )
+                    .on_hover_text("Saves the model, skeleton and clips as a .glb file.")
+                    .clicked()
+                {
+                    self.export_character();
                 }
                 ui.separator();
                 if ui.button("Quit").clicked() {
@@ -340,6 +358,7 @@ impl EditorApp {
                         "Paints {layer} under the circle. Hold Shift to remove it."
                     ));
                 }
+                Tool::Markers | Tool::Pose => self.character_tool_options(ui),
             }
             ui.separator();
             ui.label(RichText::new("Settings are in the Inspector.").weak());
@@ -351,7 +370,7 @@ impl EditorApp {
     fn right_column(&mut self, ui: &mut egui::Ui) {
         // The Guide keeps its place in both states: one line when idle,
         // room for the steps while a guide runs.
-        let guide_height = if self.guide.is_some() {
+        let guide_height = if self.guide.is_some() || self.mode == Mode::Characters {
             GUIDE_RUNNING
         } else {
             GUIDE_IDLE
@@ -361,7 +380,13 @@ impl EditorApp {
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .auto_shrink(false)
-                    .show(ui, |ui| self.guide_panel(ui));
+                    .show(ui, |ui| {
+                        if self.mode == Mode::Characters {
+                            self.character_guide(ui);
+                        } else {
+                            self.guide_panel(ui);
+                        }
+                    });
             });
         egui::CentralPanel::default_margins().show(ui, |ui| {
             egui::ScrollArea::vertical()
@@ -460,7 +485,8 @@ impl EditorApp {
             }
             Mode::PaintScatter => self.paint_panel(ui),
             Mode::SkyWeather => self.sun_section(ui),
-            Mode::Characters | Mode::Animate => {}
+            Mode::Characters => self.character_inspector(ui),
+            Mode::Animate => {}
         }
         ui.separator();
         self.history_section(ui);

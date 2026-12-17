@@ -157,10 +157,8 @@ impl Markers {
         let name = &self.bones[bone].name;
         let other = if let Some(rest) = name.strip_prefix("Left") {
             format!("Right{rest}")
-        } else if let Some(rest) = name.strip_prefix("Right") {
-            format!("Left{rest}")
         } else {
-            return None;
+            format!("Left{}", name.strip_prefix("Right")?)
         };
         self.bones.iter().position(|b| b.name == other)
     }

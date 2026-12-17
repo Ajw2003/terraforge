@@ -57,6 +57,13 @@ pub struct Imported {
     pub notes: Vec<String>,
 }
 
+/// Read a self-contained glTF or GLB from memory (no outside files).
+pub fn from_gltf_bytes(bytes: &[u8], name: &str) -> Result<Imported, ImportError> {
+    gltf_file::parse(bytes, name, |uri| {
+        Err(std::io::Error::other(format!("{uri} is outside the file")))
+    })
+}
+
 /// Load a model file. The type is picked from the file extension.
 pub fn load(path: &Path) -> Result<Imported, ImportError> {
     let ext = path

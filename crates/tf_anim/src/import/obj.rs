@@ -59,7 +59,7 @@ pub fn parse(text: &str, mtl: Option<&str>) -> Result<Mesh, ImportError> {
             _ => {}
         }
     }
-    if mesh.normals.iter().any(|n| *n == Vec3::ZERO) {
+    if mesh.normals.contains(&Vec3::ZERO) {
         mesh.normals.clear();
     }
     mesh.tidy();

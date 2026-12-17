@@ -332,7 +332,14 @@ pub fn parse(
                     .name()
                     .map_or_else(|| format!("Animation {}", k + 1), String::from),
                 length,
-                looping: true,
+                // TerraForge writes "loop" in the animation's extras; other
+                // files have no say, so their clips repeat.
+                looping: anim
+                    .extras()
+                    .as_ref()
+                    .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw.get()).ok())
+                    .and_then(|v| v.get("loop")?.as_bool())
+                    .unwrap_or(true),
                 tracks: tracks.into_iter().map(|(_, t)| t).collect(),
             });
         }
@@ -347,7 +354,13 @@ pub fn parse(
         };
         let body = library::guess_body(&sk);
         if body == crate::rig::BodyType::TwoLegs {
-            clips.extend(library::starter_clips(&sk, body));
+            // Add the starter clips the file does not already have.
+            let starters = library::starter_clips(&sk, body);
+            for clip in starters {
+                if !clips.iter().any(|c| c.name == clip.name) {
+                    clips.push(clip);
+                }
+            }
         }
         character.body = Some(body);
         character.skin = Some(skin);

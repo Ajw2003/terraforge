@@ -211,7 +211,8 @@ impl Skin {
 pub fn top_four(weights: impl Iterator<Item = (usize, f32)>) -> ([u16; 4], [f32; 4]) {
     let mut best: [(usize, f32); 4] = [(0, 0.0); 4];
     for (j, w) in weights {
-        if !(w > best[3].1) {
+        // Also skips NaN weights.
+        if w.is_nan() || w <= best[3].1 {
             continue;
         }
         best[3] = (j, w);

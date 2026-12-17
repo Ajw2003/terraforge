@@ -1,5 +1,6 @@
+use crate::characters::{CharacterDoc, CharacterState};
 use crate::guide::{GuideDef, RunningGuide};
-use crate::history::History;
+use crate::history::{History, Parts};
 use crate::layout::{LayoutState, Mode};
 use crate::left_off::{self, LeftOff};
 use crate::settings::Settings;
@@ -23,6 +24,10 @@ pub enum Tool {
     Look,
     Sculpt,
     Paint,
+    /// Drag the joint markers before the skeleton is made.
+    Markers,
+    /// Click and drag bones to pose a character.
+    Pose,
 }
 
 impl Tool {
@@ -31,6 +36,8 @@ impl Tool {
             Self::Look => "Look around",
             Self::Sculpt => "Sculpt ground",
             Self::Paint => "Paint ground",
+            Self::Markers => "Move joint markers",
+            Self::Pose => "Pose bones",
         }
     }
 
@@ -41,14 +48,16 @@ impl Tool {
             Self::Paint => {
                 "Paint grass, dirt, rock or sand onto the terrain with the left mouse button."
             }
+            Self::Markers => "Drag the dots that mark where the character's joints are.",
+            Self::Pose => "Click a bone to pick it. Drag a hand or foot to make it reach.",
         }
     }
 
     pub fn key(self) -> &'static str {
         match self {
             Self::Look => "1",
-            Self::Sculpt => "2",
-            Self::Paint => "3",
+            Self::Sculpt | Self::Markers => "2",
+            Self::Paint | Self::Pose => "3",
         }
     }
 }
@@ -120,6 +129,8 @@ pub struct EditorApp {
     /// Heights changed while sculpting; only vertex data needs re-sending.
     pub vertices_dirty: bool,
     pub history: History,
+    /// Characters and Rigging mode.
+    pub chars: CharacterState,
     pub tool: Tool,
     pub brush: Brush,
     pub paint_brush: PaintBrush,
@@ -161,7 +172,7 @@ impl EditorApp {
         paint.auto_paint(&terrain);
         let mut camera = FlyCamera::default();
         frame_camera(&mut camera, &terrain);
-        Self {
+        let mut app = Self {
             settings,
             applied_settings: None,
             camera,
@@ -171,6 +182,7 @@ impl EditorApp {
             mesh_rebuild: true,
             vertices_dirty: false,
             history: History::default(),
+            chars: CharacterState::default(),
             tool: Tool::Sculpt,
             brush: Brush::default(),
             paint_brush: PaintBrush::default(),
@@ -193,7 +205,14 @@ impl EditorApp {
             renderer: None,
             texture: None,
             hover_hit: None,
+        };
+        // A model file given on the command line (or by "Open with" on
+        // Windows) is brought in straight away.
+        if let Some(path) = std::env::args_os().nth(1) {
+            app.left_off_open = false;
+            app.import_model(std::path::Path::new(&path));
         }
+        app
     }
 
     /// Rebuild the whole mesh from what is shown (the preview, if any).
@@ -249,24 +268,78 @@ impl EditorApp {
 
     pub fn undo(&mut self) {
         self.clear_unfinished();
-        match self.history.undo(&mut self.terrain, &mut self.paint) {
-            Some(label) => {
-                self.terrain_changed_shape();
-                self.message = format!("Undid: {label}.");
-            }
-            None => self.message = "Nothing to undo.".into(),
-        }
+        let mut doc = std::mem::take(&mut self.chars.doc);
+        let mut parts = Parts {
+            heights: &mut self.terrain,
+            paint: &mut self.paint,
+            characters: &mut doc,
+        };
+        let done = self.history.undo(&mut parts);
+        self.after_undo_or_redo(doc, done, "Undid", "Nothing to undo.");
     }
 
     pub fn redo(&mut self) {
         self.clear_unfinished();
-        match self.history.redo(&mut self.terrain, &mut self.paint) {
-            Some(label) => {
-                self.terrain_changed_shape();
-                self.message = format!("Redid: {label}.");
+        let mut doc = std::mem::take(&mut self.chars.doc);
+        let mut parts = Parts {
+            heights: &mut self.terrain,
+            paint: &mut self.paint,
+            characters: &mut doc,
+        };
+        let done = self.history.redo(&mut parts);
+        self.after_undo_or_redo(doc, done, "Redid", "Nothing to redo.");
+    }
+
+    fn after_undo_or_redo(
+        &mut self,
+        doc: CharacterDoc,
+        done: Option<(String, bool)>,
+        verb: &str,
+        nothing: &str,
+    ) {
+        match done {
+            Some((label, true)) => {
+                self.restore_characters(doc);
+                self.message = format!("{verb}: {label}.");
             }
-            None => self.message = "Nothing to redo.".into(),
+            Some((label, false)) => {
+                self.chars.doc = doc;
+                self.terrain_changed_shape();
+                self.message = format!("{verb}: {label}.");
+            }
+            None => {
+                self.chars.doc = doc;
+                self.message = nothing.into();
+            }
         }
+    }
+
+    /// Write the character as a .glb file that Unity can read.
+    pub fn export_character(&mut self) {
+        let Some(ch) = self.chars.doc.character.clone() else {
+            self.message = "There is no character to export yet.".into();
+            return;
+        };
+        let bytes = tf_anim::export::to_glb(&ch, self.chars.doc.pose.as_ref());
+        let dir = std::env::current_dir().unwrap_or_default().join("exports");
+        let file: String = ch
+            .name
+            .chars()
+            .map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' })
+            .collect();
+        let path = dir.join(format!("{file}.glb"));
+        let result = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, &bytes));
+        self.message = match result {
+            Ok(()) => format!(
+                "Saved {}. In Unity, add the glTFast package, then drag the file into Assets.",
+                path.display()
+            ),
+            Err(e) => {
+                let text = format!("Could not save {}: {e}", path.display());
+                self.notices.push(text.clone());
+                text
+            }
+        };
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
@@ -295,15 +368,18 @@ impl EditorApp {
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             if self.ramp_start.is_some() {
                 self.cancel_ramp();
+            } else if self.chars.preview.is_some() {
+                self.cancel_character_preview();
             } else {
                 self.cancel_preview();
             }
         }
-        if !ctx.egui_wants_keyboard_input()
-            && ctx.input(|i| i.key_pressed(Key::Enter))
-            && self.preview.as_ref().is_some_and(|p| !p.from_ramp)
-        {
-            self.apply_preview();
+        if !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(Key::Enter)) {
+            if self.preview.as_ref().is_some_and(|p| !p.from_ramp) {
+                self.apply_preview();
+            } else if self.chars.preview.is_some() {
+                self.apply_character_preview();
+            }
         }
 
         if ctx.egui_wants_keyboard_input() || ctx.input(|i| i.pointer.secondary_down()) {
@@ -313,18 +389,21 @@ impl EditorApp {
             if i.key_pressed(Key::Num1) {
                 self.tool = Tool::Look;
             }
-            if i.key_pressed(Key::Num2) {
-                if self.mode.tools().contains(&Tool::Sculpt) {
-                    self.tool = Tool::Sculpt;
-                } else {
-                    self.message = "Sculpt ground is in Terrain mode.".into();
+            for (key, name) in [(Key::Num2, "2"), (Key::Num3, "3")] {
+                if !i.key_pressed(key) {
+                    continue;
                 }
-            }
-            if i.key_pressed(Key::Num3) {
-                if self.mode.tools().contains(&Tool::Paint) {
-                    self.tool = Tool::Paint;
+                if let Some(&tool) = self.mode.tools().iter().find(|t| t.key() == name) {
+                    self.tool = tool;
                 } else {
-                    self.message = "Paint ground is in Paint and Scatter mode.".into();
+                    // Say where the tools on this key are.
+                    let elsewhere: Vec<String> = Mode::ALL
+                        .iter()
+                        .flat_map(|m| m.tools().iter().map(move |t| (*m, *t)))
+                        .filter(|(_, t)| t.key() == name)
+                        .map(|(m, t)| format!("{} is in {} mode", t.label(), m.label()))
+                        .collect();
+                    self.message = format!("{}.", elsewhere.join(", and "));
                 }
             }
             let radius = if self.tool == Tool::Paint {
@@ -343,7 +422,14 @@ impl EditorApp {
             self.cancel_ramp();
         }
         if ctx.input(|i| i.key_pressed(Key::F)) {
-            self.frame_terrain();
+            if self.mode == Mode::Characters && self.chars.doc.character.is_some() {
+                self.frame_character();
+            } else {
+                self.frame_terrain();
+            }
+        }
+        if self.mode == Mode::Characters && ctx.input(|i| i.key_pressed(Key::Space)) {
+            self.toggle_playing();
         }
     }
 
@@ -372,6 +458,22 @@ impl eframe::App for EditorApp {
             self.applied_settings = Some(self.settings.clone());
         }
         self.handle_shortcuts(ui.ctx());
+        // A model file dropped onto the window is brought in. (Heightmap
+        // files are picked up in handle_shortcuts.)
+        let dropped: Option<std::path::PathBuf> = ui.ctx().input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .find(|p| {
+                    p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                        tf_anim::import::EXTENSIONS.contains(&e.to_ascii_lowercase().as_str())
+                    })
+                })
+        });
+        if let Some(path) = dropped {
+            self.import_model(&path);
+        }
 
         self.layout(ui, frame);
     }
