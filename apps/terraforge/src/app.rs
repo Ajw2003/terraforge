@@ -1,11 +1,12 @@
 use crate::characters::{CharacterDoc, CharacterState};
 use crate::guide::{GuideDef, RunningGuide};
-use crate::history::{History, Parts};
+use crate::history::{History, Parts, Touched};
 use crate::layout::{LayoutState, Mode};
 use crate::left_off::{self, LeftOff};
 use crate::settings::Settings;
 use crate::terrain_tools::{Preview, TerrainToolState};
 use crate::theme;
+use crate::timeline::TimelineState;
 use eframe::egui::{self, RichText};
 use tf_core::FlyCamera;
 use tf_core::glam::Vec3;
@@ -131,6 +132,8 @@ pub struct EditorApp {
     pub history: History,
     /// Characters and Rigging mode.
     pub chars: CharacterState,
+    /// Animate mode: the sequence, the play head and render out.
+    pub tl: TimelineState,
     pub tool: Tool,
     pub brush: Brush,
     pub paint_brush: PaintBrush,
@@ -183,6 +186,7 @@ impl EditorApp {
             vertices_dirty: false,
             history: History::default(),
             chars: CharacterState::default(),
+            tl: TimelineState::default(),
             tool: Tool::Sculpt,
             brush: Brush::default(),
             paint_brush: PaintBrush::default(),
@@ -273,6 +277,7 @@ impl EditorApp {
             heights: &mut self.terrain,
             paint: &mut self.paint,
             characters: &mut doc,
+            timeline: &mut self.tl.seq,
         };
         let done = self.history.undo(&mut parts);
         self.after_undo_or_redo(doc, done, "Undid", "Nothing to undo.");
@@ -285,6 +290,7 @@ impl EditorApp {
             heights: &mut self.terrain,
             paint: &mut self.paint,
             characters: &mut doc,
+            timeline: &mut self.tl.seq,
         };
         let done = self.history.redo(&mut parts);
         self.after_undo_or_redo(doc, done, "Redid", "Nothing to redo.");
@@ -293,18 +299,23 @@ impl EditorApp {
     fn after_undo_or_redo(
         &mut self,
         doc: CharacterDoc,
-        done: Option<(String, bool)>,
+        done: Option<(String, Touched)>,
         verb: &str,
         nothing: &str,
     ) {
         match done {
-            Some((label, true)) => {
-                self.restore_characters(doc);
-                self.message = format!("{verb}: {label}.");
-            }
-            Some((label, false)) => {
-                self.chars.doc = doc;
-                self.terrain_changed_shape();
+            Some((label, touched)) => {
+                if touched.characters {
+                    self.restore_characters(doc);
+                } else {
+                    self.chars.doc = doc;
+                }
+                if touched.terrain {
+                    self.terrain_changed_shape();
+                }
+                if touched.timeline {
+                    self.timeline_restored();
+                }
                 self.message = format!("{verb}: {label}.");
             }
             None => {
@@ -325,7 +336,13 @@ impl EditorApp {
         let file: String = ch
             .name
             .chars()
-            .map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' })
+            .map(|c| {
+                if c.is_alphanumeric() || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .collect();
         let path = dir.join(format!("{file}.glb"));
         let result = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, &bytes));
@@ -430,6 +447,43 @@ impl EditorApp {
         }
         if self.mode == Mode::Characters && ctx.input(|i| i.key_pressed(Key::Space)) {
             self.toggle_playing();
+        }
+        if self.mode == Mode::Animate {
+            self.timeline_keys(ctx);
+        }
+    }
+
+    /// Animate mode keys: Space plays, arrows step a frame, Home and End
+    /// jump, K keys the camera, Delete removes what is picked.
+    fn timeline_keys(&mut self, ctx: &egui::Context) {
+        use egui::Key;
+        let pressed = |k| ctx.input(|i| i.key_pressed(k));
+        if pressed(Key::Space) {
+            self.toggle_play();
+        }
+        if pressed(Key::ArrowLeft) {
+            self.step_frames(-1);
+        }
+        if pressed(Key::ArrowRight) {
+            self.step_frames(1);
+        }
+        if pressed(Key::Home) {
+            self.seek(0.0);
+        }
+        if pressed(Key::End) {
+            self.seek(self.tl.seq.length);
+        }
+        if pressed(Key::K) {
+            match self.focus_camera() {
+                Some(id) => self.key_camera(id),
+                None => {
+                    self.message =
+                        "There is no camera track to key. Add one in the Inspector.".into()
+                }
+            }
+        }
+        if pressed(Key::Delete) && self.tl.picked.is_some() {
+            self.remove_picked();
         }
     }
 

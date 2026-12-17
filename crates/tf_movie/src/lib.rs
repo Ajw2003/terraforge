@@ -37,9 +37,15 @@ impl Format {
 
     pub fn help(self) -> &'static str {
         match self {
-            Self::Mp4 => "Small, sharp video that plays almost everywhere. Needs the free program ffmpeg.",
-            Self::Avi => "Video that TerraForge writes by itself, nothing to install. Files are bigger than MP4.",
-            Self::Images => "One PNG picture per frame, with no quality loss. Best for editing in other programs.",
+            Self::Mp4 => {
+                "Small, sharp video that plays almost everywhere. Needs the free program ffmpeg."
+            }
+            Self::Avi => {
+                "Video that TerraForge writes by itself, nothing to install. Files are bigger than MP4."
+            }
+            Self::Images => {
+                "One PNG picture per frame, with no quality loss. Best for editing in other programs."
+            }
         }
     }
 
@@ -55,7 +61,11 @@ impl Format {
 
 /// Where `ffmpeg` is, if it can be found: next to TerraForge, or on the PATH.
 pub fn find_ffmpeg() -> Option<PathBuf> {
-    let exe = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    let exe = if cfg!(windows) {
+        "ffmpeg.exe"
+    } else {
+        "ffmpeg"
+    };
     let beside = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.join(exe)));
@@ -72,9 +82,16 @@ pub fn even(n: u32) -> u32 {
 }
 
 enum Sink {
-    Images { dir: PathBuf, stem: String, next: u32 },
+    Images {
+        dir: PathBuf,
+        stem: String,
+        next: u32,
+    },
     Avi(AviWriter),
-    Ffmpeg { child: Child, path: PathBuf },
+    Ffmpeg {
+        child: Child,
+        path: PathBuf,
+    },
 }
 
 /// A movie being written, one frame at a time.
@@ -88,7 +105,13 @@ pub struct MovieWriter {
 impl MovieWriter {
     /// Start writing. For a video, `path` is the file; for images it is the
     /// folder, and the files are named after the folder.
-    pub fn create(format: Format, path: &Path, width: u32, height: u32, fps: u32) -> io::Result<Self> {
+    pub fn create(
+        format: Format,
+        path: &Path,
+        width: u32,
+        height: u32,
+        fps: u32,
+    ) -> io::Result<Self> {
         let sink = match format {
             Format::Images => {
                 std::fs::create_dir_all(path)?;
@@ -96,7 +119,11 @@ impl MovieWriter {
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_else(|| "frame".into());
-                Sink::Images { dir: path.to_path_buf(), stem, next: 0 }
+                Sink::Images {
+                    dir: path.to_path_buf(),
+                    stem,
+                    next: 0,
+                }
             }
             Format::Avi => {
                 make_parent(path)?;
@@ -110,29 +137,52 @@ impl MovieWriter {
                         "ffmpeg is not installed, so MP4 cannot be made. Pick Video (.avi) or Image sequence instead",
                     )
                 })?;
-                if width % 2 != 0 || height % 2 != 0 {
-                    return Err(io::Error::new(io::ErrorKind::InvalidInput, "MP4 needs an even width and height"));
+                if !width.is_multiple_of(2) || !height.is_multiple_of(2) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "MP4 needs an even width and height",
+                    ));
                 }
                 let mut cmd = Command::new(ffmpeg);
-                cmd.args(["-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s"])
-                    .arg(format!("{width}x{height}"))
-                    .args(["-r", &fps.to_string(), "-i", "-"])
-                    .args(["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p"])
-                    .args(["-movflags", "+faststart"])
-                    .arg(path)
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::piped());
+                cmd.args([
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-y",
+                    "-f",
+                    "rawvideo",
+                    "-pix_fmt",
+                    "rgba",
+                    "-s",
+                ])
+                .arg(format!("{width}x{height}"))
+                .args(["-r", &fps.to_string(), "-i", "-"])
+                .args([
+                    "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+                ])
+                .args(["-movflags", "+faststart"])
+                .arg(path)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped());
                 #[cfg(windows)]
                 {
                     use std::os::windows::process::CommandExt;
                     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
                     cmd.creation_flags(CREATE_NO_WINDOW);
                 }
-                Sink::Ffmpeg { child: cmd.spawn()?, path: path.to_path_buf() }
+                Sink::Ffmpeg {
+                    child: cmd.spawn()?,
+                    path: path.to_path_buf(),
+                }
             }
         };
-        Ok(Self { sink, width, height, frames: 0 })
+        Ok(Self {
+            sink,
+            width,
+            height,
+            frames: 0,
+        })
     }
 
     pub fn frames(&self) -> u32 {
@@ -143,7 +193,10 @@ impl MovieWriter {
     pub fn add_frame(&mut self, rgba: &[u8]) -> io::Result<()> {
         let want = self.width as usize * self.height as usize * 4;
         if rgba.len() != want {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "frame is the wrong size"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "frame is the wrong size",
+            ));
         }
         match &mut self.sink {
             Sink::Images { dir, stem, next } => {
@@ -176,8 +229,15 @@ impl MovieWriter {
                     Ok(path)
                 } else {
                     let err = String::from_utf8_lossy(&out.stderr);
-                    let line = err.lines().last().unwrap_or("unknown error").trim().to_string();
-                    Err(io::Error::other(format!("ffmpeg could not make the video: {line}")))
+                    let line = err
+                        .lines()
+                        .last()
+                        .unwrap_or("unknown error")
+                        .trim()
+                        .to_string();
+                    Err(io::Error::other(format!(
+                        "ffmpeg could not make the video: {line}"
+                    )))
                 }
             }
         }
@@ -217,7 +277,10 @@ pub fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> io::Resul
     enc.set_depth(png::BitDepth::Eight);
     enc.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
     let mut w = enc.write_header().map_err(io::Error::other)?;
-    let rgb: Vec<u8> = rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+    let rgb: Vec<u8> = rgba
+        .chunks_exact(4)
+        .flat_map(|p| [p[0], p[1], p[2]])
+        .collect();
     w.write_image_data(&rgb).map_err(io::Error::other)?;
     w.finish().map_err(io::Error::other)
 }
@@ -227,7 +290,9 @@ mod tests {
     use super::*;
 
     fn frame(w: u32, h: u32, shade: u8) -> Vec<u8> {
-        (0..w * h).flat_map(|i| [shade, (i % 251) as u8, 40, 255]).collect()
+        (0..w * h)
+            .flat_map(|i| [shade, (i % 251) as u8, 40, 255])
+            .collect()
     }
 
     fn temp(name: &str) -> PathBuf {
@@ -264,7 +329,10 @@ mod tests {
 
     #[test]
     fn even_rounds_down() {
-        assert_eq!((even(1921), even(1080), even(1), even(0)), (1920, 1080, 2, 2));
+        assert_eq!(
+            (even(1921), even(1080), even(1), even(0)),
+            (1920, 1080, 2, 2)
+        );
     }
 
     #[test]

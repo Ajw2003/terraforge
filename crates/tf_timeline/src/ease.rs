@@ -43,10 +43,14 @@ impl Ease {
     pub fn help(self) -> &'static str {
         match self {
             Self::Steady => "Moves at the same speed from this key to the next.",
-            Self::Smooth => "Speeds up gently after this key and slows down gently before the next.",
+            Self::Smooth => {
+                "Speeds up gently after this key and slows down gently before the next."
+            }
             Self::SmoothStart => "Speeds up gently after this key and arrives at full speed.",
             Self::SmoothStop => "Leaves at full speed and slows down gently before the next key.",
-            Self::Hold => "Stays exactly as this key until the next key, then jumps. Good for cuts.",
+            Self::Hold => {
+                "Stays exactly as this key until the next key, then jumps. Good for cuts."
+            }
         }
     }
 

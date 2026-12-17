@@ -32,7 +32,7 @@ pub(crate) struct Uploaded {
     pose: Option<Pose>,
     /// Some when weight colours are shown: the picked bone, if any.
     weights: Option<Option<usize>>,
-    offset: Vec3,
+    placement: Mat4,
 }
 
 /// Calm colours for "which bone moves this part". Muted so none shouts.
@@ -73,7 +73,7 @@ impl CharacterState {
     pub fn upload(
         &mut self,
         renderer: &mut ViewportRenderer,
-        offset: Vec3,
+        placement: Mat4,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
     ) {
@@ -89,7 +89,7 @@ impl CharacterState {
             generation: self.generation,
             pose,
             weights,
-            offset,
+            placement,
         };
         if self.uploaded.as_ref() == Some(&now) {
             return;
@@ -105,8 +105,11 @@ impl CharacterState {
             .zip(&normals)
             .zip(&colours)
             .map(|((p, n), c)| ModelVertex {
-                position: (*p + offset).to_array(),
-                normal: n.to_array(),
+                position: placement.transform_point3(*p).to_array(),
+                normal: placement
+                    .transform_vector3(*n)
+                    .normalize_or_zero()
+                    .to_array(),
                 color: *c,
             })
             .collect();
@@ -231,7 +234,11 @@ impl EditorApp {
         let (length, looping) = (clip.length, clip.looping);
         let t = self.chars.time + dt * self.chars.speed;
         if looping {
-            self.chars.time = if length > 0.0 { t.rem_euclid(length) } else { 0.0 };
+            self.chars.time = if length > 0.0 {
+                t.rem_euclid(length)
+            } else {
+                0.0
+            };
         } else if t >= length {
             self.chars.time = length;
             self.chars.playing = false;
@@ -247,7 +254,12 @@ impl EditorApp {
         let active = self.mode == Mode::Characters && self.chars.preview.is_none();
         if !active || !matches!(self.tool, Tool::Markers | Tool::Pose) {
             // A slider drag in the Inspector is not this view's to end.
-            if self.chars.drag.as_ref().is_some_and(|d| d.what != DragWhat::Slider) {
+            if self
+                .chars
+                .drag
+                .as_ref()
+                .is_some_and(|d| d.what != DragWhat::Slider)
+            {
                 self.chars.drag = None;
             }
             return;
@@ -273,7 +285,9 @@ impl EditorApp {
     ) {
         let Some(markers) = &self.chars.doc.markers else {
             if response.clicked_by(PointerButton::Primary) {
-                self.message = "There are no joint markers yet. Pick the body type in the Inspector first.".into();
+                self.message =
+                    "There are no joint markers yet. Pick the body type in the Inspector first."
+                        .into();
             }
             return;
         };
@@ -329,14 +343,19 @@ impl EditorApp {
         view: &ViewMath,
         offset: Vec3,
     ) {
-        let Some(ch) = self.chars.doc.character.clone() else { return };
+        let Some(ch) = self.chars.doc.character.clone() else {
+            return;
+        };
         let Some(skel) = ch.skeleton.as_ref().filter(|_| ch.is_rigged()) else {
             if response.clicked_by(PointerButton::Primary) {
-                self.message = "This model has no skeleton yet. Follow the Guide to make one.".into();
+                self.message =
+                    "This model has no skeleton yet. Follow the Guide to make one.".into();
             }
             return;
         };
-        let Some(shown) = self.chars.view_pose() else { return };
+        let Some(shown) = self.chars.view_pose() else {
+            return;
+        };
         let segments = shown.bone_segments(skel);
         let nearest = pick_point(ui, response).and_then(|p| {
             segments
@@ -372,9 +391,13 @@ impl EditorApp {
             self.chars.selected_bone = nearest;
         }
 
-        let Some(drag) = &mut self.chars.drag else { return };
+        let Some(drag) = &mut self.chars.drag else {
+            return;
+        };
         let DragWhat::Bone(b) = drag.what else { return };
-        let Some(pointer) = response.interact_pointer_pos() else { return };
+        let Some(pointer) = response.interact_pointer_pos() else {
+            return;
+        };
         if !response.dragged_by(PointerButton::Primary) {
             return;
         }
@@ -409,14 +432,14 @@ impl EditorApp {
 
     /// End a drag: one History line for the whole drag.
     pub fn finish_drag(&mut self) {
-        let Some(drag) = self.chars.drag.take() else { return };
+        let Some(drag) = self.chars.drag.take() else {
+            return;
+        };
         if !drag.moved {
             return;
         }
-        self.history.push(
-            drag.label.clone(),
-            Snapshot::characters(drag.before),
-        );
+        self.history
+            .push(drag.label.clone(), Snapshot::characters(drag.before));
         self.chars.touched();
         self.message = format!("{}. Ctrl+Z undoes it.", drag.label);
     }
@@ -426,7 +449,9 @@ impl EditorApp {
         if self.mode != Mode::Characters {
             return;
         }
-        let Some(ch) = &self.chars.doc.character else { return };
+        let Some(ch) = &self.chars.doc.character else {
+            return;
+        };
         let view = ViewMath::new(&self.camera, rect);
         let painter = ui.painter_at(rect);
         let visuals = ui.visuals();
@@ -483,13 +508,17 @@ impl EditorApp {
                         let Some(p) = screen(pos) else { continue };
                         let picked = self.chars.selected_marker == Some(id);
                         let r = if picked { 8.0 } else { 6.0 };
-                        painter.circle(p, r, if picked { accent } else { strong }, Stroke::new(1.5, outline));
+                        painter.circle(
+                            p,
+                            r,
+                            if picked { accent } else { strong },
+                            Stroke::new(1.5, outline),
+                        );
                     }
                 }
                 let show_bones = ch.is_rigged()
                     && (self.tool == Tool::Pose || self.chars.doc.step >= RigStep::Skin);
-                if show_bones
-                    && let (Some(s), Some(pose)) = (&ch.skeleton, self.chars.view_pose())
+                if show_bones && let (Some(s), Some(pose)) = (&ch.skeleton, self.chars.view_pose())
                 {
                     for (i, (a, b)) in pose.bone_segments(s).into_iter().enumerate() {
                         let picked = self.chars.selected_bone == Some(i);

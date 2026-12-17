@@ -94,6 +94,7 @@ impl EditorApp {
             heights: p.heights.map(|h| std::mem::replace(&mut self.terrain, h)),
             paint: p.paint.map(|x| std::mem::replace(&mut self.paint, x)),
             characters: None,
+            timeline: None,
         };
         self.history.push(&p.label, before);
         self.terrain_changed_shape();
@@ -609,8 +610,12 @@ impl EditorApp {
             Tool::Paint => {
                 "Left mouse: paint   Shift: remove   Right mouse + W A S D: fly   [ ]: brush size"
             }
-            Tool::Markers => "Left mouse: drag a dot   Right mouse + W A S D: fly   F: whole character",
-            Tool::Pose => "Left mouse: pick or drag a bone   Right mouse + W A S D: fly   Space: play",
+            Tool::Markers => {
+                "Left mouse: drag a dot   Right mouse + W A S D: fly   F: whole character"
+            }
+            Tool::Pose => {
+                "Left mouse: pick or drag a bone   Right mouse + W A S D: fly   Space: play"
+            }
         }
     }
 }

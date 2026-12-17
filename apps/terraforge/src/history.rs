@@ -1,5 +1,6 @@
 use crate::characters::CharacterDoc;
 use tf_terrain::{Heightmap, PaintLayers};
+use tf_timeline::Sequence;
 
 const MAX_STEPS: usize = 50;
 
@@ -12,6 +13,16 @@ pub struct Snapshot {
     /// Characters mode. The model itself is shared (`Arc`), so a pose
     /// change does not copy the mesh.
     pub characters: Option<Box<CharacterDoc>>,
+    /// Animate mode: the whole sequence (keys and clips are small).
+    pub timeline: Option<Box<Sequence>>,
+}
+
+/// Which parts of the project an undo or redo changed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Touched {
+    pub terrain: bool,
+    pub characters: bool,
+    pub timeline: bool,
 }
 
 impl Snapshot {
@@ -45,9 +56,20 @@ impl Snapshot {
         }
     }
 
-    /// True when undoing this step changes Characters mode.
-    pub fn touches_characters(&self) -> bool {
-        self.characters.is_some()
+    pub fn timeline(seq: Sequence) -> Self {
+        Self {
+            timeline: Some(Box::new(seq)),
+            ..Self::default()
+        }
+    }
+
+    /// The parts of the project that undoing this step changes.
+    pub fn touched(&self) -> Touched {
+        Touched {
+            terrain: self.heights.is_some() || self.paint.is_some(),
+            characters: self.characters.is_some(),
+            timeline: self.timeline.is_some(),
+        }
     }
 
     /// Put this snapshot into the project and return what it replaced.
@@ -58,6 +80,9 @@ impl Snapshot {
             characters: self
                 .characters
                 .map(|c| Box::new(std::mem::replace(to.characters, *c))),
+            timeline: self
+                .timeline
+                .map(|t| Box::new(std::mem::replace(to.timeline, *t))),
         }
     }
 }
@@ -67,6 +92,7 @@ pub struct Parts<'a> {
     pub heights: &'a mut Heightmap,
     pub paint: &'a mut PaintLayers,
     pub characters: &'a mut CharacterDoc,
+    pub timeline: &'a mut Sequence,
 }
 
 /// Undo/redo of changes. Each entry keeps the parts of the project
@@ -87,24 +113,22 @@ impl History {
         self.redo.clear();
     }
 
-    /// Step back. Returns the name of the undone change.
-    /// Also says whether Characters mode changed.
-    pub fn undo(&mut self, to: &mut Parts) -> Option<(String, bool)> {
+    /// Step back. Returns the name of the undone change and what it touched.
+    pub fn undo(&mut self, to: &mut Parts) -> Option<(String, Touched)> {
         let (label, before) = self.undo.pop()?;
-        let chars = before.touches_characters();
+        let touched = before.touched();
         let after = before.swap_into(to);
         self.redo.push((label.clone(), after));
-        Some((label, chars))
+        Some((label, touched))
     }
 
-    /// Step forward again. Returns the name of the redone change.
-    /// Also says whether Characters mode changed.
-    pub fn redo(&mut self, to: &mut Parts) -> Option<(String, bool)> {
+    /// Step forward again. Returns the name of the redone change and what it touched.
+    pub fn redo(&mut self, to: &mut Parts) -> Option<(String, Touched)> {
         let (label, after) = self.redo.pop()?;
-        let chars = after.touches_characters();
+        let touched = after.touched();
         let before = after.swap_into(to);
         self.undo.push((label.clone(), before));
-        Some((label, chars))
+        Some((label, touched))
     }
 
     pub fn can_undo(&self) -> bool {
@@ -144,13 +168,25 @@ mod tests {
 
     fn undo(h: &mut History, cur: &mut Heightmap, p: &mut PaintLayers) -> Option<String> {
         let mut c = CharacterDoc::default();
-        let mut parts = Parts { heights: cur, paint: p, characters: &mut c };
+        let mut t = Sequence::default();
+        let mut parts = Parts {
+            heights: cur,
+            paint: p,
+            characters: &mut c,
+            timeline: &mut t,
+        };
         h.undo(&mut parts).map(|(label, _)| label)
     }
 
     fn redo(h: &mut History, cur: &mut Heightmap, p: &mut PaintLayers) -> Option<String> {
         let mut c = CharacterDoc::default();
-        let mut parts = Parts { heights: cur, paint: p, characters: &mut c };
+        let mut t = Sequence::default();
+        let mut parts = Parts {
+            heights: cur,
+            paint: p,
+            characters: &mut c,
+            timeline: &mut t,
+        };
         h.redo(&mut parts).map(|(label, _)| label)
     }
 
@@ -160,15 +196,61 @@ mod tests {
         let mut h = History::default();
         let (mut cur, mut p) = (hm(4.0), paint(1));
         let mut doc = CharacterDoc::default();
+        let mut seq = Sequence::default();
         h.push("Posed", Snapshot::characters(doc.clone()));
         doc.step = RigStep::Play;
-        let mut parts = Parts { heights: &mut cur, paint: &mut p, characters: &mut doc };
-        assert_eq!(h.undo(&mut parts), Some(("Posed".into(), true)));
+        let chars = Touched {
+            characters: true,
+            ..Touched::default()
+        };
+        let mut parts = Parts {
+            heights: &mut cur,
+            paint: &mut p,
+            characters: &mut doc,
+            timeline: &mut seq,
+        };
+        assert_eq!(h.undo(&mut parts), Some(("Posed".into(), chars)));
         assert_eq!(doc.step, CharacterDoc::default().step);
         assert_eq!((cur.clone(), p.clone()), (hm(4.0), paint(1)));
-        let mut parts = Parts { heights: &mut cur, paint: &mut p, characters: &mut doc };
-        assert_eq!(h.redo(&mut parts), Some(("Posed".into(), true)));
+        let mut parts = Parts {
+            heights: &mut cur,
+            paint: &mut p,
+            characters: &mut doc,
+            timeline: &mut seq,
+        };
+        assert_eq!(h.redo(&mut parts), Some(("Posed".into(), chars)));
         assert_eq!(doc.step, RigStep::Play);
+    }
+
+    #[test]
+    fn timeline_steps_leave_everything_else_alone() {
+        let mut h = History::default();
+        let (mut cur, mut p) = (hm(4.0), paint(1));
+        let mut doc = CharacterDoc::default();
+        let mut seq = Sequence::default();
+        h.push("Made the shot longer", Snapshot::timeline(seq.clone()));
+        seq.length = 20.0;
+        let only = Touched {
+            timeline: true,
+            ..Touched::default()
+        };
+        let mut parts = Parts {
+            heights: &mut cur,
+            paint: &mut p,
+            characters: &mut doc,
+            timeline: &mut seq,
+        };
+        assert_eq!(h.undo(&mut parts).map(|x| x.1), Some(only));
+        assert_eq!(seq.length, 10.0);
+        let mut parts = Parts {
+            heights: &mut cur,
+            paint: &mut p,
+            characters: &mut doc,
+            timeline: &mut seq,
+        };
+        h.redo(&mut parts);
+        assert_eq!(seq.length, 20.0);
+        assert_eq!((cur, p), (hm(4.0), paint(1)));
     }
 
     #[test]

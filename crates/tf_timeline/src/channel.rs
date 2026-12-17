@@ -104,17 +104,18 @@ impl<T: Blend> Channel<T> {
         }
         let (a, b) = (&self.keys[next - 1], &self.keys[next]);
         let gap = b.time - a.time;
-        let u = if gap > 0.0 { (time - a.time) / gap } else { 1.0 };
+        let u = if gap > 0.0 {
+            (time - a.time) / gap
+        } else {
+            1.0
+        };
         Some(a.value.blend(&b.value, a.ease.shape(u)))
     }
 
     /// The last key at or before `time`, and the first one after it.
     pub fn neighbours(&self, time: f32) -> (Option<usize>, Option<usize>) {
         let next = self.keys.partition_point(|k| k.time <= time + SAME_TIME);
-        let prev = self
-            .keys
-            .iter()
-            .rposition(|k| k.time < time - SAME_TIME);
+        let prev = self.keys.iter().rposition(|k| k.time < time - SAME_TIME);
         (prev, (next < self.keys.len()).then_some(next))
     }
 
@@ -275,7 +276,11 @@ mod tests {
 
     #[test]
     fn ease_belongs_to_the_segment_after_the_key() {
-        let c = ch(&[(0.0, 0.0, Ease::Hold), (1.0, 10.0, Ease::Steady), (2.0, 20.0, Ease::Steady)]);
+        let c = ch(&[
+            (0.0, 0.0, Ease::Hold),
+            (1.0, 10.0, Ease::Steady),
+            (2.0, 20.0, Ease::Steady),
+        ]);
         assert_eq!(c.sample(0.9), Some(0.0));
         assert_eq!(c.sample(1.0), Some(10.0));
         assert_eq!(c.sample(1.5), Some(15.0));
@@ -283,7 +288,11 @@ mod tests {
 
     #[test]
     fn moving_a_key_over_another_replaces_it() {
-        let mut c = ch(&[(0.0, 0.0, Ease::Steady), (1.0, 1.0, Ease::Steady), (2.0, 2.0, Ease::Steady)]);
+        let mut c = ch(&[
+            (0.0, 0.0, Ease::Steady),
+            (1.0, 1.0, Ease::Steady),
+            (2.0, 2.0, Ease::Steady),
+        ]);
         let i = c.move_key(0, 2.0).unwrap();
         assert_eq!(c.len(), 2);
         assert_eq!((c.keys[i].time, c.keys[i].value), (2.0, 0.0));
@@ -291,8 +300,16 @@ mod tests {
 
     #[test]
     fn wrapping_settings_go_the_short_way() {
-        let a = Settings::new(vec![Setting { name: "time_of_day".into(), value: 23.0, wrap: 24.0 }]);
-        let b = Settings::new(vec![Setting { name: "time_of_day".into(), value: 1.0, wrap: 24.0 }]);
+        let a = Settings::new(vec![Setting {
+            name: "time_of_day".into(),
+            value: 23.0,
+            wrap: 24.0,
+        }]);
+        let b = Settings::new(vec![Setting {
+            name: "time_of_day".into(),
+            value: 1.0,
+            wrap: 24.0,
+        }]);
         let mid = a.blend(&b, 0.5).get("time_of_day").unwrap();
         assert!(mid.abs() < 1e-4 || (mid - 24.0).abs() < 1e-4, "{mid}");
         let q = a.blend(&b, 0.25).get("time_of_day").unwrap();
@@ -308,7 +325,11 @@ mod tests {
 
     #[test]
     fn neighbours_skip_the_key_at_now() {
-        let c = ch(&[(0.0, 0.0, Ease::Steady), (1.0, 1.0, Ease::Steady), (2.0, 2.0, Ease::Steady)]);
+        let c = ch(&[
+            (0.0, 0.0, Ease::Steady),
+            (1.0, 1.0, Ease::Steady),
+            (2.0, 2.0, Ease::Steady),
+        ]);
         assert_eq!(c.neighbours(1.0), (Some(0), Some(2)));
         assert_eq!(c.neighbours(0.5), (Some(0), Some(1)));
         assert_eq!(c.neighbours(5.0), (Some(2), None));

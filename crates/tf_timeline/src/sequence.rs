@@ -77,7 +77,10 @@ pub enum TrackKind {
     /// A camera. Shots use it through camera cuts.
     Camera { keys: Channel<CameraPose> },
     /// Where an object or a character stands.
-    Place { target: Target, keys: Channel<Place> },
+    Place {
+        target: Target,
+        keys: Channel<Place>,
+    },
     /// Animation clips played on a character.
     Clips { target: Target, strips: Vec<Strip> },
     /// Scene settings such as the sun, fog and weather.
@@ -121,9 +124,9 @@ impl Track {
             TrackKind::Camera { keys } => keys.remove(index).is_some(),
             TrackKind::Place { keys, .. } => keys.remove(index).is_some(),
             TrackKind::Scene { keys } => keys.remove(index).is_some(),
-            TrackKind::Clips { strips, .. } => {
-                (index < strips.len()).then(|| strips.remove(index)).is_some()
-            }
+            TrackKind::Clips { strips, .. } => (index < strips.len())
+                .then(|| strips.remove(index))
+                .is_some(),
         }
     }
 
@@ -301,7 +304,11 @@ impl Sequence {
             None => return out,
         };
         out.push((first, 0.0, self.length));
-        for c in self.cuts.iter().filter(|c| c.time > SAME_TIME && c.time < self.length) {
+        for c in self
+            .cuts
+            .iter()
+            .filter(|c| c.time > SAME_TIME && c.time < self.length)
+        {
             if let Some(last) = out.last_mut() {
                 last.2 = c.time;
             }
@@ -386,7 +393,11 @@ pub fn strip_weights(
         // A strip that a later one overlaps hands over in the overlap: no
         // fade out of its own then, so the two cross-fade cleanly.
         let followed = sorted[i + 1..].iter().any(|n| n.start < s.end());
-        let fade_out = if followed { 0.0 } else { s.blend_out.min(s.length) };
+        let fade_out = if followed {
+            0.0
+        } else {
+            s.blend_out.min(s.length)
+        };
         let mut w = 1.0f32;
         if fade_in > 0.0 {
             w = w.min((time - s.start) / fade_in);

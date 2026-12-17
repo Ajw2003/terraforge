@@ -22,10 +22,13 @@ impl EditorApp {
         let dt = ui.input(|i| i.stable_dt).min(0.1);
 
         self.camera_input(ui, &response, dt);
+        let flying = response.dragged_by(PointerButton::Secondary)
+            || response.dragged_by(PointerButton::Middle);
+        self.timeline_frame(ui, dt, flying);
         self.sculpt_input(ui, &response, aspect, dt);
         self.advance_playback(ui, dt);
         self.character_input(ui, &response);
-        let character_offset = self.character_offset();
+        let character_placement = self.character_placement();
 
         // Upload, render, show.
         let frame_settings = self.frame_settings(aspect);
@@ -39,7 +42,7 @@ impl EditorApp {
             renderer.update_terrain_vertices(&rs.queue, &self.mesh.vertices);
         }
         self.chars
-            .upload(renderer, character_offset, &rs.device, &rs.queue);
+            .upload(renderer, character_placement, &rs.device, &rs.queue);
         let ppp = ui.ctx().pixels_per_point();
         let (w, h) = ((rect.width() * ppp) as u32, (rect.height() * ppp) as u32);
         if renderer.resize(&rs.device, w, h) {
@@ -66,7 +69,10 @@ impl EditorApp {
             let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
             ui.painter().image(id, rect, uv, egui::Color32::WHITE);
         }
+        self.render_step(ui.ctx(), &rs.device, &rs.queue);
         self.draw_character_overlay(ui, rect);
+        self.draw_camera_markers(ui, rect, aspect);
+        self.shot_strip(ui, rect);
 
         if self.tool != Tool::Look && self.hover_hit.is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
@@ -309,33 +315,52 @@ impl EditorApp {
     }
 
     fn frame_settings(&self, aspect: f32) -> FrameSettings {
-        let elev = self.env.sun_height.to_radians();
-        let turn = self.env.sun_turn.to_radians();
+        self.scene_frame(&self.camera, &self.shown_env(), aspect, true)
+    }
+
+    /// What the renderer needs to draw the scene from `camera` with `env`.
+    /// `overlays`: brush rings and the grid (off for render out).
+    pub fn scene_frame(
+        &self,
+        camera: &tf_core::FlyCamera,
+        env: &crate::app::Environment,
+        aspect: f32,
+        overlays: bool,
+    ) -> FrameSettings {
+        let elev = env.sun_height.to_radians();
+        let turn = env.sun_turn.to_radians();
         let sun_dir = Vec3::new(elev.cos() * turn.sin(), elev.sin(), elev.cos() * turn.cos());
         // Low sun: warmer light and a warmer horizon.
-        let low = 1.0 - (self.env.sun_height / 45.0).clamp(0.0, 1.0);
+        let low = 1.0 - (env.sun_height / 45.0).clamp(0.0, 1.0);
         let sun_color = Vec3::new(1.0, 0.96, 0.9).lerp(Vec3::new(1.0, 0.7, 0.45), low) * 1.1;
         let horizon = Vec3::new(0.72, 0.79, 0.86).lerp(Vec3::new(0.88, 0.70, 0.55), low);
         let sky_top = Vec3::new(0.30, 0.50, 0.78).lerp(Vec3::new(0.32, 0.40, 0.62), low);
         let (_, max_h) = self.terrain.range();
         FrameSettings {
-            view_proj: self.camera.view_projection(aspect),
-            camera_pos: self.camera.position,
+            view_proj: camera.view_projection(aspect),
+            camera_pos: camera.position,
             sun_dir,
             sun_color,
             horizon_color: horizon,
             sky_top_color: sky_top,
-            fog_density: self.env.haze * self.env.haze * 0.01,
-            brush: self.hover_hit.and_then(|h| match self.tool {
-                Tool::Look | Tool::Markers | Tool::Pose => None,
-                Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),
-                Tool::Paint => Some((h.x, h.z, self.paint_brush.radius)),
-            }),
+            fog_density: env.haze * env.haze * 0.01,
+            brush: self
+                .hover_hit
+                .filter(|_| overlays)
+                .and_then(|h| match self.tool {
+                    Tool::Look | Tool::Markers | Tool::Pose => None,
+                    Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),
+                    Tool::Paint => Some((h.x, h.z, self.paint_brush.radius)),
+                }),
             marker: self
                 .ramp_start
-                .filter(|_| self.tool == Tool::Sculpt)
+                .filter(|_| overlays && self.tool == Tool::Sculpt)
                 .map(|s| (s.x, s.z, self.brush.radius)),
-            grid_spacing: if self.settings.show_grid { 10.0 } else { 0.0 },
+            grid_spacing: if overlays && self.settings.show_grid {
+                10.0
+            } else {
+                0.0
+            },
             max_height: max_h.max(1.0),
         }
     }

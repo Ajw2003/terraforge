@@ -2900,10 +2900,13 @@ dependencies = [
  "egui-wgpu",
  "rfd",
  "serde",
+ "serde_json",
  "tf_anim",
  "tf_core",
+ "tf_movie",
  "tf_render",
  "tf_terrain",
+ "tf_timeline",
 ]
 
 [[package]]

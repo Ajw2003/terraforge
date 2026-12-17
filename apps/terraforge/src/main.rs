@@ -11,6 +11,7 @@ mod left_off;
 mod settings;
 mod terrain_tools;
 mod theme;
+mod timeline;
 mod viewport;
 
 fn main() -> eframe::Result {

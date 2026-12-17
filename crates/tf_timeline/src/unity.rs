@@ -32,11 +32,15 @@ fn curve(points: &[(f32, f32, Ease)]) -> Value {
     for (i, &(t, v, ease)) in points.iter().enumerate() {
         // Slope into this key: decided by the ease of the segment before.
         let slope_in = match i.checked_sub(1).map(|p| points[p]) {
-            Some((t0, v0, e)) => e.slopes().map_or(0.0, |(_, m1)| m1 * (v - v0) / (t - t0).max(1e-6)),
+            Some((t0, v0, e)) => e
+                .slopes()
+                .map_or(0.0, |(_, m1)| m1 * (v - v0) / (t - t0).max(1e-6)),
             None => 0.0,
         };
         let slope_out = match points.get(i + 1) {
-            Some(&(t1, v1, _)) => ease.slopes().map_or(0.0, |(m0, _)| m0 * (v1 - v) / (t1 - t).max(1e-6)),
+            Some(&(t1, v1, _)) => ease
+                .slopes()
+                .map_or(0.0, |(m0, _)| m0 * (v1 - v) / (t1 - t).max(1e-6)),
             None => 0.0,
         };
         keys.push(json!({ "t": t, "v": v, "in": slope_in, "out": slope_out, "ease": ease.id() }));
@@ -44,16 +48,23 @@ fn curve(points: &[(f32, f32, Ease)]) -> Value {
     Value::Array(keys)
 }
 
-fn curves<T: Blend>(ch: &Channel<T>, parts: &[(&str, fn(&T) -> f32)]) -> Value {
+/// A named number taken out of a key's value.
+type Part<T> = (&'static str, fn(&T) -> f32);
+
+fn curves<T: Blend>(ch: &Channel<T>, parts: &[Part<T>]) -> Value {
     let mut map = Map::new();
     for (name, get) in parts {
-        let points: Vec<_> = ch.keys.iter().map(|k| (k.time, get(&k.value), k.ease)).collect();
+        let points: Vec<_> = ch
+            .keys
+            .iter()
+            .map(|k| (k.time, get(&k.value), k.ease))
+            .collect();
         map.insert((*name).into(), curve(&points));
     }
     Value::Object(map)
 }
 
-const CAMERA_PARTS: [(&str, fn(&CameraPose) -> f32); 6] = [
+const CAMERA_PARTS: [Part<CameraPose>; 6] = [
     ("position.x", |c| c.position.x),
     ("position.y", |c| c.position.y),
     ("position.z", |c| c.position.z),
@@ -62,7 +73,7 @@ const CAMERA_PARTS: [(&str, fn(&CameraPose) -> f32); 6] = [
     ("fov", |c| c.fov),
 ];
 
-const PLACE_PARTS: [(&str, fn(&Place) -> f32); 5] = [
+const PLACE_PARTS: [Part<Place>; 5] = [
     ("position.x", |p| p.position.x),
     ("position.y", |p| p.position.y),
     ("position.z", |p| p.position.z),
@@ -87,7 +98,9 @@ fn settings_curves(ch: &Channel<Settings>) -> (Value, Value) {
     for (name, wrap) in names {
         let mut points: Vec<(f32, f32, Ease)> = Vec::new();
         for k in &ch.keys {
-            let Some(mut v) = k.value.get(&name) else { continue };
+            let Some(mut v) = k.value.get(&name) else {
+                continue;
+            };
             if wrap > 0.0
                 && let Some(prev) = points.last()
             {
@@ -157,7 +170,8 @@ pub fn to_json(seq: &Sequence, info: impl Fn(&Target) -> TargetInfo) -> Value {
             }
             TrackKind::Scene { keys } => {
                 let (c, wraps) = settings_curves(keys);
-                settings = json!({ "track": track.id, "name": track.name, "curves": c, "wrap": wraps });
+                settings =
+                    json!({ "track": track.id, "name": track.name, "curves": c, "wrap": wraps });
             }
         }
     }
