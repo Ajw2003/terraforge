@@ -12,8 +12,8 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-/// The `<name>.tfmaterial.json` file. Field names are fixed: the Unity
-/// companion package reads them with JsonUtility.
+/// The `<name>.tfmaterial.json` file. Field names are fixed so a Unity
+/// tool can read them with JsonUtility.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Manifest {
     pub format: u32,
