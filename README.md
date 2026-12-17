@@ -45,7 +45,7 @@ then run again.
 | Paint grass, dirt, rock, sand | Left mouse (Paint ground tool) |
 | Remove the painted layer | Hold Shift while painting |
 | Brush size | `[` and `]` |
-| Switch tool | 1 = Look around, 2 = Sculpt ground or Move joint markers, 3 = Paint ground or Pose bones |
+| Switch tool | 1 = Look around, 2 = Sculpt ground or Move joint markers, 3 = Paint ground or Pose bones (in Terrain mode: 3 = Add a lake, 4 = Draw a river, 5 = Test ripples) |
 | Pose a character | Pose bones tool: drag a hand or foot and the arm or leg follows; drag any other bone to point it |
 | Play or pause a clip | Space (Characters mode) |
 | Apply or cancel a preview | Enter / Esc |
@@ -89,6 +89,14 @@ first: the brightest value becomes that height.
 4. For paint layers, make Terrain Layers in the order the note lists, each with
    its `_color.png` texture, then use Unity's Terrain Toolbox (Terrain Tools
    package) **Import Splatmaps**. The colours then match TerraForge's view.
+
+## Lakes and rivers
+
+In Terrain mode, **Add a lake** fills a hollow with water, **Draw a river** lays a river
+along the ground and can dig its bed, and **Test ripples** drops or skips a stone. Presets
+such as **Calm lake**, **River** and **Stylised ink water** come first; the water follows the
+weather's wind and rain. **File > Export water for Unity** writes `water.json`. Details, the
+maths and the Unity setup are in [docs/WATER.md](docs/WATER.md).
 
 ## Characters and rigging
 

@@ -10,7 +10,13 @@ use tf_terrain::{TerrainMesh, TerrainVertex};
 use tf_weather::WeatherUniforms;
 use wgpu::util::DeviceExt;
 
+mod materials;
+pub use materials::object_material_shader;
+pub use tf_material::SceneMaterial;
 pub use wgpu;
+
+mod water;
+pub use water::{WaterFrameUniforms, WaterRenderer};
 
 pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -181,10 +187,19 @@ impl InstanceSet {
         );
     }
 
-    fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, meshes: &'a [Option<GpuMesh>]) {
+    /// Draw the ranges whose mesh passes `keep`, with the pipeline already set.
+    fn draw<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'a>,
+        meshes: &'a [Option<GpuMesh>],
+        keep: impl Fn(u32) -> bool,
+    ) {
         let Some(buffer) = &self.buffer else { return };
         pass.set_vertex_buffer(1, buffer.slice(..));
         for &(mesh, start, count) in &self.ranges {
+            if !keep(mesh) {
+                continue;
+            }
             let Some(Some(mesh)) = meshes.get(mesh as usize) else {
                 continue;
             };
@@ -198,7 +213,11 @@ impl InstanceSet {
 struct Target {
     color: wgpu::Texture,
     color_view: wgpu::TextureView,
+    depth: wgpu::Texture,
     depth_view: wgpu::TextureView,
+    /// What was drawn before the water, for the water to look through.
+    color_copy: wgpu::Texture,
+    depth_copy: wgpu::Texture,
     size: (u32, u32),
 }
 
@@ -310,6 +329,10 @@ pub struct ViewportRenderer {
     objects: InstanceSet,
     ghosts: InstanceSet,
     model: Option<GpuMesh>,
+    /// Node-graph materials on object meshes.
+    materials: materials::ObjectMaterials,
+    /// Lakes and rivers, drawn last.
+    pub water: WaterRenderer,
 }
 
 impl ViewportRenderer {
@@ -568,6 +591,7 @@ impl ViewportRenderer {
             cache: None,
         });
 
+        let materials = materials::ObjectMaterials::new(device, &layout);
         // Plants: mesh vertices (slot 0) and one instance per plant (slot 1).
         // Not culled: grass blades are seen from both sides.
         let plant_buffers = [
@@ -645,6 +669,7 @@ impl ViewportRenderer {
         };
 
         Self {
+            materials,
             sky_pipeline,
             terrain_pipeline,
             precip_pipeline,
@@ -665,6 +690,7 @@ impl ViewportRenderer {
             objects: InstanceSet::default(),
             ghosts: InstanceSet::default(),
             model: None,
+            water: WaterRenderer::new(device),
         }
     }
 
@@ -702,12 +728,24 @@ impl ViewportRenderer {
         let depth = make(
             "viewport depth",
             DEPTH_FORMAT,
-            wgpu::TextureUsages::RENDER_ATTACHMENT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        );
+        let copy_usage = wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING;
+        let color_copy = make("viewport color for water", COLOR_FORMAT, copy_usage);
+        let depth_copy = make("viewport depth for water", DEPTH_FORMAT, copy_usage);
+        self.water.bind_targets(
+            device,
+            &self.weather_uniforms,
+            &color_copy.create_view(&Default::default()),
+            &depth_copy.create_view(&Default::default()),
         );
         self.target = Some(Target {
             color_view: color.create_view(&Default::default()),
             depth_view: depth.create_view(&Default::default()),
             color,
+            depth,
+            color_copy,
+            depth_copy,
             size,
         });
         true
@@ -774,6 +812,24 @@ impl ViewportRenderer {
             index_count: mesh.indices.len() as u32,
             vertex_count: mesh.vertices.len(),
         });
+    }
+
+    /// Draw every placed copy of object mesh `index` with a node-graph
+    /// material (from `tf_material::scene_material`), or with its own
+    /// colours again when `material` is `None`. A material that does not
+    /// compile is refused with the reason, and the object looks as before.
+    pub fn set_object_material(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        index: u32,
+        material: Option<&SceneMaterial>,
+    ) -> Result<(), String> {
+        self.materials.set(device, queue, index, material)
+    }
+
+    pub fn has_object_material(&self, index: u32) -> bool {
+        self.materials.has(index)
     }
 
     pub fn has_object_mesh(&self, index: u32) -> bool {
@@ -895,7 +951,8 @@ impl ViewportRenderer {
                     view: &target.depth_view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Discard,
+                        // Kept for the water pass.
+                        store: wgpu::StoreOp::Store,
                     }),
                     stencil_ops: None,
                 }),
@@ -913,11 +970,27 @@ impl ViewportRenderer {
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
             pass.set_pipeline(&self.object_pipeline);
-            self.objects.draw(&mut pass, &self.object_meshes);
+            self.objects
+                .draw(&mut pass, &self.object_meshes, |m| !self.materials.has(m));
+            // Solid materials first, then see-through ones over them.
+            for see_through in [false, true] {
+                for &(mesh, _, _) in &self.objects.ranges {
+                    let Some((pipeline, bind, blend)) = self.materials.for_mesh(mesh) else {
+                        continue;
+                    };
+                    if blend != see_through {
+                        continue;
+                    }
+                    pass.set_pipeline(pipeline);
+                    pass.set_bind_group(1, bind, &[]);
+                    self.objects
+                        .draw(&mut pass, &self.object_meshes, |m| m == mesh);
+                }
+            }
             pass.set_pipeline(&self.plant_pipeline);
             self.plants.draw(&mut pass, &self.plant_meshes);
             pass.set_pipeline(&self.ghost_pipeline);
-            self.ghosts.draw(&mut pass, &self.object_meshes);
+            self.ghosts.draw(&mut pass, &self.object_meshes, |_| true);
             pass.set_pipeline(&self.plant_ghost_pipeline);
             self.plant_preview.draw(&mut pass, &self.plant_meshes);
             if let Some(mesh) = &self.model {
@@ -926,12 +999,70 @@ impl ViewportRenderer {
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
-            if rain_drops + snowflakes > 0 {
+            // With water in view, rain and snow come after it (see draw_water).
+            if rain_drops + snowflakes > 0 && !self.water.has_bodies() {
                 pass.set_pipeline(&self.precip_pipeline);
                 pass.draw(0..6, 0..rain_drops + snowflakes);
             }
         }
+        if self.water.has_bodies() {
+            self.draw_water(queue, &mut encoder, target, frame, rain_drops + snowflakes);
+        }
         queue.submit([encoder.finish()]);
+    }
+}
+
+impl ViewportRenderer {
+    /// Copy the picture and its depth, then draw the water over it, then
+    /// the falling rain and snow so drops show in front of the water.
+    fn draw_water(
+        &self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &Target,
+        frame: &FrameSettings,
+        falling: u32,
+    ) {
+        let extent = wgpu::Extent3d {
+            width: target.size.0,
+            height: target.size.1,
+            depth_or_array_layers: 1,
+        };
+        for (from, to) in [
+            (&target.color, &target.color_copy),
+            (&target.depth, &target.depth_copy),
+        ] {
+            encoder.copy_texture_to_texture(from.as_image_copy(), to.as_image_copy(), extent);
+        }
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("water pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target.color_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &target.depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        self.water.draw(queue, &mut pass, frame, target.size);
+        if falling > 0 {
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_pipeline(&self.precip_pipeline);
+            pass.draw(0..6, 0..falling);
+        }
     }
 }
 
@@ -952,6 +1083,43 @@ mod tests {
         )
         .validate(&module)
         .expect("WGSL validation error");
+    }
+
+    #[test]
+    fn object_material_shaders_validate() {
+        use tf_material::tf_graph::{InPin, OutPin};
+        use tf_material::{ImageStore, ImageUse, MatNode, Material, Op, SurfaceMode};
+        for surface in [
+            SurfaceMode::Solid,
+            SurfaceMode::SeeThrough,
+            SurfaceMode::CutOut,
+        ] {
+            let mut m = Material::new("on objects");
+            m.surface = surface;
+            let out = m.output();
+            for (i, (usage, pin)) in [(ImageUse::Colour, 0), (ImageUse::NormalMap, 3)]
+                .into_iter()
+                .enumerate()
+            {
+                let img = m.graph.add(
+                    MatNode::new(Op::Image {
+                        path: format!("missing {i}.png"),
+                        usage,
+                        strength: 1.0,
+                        unity_name: String::new(),
+                    }),
+                    [-300.0, 200.0 * i as f32],
+                );
+                m.graph
+                    .connect(OutPin { node: img, pin: 0 }, InPin { node: out, pin })
+                    .expect("link");
+            }
+            let scene = tf_material::scene_material(&m, &mut ImageStore::default()).unwrap();
+            let src = object_material_shader(&scene);
+            if let Err(e) = tf_material::wgsl::validate(&src) {
+                panic!("{surface:?}: object material WGSL does not compile:\n{e}");
+            }
+        }
     }
 
     #[test]

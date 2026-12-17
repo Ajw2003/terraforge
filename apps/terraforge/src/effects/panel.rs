@@ -226,10 +226,13 @@ impl EditorApp {
         }
         let longest = (self.fx.effect.duration + self.fx.effect.longest_life()).clamp(0.5, 20.0);
         let mut t = self.fx.sim.time;
-        if ui
-            .add(egui::Slider::new(&mut t, 0.0..=longest).text("seconds"))
-            .on_hover_text("Drag to see the effect at any moment, as a still picture.")
-            .changed()
+        if crate::app::labeled(
+            ui,
+            "Moment (seconds)",
+            egui::Slider::new(&mut t, 0.0..=longest).max_decimals(1),
+        )
+        .on_hover_text("Drag to see the effect at any moment, as a still picture.")
+        .changed()
         {
             self.fx.playing = false;
             self.show_effect_at(t);

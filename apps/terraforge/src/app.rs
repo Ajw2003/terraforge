@@ -44,6 +44,12 @@ pub enum Tool {
     Pose,
     /// Drag a box to pick things and ground, then copy and paste them.
     Select,
+    /// Click low ground to fill it with water.
+    Lake,
+    /// Click along the ground to draw a river.
+    River,
+    /// Click water to test ripples.
+    Ripple,
 }
 
 impl Tool {
@@ -58,6 +64,9 @@ impl Tool {
             Self::Erase => "Erase objects",
             Self::Plants => "Paint plants",
             Self::Select => "Select",
+            Self::Lake => "Add a lake",
+            Self::River => "Draw a river",
+            Self::Ripple => "Test ripples",
         }
     }
 
@@ -76,6 +85,13 @@ impl Tool {
                 "Paint grass, flowers, bushes and trees. They sway in wind and get wet or snowy."
             }
             Self::Select => "Drag a box to pick things and ground, then copy and paste them.",
+            Self::Lake => "Click low ground. Water fills it up to a level you choose.",
+            Self::River => {
+                "Click along the ground. The river flows from the first click to the last."
+            }
+            Self::Ripple => {
+                "Click water to see ripples. Shift+click throws a skipping stone. Nothing is saved."
+            }
         }
     }
 
@@ -83,9 +99,9 @@ impl Tool {
         match self {
             Self::Look => "1",
             Self::Sculpt | Self::Markers | Self::Select => "2",
-            Self::Paint | Self::Pose => "3",
-            Self::Scatter => "4",
-            Self::Erase => "5",
+            Self::Paint | Self::Pose | Self::Lake => "3",
+            Self::Scatter | Self::River => "4",
+            Self::Erase | Self::Ripple => "5",
             Self::Plants => "6",
         }
     }
@@ -96,6 +112,8 @@ impl Tool {
 pub enum SceneItem {
     Terrain,
     SkyAndWeather,
+    /// A lake or river, by its id. Listed after the fixed items.
+    Water(u64),
 }
 
 impl SceneItem {
@@ -105,6 +123,7 @@ impl SceneItem {
         match self {
             Self::Terrain => "Terrain",
             Self::SkyAndWeather => "Sky and weather",
+            Self::Water(_) => "Water",
         }
     }
 
@@ -112,6 +131,7 @@ impl SceneItem {
         match self {
             Self::Terrain => "The ground. Pick it to see its size and export it.",
             Self::SkyAndWeather => "Sun, sky, fog, rain and snow. Pick it to change them.",
+            Self::Water(_) => "A lake or river. Pick it to change its look.",
         }
     }
 }
@@ -202,6 +222,8 @@ pub struct EditorApp {
     pub select: SelectTool,
     /// Effects mode: the particle effect being made and its stage.
     pub fx: EffectsState,
+    /// Lakes, rivers and ripples.
+    pub water: crate::water_ui::WaterState,
 }
 
 impl EditorApp {
@@ -270,6 +292,7 @@ impl EditorApp {
             clipboard: None,
             select: SelectTool::default(),
             fx: EffectsState::default(),
+            water: Default::default(),
         };
         // A model file given on the command line (or by "Open with" on
         // Windows) is brought in straight away.
@@ -362,9 +385,11 @@ impl EditorApp {
             plants: &mut self.foliage,
             plant_tiles: &mut self.foliage_cache,
             materials: &mut self.materials.library,
+            material_uses: &mut self.materials.uses.map,
             selection: &mut self.selection,
             clipboard: &mut self.clipboard,
             effect: &mut self.fx.effect,
+            water: &mut self.water.doc,
         };
         let done = if back {
             self.history.undo(parts)
@@ -413,6 +438,20 @@ impl EditorApp {
         self.weather_committed = self.weather;
         if changed.materials {
             self.materials.after_undo();
+        }
+        if changed.material_uses
+            && let Err(e) = self.materials.uses.after_undo()
+        {
+            self.notices.push(e);
+        }
+        if changed.water || changed.heights {
+            // Lakes refill over new ground.
+            self.water.after_history_step();
+        }
+        if let SceneItem::Water(id) = self.selected
+            && self.water.doc.get(id).is_none()
+        {
+            self.selected = SceneItem::Terrain;
         }
     }
 
@@ -704,6 +743,7 @@ impl eframe::App for EditorApp {
         self.commit_weather_change(ui.ctx());
         self.commit_effect_change(ui.ctx());
         self.commit_material_edits(ui.ctx());
+        self.commit_water_change(ui.ctx());
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
