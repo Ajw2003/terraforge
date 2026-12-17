@@ -42,8 +42,72 @@ pub const NEW_TERRAIN: GuideDef = GuideDef {
     ],
 };
 
+pub const GAME_PROP: GuideDef = GuideDef {
+    id: "game_prop",
+    title: "Make a game prop",
+    result: "A low-poly model with a UV map and materials, saved as a .glb file that Unity can read.",
+    steps: &[
+        Step {
+            name: "Start from a shape",
+            how: "Pick Model at the top. In the Inspector, choose a shape under Add a shape (a cube is a good start for most props) and press Add.",
+        },
+        Step {
+            name: "Edit the shape",
+            how: "Press Edit shape (Tab). Pick faces with the Select tool, then use Extrude, Inset, Bevel and Loop cut in the Inspector. Each one shows a preview: set the amount, then press Apply.",
+        },
+        Step {
+            name: "Mirror and round off",
+            how: "Back in Whole models, add a Mirror modifier to build one half only, and a Bevel modifier for soft edges. Modifiers change nothing until you apply them.",
+        },
+        Step {
+            name: "Give it materials",
+            how: "Add a material slot per colour or texture. In Edit shape, pick faces and press Give picked faces this material.",
+        },
+        Step {
+            name: "Lay out the UV map",
+            how: "In Edit shape, press Smart project, or mark seams on edges and press Unwrap. The UV map square shows the result and how much it stretches.",
+        },
+        Step {
+            name: "Check and export",
+            how: "Press Check this model and fix what it finds. Then press Export for Unity (.glb). The bottom bar says where the file went; drag it into Unity's Assets.",
+        },
+    ],
+};
+
+pub const SHORT_SHOT: GuideDef = GuideDef {
+    id: "short_shot",
+    title: "Make a short shot",
+    result: "A video of the shot, and a timeline file Unity can rebuild as a Timeline.",
+    steps: &[
+        Step {
+            name: "Go to Animate mode",
+            how: "Press Animate in the top bar. The Timeline at the bottom gets play controls and tracks.",
+        },
+        Step {
+            name: "Start with a preset",
+            how: "In the Inspector, press Slow push in, Turn around the middle or Character walks across. You can undo it.",
+        },
+        Step {
+            name: "Watch it",
+            how: "Press Play or Space. Pick Shot camera at the top of the Timeline to see what the movie shows.",
+        },
+        Step {
+            name: "Change the camera",
+            how: "Move the play head, fly the view where you want it, then press Key camera (K). Pick a key to choose how it moves, such as Smooth start and stop.",
+        },
+        Step {
+            name: "Render the movie",
+            how: "In the Inspector under Render out, pick a size and Video, then press Render movie. The bottom bar says where the file went.",
+        },
+        Step {
+            name: "Export for Unity",
+            how: "Press Export timeline for Unity in the Inspector. The folder holds timeline.json and the character.",
+        },
+    ],
+};
+
 /// Every guide, in the order the Help menu lists them.
-pub const ALL: [&GuideDef; 1] = [&NEW_TERRAIN];
+pub const ALL: [&GuideDef; 3] = [&NEW_TERRAIN, &GAME_PROP, &SHORT_SHOT];
 
 pub fn find(id: &str) -> Option<&'static GuideDef> {
     ALL.into_iter().find(|g| g.id == id)

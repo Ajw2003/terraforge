@@ -2,11 +2,46 @@
 
 TerraForge's modeling works like Blender's for low and medium poly game
 models: crates, props, buildings, rocks, simple characters. This page covers
-the `tf_model` crate, which holds all the modeling work with no UI. The
-editor's Model mode (a later change) puts these tools on the tool shelf and
-in the inspector.
+the editor's **Model** mode first, then the `tf_model` crate, which holds all
+the modeling work with no UI.
 
 Units and axes match the rest of TerraForge: metres, right-handed, Y up.
+
+## Model mode in the editor
+
+Pick **Model** at the top. Help > Guides > **Make a game prop** walks through
+a whole prop step by step.
+
+- **Models list (left):** every model. Click to pick, Shift+click to add,
+  Shown/Hidden to hide one.
+- **Tools (left):** Look around (left drag turns around the models), Select,
+  Move, Turn, Resize and Knife. Move, Turn and Resize can keep to X, Y or Z
+  in the strip above the view.
+- **Inspector (right):** Add a shape, then **Whole models** (name, place,
+  turn and size, shading, modifiers, material slots, copy, export, checks) or
+  **Edit shape** (pick points, edges or faces; shape tools; UV map).
+- **Previews:** Extrude, Inset, Bevel, Loop cut, Subdivide and Merge touching
+  show the result first. Change the amounts, then **Apply** (Enter) or
+  **Cancel** (Esc).
+- **Undo:** every step, including picking, is in the one History with the
+  rest of the scene (Ctrl+Z, Ctrl+Y).
+- **Copy and paste:** Ctrl+C / Ctrl+V copy whole models, or picked parts in
+  Edit shape (they land where they were, also in another model). **Copy
+  settings** takes the ticked modifiers, materials, shading, place, turn or
+  size from one model onto every picked model.
+- **Export:** File > Export models for Unity (.glb), or the Inspector button,
+  saves the picked models (all if none are picked) with modifiers applied in
+  `exports/`. Models keep their place in the scene; set Place to 0 0 0 for a
+  prop on its own.
+
+Blender keys that work: Tab (edit shape), G / R / S / K (move, turn, resize,
+knife), A and Alt+A (all, none), Ctrl+I (invert), Ctrl+L (linked), E, I,
+Ctrl+B, Ctrl+R (extrude, inset, bevel, loop cut), M (merge), J (connect),
+X or Delete, Shift+D (duplicate), Ctrl+J (join), Ctrl+T (triangulate),
+Shift+N (point faces outside), F (show picked).
+
+The shaded view draws every shown model with its modifiers in all modes;
+lines, points and picked parts are drawn only in Model mode.
 
 ## Shapes
 
