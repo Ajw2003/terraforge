@@ -553,6 +553,8 @@ impl EditorApp {
             .unwrap_or(self.weather);
         let mut w = before;
         let label = format!("Changed the weather at {}", secs(t));
+        // A preset button is one undo step of its own; sliders are drags.
+        let mut preset: Option<&str> = None;
         ui.label("Time of day");
         ui.horizontal_wrapped(|ui| {
             for p in tf_weather::TimePreset::ALL {
@@ -563,6 +565,7 @@ impl EditorApp {
                     .clicked()
                 {
                     w.time_of_day = hour;
+                    preset = Some(p.label());
                 }
             }
         });
@@ -571,6 +574,7 @@ impl EditorApp {
             for p in tf_weather::WeatherPreset::ALL {
                 if ui.button(p.label()).on_hover_text(p.help()).clicked() {
                     p.apply(&mut w);
+                    preset = Some(p.label());
                 }
             }
         });
@@ -618,7 +622,14 @@ impl EditorApp {
                     .weak(),
                 );
             });
-        if w != before {
+        if let Some(p) = preset {
+            let v = settings_from_weather(&w);
+            self.timeline_change(format!("Set the weather to {p} at {}", secs(t)), |seq| {
+                if let Some(TrackKind::Scene { keys }) = seq.track_mut(id).map(|t| &mut t.kind) {
+                    set_scene_key(keys, t, v);
+                }
+            });
+        } else if w != before {
             self.set_key_now(id, t, KeyValue::Scene(settings_from_weather(&w)));
         }
         ui.label(
@@ -760,17 +771,7 @@ impl EditorApp {
             (TrackKind::Place { keys, .. }, KeyValue::Place(v)) => {
                 keys.set(t, v, Ease::default());
             }
-            (TrackKind::Scene { keys }, KeyValue::Scene(v)) => {
-                // Keep settings this editor does not show.
-                let mut all = keys.sample(t).map(|s| s.0).unwrap_or_default();
-                for s in v.0 {
-                    match all.iter_mut().find(|x| x.name == s.name) {
-                        Some(x) => *x = s,
-                        None => all.push(s),
-                    }
-                }
-                keys.set(t, Settings::new(all), Ease::default());
-            }
+            (TrackKind::Scene { keys }, KeyValue::Scene(v)) => set_scene_key(keys, t, v),
             _ => {}
         }
         if let Some(d) = &mut self.tl.edit {
@@ -959,4 +960,16 @@ fn ease_picture(ui: &mut egui::Ui, ease: Ease, on: bool) {
         Stroke::new(if on { 2.0 } else { 1.5 }, colour),
     ));
     let _ = Color32::WHITE;
+}
+
+/// Sets a scene key at `t`, keeping settings this editor does not show.
+fn set_scene_key(keys: &mut Channel<Settings>, t: f32, v: Settings) {
+    let mut all = keys.sample(t).map(|s| s.0).unwrap_or_default();
+    for s in v.0 {
+        match all.iter_mut().find(|x| x.name == s.name) {
+            Some(x) => *x = s,
+            None => all.push(s),
+        }
+    }
+    keys.set(t, Settings::new(all), Ease::default());
 }

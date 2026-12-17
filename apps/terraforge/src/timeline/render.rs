@@ -336,6 +336,9 @@ impl EditorApp {
         self.show_timeline_at(t);
         let placement = self.character_placement();
         self.chars.upload(renderer, placement, device, queue);
+        // Objects the Timeline moves are sent again for this frame's time.
+        self.scatter
+            .upload(renderer, device, queue, &self.terrain, false);
         let base = self
             .tl
             .free_camera
