@@ -108,6 +108,34 @@ impl Placements {
         self.next_id.max(1)
     }
 
+    /// Each object's id and where its base stands, for box selection.
+    pub fn positions(&self, ground: &impl Ground) -> Vec<(u64, Vec3)> {
+        self.items
+            .iter()
+            .map(|i| (i.id, i.position(ground)))
+            .collect()
+    }
+
+    /// Copies of the objects with these ids, each with its world x, z.
+    /// Ids that are not here are skipped.
+    pub fn copy(&self, ids: &[u64]) -> Vec<(Vec2, Instance)> {
+        self.items
+            .iter()
+            .filter(|i| ids.contains(&i.id))
+            .map(|i| (i.position_2d(), *i))
+            .collect()
+    }
+
+    /// Place copies at new world x, z. Size, turn, lean and sink come from the
+    /// copy; height comes from the ground there. Returns the new ids.
+    pub fn paste(&mut self, items: &[(Vec2, Instance)]) -> Vec<u64> {
+        self.extend(items.iter().map(|(at, i)| Instance {
+            x: at.x,
+            z: at.y,
+            ..*i
+        }))
+    }
+
     /// Make sure ids handed out from now on are at least `id`. Undo calls
     /// this when it puts back an older list, so new objects never reuse an id.
     pub fn keep_ids_from(&mut self, id: u64) {
@@ -202,6 +230,28 @@ mod tests {
         assert_eq!(gone.len(), 1);
         assert_eq!(p.len(), 1);
         assert_eq!(p.as_slice()[0].x, 10.0);
+    }
+
+    #[test]
+    fn copy_and_paste_keep_everything_but_place() {
+        let mut p = Placements::default();
+        let ids = p.extend([at(3, 1.0, 2.0), at(4, 8.0, 8.0)]);
+        let copied = p.copy(&[ids[0], 999]);
+        assert_eq!(copied.len(), 1);
+        assert_eq!(copied[0].0, Vec2::new(1.0, 2.0));
+        let moved: Vec<_> = copied
+            .into_iter()
+            .map(|(_, i)| (Vec2::new(20.0, 30.0), i))
+            .collect();
+        let new = p.paste(&moved);
+        assert_eq!(new, vec![3]);
+        let pasted = p.get(3).unwrap();
+        assert_eq!((pasted.object, pasted.x, pasted.z), (3, 20.0, 30.0));
+        let flat = crate::FlatGround {
+            height: 5.0,
+            size: 100.0,
+        };
+        assert_eq!(p.positions(&flat)[2], (3, Vec3::new(20.0, 5.0, 30.0)));
     }
 
     #[test]
