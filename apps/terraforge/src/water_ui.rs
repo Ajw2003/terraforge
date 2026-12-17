@@ -196,7 +196,7 @@ impl EditorApp {
         self.set_preview(Preview {
             label,
             summary: format!(
-                "{name}: {length:.0} m long, {:.1} m wide, dropping {drop:.1} m. Click to add more bends.",
+                "{name}: {length:.0} m long, {:.1} m wide, dropping {drop:.1} m. Click or drag to add more bends.",
                 self.water.river_width
             ),
             heights,
@@ -242,11 +242,50 @@ impl EditorApp {
         }
         // A terrain preview (new terrain, import) must be finished first.
         let other_preview = self.preview.is_some() && self.water.pending.is_none();
-        if !response.clicked_by(PointerButton::Primary) {
+        // A click, or a press that moved a little before letting go, both count:
+        // egui calls anything that moves a few pixels a drag, not a click.
+        let released = response.clicked_by(PointerButton::Primary)
+            || response.drag_stopped_by(PointerButton::Primary);
+        let dragging = response.dragged_by(PointerButton::Primary);
+        if other_preview && self.tool != Tool::Ripple {
+            if released {
+                self.message = "Apply or cancel the preview first (Enter or Esc).".into();
+            }
             return;
         }
-        if other_preview && self.tool != Tool::Ripple {
-            self.message = "Apply or cancel the preview first (Enter or Esc).".into();
+        // Rivers can be drawn by holding the left button and dragging along
+        // the path, as well as by clicking one point at a time.
+        if self.tool == Tool::River
+            && (dragging || response.drag_stopped_by(PointerButton::Primary))
+        {
+            let spacing = drag_spacing(self.water.river_width);
+            if response.drag_started_by(PointerButton::Primary) {
+                let start = ui
+                    .input(|i| i.pointer.press_origin())
+                    .and_then(|p| self.ground_under(response, p, aspect));
+                if let Some(hit) = start {
+                    push_drag_point(&mut self.water.river_points, Vec2::new(hit.x, hit.z), 0.0);
+                }
+            }
+            if let Some(hit) = self.hover_hit {
+                let p = Vec2::new(hit.x, hit.z);
+                let ending = response.drag_stopped_by(PointerButton::Primary);
+                // The last point goes where the button was let go.
+                let gap = if ending { spacing * 0.25 } else { spacing };
+                push_drag_point(&mut self.water.river_points, p, gap);
+            }
+            if response.drag_stopped_by(PointerButton::Primary) {
+                match self.water.river_points.len() {
+                    0 => self.message = "Drag along the ground where the river flows.".into(),
+                    1 => self.message =
+                        "The river starts here. Click or drag to where it flows next. Esc cancels."
+                            .into(),
+                    _ => self.preview_river(),
+                }
+            }
+            return;
+        }
+        if !released {
             return;
         }
         match self.tool {
@@ -259,7 +298,7 @@ impl EditorApp {
                     self.water.river_points.push(Vec2::new(hit.x, hit.z));
                     if self.water.river_points.len() == 1 {
                         self.message =
-                            "The river starts here. Click where it flows to next. Esc cancels."
+                            "The river starts here. Click or drag to where it flows next. Esc cancels."
                                 .into();
                     } else {
                         self.preview_river();
@@ -271,17 +310,33 @@ impl EditorApp {
                 let Some(pos) = response.interact_pointer_pos() else {
                     return;
                 };
-                let rect = response.rect;
-                let uv = Vec2::new(
-                    (pos.x - rect.min.x) / rect.width(),
-                    (pos.y - rect.min.y) / rect.height(),
-                );
-                let ray = self.camera.screen_ray(uv, aspect);
+                let ray = self.view_ray(response, pos, aspect);
                 let shift = ui.input(|i| i.modifiers.shift);
                 self.make_ripples(&ray, shift);
             }
             _ => {}
         }
+    }
+
+    /// The camera ray through a point of the 3D view.
+    fn view_ray(&self, response: &egui::Response, pos: egui::Pos2, aspect: f32) -> Ray {
+        let rect = response.rect;
+        let uv = Vec2::new(
+            (pos.x - rect.min.x) / rect.width(),
+            (pos.y - rect.min.y) / rect.height(),
+        );
+        self.camera.screen_ray(uv, aspect)
+    }
+
+    /// Where the ground is under a point of the 3D view.
+    fn ground_under(
+        &self,
+        response: &egui::Response,
+        pos: egui::Pos2,
+        aspect: f32,
+    ) -> Option<Vec3> {
+        let ray = self.view_ray(response, pos, aspect);
+        self.terrain.raycast(&ray, self.camera.far)
     }
 
     /// A ring where the ray meets the water, or a skipping stone (`skip`).
@@ -509,9 +564,9 @@ impl EditorApp {
             Tool::River => {
                 let n = self.water.river_points.len();
                 ui.label(if n == 0 {
-                    "Click where the river starts, then along its path. It flows from the first click to the last.".to_string()
+                    "Drag along the ground where the river flows, or click point by point. It flows from start to end.".to_string()
                 } else {
-                    format!("{n} points. Click to add more, Enter to add the river, Esc to cancel.")
+                    format!("{n} points. Click or drag to add more, Enter to add the river, Esc to cancel.")
                 });
             }
             Tool::Ripple => {
@@ -903,6 +958,25 @@ fn area_words(m2: f32) -> String {
     }
 }
 
+/// How far apart the points of a river drawn by dragging are, in metres.
+/// Wider rivers get fewer bends, so the curve stays smooth.
+pub fn drag_spacing(width: f32) -> f32 {
+    (width * 2.0).max(4.0)
+}
+
+/// Add `p` to the points of a river being dragged out, once it is at least
+/// `gap` metres from the last one. Returns whether it was added.
+pub fn push_drag_point(points: &mut Vec<Vec2>, p: Vec2, gap: f32) -> bool {
+    if points
+        .last()
+        .is_some_and(|last| last.distance(p) < gap.max(0.01))
+    {
+        return false;
+    }
+    points.push(p);
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -912,5 +986,41 @@ mod tests {
         assert_eq!(area_words(12.4), "12 m²");
         assert_eq!(area_words(3400.0), "3,400 m²");
         assert_eq!(area_words(2_500_000.0), "2.5 km²");
+    }
+
+    #[test]
+    fn dragging_draws_a_river_path() {
+        // A drag from (0,0) to (30,0) in 1 m steps, as the mouse reports it.
+        let spacing = drag_spacing(4.0);
+        let mut points = Vec::new();
+        assert!(push_drag_point(&mut points, Vec2::ZERO, 0.0));
+        for x in 1..=30 {
+            push_drag_point(&mut points, Vec2::new(x as f32, 0.0), spacing);
+        }
+        // Letting go adds the end unless it sits right on the last point.
+        push_drag_point(&mut points, Vec2::new(30.0, 0.0), spacing * 0.25);
+        assert!(
+            points.len() >= 4,
+            "a 30 m drag gives a river with bends: {points:?}"
+        );
+        assert_eq!(points[0], Vec2::ZERO);
+        assert_eq!(*points.last().unwrap(), Vec2::new(30.0, 0.0));
+        for pair in points.windows(2) {
+            assert!(pair[0].distance(pair[1]) >= spacing * 0.25);
+        }
+    }
+
+    #[test]
+    fn a_still_press_adds_one_point() {
+        let mut points = vec![Vec2::new(5.0, 5.0)];
+        assert!(!push_drag_point(&mut points, Vec2::new(5.0, 5.0), 0.0));
+        assert!(!push_drag_point(
+            &mut points,
+            Vec2::new(6.0, 5.0),
+            drag_spacing(4.0)
+        ));
+        assert_eq!(points.len(), 1);
+        // A wide river spaces its points further apart.
+        assert!(drag_spacing(20.0) > drag_spacing(4.0));
     }
 }

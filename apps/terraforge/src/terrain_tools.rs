@@ -724,7 +724,7 @@ impl EditorApp {
             Tool::Erase => "Left mouse: erase   Shift: place   [ ]: brush size",
             Tool::Plants => "Left mouse: paint   Shift: remove   [ ]: brush size",
             Tool::Lake => "Left click: fill low ground   Enter: add it   Esc: cancel",
-            Tool::River => "Left click: add a point   Enter: add the river   Esc: cancel",
+            Tool::River => "Left drag or click: draw the path   Enter: add the river   Esc: cancel",
             Tool::Ripple => {
                 "Left click: ripple   Shift+click: skipping stone   Right mouse + W A S D: fly"
             }
