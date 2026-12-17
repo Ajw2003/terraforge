@@ -126,6 +126,8 @@ pub struct Settings {
     pub show_left_off: bool,
     /// Rain, snow and clouds in the editor view. Reduce motion makes Moving act as Still.
     pub weather_view: WeatherView,
+    /// Show every region in every mode, instead of only what the mode needs.
+    pub show_every_panel: bool,
 }
 
 impl Settings {
@@ -150,6 +152,7 @@ impl Default for Settings {
             hover_speed: HoverSpeed::Fast,
             guide_pacing: GuidePacing::ShowAll,
             show_left_off: true,
+            show_every_panel: false,
         }
     }
 }
