@@ -14,16 +14,26 @@ pub struct RawExport {
     pub max_height: f32,
 }
 
-/// Pack the heights into 0..=65535, lowest point at 0 and highest at 65535.
+/// Where file row `row`, column `col` of an exported image or RAW lies on
+/// the TerraForge grid: `(x, z)`.
 ///
-/// Unity's first row is the terrain's back edge (+Z), so rows are written
-/// from the highest Z down.
+/// TerraForge is right-handed and Unity left-handed; the one rule for every
+/// export is Unity = (-x, y, z) (shared export notes, section 0.1a). The
+/// Unity terrain sits at X = -width, so file row r is TerraForge z = r and,
+/// within a row, columns run from TerraForge's highest x down to 0.
+pub fn file_to_grid(row: usize, col: usize, width: usize) -> (usize, usize) {
+    (width - 1 - col, row)
+}
+
+/// Pack the heights into 0..=65535, lowest point at 0 and highest at 65535,
+/// in the file layout of [`file_to_grid`].
 pub fn to_raw16(hm: &Heightmap) -> RawExport {
     let (lo, hi) = hm.range();
     let span = hi - lo;
     let mut bytes = Vec::with_capacity(hm.width() * hm.depth() * 2);
-    for z in (0..hm.depth()).rev() {
-        for x in 0..hm.width() {
+    for row in 0..hm.depth() {
+        for col in 0..hm.width() {
+            let (x, z) = file_to_grid(row, col, hm.width());
             let t = if span > 0.0 {
                 (hm.get(x, z) - lo) / span
             } else {
@@ -43,7 +53,8 @@ pub fn to_raw16(hm: &Heightmap) -> RawExport {
 }
 
 /// Heights packed into 0..=65535 the same way as [`to_raw16`], as a
-/// 16-bit greyscale PNG (top row = far edge, +Z). Unity, Unreal, Godot
+/// 16-bit greyscale PNG, in the same layout (top row = TerraForge z = 0,
+/// columns from high x to low). Unity, Unreal, Godot
 /// and image editors read these.
 pub fn to_png16(hm: &Heightmap) -> Result<Vec<u8>, png::EncodingError> {
     let raw = to_raw16(hm);
@@ -112,8 +123,8 @@ mod tests {
             .chunks(2)
             .map(|b| u16::from_le_bytes([b[0], b[1]]))
             .collect();
-        // Row z=1 first: (0,1)=0.0 -> 13107, (1,1)=8.0 -> 65535; then z=0.
-        assert_eq!(vals, vec![13107, 65535, 0, 13107]);
+        // Row z=0 first, x from high to low: (1,0)=0.0, (0,0)=-2.0; then z=1.
+        assert_eq!(vals, vec![13107, 0, 65535, 13107]);
     }
 
     #[test]
@@ -134,6 +145,23 @@ mod tests {
         assert!((back.get(3, 2) - 10.0).abs() < 1e-3);
         assert!((back.get(1, 0) - 5.0).abs() < 1e-3);
         assert_eq!(back.get(0, 0), 0.0);
+    }
+
+    #[test]
+    fn file_layout_follows_unity_rule() {
+        // Unity = (-x, y, z): row 0 is z = 0, column 0 is the highest x.
+        let mut hm = Heightmap::flat(3, 2, 1.0);
+        hm.set(2, 0, 10.0); // x high, z = 0
+        hm.set(0, 1, 5.0); // x = 0, z = 1
+        let raw = to_raw16(&hm);
+        let v: Vec<u16> = raw
+            .bytes
+            .chunks_exact(2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]))
+            .collect();
+        assert_eq!(v, vec![65535, 0, 0, 0, 0, 32768]);
+        assert_eq!(file_to_grid(0, 0, 3), (2, 0));
+        assert_eq!(file_to_grid(1, 2, 3), (0, 1));
     }
 
     #[test]

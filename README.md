@@ -4,7 +4,7 @@ A calm, engine-agnostic editor for terrain, scenes, characters and
 cinematics, written in Rust. It brings Unreal-style world-building tools to
 any engine: everything it makes is exported as plain files.
 
-![TerraForge editor with a hilly terrain and the sculpt brush](docs/screenshot.png)
+![TerraForge editor: nine fixed regions, a hilly terrain, the sculpt brush and the "Make a new terrain" guide](docs/screenshot.png)
 
 **Status:** first version (milestone M0). You can sculpt terrain, change the
 sun and haze, paint ground layers, import heightmaps, undo anything, and
@@ -37,14 +37,16 @@ then run again.
 | Change fly speed | Mouse wheel while holding right mouse |
 | Slide the view | Hold middle mouse and drag |
 | Move forward or back | Mouse wheel |
-| Show the whole terrain | F |
+| Show the whole terrain (or the character, in Characters mode) | F |
 | Sculpt | Left mouse (Sculpt ground tool: Raise, Lower, Smooth, Flatten, Erode) |
 | Do the opposite (raise ↔ lower) | Hold Shift while sculpting |
 | Build a ramp | Sculpt ground, Ramp: click where it starts, then where it ends |
 | Paint grass, dirt, rock, sand | Left mouse (Paint ground tool) |
 | Remove the painted layer | Hold Shift while painting |
 | Brush size | `[` and `]` |
-| Switch tool | 1 = Look around, 2 = Sculpt ground, 3 = Paint ground |
+| Switch tool | 1 = Look around, 2 = Sculpt ground or Move joint markers, 3 = Paint ground or Pose bones |
+| Pose a character | Pose bones tool: drag a hand or foot and the arm or leg follows; drag any other bone to point it |
+| Play or pause a clip | Space (Characters mode) |
 | Apply or cancel a preview | Enter / Esc |
 | Undo / redo | Ctrl+Z / Ctrl+Y |
 
@@ -68,12 +70,12 @@ small, can be undone with Ctrl+Z.
 
 **File > Import heightmap**, or drop a `.raw` or `.png` file on the window.
 TerraForge reads square 16-bit RAW files (like Unity's "Export Raw") and
-8 or 16-bit greyscale PNG files. Set **Height of white (m)** in the Scene
-tab first: the brightest value becomes that height.
+8 or 16-bit greyscale PNG files. Set **Height of white (m)** in the Inspector
+first: the brightest value becomes that height.
 
 ## Export a terrain to Unity
 
-1. In TerraForge, click **Export terrain for Unity** (File menu or Scene tab).
+1. In TerraForge, click **Export terrain for Unity** (File menu, or the Inspector in Terrain mode).
    It saves a folder in `exports/` with the heightmap (`heightmap.raw` and a
    16-bit `heightmap.png`), the paint layers (`splatmap_0.png` at Unity's
    control texture size, plus a colour texture and a mask per layer),
@@ -86,6 +88,29 @@ tab first: the brightest value becomes that height.
 4. For paint layers, make Terrain Layers in the order the note lists, each with
    its `_color.png` texture, then use Unity's Terrain Toolbox (Terrain Tools
    package) **Import Splatmaps**. The colours then match TerraForge's view.
+
+## Characters and rigging
+
+Open **Characters and Rigging** at the top, then follow the Guide on the right.
+Each step shows a preview first, and every change can be undone.
+
+1. **Bring in a model:** File > Open a model (.glb, .gltf, .fbx, .obj), drag the
+   file onto the window, or try a practice model. A model with its own
+   skeleton skips to step 6.
+2. **Stand it up and face it forward.**
+3. **Pick the body type:** two legs, four legs, bendy chain, or one piece.
+4. **Check the joint markers:** drag any dot that is in the wrong place.
+   Mirror keeps left and right the same.
+5. **Make the skeleton and skin.** Colours show which bone moves each part.
+6. **Try a pose:** ready-made poses, or drag bones with Pose bones.
+7. **Play a clip:** pick one and press Play or Space.
+
+**File > Export character for Unity (.glb)** saves the model, skeleton, skin
+and clips in `exports/`. In Unity, add the glTFast package and drag the file into
+Assets. Two-legged characters use Unity's Humanoid bone names. Details:
+[docs/CHARACTERS.md](docs/CHARACTERS.md).
+
+![Characters mode](docs/characters.png)
 
 ## For developers
 
@@ -100,5 +125,7 @@ cargo clippy --workspace   # lint
 | `crates/tf_core` | Camera and ray math |
 | `crates/tf_terrain` | Heightmap, sculpt and paint brushes, erosion, ramps, paint layers, terrain mesh, hills, import and export |
 | `crates/tf_render` | wgpu renderer for the 3D view |
+| `crates/tf_anim` | Characters: model import, auto-rig, skin weights, poses, IK, clips, .glb export |
 | `docs/DESIGN.md` | Goals, accessibility rules, architecture, roadmap |
 | `docs/TERRAIN.md` | Terrain tools, file formats, and the height lookup other tools use |
+| `docs/CHARACTERS.md` | Characters: rig format, clips, the .glb file for Unity |

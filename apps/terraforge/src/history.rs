@@ -1,3 +1,4 @@
+use crate::characters::CharacterDoc;
 use tf_scatter::{Placements, Pool};
 use tf_terrain::{Heightmap, PaintLayers};
 
@@ -14,6 +15,9 @@ pub struct Snapshot {
     pub objects: Option<Placements>,
     /// The scatter brush's saved pools.
     pub pools: Option<Vec<Pool>>,
+    /// Characters mode. The model itself is shared (`Arc`), so a pose
+    /// change does not copy the mesh.
+    pub characters: Option<Box<CharacterDoc>>,
 }
 
 impl Snapshot {
@@ -45,6 +49,13 @@ impl Snapshot {
         }
     }
 
+    pub fn characters(doc: CharacterDoc) -> Self {
+        Self {
+            characters: Some(Box::new(doc)),
+            ..Default::default()
+        }
+    }
+
     #[cfg(test)]
     pub fn both(h: Heightmap, p: PaintLayers) -> Self {
         Self {
@@ -61,6 +72,7 @@ impl Snapshot {
             paint: self.paint.is_some(),
             objects: self.objects.is_some(),
             pools: self.pools.is_some(),
+            characters: self.characters.is_some(),
         }
     }
 
@@ -76,6 +88,9 @@ impl Snapshot {
                 old
             }),
             pools: self.pools.map(|p| std::mem::replace(scene.pools, p)),
+            characters: self
+                .characters
+                .map(|c| Box::new(std::mem::replace(scene.characters, *c))),
         }
     }
 }
@@ -86,6 +101,7 @@ pub struct SceneParts<'a> {
     pub paint: &'a mut PaintLayers,
     pub objects: &'a mut Placements,
     pub pools: &'a mut Vec<Pool>,
+    pub characters: &'a mut CharacterDoc,
 }
 
 /// Which parts an undo or redo changed, so the editor refreshes only those.
@@ -95,6 +111,8 @@ pub struct Changed {
     pub paint: bool,
     pub objects: bool,
     pub pools: bool,
+    /// Characters mode changed.
+    pub characters: bool,
 }
 
 /// Undo/redo of scene changes. Each entry keeps the parts of the scene
@@ -188,6 +206,7 @@ mod tests {
         p: PaintLayers,
         o: Placements,
         pools: Vec<Pool>,
+        c: CharacterDoc,
     }
 
     impl Scene {
@@ -197,6 +216,7 @@ mod tests {
                 p: paint(0),
                 o: Placements::default(),
                 pools: Vec::new(),
+                c: CharacterDoc::default(),
             }
         }
 
@@ -206,8 +226,26 @@ mod tests {
                 paint: &mut self.p,
                 objects: &mut self.o,
                 pools: &mut self.pools,
+                characters: &mut self.c,
             }
         }
+    }
+
+    #[test]
+    fn character_steps_leave_the_terrain_alone() {
+        use crate::characters::RigStep;
+        let mut h = History::default();
+        let mut s = Scene::new(4.0);
+        s.p = paint(1);
+        h.push("Posed", Snapshot::characters(s.c.clone()));
+        s.c.step = RigStep::Play;
+        let (label, changed) = h.undo(s.parts()).unwrap();
+        assert_eq!(label, "Posed");
+        assert!(changed.characters && !changed.heights && !changed.paint && !changed.objects);
+        assert_eq!(s.c.step, CharacterDoc::default().step);
+        assert_eq!((s.h.clone(), s.p.clone()), (hm(4.0), paint(1)));
+        assert_eq!(h.redo(s.parts()).unwrap().0, "Posed");
+        assert_eq!(s.c.step, RigStep::Play);
     }
 
     #[test]

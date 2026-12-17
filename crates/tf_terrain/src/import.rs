@@ -72,8 +72,9 @@ impl std::error::Error for ImportError {}
 /// Read a RAW or PNG heightmap from file bytes. PNG files are detected by
 /// their signature; anything else is read as 16-bit RAW.
 ///
-/// The image's top row becomes the terrain's far edge (+Z), matching
-/// Unity and what [`crate::to_raw16`] and [`crate::to_png16`] write.
+/// Files are read in the layout [`crate::file_to_grid`] describes, the same
+/// one [`crate::to_raw16`] and [`crate::to_png16`] write and Unity's terrain
+/// uses under the Unity = (-x, y, z) rule, so an export imports unchanged.
 pub fn import_heightmap(bytes: &[u8], settings: &ImportSettings) -> Result<Heightmap, ImportError> {
     const PNG_SIGNATURE: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
     if bytes.starts_with(&PNG_SIGNATURE) {
@@ -146,10 +147,9 @@ fn build(
     }
     let mut heights = vec![0.0; width * depth];
     for row in 0..depth {
-        // First row in the file is the far edge (+Z).
-        let z = depth - 1 - row;
-        for x in 0..width {
-            heights[z * width + x] = samples[row * width + x] as f32 / max * s.height_range;
+        for col in 0..width {
+            let (x, z) = crate::file_to_grid(row, col, width);
+            heights[z * width + x] = samples[row * width + col] as f32 / max * s.height_range;
         }
     }
     Heightmap::from_heights(width, depth, s.spacing.max(0.01), heights).ok_or(ImportError::TooSmall)
@@ -181,7 +181,7 @@ mod tests {
 
     #[test]
     fn mac_byte_order() {
-        // 2 x 2, big-endian: 0xFFFF in the first (far, left) value.
+        // 2 x 2, big-endian: 0xFFFF in the first value (z 0, highest x).
         let bytes = [0xFF, 0xFF, 0, 0, 0, 0, 0, 0];
         let s = ImportSettings {
             height_range: 10.0,
@@ -189,7 +189,7 @@ mod tests {
             ..Default::default()
         };
         let hm = from_raw16(&bytes, &s).unwrap();
-        assert_eq!(hm.get(0, 1), 10.0);
+        assert_eq!(hm.get(1, 0), 10.0);
         assert_eq!(hm.get(0, 0), 0.0);
     }
 
@@ -212,8 +212,8 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(hm.get(0, 1), 255.0);
-        assert_eq!(hm.get(1, 0), 128.0);
+        assert_eq!(hm.get(1, 0), 255.0);
+        assert_eq!(hm.get(0, 1), 128.0);
     }
 
     #[test]

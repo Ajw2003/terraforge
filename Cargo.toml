@@ -14,6 +14,7 @@ tf_terrain = { path = "crates/tf_terrain" }
 tf_render = { path = "crates/tf_render" }
 tf_assets = { path = "crates/tf_assets" }
 tf_scatter = { path = "crates/tf_scatter" }
+tf_anim = { path = "crates/tf_anim" }
 glam = { version = "0.30", features = ["bytemuck"] }
 bytemuck = { version = "1", features = ["derive"] }
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "persistence", "x11", "wayland"] }

@@ -11,6 +11,7 @@ tf_terrain.workspace = true
 tf_render.workspace = true
 tf_assets.workspace = true
 tf_scatter.workspace = true
+tf_anim.workspace = true
 eframe.workspace = true
 egui-wgpu.workspace = true
 serde.workspace = true

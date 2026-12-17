@@ -16,8 +16,6 @@ use tf_scatter::{Instance, ObjectMode, Placements, Pool, ScatterBrush, SizeMode}
 
 /// Folder (next to where TerraForge starts) whose `.glb` files are loaded on start.
 pub const MODELS_DIR: &str = "models";
-/// Fixed height of the Library drawer, so it never moves or resizes.
-pub const LIBRARY_HEIGHT: f32 = 330.0;
 const THUMB_PIXELS: usize = 128;
 const TILE: egui::Vec2 = egui::vec2(74.0, 90.0);
 /// Preview colours, linear RGB plus opacity. Accent blue for "will be placed",
@@ -620,17 +618,9 @@ impl EditorApp {
         }
     }
 
-    /// Load model files dropped onto the window into "My models". A copy of
+    /// Load dropped .glb or .gltf files into "My models". A copy of
     /// each .glb goes into the models folder so it is there next time.
-    pub fn handle_dropped_files(&mut self, ctx: &egui::Context) {
-        let dropped: Vec<PathBuf> = ctx.input(|i| {
-            i.raw
-                .dropped_files
-                .iter()
-                .map(|f| f.path().to_path_buf())
-                .filter(|p| !p.as_os_str().is_empty())
-                .collect()
-        });
+    pub fn add_dropped_models(&mut self, dropped: Vec<PathBuf>) {
         if dropped.is_empty() {
             return;
         }
@@ -936,7 +926,7 @@ fn batch<'a>(
     out
 }
 
-fn is_model(path: &Path) -> bool {
+pub fn is_model(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("glb") || e.eq_ignore_ascii_case("gltf"))

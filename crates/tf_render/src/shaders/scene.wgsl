@@ -1,4 +1,4 @@
-// Sky background and lit terrain, sharing one uniform block.
+// Sky background, lit terrain and models, sharing one uniform block.
 
 struct Scene {
     view_proj: mat4x4<f32>,
@@ -138,5 +138,47 @@ fn fs_terrain(in: TerrainOut) -> @location(0) vec4<f32> {
     let fog_amount = 1.0 - exp(-dist * scene.fog.a);
     col = mix(col, scene.fog.rgb, clamp(fog_amount, 0.0, 1.0));
 
+    return vec4<f32>(col, 1.0);
+}
+
+// ---------- Models (characters) ----------
+
+struct ModelIn {
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) color: vec3<f32>,
+};
+
+struct ModelOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) color: vec3<f32>,
+};
+
+@vertex
+fn vs_model(in: ModelIn) -> ModelOut {
+    var out: ModelOut;
+    out.pos = scene.view_proj * vec4<f32>(in.position, 1.0);
+    out.world = in.position;
+    out.normal = in.normal;
+    out.color = in.color;
+    return out;
+}
+
+@fragment
+fn fs_model(in: ModelOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    var n = normalize(in.normal);
+    if (!front) {
+        n = -n;
+    }
+    let l = normalize(scene.sun_dir.xyz);
+    // Soft wrap lighting so the shaded side still shows its shape.
+    let diffuse = clamp((dot(n, l) + 0.3) / 1.3, 0.0, 1.0);
+    let ambient = mix(scene.fog.rgb, scene.sky_top.rgb, 0.5 + 0.5 * n.y) * 0.5;
+    var col = in.color * (scene.sun_color.rgb * diffuse * 0.85 + ambient);
+    let dist = distance(in.world, scene.camera_pos.xyz);
+    let fog_amount = 1.0 - exp(-dist * scene.fog.a);
+    col = mix(col, scene.fog.rgb, clamp(fog_amount, 0.0, 1.0));
     return vec4<f32>(col, 1.0);
 }

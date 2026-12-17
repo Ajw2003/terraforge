@@ -1,0 +1,755 @@
+//! The fixed window layout. Nine regions, always in the same places:
+//!
+//! ```text
+//! +---------------------------- Top bar ----------------------------+
+//! | Tool  | Scene list | Tool options strip      | Guide            |
+//! | shelf |------------| Viewport                |------------------|
+//! |       | Library    |                         | Inspector        |
+//! +--------------------------- Timeline ----------------------------+
+//! +-------------------------- Status bar ---------------------------+
+//! ```
+//!
+//! Changing mode changes what is inside the Tool shelf and the Inspector,
+//! never where the regions are. Only the user resizes a region, by dragging
+//! its edge, and View > Reset layout puts every size back.
+//! The rules behind this are in docs/UI-RULES.md.
+
+use crate::app::{EditorApp, SceneItem, Tool};
+use crate::guide::{self, StepState};
+use crate::settings::{Detail, GuidePacing, HoverSpeed, Settings, Theme};
+use eframe::egui::{self, Align, Align2, Layout, RichText};
+use serde::{Deserialize, Serialize};
+
+/// The six modes. A mode chooses which tools and settings are shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Mode {
+    Scene,
+    #[default]
+    Terrain,
+    PaintScatter,
+    SkyWeather,
+    Characters,
+    Animate,
+}
+
+impl Mode {
+    pub const ALL: [Mode; 6] = [
+        Self::Scene,
+        Self::Terrain,
+        Self::PaintScatter,
+        Self::SkyWeather,
+        Self::Characters,
+        Self::Animate,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Scene => "Scene",
+            Self::Terrain => "Terrain",
+            Self::PaintScatter => "Paint and Scatter",
+            Self::SkyWeather => "Sky and Weather",
+            Self::Characters => "Characters and Rigging",
+            Self::Animate => "Animate",
+        }
+    }
+
+    pub fn help(self) -> &'static str {
+        match self {
+            Self::Scene => {
+                "Look at the whole scene and change the object you pick in the Scene list."
+            }
+            Self::Terrain => "Shape the ground.",
+            Self::PaintScatter => {
+                "Paint ground materials and spread objects such as trees and rocks."
+            }
+            Self::SkyWeather => "Set the sun, sky, fog and weather.",
+            Self::Characters => "Bring in characters and give them a skeleton so they can move.",
+            Self::Animate => "Set what happens when, on the Timeline.",
+        }
+    }
+
+    /// The tools this mode puts in the Tool shelf.
+    pub fn tools(self) -> &'static [Tool] {
+        match self {
+            Self::Terrain => &[Tool::Look, Tool::Sculpt],
+            Self::PaintScatter => &[Tool::Look, Tool::Paint, Tool::Scatter, Tool::Erase],
+            Self::Characters => &[Tool::Look, Tool::Markers, Tool::Pose],
+            _ => &[Tool::Look],
+        }
+    }
+
+    /// What is still to be built in this mode, said plainly.
+    fn not_built_yet(self) -> Option<&'static str> {
+        match self {
+            Self::SkyWeather => Some(
+                "Sky, clouds, fog and weather are not built yet. The sun and haze below already work.",
+            ),
+            Self::Animate => Some("Keyframes and camera tracks are not built yet."),
+            Self::Scene | Self::Terrain | Self::PaintScatter | Self::Characters => None,
+        }
+    }
+}
+
+/// Region sizes the user can drag. Saved between sessions.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LayoutState {
+    /// Changing this gives every region a new id, so egui forgets dragged
+    /// sizes and uses the defaults again.
+    pub generation: u32,
+    /// The Timeline shrunk to one row.
+    pub timeline_small: bool,
+}
+
+const TOP_BAR_HEIGHT: f32 = 40.0;
+const STATUS_HEIGHT: f32 = 34.0;
+const SHELF_WIDTH: f32 = 132.0;
+const TIMELINE_ROW: f32 = 34.0;
+const GUIDE_IDLE: f32 = 64.0;
+const GUIDE_RUNNING: f32 = 330.0;
+
+impl EditorApp {
+    /// Draw all nine regions. Order matters to egui: outer panels first.
+    pub fn layout(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let g = self.layout_state.generation;
+
+        egui::Panel::top("top_bar")
+            .exact_size(TOP_BAR_HEIGHT)
+            .show(ui, |ui| self.top_bar(ui));
+        egui::Panel::bottom("status_bar")
+            .exact_size(STATUS_HEIGHT)
+            .show(ui, |ui| self.status_bar(ui));
+
+        let timeline = egui::Panel::bottom(format!("timeline_{g}"));
+        let timeline = if self.layout_state.timeline_small {
+            timeline.exact_size(TIMELINE_ROW)
+        } else {
+            timeline
+                .resizable(true)
+                .default_size(140.0)
+                .size_range(80.0..=400.0)
+        };
+        timeline.show(ui, |ui| self.timeline(ui));
+
+        egui::Panel::left("tool_shelf")
+            .exact_size(SHELF_WIDTH)
+            .show(ui, |ui| self.tool_shelf(ui));
+        egui::Panel::left(format!("left_column_{g}"))
+            .resizable(true)
+            .default_size(230.0)
+            .size_range(180.0..=420.0)
+            .show(ui, |ui| self.left_column(ui));
+        egui::Panel::right(format!("right_column_{g}"))
+            .resizable(true)
+            .default_size(320.0)
+            .size_range(260.0..=520.0)
+            .show(ui, |ui| self.right_column(ui));
+
+        egui::CentralPanel::no_frame().show(ui, |ui| {
+            egui::Panel::top("tool_options")
+                .exact_size(TOP_BAR_HEIGHT)
+                .show(ui, |ui| self.tool_options(ui));
+            egui::CentralPanel::no_frame().show(ui, |ui| self.viewport(ui, frame));
+        });
+
+        self.settings_window(ui.ctx());
+        self.notices_window(ui.ctx());
+        self.left_off_card(ui.ctx());
+    }
+
+    // ---- Top bar ----------------------------------------------------------
+
+    fn top_bar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_centered(|ui| {
+            self.menus(ui);
+            ui.separator();
+            for mode in Mode::ALL {
+                let button = egui::Button::selectable(self.mode == mode, mode.label());
+                if ui.add(button).on_hover_text(mode.help()).clicked() {
+                    self.set_mode(mode);
+                }
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui
+                    .button("Settings")
+                    .on_hover_text("Theme, text size, motion, detail level and mouse.")
+                    .clicked()
+                {
+                    self.settings_open = true;
+                }
+                if ui
+                    .add_enabled(self.history.can_redo(), egui::Button::new("Redo"))
+                    .on_hover_text("Do the last undone change again. Ctrl+Y")
+                    .clicked()
+                {
+                    self.redo();
+                }
+                if ui
+                    .add_enabled(self.history.can_undo(), egui::Button::new("Undo"))
+                    .on_hover_text("Take back the last change. Ctrl+Z")
+                    .clicked()
+                {
+                    self.undo();
+                }
+            });
+        });
+    }
+
+    fn menus(&mut self, ui: &mut egui::Ui) {
+        // Plain menu buttons rather than egui's MenuBar, which takes the
+        // whole row and would hide the mode tabs.
+        {
+            ui.menu_button("File", |ui| {
+                if ui
+                    .button("Open a model...")
+                    .on_hover_text("Bring in a character or object: .glb, .gltf, .fbx or .obj.")
+                    .clicked()
+                {
+                    self.open_model_dialog();
+                }
+                ui.separator();
+                if ui
+                    .button("Import heightmap (.raw or .png)")
+                    .on_hover_text("Shows the file as a preview first. You can undo it.")
+                    .clicked()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Heightmap", &["raw", "r16", "png"])
+                        .pick_file()
+                {
+                    self.import_heightmap_file(&path);
+                }
+                if ui
+                    .button("Export terrain for Unity")
+                    .on_hover_text("Heightmap, paint layers and a note with the Unity settings.")
+                    .clicked()
+                {
+                    self.export_terrain();
+                }
+                if ui
+                    .button("Export placed objects for Unity")
+                    .on_hover_text(
+                        "Saves every placed object, its model and your pools to the exports/unity_objects folder.",
+                    )
+                    .clicked()
+                {
+                    self.export_objects_for_unity();
+                }
+                if ui
+                    .add_enabled(
+                        self.chars.doc.character.is_some(),
+                        egui::Button::new("Export character for Unity (.glb)"),
+                    )
+                    .on_hover_text("Saves the model, skeleton and clips as a .glb file.")
+                    .clicked()
+                {
+                    self.export_character();
+                }
+                ui.separator();
+                if ui.button("Quit").clicked() {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
+            ui.menu_button("Edit", |ui| {
+                if ui
+                    .add_enabled(self.history.can_undo(), egui::Button::new("Undo   Ctrl+Z"))
+                    .clicked()
+                {
+                    self.undo();
+                }
+                if ui
+                    .add_enabled(self.history.can_redo(), egui::Button::new("Redo   Ctrl+Y"))
+                    .clicked()
+                {
+                    self.redo();
+                }
+            });
+            ui.menu_button("View", |ui| {
+                if ui.button("Show whole terrain   F").clicked() {
+                    self.frame_terrain();
+                }
+                ui.checkbox(&mut self.settings.show_grid, "Grid lines");
+                ui.checkbox(
+                    &mut self.settings.show_hints,
+                    "Control hints in the bottom bar",
+                );
+                ui.separator();
+                if ui.button("Where you left off").clicked() {
+                    self.left_off_open = true;
+                }
+                if ui
+                    .button("Reset layout")
+                    .on_hover_text("Puts every panel back to its starting size.")
+                    .clicked()
+                {
+                    self.layout_state = LayoutState {
+                        generation: self.layout_state.generation.wrapping_add(1),
+                        timeline_small: false,
+                    };
+                    self.message = "Panels are back to their starting sizes.".into();
+                }
+            });
+            ui.menu_button("Help", |ui| {
+                ui.label(RichText::new("Guides").strong());
+                for def in guide::ALL {
+                    if ui.button(def.title).on_hover_text(def.result).clicked() {
+                        self.start_guide(def);
+                    }
+                }
+            });
+        }
+    }
+
+    // ---- Tool shelf -------------------------------------------------------
+
+    fn tool_shelf(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(4.0);
+        ui.label(RichText::new("Tools").strong());
+        for &tool in self.mode.tools() {
+            let button = egui::Button::selectable(self.tool == tool, tool.label())
+                .min_size(egui::vec2(ui.available_width(), 34.0));
+            if ui
+                .add(button)
+                .on_hover_text(format!("{} Key: {}", tool.help(), tool.key()))
+                .clicked()
+            {
+                self.tool = tool;
+            }
+        }
+    }
+
+    // ---- Left column: Scene list and Library -------------------------------
+
+    fn left_column(&mut self, ui: &mut egui::Ui) {
+        let g = self.layout_state.generation;
+        egui::Panel::top(format!("scene_list_{g}"))
+            .resizable(true)
+            .default_size(220.0)
+            .size_range(120.0..=600.0)
+            .show(ui, |ui| {
+                ui.label(RichText::new("Scene list").strong());
+                for item in SceneItem::ALL {
+                    let row = egui::Button::selectable(self.selected == item, item.label())
+                        .min_size(egui::vec2(ui.available_width(), 28.0));
+                    if ui.add(row).on_hover_text(item.help()).clicked() {
+                        self.selected = item;
+                    }
+                }
+            });
+        egui::CentralPanel::default_margins().show(ui, |ui| self.library_drawer(ui));
+    }
+
+    // ---- Tool options strip -------------------------------------------------
+
+    fn tool_options(&mut self, ui: &mut egui::Ui) {
+        ui.spacing_mut().slider_width = 100.0;
+        ui.horizontal_centered(|ui| {
+            ui.label(RichText::new(self.tool.label()).strong());
+            ui.separator();
+            match self.tool {
+                Tool::Look => {
+                    ui.label("Only moves the camera. Nothing in the scene changes.");
+                }
+                Tool::Sculpt => {
+                    ui.label(self.brush.mode.help());
+                }
+                Tool::Paint => {
+                    let layer = &self.paint.layers()[self.paint_brush.layer].name;
+                    ui.label(format!(
+                        "Paints {layer} under the circle. Hold Shift to remove it."
+                    ));
+                }
+                Tool::Markers | Tool::Pose => self.character_tool_options(ui),
+                Tool::Scatter => {
+                    ui.label("Places Library objects under the circle. Hold Shift to erase.");
+                }
+                Tool::Erase => {
+                    ui.label("Removes placed objects under the circle. Hold Shift to place.");
+                }
+            }
+            ui.separator();
+            ui.label(RichText::new("Settings are in the Inspector.").weak());
+        });
+    }
+
+    // ---- Right column: Guide and Inspector ----------------------------------
+
+    fn right_column(&mut self, ui: &mut egui::Ui) {
+        // The Guide keeps its place in both states: one line when idle,
+        // room for the steps while a guide runs.
+        let guide_height = if self.guide.is_some() || self.mode == Mode::Characters {
+            GUIDE_RUNNING
+        } else {
+            GUIDE_IDLE
+        };
+        egui::Panel::top("guide")
+            .exact_size(guide_height)
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        if self.mode == Mode::Characters {
+                            self.character_guide(ui);
+                        } else {
+                            self.guide_panel(ui);
+                        }
+                    });
+            });
+        egui::CentralPanel::default_margins().show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .auto_shrink(false)
+                .show(ui, |ui| self.inspector(ui));
+        });
+    }
+
+    fn guide_panel(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("Guide").strong());
+        let Some(running) = self.guide.clone() else {
+            ui.label(RichText::new("No guide running. Start one from Help > Guides.").weak());
+            return;
+        };
+        let Some(def) = running.def() else {
+            self.guide = None;
+            return;
+        };
+        ui.label(RichText::new(def.title).heading());
+        ui.label(RichText::new(def.result).weak());
+        ui.add_space(4.0);
+
+        let accent = ui.visuals().selection.bg_fill;
+        for (i, step) in def.steps.iter().enumerate() {
+            let state = running.state_of(i);
+            if state == StepState::Next && self.settings.guide_pacing == GuidePacing::OneAtATime {
+                continue;
+            }
+            let text = format!("{}. {}   ({})", i + 1, step.name, state.word());
+            let text = match state {
+                StepState::Done => RichText::new(text).weak(),
+                StepState::Current => RichText::new(text).strong().color(accent),
+                StepState::Next => RichText::new(text),
+            };
+            ui.label(text);
+            if state == StepState::Current {
+                ui.indent(("guide_how", i), |ui| ui.label(step.how));
+            }
+        }
+        if self.settings.guide_pacing == GuidePacing::OneAtATime {
+            let left = def.steps.len() - running.step - 1;
+            if left > 0 {
+                ui.label(RichText::new(format!("{left} more after this.")).weak());
+            }
+        }
+
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(running.step > 0, egui::Button::new("Back"))
+                .clicked()
+                && let Some(g) = &mut self.guide
+            {
+                g.back();
+            }
+            let next_label = if running.is_last_step() {
+                "Finish"
+            } else {
+                "Next step"
+            };
+            if ui.button(next_label).clicked()
+                && let Some(g) = &mut self.guide
+                && !g.next()
+            {
+                self.message = format!("Finished the guide: {}.", def.title);
+                self.guide = None;
+            }
+            if ui
+                .button("Stop guide")
+                .on_hover_text("Closes the guide. Nothing you made is changed.")
+                .clicked()
+            {
+                self.guide = None;
+                self.message = format!("Stopped the guide: {}.", def.title);
+            }
+        });
+    }
+
+    fn inspector(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("Inspector").strong());
+        if let Some(note) = self.mode.not_built_yet() {
+            ui.label(RichText::new(note).weak());
+            ui.separator();
+        }
+        match self.mode {
+            Mode::Scene => match self.selected {
+                SceneItem::Terrain => self.terrain_inspector(ui),
+                SceneItem::SunAndAir => self.sun_section(ui),
+            },
+            Mode::Terrain => {
+                if self.tool == Tool::Sculpt {
+                    self.sculpt_panel(ui);
+                    ui.separator();
+                }
+                self.terrain_inspector(ui);
+            }
+            Mode::PaintScatter => match self.tool {
+                Tool::Scatter | Tool::Erase => self.scatter_options(ui),
+                _ => self.paint_panel(ui),
+            },
+            Mode::SkyWeather => self.sun_section(ui),
+            Mode::Characters => self.character_inspector(ui),
+            Mode::Animate => {}
+        }
+        ui.separator();
+        self.history_section(ui);
+    }
+
+    fn history_section(&mut self, ui: &mut egui::Ui) {
+        egui::CollapsingHeader::new("History")
+            .default_open(true)
+            .show(ui, |ui| {
+                let upcoming: Vec<_> = self.history.upcoming().take(3).map(String::from).collect();
+                let recent: Vec<_> = self.history.recent().take(6).map(String::from).collect();
+                if recent.is_empty() && upcoming.is_empty() {
+                    ui.label(RichText::new("No changes yet.").weak());
+                }
+                for label in upcoming.iter().rev() {
+                    ui.label(RichText::new(format!("{label} (undone)")).weak());
+                }
+                for (i, label) in recent.iter().enumerate() {
+                    if i == 0 {
+                        ui.label(RichText::new(format!("{label} (last change)")).strong());
+                    } else {
+                        ui.label(label);
+                    }
+                }
+            });
+    }
+
+    // ---- Timeline -----------------------------------------------------------
+
+    fn timeline(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Timeline").strong());
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let (label, help) = if self.layout_state.timeline_small {
+                    ("Make bigger", "Shows the Timeline tracks again.")
+                } else {
+                    (
+                        "Make smaller",
+                        "Shrinks the Timeline to one row. It stays in the same place.",
+                    )
+                };
+                if ui.button(label).on_hover_text(help).clicked() {
+                    self.layout_state.timeline_small = !self.layout_state.timeline_small;
+                }
+            });
+        });
+        if !self.layout_state.timeline_small {
+            ui.label(
+                RichText::new(
+                    "No tracks yet. Camera, character and object tracks will be listed here.",
+                )
+                .weak(),
+            );
+        }
+    }
+
+    // ---- Status bar -----------------------------------------------------------
+
+    fn status_bar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_centered(|ui| {
+            ui.label(RichText::new(self.status_tool_name()).strong());
+            if self.settings.show_hints {
+                ui.separator();
+                ui.label(self.status_hint());
+            }
+            ui.separator();
+            // While a scatter tool hovers the ground, say what a click will do.
+            let preview = matches!(self.tool, Tool::Scatter | Tool::Erase)
+                .then(|| self.scatter.status_line())
+                .flatten();
+            ui.label(preview.as_deref().unwrap_or(&self.message));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let label = format!("Notices: {}", self.notices.len());
+                if ui
+                    .button(label)
+                    .on_hover_text("Messages that did not need to interrupt you.")
+                    .clicked()
+                {
+                    self.notices_open = !self.notices_open;
+                }
+            });
+        });
+    }
+
+    // ---- Windows that open only when asked ------------------------------------
+
+    fn notices_window(&mut self, ctx: &egui::Context) {
+        let mut open = self.notices_open;
+        fixed_window("Notices", ctx, &mut open, |ui| {
+            if self.notices.is_empty() {
+                ui.label(RichText::new("No notices.").weak());
+            }
+            for n in self.notices.iter().rev() {
+                ui.label(n);
+            }
+            if !self.notices.is_empty() && ui.button("Clear notices").clicked() {
+                self.notices.clear();
+            }
+        });
+        self.notices_open = open;
+    }
+
+    fn settings_window(&mut self, ctx: &egui::Context) {
+        let mut open = self.settings_open;
+        let mut fly_speed = self.camera.speed;
+        fixed_window("Settings", ctx, &mut open, |ui| {
+            settings_contents(ui, &mut self.settings, &mut fly_speed);
+        });
+        self.camera.speed = fly_speed;
+        self.settings_open = open;
+    }
+
+    /// The card shown on start, and from View > Where you left off.
+    fn left_off_card(&mut self, ctx: &egui::Context) {
+        if !self.left_off_open {
+            return;
+        }
+        // Closes by itself the moment the user starts doing something else,
+        // so it never stands in the way.
+        let card_rect = ctx.memory(|m| m.area_rect(egui::Id::unique("left_off_card")));
+        let clicked_elsewhere = ctx.input(|i| {
+            i.pointer.any_pressed()
+                && i.pointer
+                    .interact_pos()
+                    .is_some_and(|p| card_rect.is_none_or(|r| !r.contains(p)))
+        });
+        if clicked_elsewhere {
+            self.left_off_open = false;
+            return;
+        }
+
+        let lines = self.left_off_saved.lines();
+        let mut continue_pressed = false;
+        let mut close = false;
+        egui::Area::new(egui::Id::unique("left_off_card"))
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                egui::Frame::popup(ui.style()).inner_margin(16.0).show(ui, |ui| {
+                    ui.set_max_width(420.0);
+                    ui.label(RichText::new("Where you left off").heading());
+                    for line in &lines {
+                        ui.label(line);
+                    }
+                    ui.label(
+                        RichText::new(
+                            "Projects are not saved to files yet, so the terrain starts fresh each time.",
+                        )
+                        .weak(),
+                    );
+                    ui.add_space(4.0);
+                    ui.label("Your note for next time");
+                    ui.text_edit_singleline(&mut self.left_off_saved.note);
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        continue_pressed = ui
+                            .button("Continue")
+                            .on_hover_text("Goes back to the same mode and guide step.")
+                            .clicked();
+                        close = ui.button("Close").clicked();
+                    });
+                });
+            });
+        if continue_pressed {
+            self.set_mode(self.left_off_saved.mode);
+            if let Some(g) = &self.left_off_saved.guide
+                && g.def().is_some()
+            {
+                self.guide = Some(g.clone());
+            }
+            self.message = "Picked up where you left off.".into();
+        }
+        if continue_pressed || close {
+            self.left_off_open = false;
+        }
+    }
+}
+
+/// A window that always opens in the middle of the screen and cannot be
+/// dragged, so it is never lost behind a panel.
+fn fixed_window(
+    title: &str,
+    ctx: &egui::Context,
+    open: &mut bool,
+    add: impl FnOnce(&mut egui::Ui),
+) {
+    egui::Window::new(title)
+        .open(open)
+        .collapsible(false)
+        .resizable(false)
+        .movable(false)
+        .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+        .show(ctx, add);
+}
+
+fn settings_contents(ui: &mut egui::Ui, s: &mut Settings, fly_speed: &mut f32) {
+    ui.label(RichText::new("Comfort").strong());
+    ui.label("Text and button size");
+    ui.add(egui::Slider::new(&mut s.ui_scale, 0.8..=2.0));
+    ui.horizontal_wrapped(|ui| {
+        for t in Theme::ALL {
+            ui.selectable_value(&mut s.theme, t, t.label());
+        }
+    });
+    ui.checkbox(&mut s.reduce_motion, "Reduce motion")
+        .on_hover_text("Turns off menu and panel animations.");
+    ui.horizontal(|ui| {
+        ui.label("Detail level");
+        ui.selectable_value(&mut s.detail, Detail::Simple, "Simple");
+        ui.selectable_value(&mut s.detail, Detail::Full, "Full");
+    });
+    ui.label(
+        RichText::new(match s.detail {
+            Detail::Simple => "Shows only the options most tasks need.",
+            Detail::Full => "Shows every option.",
+        })
+        .weak(),
+    );
+    ui.horizontal(|ui| {
+        ui.label("Hover notes");
+        for h in HoverSpeed::ALL {
+            ui.selectable_value(&mut s.hover_speed, h, h.label());
+        }
+    })
+    .response
+    .on_hover_text("How long to rest the mouse on a control before its note appears.");
+    ui.horizontal(|ui| {
+        ui.label("Guides");
+        for p in GuidePacing::ALL {
+            ui.selectable_value(&mut s.guide_pacing, p, p.label());
+        }
+    });
+    ui.checkbox(
+        &mut s.show_left_off,
+        "Show \"Where you left off\" when TerraForge opens",
+    );
+    ui.checkbox(&mut s.show_hints, "Control hints in the bottom bar");
+    ui.checkbox(&mut s.show_grid, "Grid lines on the ground");
+
+    ui.separator();
+    ui.label(RichText::new("Mouse").strong());
+    ui.label("Look speed");
+    ui.add(egui::Slider::new(&mut s.look_speed, 0.2..=3.0));
+    ui.checkbox(&mut s.invert_y, "Invert up and down");
+    ui.label("Fly speed (m/s)")
+        .on_hover_text("The mouse wheel also changes this while you hold the right mouse button.");
+    ui.add(egui::Slider::new(fly_speed, 2.0..=500.0).logarithmic(true));
+
+    ui.separator();
+    if ui
+        .button("Reset settings")
+        .on_hover_text("Puts every setting in this window back to how it started.")
+        .clicked()
+    {
+        *s = Settings::default();
+    }
+    ui.label(RichText::new("Settings are saved when you close TerraForge.").weak());
+}
