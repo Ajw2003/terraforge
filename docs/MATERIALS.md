@@ -57,7 +57,8 @@ Up to 8 pictures per material (the GPU and Unity both limit texture slots).
   (`tf_material::Material::to_text` / `from_text`). It holds the graph
   (nodes, links, positions), the surface mode and picture paths.
 - `exports/unity_materials/<name>/`: written by **Export for Unity**:
-  - `<name>.shader`: a URP Lit shader (ForwardLit, ShadowCaster,
+  - `<name>.shader`: a URP Lit shader named `TerraForge/Materials/<name>`
+    (ForwardLit, ShadowCaster,
     DepthOnly, DepthNormals passes) with the graph compiled to HLSL.
   - `<name>.tfmaterial.json`: format 1. The shader name, surface mode,
     two-sided, cut-out level, and every texture (file, Unity property, sRGB

@@ -15,7 +15,9 @@ pub fn shader_name(material: &Material) -> String {
         .chars()
         .filter(|c| !matches!(c, '"' | '\\' | '\n' | '\r'))
         .collect();
-    format!("TerraForge/{}", clean.trim())
+    // Own folder, so a material called "Ground" or "Sky" never clashes with
+    // the companion package's TerraForge/Ground and TerraForge/Sky shaders.
+    format!("TerraForge/Materials/{}", clean.trim())
 }
 
 fn quote(s: &str) -> String {

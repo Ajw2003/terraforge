@@ -144,7 +144,7 @@ fn unity_shader_has_the_passes_urp_needs() {
     let mut m = Material::new("Mossy rock");
     m.output();
     let hlsl = urp::urp_shader(&m).unwrap();
-    assert!(hlsl.contains("\nShader \"TerraForge/Mossy rock\"\n"));
+    assert!(hlsl.contains("\nShader \"TerraForge/Materials/Mossy rock\"\n"));
     for pass in [
         "UniversalForward",
         "ShadowCaster",
@@ -280,7 +280,7 @@ fn export_writes_a_folder_unity_can_use() {
     )
     .unwrap();
     assert_eq!(json["format"], 1);
-    assert_eq!(json["shader"], "TerraForge/Old bark");
+    assert_eq!(json["shader"], "TerraForge/Materials/Old bark");
     let textures = json["textures"].as_array().unwrap();
     assert_eq!(textures.len(), 2);
     assert_eq!(textures[0]["file"], "bark.png");
