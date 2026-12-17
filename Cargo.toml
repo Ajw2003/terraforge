@@ -20,6 +20,9 @@ tf_assets = { path = "crates/tf_assets" }
 tf_scatter = { path = "crates/tf_scatter" }
 tf_anim = { path = "crates/tf_anim" }
 tf_look = { path = "crates/tf_look" }
+tf_fx = { path = "crates/tf_fx" }
+tf_timeline = { path = "crates/tf_timeline" }
+tf_movie = { path = "crates/tf_movie" }
 tf_model = { path = "crates/tf_model" }
 tf_foliage = { path = "crates/tf_foliage" }
 tf_water = { path = "crates/tf_water" }

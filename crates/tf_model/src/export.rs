@@ -155,9 +155,18 @@ pub struct ExportSummary {
 
 impl ExportSummary {
     pub fn message(&self, file: &str) -> String {
+        let n = |count: usize, word: &str| {
+            if count == 1 {
+                format!("1 {word}")
+            } else {
+                format!("{count} {word}s")
+            }
+        };
         format!(
-            "Saved {file}: {} models, {} triangles, {} materials. In Unity, add the glTFast package, then drag the file into Assets.",
-            self.models, self.triangles, self.materials
+            "Saved {file}: {}, {}, {}. In Unity, add the glTFast package, then drag the file into Assets.",
+            n(self.models, "model"),
+            n(self.triangles, "triangle"),
+            n(self.materials, "material")
         )
     }
 }

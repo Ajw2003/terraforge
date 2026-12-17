@@ -698,12 +698,18 @@ impl EditorApp {
     }
 
     pub fn status_hint(&self) -> &'static str {
+        if self.mode == crate::layout::Mode::Model {
+            return self.model_hint();
+        }
         if self.mode == crate::layout::Mode::Materials {
             return "Drag title: move node   Drag dot to dot: link   Drag empty space: move view   Wheel: zoom   Delete: remove   F: whole graph";
         }
         match self.tool {
             Tool::Look if self.mode == crate::layout::Mode::Characters => {
                 "Right mouse + W A S D: fly   Middle mouse: slide   F: whole character"
+            }
+            Tool::Look if self.mode == crate::layout::Mode::Effects => {
+                "Drag: turn around the effect   Middle mouse: slide   Wheel: closer   Space: play   F: reset view"
             }
             Tool::Look => "Right mouse + W A S D: fly   Middle mouse: slide   F: whole terrain",
             Tool::Sculpt if self.brush.mode == BrushMode::Ramp => {
@@ -732,6 +738,7 @@ impl EditorApp {
                 "Left mouse: pick or drag a bone   Right mouse + W A S D: fly   Space: play"
             }
             Tool::Select => self.select_hint(),
+            Tool::Move | Tool::Turn | Tool::Resize | Tool::Knife => self.model_hint(),
         }
     }
 }

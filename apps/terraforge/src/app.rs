@@ -1,4 +1,5 @@
 use crate::characters::CharacterState;
+use crate::effects::EffectsState;
 use crate::guide::{GuideDef, RunningGuide};
 use crate::history::{Changed, History, SceneParts, Snapshot};
 use crate::layout::{LayoutState, Mode};
@@ -10,6 +11,7 @@ use crate::select_tool::SelectTool;
 use crate::settings::Settings;
 use crate::terrain_tools::{Preview, TerrainToolState};
 use crate::theme;
+use crate::timeline::TimelineState;
 use eframe::egui;
 use tf_core::FlyCamera;
 use tf_core::glam::Vec3;
@@ -50,6 +52,14 @@ pub enum Tool {
     River,
     /// Click water to test ripples.
     Ripple,
+    /// Model mode: drag picked models or parts.
+    Move,
+    /// Model mode: turn picked models or parts.
+    Turn,
+    /// Model mode: resize picked models or parts.
+    Resize,
+    /// Model mode: cut new edges across faces.
+    Knife,
 }
 
 impl Tool {
@@ -67,6 +77,10 @@ impl Tool {
             Self::Lake => "Add a lake",
             Self::River => "Draw a river",
             Self::Ripple => "Test ripples",
+            Self::Move => "Move",
+            Self::Turn => "Turn",
+            Self::Resize => "Resize",
+            Self::Knife => "Knife",
         }
     }
 
@@ -92,6 +106,10 @@ impl Tool {
             Self::Ripple => {
                 "Click water to see ripples. Shift+click throws a skipping stone. Nothing is saved."
             }
+            Self::Move => "Drag in the view to move what is picked. Key: G",
+            Self::Turn => "Drag in the view to turn what is picked around its middle. Key: R",
+            Self::Resize => "Drag in the view to make what is picked bigger or smaller. Key: S",
+            Self::Knife => "Click points on edges to draw a cut, then press Enter. Key: K",
         }
     }
 
@@ -99,10 +117,10 @@ impl Tool {
         match self {
             Self::Look => "1",
             Self::Sculpt | Self::Markers | Self::Select => "2",
-            Self::Paint | Self::Pose | Self::Lake => "3",
-            Self::Scatter | Self::River => "4",
-            Self::Erase | Self::Ripple => "5",
-            Self::Plants => "6",
+            Self::Paint | Self::Pose | Self::Lake | Self::Move => "3",
+            Self::Scatter | Self::River | Self::Turn => "4",
+            Self::Erase | Self::Ripple | Self::Resize => "5",
+            Self::Plants | Self::Knife => "6",
         }
     }
 }
@@ -171,6 +189,8 @@ pub struct EditorApp {
     pub history: History,
     /// Characters and Rigging mode.
     pub chars: CharacterState,
+    /// Animate mode: the sequence, the play head and render out.
+    pub tl: TimelineState,
     pub tool: Tool,
     pub brush: Brush,
     pub paint_brush: PaintBrush,
@@ -233,8 +253,12 @@ pub struct EditorApp {
     /// What Copy took, ready to paste.
     pub clipboard: Option<Clipboard>,
     pub select: SelectTool,
+    /// Effects mode: the particle effect being made and its stage.
+    pub fx: EffectsState,
     /// Lakes, rivers and ripples.
     pub water: crate::water_ui::WaterState,
+    /// Model mode: models, edit tools and their previews.
+    pub models: crate::modeling::ModelState,
 }
 
 impl EditorApp {
@@ -260,6 +284,7 @@ impl EditorApp {
             vertices_dirty: false,
             history: History::default(),
             chars: CharacterState::default(),
+            tl: TimelineState::default(),
             tool: Tool::Sculpt,
             brush: Brush::default(),
             paint_brush: PaintBrush::default(),
@@ -306,7 +331,9 @@ impl EditorApp {
             selection: Selection::default(),
             clipboard: None,
             select: SelectTool::default(),
+            fx: EffectsState::default(),
             water: Default::default(),
+            models: Default::default(),
         };
         // A model file given on the command line (or by "Open with" on
         // Windows) is brought in straight away.
@@ -335,6 +362,10 @@ impl EditorApp {
         if self.preview.is_some() {
             self.cancel_preview();
         }
+        self.fx.preview = None;
+        self.cancel_model_op();
+        self.finish_model_drag();
+        self.models.knife.clear();
     }
 
     /// Change mode. Only the Tool shelf and Inspector contents change.
@@ -402,7 +433,10 @@ impl EditorApp {
             material_uses: &mut self.materials.uses.map,
             selection: &mut self.selection,
             clipboard: &mut self.clipboard,
+            effect: &mut self.fx.effect,
+            timeline: &mut self.tl.seq,
             water: &mut self.water.doc,
+            models: &mut self.models.doc,
         };
         let done = if back {
             self.history.undo(parts)
@@ -441,8 +475,14 @@ impl EditorApp {
             let n = self.scatter.pools.len();
             self.scatter.active_pool = self.scatter.active_pool.min(n.saturating_sub(1));
         }
+        if changed.models {
+            self.models.reset_after_history();
+        }
         if changed.clipboard && self.clipboard.is_none() {
             self.select.pasting = false;
+        }
+        if changed.effect {
+            self.effect_restored();
         }
         // Weather is already in the history, so don't record it a second time.
         self.weather_committed = self.weather;
@@ -452,6 +492,9 @@ impl EditorApp {
         }
         if changed.materials {
             self.materials.after_undo();
+        }
+        if changed.timeline {
+            self.timeline_restored();
         }
         if changed.material_uses
             && let Err(e) = self.materials.uses.after_undo()
@@ -707,7 +750,9 @@ impl EditorApp {
         } else if u {
             self.undo();
         }
-        if self.mode != Mode::Materials {
+        if self.mode == Mode::Model {
+            self.model_shortcuts(ctx);
+        } else if self.mode != Mode::Materials {
             // Copy and paste of scene things; the material graph has its own keys.
             self.select_shortcuts(ctx);
         }
@@ -726,6 +771,8 @@ impl EditorApp {
                 self.cancel_ramp();
             } else if self.chars.preview.is_some() {
                 self.cancel_character_preview();
+            } else if self.fx.preview.is_some() {
+                self.cancel_effect_preview();
             } else {
                 self.cancel_preview();
             }
@@ -735,6 +782,8 @@ impl EditorApp {
                 self.apply_preview();
             } else if self.chars.preview.is_some() {
                 self.apply_character_preview();
+            } else if self.fx.preview.is_some() {
+                self.apply_effect_preview(false);
             }
         }
 
@@ -785,14 +834,59 @@ impl EditorApp {
             self.cancel_ramp();
         }
         if ctx.input(|i| i.key_pressed(Key::F)) {
-            if self.mode == Mode::Characters && self.chars.doc.character.is_some() {
+            if self.mode == Mode::Effects {
+                self.frame_effect();
+            } else if self.mode == Mode::Model {
+                self.frame_models();
+            } else if self.mode == Mode::Characters && self.chars.doc.character.is_some() {
                 self.frame_character();
             } else {
                 self.frame_terrain();
             }
         }
-        if self.mode == Mode::Characters && ctx.input(|i| i.key_pressed(Key::Space)) {
-            self.toggle_playing();
+        if ctx.input(|i| i.key_pressed(Key::Space)) {
+            match self.mode {
+                Mode::Characters => self.toggle_playing(),
+                Mode::Effects => self.toggle_effect_playing(),
+                _ => {}
+            }
+        }
+        if self.mode == Mode::Animate {
+            self.timeline_keys(ctx);
+        }
+    }
+
+    /// Animate mode keys: Space plays, arrows step a frame, Home and End
+    /// jump, K keys the camera, Delete removes what is picked.
+    fn timeline_keys(&mut self, ctx: &egui::Context) {
+        use egui::Key;
+        let pressed = |k| ctx.input(|i| i.key_pressed(k));
+        if pressed(Key::Space) {
+            self.toggle_play();
+        }
+        if pressed(Key::ArrowLeft) {
+            self.step_frames(-1);
+        }
+        if pressed(Key::ArrowRight) {
+            self.step_frames(1);
+        }
+        if pressed(Key::Home) {
+            self.seek(0.0);
+        }
+        if pressed(Key::End) {
+            self.seek(self.tl.seq.length);
+        }
+        if pressed(Key::K) {
+            match self.focus_camera() {
+                Some(id) => self.key_camera(id),
+                None => {
+                    self.message =
+                        "There is no camera track to key. Add one in the Inspector.".into()
+                }
+            }
+        }
+        if pressed(Key::Delete) && self.tl.picked.is_some() {
+            self.remove_picked();
         }
     }
 
@@ -802,6 +896,12 @@ impl EditorApp {
 }
 
 impl eframe::App for EditorApp {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        if self.mode == Mode::Model && crate::modeling::take_tab(ctx, raw_input) {
+            self.models.tab_pressed = true;
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         if self.applied_settings.as_ref() != Some(&self.settings) {
             theme::apply(ui.ctx(), &self.settings);
@@ -815,8 +915,10 @@ impl eframe::App for EditorApp {
         self.layout(ui, frame);
         self.commit_weather_change(ui.ctx());
         self.commit_look_change(ui.ctx());
+        self.commit_effect_change(ui.ctx());
         self.commit_material_edits(ui.ctx());
         self.commit_water_change(ui.ctx());
+        self.commit_model_edits(ui.ctx());
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

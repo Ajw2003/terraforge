@@ -190,7 +190,10 @@ mod tests {
             return;
         };
         assert!(probe.status.success());
-        let unity = concat!(env!("CARGO_MANIFEST_DIR"), "/../../unity/com.terraforge.companion");
+        let unity = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../unity/com.terraforge.companion"
+        );
         let look_dir = format!("{unity}/Runtime/Look/Shaders");
         let weather = std::fs::read_to_string(format!(
             "{unity}/Runtime/Weather/Shaders/TerraForgeWeather.hlsl"
