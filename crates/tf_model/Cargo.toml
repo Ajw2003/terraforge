@@ -1,0 +1,16 @@
+[package]
+name = "tf_model"
+description = "Polygon modeling for TerraForge: meshes, edit tools, modifiers, UV unwrapping, checks and glTF export"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+glam = { workspace = true, features = ["serde"] }
+serde.workspace = true
+# Writing .glb files.
+serde_json.workspace = true
+
+[dev-dependencies]
+# Reads the exported .glb back in the tests, to prove other tools can open it.
+gltf = { version = "1.4", default-features = false, features = ["utils", "names", "extras"] }

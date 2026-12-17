@@ -4,6 +4,7 @@ use crate::history::{Changed, History, SceneParts, Snapshot};
 use crate::layout::{LayoutState, Mode};
 use crate::left_off::{self, LeftOff};
 use crate::materials::MaterialsState;
+use crate::plants_ui::{self, PlantBrush};
 use crate::scatter::Scatter;
 use crate::select_tool::SelectTool;
 use crate::settings::Settings;
@@ -12,6 +13,7 @@ use crate::theme;
 use eframe::egui;
 use tf_core::FlyCamera;
 use tf_core::glam::Vec3;
+use tf_foliage::{FoliageCache, FoliageMap, StrokeRecord};
 use tf_render::ViewportRenderer;
 use tf_select::{Clipboard, Selection};
 use tf_terrain::{Brush, Heightmap, PaintBrush, PaintLayers, TerrainMesh};
@@ -33,6 +35,8 @@ pub enum Tool {
     Scatter,
     /// Remove painted objects.
     Erase,
+    /// Paint grass, flowers, bushes and trees that react to the weather.
+    Plants,
     /// Drag the joint markers before the skeleton is made.
     Markers,
     /// Click and drag bones to pose a character.
@@ -51,6 +55,7 @@ impl Tool {
             Self::Pose => "Pose bones",
             Self::Scatter => "Scatter objects",
             Self::Erase => "Erase objects",
+            Self::Plants => "Paint plants",
             Self::Select => "Select",
         }
     }
@@ -66,6 +71,9 @@ impl Tool {
             Self::Pose => "Click a bone to pick it. Drag a hand or foot to make it reach.",
             Self::Scatter => "Paint Library objects onto the ground with the left mouse button.",
             Self::Erase => "Remove placed objects under the circle with the left mouse button.",
+            Self::Plants => {
+                "Paint grass, flowers, bushes and trees. They sway in wind and get wet or snowy."
+            }
             Self::Select => "Drag a box to pick things and ground, then copy and paste them.",
         }
     }
@@ -77,6 +85,7 @@ impl Tool {
             Self::Paint | Self::Pose => "3",
             Self::Scatter => "4",
             Self::Erase => "5",
+            Self::Plants => "6",
         }
     }
 }
@@ -104,6 +113,13 @@ impl SceneItem {
             Self::SkyAndWeather => "Sun, sky, fog, rain and snow. Pick it to change them.",
         }
     }
+}
+
+/// A plant stroke in progress: from mouse press to release.
+pub struct PlantStroke {
+    pub record: StrokeRecord,
+    pub remove: bool,
+    pub mix_name: &'static str,
 }
 
 /// A sculpt or paint stroke in progress: from mouse press to release.
@@ -166,6 +182,18 @@ pub struct EditorApp {
     pub hover_hit: Option<Vec3>,
     /// The Library drawer, placed objects and the scatter brush.
     pub scatter: Scatter,
+    /// How thickly each plant kind grows where. Grows with the terrain, never shrinks.
+    pub foliage: FoliageMap,
+    /// Plants worked out from `foliage`, rebuilt tile by tile.
+    pub foliage_cache: FoliageCache,
+    pub plant_brush: PlantBrush,
+    pub plant_stroke: Option<PlantStroke>,
+    /// What the plant brush would do under the mouse, while not painting.
+    pub plant_preview: Option<tf_foliage::Preview>,
+    /// The plant preview must be sent to the GPU again.
+    pub plant_preview_dirty: bool,
+    /// The preview shows plants that would be removed (Shift held).
+    pub plant_preview_removes: bool,
     /// What is selected: things and an area of ground.
     pub selection: Selection,
     /// What Copy took, ready to paste.
@@ -228,6 +256,13 @@ impl EditorApp {
             ),
             hover_hit: None,
             scatter,
+            foliage: FoliageMap::default(),
+            foliage_cache: FoliageCache::default(),
+            plant_brush: PlantBrush::default(),
+            plant_stroke: None,
+            plant_preview: None,
+            plant_preview_dirty: false,
+            plant_preview_removes: false,
             selection: Selection::default(),
             clipboard: None,
             select: SelectTool::default(),
@@ -245,12 +280,17 @@ impl EditorApp {
     pub fn terrain_changed_shape(&mut self) {
         self.mesh = tf_terrain::build_mesh(self.shown_heights(), self.shown_paint());
         self.mesh_rebuild = true;
+        // Plants follow the ground. The plant map only grows, so plants
+        // outside a smaller terrain come back when it is undone.
+        self.foliage.ensure_covers(self.terrain.size());
+        self.foliage_cache.mark_all();
     }
 
     /// Before undo or redo: drop any preview or half-built ramp, so the
     /// history only ever swaps the real terrain.
     fn clear_unfinished(&mut self) {
         self.ramp_start = None;
+        self.end_plant_stroke();
         if self.preview.is_some() {
             self.cancel_preview();
         }
@@ -314,6 +354,8 @@ impl EditorApp {
             pools: &mut self.scatter.pools,
             characters: &mut doc,
             weather: &mut self.weather,
+            plants: &mut self.foliage,
+            plant_tiles: &mut self.foliage_cache,
             materials: &mut self.materials.library,
             material_uses: &mut self.materials.uses.map,
             selection: &mut self.selection,
@@ -369,6 +411,48 @@ impl EditorApp {
         {
             self.notices.push(e);
         }
+    }
+
+    /// Save every plant for Unity: meshes, places and sway numbers.
+    pub fn export_plants(&mut self) {
+        self.foliage_cache.rebuild(&self.foliage, &self.terrain);
+        let total = self.foliage_cache.total();
+        let json = tf_foliage::export::plants_json(&self.foliage_cache);
+        let dir = std::env::current_dir().unwrap_or_default().join("exports");
+        let path = dir.join("plants.json");
+        let result = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, json));
+        self.message = match result {
+            Ok(()) => format!(
+                "Saved {} plants to {}. docs/FOLIAGE.md says how Unity reads it.",
+                plants_ui::count(total as u64),
+                path.display()
+            ),
+            Err(e) => {
+                let text = format!("Could not save {}: {e}", path.display());
+                self.notices.push(text.clone());
+                text
+            }
+        };
+    }
+
+    /// Finish a plant stroke: one undo step with a plain name.
+    pub fn end_plant_stroke(&mut self) {
+        let Some(stroke) = self.plant_stroke.take() else {
+            return;
+        };
+        let change = stroke.record.plant_change(&self.foliage);
+        let diff = stroke.record.into_diff(&self.foliage);
+        if diff.cells.is_empty() {
+            return;
+        }
+        let words = plants_ui::change_words(change);
+        let label = if stroke.remove {
+            format!("Removed plants ({}): {words}", stroke.mix_name)
+        } else {
+            format!("Painted {}: {words}", stroke.mix_name)
+        };
+        self.message = format!("{label}. Ctrl+Z undoes it.");
+        self.history.push(label, Snapshot::plants(diff));
     }
 
     /// Write the weather to `exports/weather.json`.
@@ -543,6 +627,7 @@ impl EditorApp {
                 (Key::Num3, "3"),
                 (Key::Num4, "4"),
                 (Key::Num5, "5"),
+                (Key::Num6, "6"),
             ] {
                 if !i.key_pressed(key) {
                     continue;
@@ -560,16 +645,17 @@ impl EditorApp {
                     self.message = format!("{}.", elsewhere.join(", and "));
                 }
             }
-            let radius = match self.tool {
-                Tool::Paint => &mut self.paint_brush.radius,
-                Tool::Scatter | Tool::Erase => &mut self.scatter.brush.radius,
-                _ => &mut self.brush.radius,
+            let (radius, max) = match self.tool {
+                Tool::Paint => (&mut self.paint_brush.radius, 128.0),
+                Tool::Scatter | Tool::Erase => (&mut self.scatter.brush.radius, 128.0),
+                Tool::Plants => (&mut self.plant_brush.radius, 64.0),
+                _ => (&mut self.brush.radius, 128.0),
             };
             if i.key_pressed(Key::OpenBracket) {
                 *radius = (*radius / 1.2).max(1.0);
             }
             if i.key_pressed(Key::CloseBracket) {
-                *radius = (*radius * 1.2).min(128.0);
+                *radius = (*radius * 1.2).min(max);
             }
         });
         if self.tool != Tool::Sculpt {

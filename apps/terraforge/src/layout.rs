@@ -63,7 +63,7 @@ impl Mode {
             }
             Self::Terrain => "Shape the ground.",
             Self::PaintScatter => {
-                "Paint ground materials and spread objects such as trees and rocks."
+                "Paint ground materials, spread objects and paint plants that react to the weather."
             }
             Self::Materials => {
                 "Build how a surface looks by linking nodes, see it on a ball, and export it for Unity."
@@ -79,7 +79,13 @@ impl Mode {
         match self {
             Self::Scene => &[Tool::Look, Tool::Select],
             Self::Terrain => &[Tool::Look, Tool::Sculpt],
-            Self::PaintScatter => &[Tool::Look, Tool::Paint, Tool::Scatter, Tool::Erase],
+            Self::PaintScatter => &[
+                Tool::Look,
+                Tool::Paint,
+                Tool::Scatter,
+                Tool::Erase,
+                Tool::Plants,
+            ],
             Self::Characters => &[Tool::Look, Tool::Markers, Tool::Pose],
             _ => &[Tool::Look],
         }
@@ -276,6 +282,15 @@ impl EditorApp {
                     self.export_objects_for_unity();
                 }
                 if ui
+                    .button("Export plants for Unity (plants.json)")
+                    .on_hover_text(
+                        "Saves every plant's mesh, place, size and sway to exports/plants.json.",
+                    )
+                    .clicked()
+                {
+                    self.export_plants();
+                }
+                if ui
                     .add_enabled(
                         self.chars.doc.character.is_some(),
                         egui::Button::new("Export character for Unity (.glb)"),
@@ -416,6 +431,12 @@ impl EditorApp {
                 Tool::Erase => {
                     ui.label("Removes placed objects under the circle. Hold Shift to place.");
                 }
+                Tool::Plants => {
+                    ui.label(format!(
+                        "Paints {} under the circle. Hold Shift to remove plants.",
+                        self.plant_brush.mix_name()
+                    ));
+                }
                 Tool::Select => {
                     ui.label("Drag a box over the view. Shift adds, Ctrl takes away.");
                 }
@@ -546,6 +567,7 @@ impl EditorApp {
             }
             Mode::PaintScatter => match self.tool {
                 Tool::Scatter | Tool::Erase => self.scatter_options(ui),
+                Tool::Plants => self.plants_section(ui),
                 _ => self.paint_panel(ui),
             },
             Mode::Materials => self.material_inspector(ui, frame),
