@@ -3002,6 +3002,7 @@ dependencies = [
  "gltf",
  "serde",
  "serde_json",
+ "tf_anim",
 ]
 
 [[package]]

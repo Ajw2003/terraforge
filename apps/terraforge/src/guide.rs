@@ -45,7 +45,7 @@ pub const NEW_TERRAIN: GuideDef = GuideDef {
 pub const GAME_PROP: GuideDef = GuideDef {
     id: "game_prop",
     title: "Make a game prop",
-    result: "A low-poly model with a UV map and materials, saved as a .glb file that Unity can read.",
+    result: "A low-poly model with a UV map and materials, saved as an .fbx file that Unity opens on its own.",
     steps: &[
         Step {
             name: "Start from a shape",
@@ -69,7 +69,7 @@ pub const GAME_PROP: GuideDef = GuideDef {
         },
         Step {
             name: "Check and export",
-            how: "Press Check this model and fix what it finds. Then press Export for Unity (.glb). The bottom bar says where the file went; drag it into Unity's Assets.",
+            how: "Press Check this model and fix what it finds. Then press Export for Unity (.fbx). It is centred at 0 0 0 in the file. The bottom bar says where it went; drag it into Unity's Assets.",
         },
     ],
 };
