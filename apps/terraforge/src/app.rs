@@ -101,7 +101,7 @@ impl Tool {
             Self::Select => "Drag a box to pick things and ground, then copy and paste them.",
             Self::Lake => "Click low ground. Water fills it up to a level you choose.",
             Self::River => {
-                "Click along the ground. The river flows from the first click to the last."
+                "Drag along the ground, or click point by point. The river flows from start to end."
             }
             Self::Ripple => {
                 "Click water to see ripples. Shift+click throws a skipping stone. Nothing is saved."
