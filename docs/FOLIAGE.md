@@ -172,7 +172,9 @@ does the left/right flip.
 
 ### In Unity
 
-Flip with the shared rule **Unity = (-x, y, z)**: root `(-x, y, z)`, yaw `-yaw`, mesh positions and
+Flip with the shared rule **Unity = (-x, y, z)**: root `(-x, y, z)`, yaw unchanged (Unity
+`Euler(0, yaw in degrees, 0)`; plants turn the opposite way to objects, so unlike objects their yaw
+keeps its sign), mesh positions and
 normals `(-x, y, z)` with the triangle order reversed. The simplest exact match runs sections 4 and 5 in
 TerraForge space, as the weather shaders do: convert the Unity world position to TerraForge at the top
 of the shader and back at the end. Per plant the shader needs root, yaw, scale, phase, shade (instance

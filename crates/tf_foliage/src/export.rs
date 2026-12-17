@@ -116,7 +116,7 @@ pub fn plants_file(cache: &FoliageCache) -> PlantsFile {
         format: FORMAT,
         version: VERSION,
         coordinates: "TerraForge world: metres, Y up, right-handed, terrain corner at (0,0,0) growing along +X and +Z. \
-                      Yaw turns mesh (x, z) into (x cos - z sin, x sin + z cos). Convert to Unity the same way as the terrain.",
+                      Yaw turns mesh (x, z) into (x cos - z sin, x sin + z cos). In Unity: position (-x, y, z) and Euler(0, yaw in degrees, 0); plant yaw keeps its sign.",
         cell_size: CELL,
         sink: SINK,
         sway: SwayNumbers { max_lean: MAX_LEAN },
