@@ -85,11 +85,17 @@ impl Heightmap {
 
     /// Surface normal at a grid point, from its neighbours.
     pub fn normal(&self, x: usize, z: usize) -> Vec3 {
-        let l = self.get(x.saturating_sub(1), z);
-        let r = self.get((x + 1).min(self.width - 1), z);
-        let d = self.get(x, z.saturating_sub(1));
-        let u = self.get(x, (z + 1).min(self.depth - 1));
-        Vec3::new(l - r, 2.0 * self.spacing, d - u).normalize()
+        // Central difference inside, one-sided at the edges, each divided by
+        // the real distance so edge points light the same as inner ones.
+        let (xl, xr) = (x.saturating_sub(1), (x + 1).min(self.width - 1));
+        let (zd, zu) = (z.saturating_sub(1), (z + 1).min(self.depth - 1));
+        let dx = (xr - xl).max(1) as f32 * self.spacing;
+        let dz = (zu - zd).max(1) as f32 * self.spacing;
+        let sx = (self.get(xr, z) - self.get(xl, z)) / dx;
+        let sz = (self.get(x, zu) - self.get(x, zd)) / dz;
+        let n = Vec3::new(-sx, 1.0, -sz).normalize();
+        // Broken heights must never reach the lighting as NaN.
+        if n.is_finite() { n } else { Vec3::Y }
     }
 
     pub fn contains(&self, world_x: f32, world_z: f32) -> bool {
@@ -125,6 +131,80 @@ impl Heightmap {
         }
         None
     }
+
+    /// A grid built from heights listed row by row (+X first, then +Z).
+    /// Returns `None` when the count does not match `width * depth`.
+    pub fn from_heights(
+        width: usize,
+        depth: usize,
+        spacing: f32,
+        heights: Vec<f32>,
+    ) -> Option<Self> {
+        if width < 2 || depth < 2 || spacing <= 0.0 || heights.len() != width * depth {
+            return None;
+        }
+        Some(Self {
+            width,
+            depth,
+            spacing,
+            heights,
+        })
+    }
+
+    /// Surface normal at any world position, blended between grid points
+    /// so it changes smoothly. Positions outside the grid use the nearest edge.
+    /// Scatter and foliage tools use this to tilt objects to the ground.
+    pub fn sample_normal(&self, world_x: f32, world_z: f32) -> Vec3 {
+        let e = self.spacing;
+        let l = self.sample(world_x - e, world_z);
+        let r = self.sample(world_x + e, world_z);
+        let d = self.sample(world_x, world_z - e);
+        let u = self.sample(world_x, world_z + e);
+        Vec3::new(l - r, 2.0 * e, d - u).normalize()
+    }
+
+    /// Steepness at a world position in degrees: 0 is flat, 90 is a wall.
+    pub fn slope_degrees(&self, world_x: f32, world_z: f32) -> f32 {
+        self.sample_normal(world_x, world_z)
+            .y
+            .clamp(-1.0, 1.0)
+            .acos()
+            .to_degrees()
+    }
+
+    /// Nearest grid point to a world position, clamped to the grid.
+    pub fn nearest_point(&self, world_x: f32, world_z: f32) -> (usize, usize) {
+        let x = (world_x / self.spacing)
+            .round()
+            .clamp(0.0, (self.width - 1) as f32);
+        let z = (world_z / self.spacing)
+            .round()
+            .clamp(0.0, (self.depth - 1) as f32);
+        (x as usize, z as usize)
+    }
+
+    /// Grid points whose world position may fall inside a circle, clamped
+    /// to the grid: `(x0, z0, x1, z1)`, inclusive. `None` if the circle
+    /// misses the grid.
+    pub fn points_in_circle(
+        &self,
+        center: Vec2,
+        radius: f32,
+    ) -> Option<(usize, usize, usize, usize)> {
+        let s = self.spacing;
+        let x0 = ((center.x - radius) / s).floor().max(0.0);
+        let z0 = ((center.y - radius) / s).floor().max(0.0);
+        let x1 = ((center.x + radius) / s)
+            .ceil()
+            .min((self.width - 1) as f32);
+        let z1 = ((center.y + radius) / s)
+            .ceil()
+            .min((self.depth - 1) as f32);
+        if x1 < 0.0 || z1 < 0.0 || x0 > x1 || z0 > z1 {
+            return None;
+        }
+        Some((x0 as usize, z0 as usize, x1 as usize, z1 as usize))
+    }
 }
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
@@ -150,6 +230,28 @@ mod tests {
         assert_eq!(hm.sample(0.5, 1.0), 0.0);
         // Outside the grid uses the edge.
         assert_eq!(hm.sample(50.0, -3.0), 10.0);
+    }
+
+    #[test]
+    fn sampled_normal_and_slope() {
+        let mut hm = Heightmap::flat(5, 5, 1.0);
+        assert_eq!(hm.sample_normal(2.3, 1.7), Vec3::Y);
+        assert!(hm.slope_degrees(2.0, 2.0).abs() < 1e-3);
+        // A 45 degree ramp along +X.
+        for z in 0..5 {
+            for x in 0..5 {
+                hm.set(x, z, x as f32);
+            }
+        }
+        assert!((hm.slope_degrees(2.0, 2.0) - 45.0).abs() < 0.01);
+        assert!(hm.sample_normal(2.0, 2.0).x < 0.0);
+    }
+
+    #[test]
+    fn from_heights_checks_count() {
+        assert!(Heightmap::from_heights(2, 2, 1.0, vec![0.0; 3]).is_none());
+        let hm = Heightmap::from_heights(2, 2, 1.0, vec![1.0, 2.0, 3.0, 4.0]).unwrap();
+        assert_eq!(hm.get(1, 1), 4.0);
     }
 
     #[test]

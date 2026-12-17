@@ -4,9 +4,11 @@
 //! can be reused by any tool or exporter.
 
 mod camera;
+mod rng;
 
 pub use camera::FlyCamera;
 pub use glam;
+pub use rng::Rng;
 
 use glam::Vec3;
 

@@ -2,7 +2,7 @@
 
 ![Plants in calm weather, a storm and light snow](foliage.png)
 
-The **Paint plants** tool (key **P**) paints grass, flowers, ferns, bushes and trees onto the
+The **Paint plants** tool (in **Paint and Scatter** mode, key **6**) paints grass, flowers, ferns, bushes and trees onto the
 terrain. Plants sway with the wind, look wet in rain, gather snow and sit in the fog, from the same
 weather the sky uses. **File > Export plants for Unity (.json)** writes every plant so Unity can show
 the same scene.

@@ -8,6 +8,8 @@
 //! No windows or GPU here, so it is easy to test. [`WGSL`] gives shaders the
 //! same wind, fog and wet/snow maths.
 
+/// `weather.json` for Unity and back.
+pub mod export;
 mod settings;
 mod state;
 

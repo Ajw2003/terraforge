@@ -1,11 +1,13 @@
 //! The 3D view: camera controls, sculpting, and showing the rendered image.
 
 use crate::app::{EditorApp, PlantStroke, Stroke, Tool};
+use crate::history::Snapshot;
 use crate::settings::WeatherView;
-use eframe::egui::{self, Key, PointerButton, Sense};
+use crate::terrain_tools::Preview;
+use eframe::egui::{self, Key, PointerButton, RichText, Sense};
 use tf_core::glam::{Vec2, Vec3};
 use tf_render::{FrameSettings, Precipitation, ViewportRenderer};
-use tf_terrain::BrushMode;
+use tf_terrain::{BrushMode, Ramp};
 use tf_weather::WeatherState;
 
 const LOOK_RADIANS_PER_POINT: f32 = 0.004;
@@ -23,7 +25,11 @@ impl EditorApp {
 
         self.camera_input(ui, &response, dt);
         self.sculpt_input(ui, &response, aspect, dt);
+        self.scatter_input(ui, &response);
         self.plants_input(ui, &response, dt);
+        self.advance_playback(ui, dt);
+        self.character_input(ui, &response);
+        let character_offset = self.character_offset();
 
         // Weather moves only when allowed; otherwise its clock stands still.
         if self.settings.weather_moves() {
@@ -37,13 +43,24 @@ impl EditorApp {
         let renderer = self
             .renderer
             .get_or_insert_with(|| ViewportRenderer::new(&rs.device));
+        let terrain_moved = self.mesh_rebuild || self.vertices_dirty;
         if std::mem::take(&mut self.mesh_rebuild) {
             renderer.set_terrain(&rs.device, &self.mesh);
             self.vertices_dirty = false;
         } else if std::mem::take(&mut self.vertices_dirty) {
             renderer.update_terrain_vertices(&rs.queue, &self.mesh.vertices);
         }
-        if self.foliage_cache.rebuild(&self.foliage, &self.terrain) {
+        // Objects stand on the ground that is shown, so they follow a preview too.
+        let ground = match &self.preview {
+            Some(p) => p.heights.as_ref().unwrap_or(&self.terrain),
+            None => &self.terrain,
+        };
+        self.scatter
+            .upload(renderer, &rs.device, &rs.queue, ground, terrain_moved);
+        self.chars
+            .upload(renderer, character_offset, &rs.device, &rs.queue);
+        // Plants stand on the shown ground too.
+        if self.foliage_cache.rebuild(&self.foliage, ground) {
             let (plants, ranges) = self.foliage_cache.gather();
             renderer.set_plants(&rs.device, &rs.queue, &plants, &ranges);
         }
@@ -80,9 +97,46 @@ impl EditorApp {
             let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
             ui.painter().image(id, rect, uv, egui::Color32::WHITE);
         }
+        self.draw_character_overlay(ui, rect);
 
-        if matches!(self.tool, Tool::Sculpt | Tool::Plants) && self.hover_hit.is_some() {
+        if self.tool != Tool::Look && self.hover_hit.is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+        }
+        self.preview_strip(ui, rect);
+    }
+
+    /// A one-row strip on top of the 3D view while a preview is shown:
+    /// what will change, and Apply / Cancel.
+    fn preview_strip(&mut self, ui: &mut egui::Ui, rect: egui::Rect) {
+        let Some(preview) = &self.preview else { return };
+        let strip = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), 40.0));
+        let fill = ui.visuals().panel_fill;
+        ui.painter().rect_filled(strip, 0.0, fill);
+        let summary = preview.summary.clone();
+        let from_ramp = preview.from_ramp;
+        let (mut apply, mut cancel) = (false, false);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(strip.shrink2(egui::vec2(10.0, 6.0))), |ui| {
+            ui.horizontal_centered(|ui| {
+                ui.label(RichText::new("Preview").strong());
+                if from_ramp {
+                    ui.label(format!("{summary} Click to build it, or press Esc to cancel. You can undo this."));
+                } else {
+                    apply = ui
+                        .button("Apply")
+                        .on_hover_text("Makes the change. Key: Enter. You can undo it with Ctrl+Z.")
+                        .clicked();
+                    cancel = ui
+                        .button("Cancel")
+                        .on_hover_text("Drops the preview. Nothing changes. Key: Esc.")
+                        .clicked();
+                    ui.label(format!("{summary} Blue shows what changes. You can undo this."));
+                }
+            });
+        });
+        if apply {
+            self.apply_preview();
+        } else if cancel {
+            self.cancel_preview();
         }
     }
 
@@ -137,58 +191,157 @@ impl EditorApp {
             self.terrain.raycast(&ray, self.camera.far)
         });
 
-        let painting = self.tool == Tool::Sculpt
+        if self.tool == Tool::Sculpt && self.brush.mode == BrushMode::Ramp {
+            self.finish_stroke();
+            self.ramp_input(response);
+            return;
+        }
+        // While a preview waits for Apply or Cancel, brushes do nothing, so
+        // the preview always shows exactly what Apply will do.
+        let blocked = self.preview.is_some();
+        let painting = matches!(self.tool, Tool::Sculpt | Tool::Paint)
+            && !blocked
             && response.is_pointer_button_down_on()
             && ui.input(|i| i.pointer.primary_down() && !i.pointer.secondary_down());
-
         if !painting {
-            if let Some(stroke) = self.stroke.take()
-                && stroke.changed
-            {
-                self.history.push(
-                    stroke.label,
-                    crate::history::Snapshot::Terrain(stroke.before),
-                );
-                self.message = format!("{}. Ctrl+Z undoes it.", stroke.label);
+            self.finish_stroke();
+            if blocked && response.clicked_by(PointerButton::Primary) && self.tool != Tool::Look {
+                self.message = "Apply or cancel the preview first (Enter or Esc).".into();
             }
             return;
         }
         let Some(hit) = self.hover_hit else { return };
+        let center = Vec2::new(hit.x, hit.z);
+        let shift = ui.input(|i| i.modifiers.shift);
 
-        let mut brush = self.brush;
-        if ui.input(|i| i.modifiers.shift) {
-            brush.mode = match brush.mode {
-                BrushMode::Raise => BrushMode::Lower,
-                BrushMode::Lower => BrushMode::Raise,
-                other => other,
-            };
-        }
-        let stroke = self.stroke.get_or_insert_with(|| Stroke {
-            before: self.terrain.clone(),
-            flatten_to: hit.y,
-            label: match brush.mode {
-                BrushMode::Raise => "Raised ground",
-                BrushMode::Lower => "Lowered ground",
-                BrushMode::Smooth => "Smoothed ground",
-                BrushMode::Flatten => "Flattened ground",
-            },
-            changed: false,
-        });
-        if brush.apply(
-            &mut self.terrain,
-            Vec2::new(hit.x, hit.z),
-            dt,
-            stroke.flatten_to,
-        ) {
-            stroke.changed = true;
-            tf_terrain::update_vertices(&self.terrain, &mut self.mesh.vertices);
-            // Plants under the brush move with the ground.
-            let r = Vec2::splat(brush.radius + 1.0);
-            let c = Vec2::new(hit.x, hit.z);
-            self.foliage_cache.mark_rect(c - r, c + r);
+        let area = if self.tool == Tool::Paint {
+            let mut brush = self.paint_brush;
+            brush.erase = shift;
+            if self.stroke.is_none() {
+                let name = &self.paint.layers()[brush.layer].name;
+                let label = if brush.erase {
+                    format!("Removed {name}")
+                } else {
+                    format!("Painted {name}")
+                };
+                self.stroke = Some(Stroke {
+                    before: Snapshot::paint(self.paint.clone()),
+                    flatten_to: 0.0,
+                    label,
+                    changed: false,
+                });
+            }
+            self.paint.paint(&brush, center, dt, self.terrain.spacing())
+        } else {
+            let mut brush = self.brush;
+            if shift {
+                brush.mode = match brush.mode {
+                    BrushMode::Raise => BrushMode::Lower,
+                    BrushMode::Lower => BrushMode::Raise,
+                    other => other,
+                };
+            }
+            if self.stroke.is_none() {
+                self.stroke = Some(Stroke {
+                    before: Snapshot::heights(self.terrain.clone()),
+                    flatten_to: hit.y,
+                    label: brush.mode.history_label().into(),
+                    changed: false,
+                });
+            }
+            let flatten_to = self.stroke.as_ref().map_or(hit.y, |s| s.flatten_to);
+            brush
+                .apply(&mut self.terrain, center, dt, flatten_to)
+                .then(|| self.terrain.points_in_circle(center, brush.radius))
+                .flatten()
+        };
+        if let Some(area) = area {
+            if let Some(stroke) = &mut self.stroke {
+                stroke.changed = true;
+            }
+            if self.tool == Tool::Sculpt {
+                // Plants under the brush move with the ground.
+                let r = Vec2::splat(self.brush.radius + 1.0);
+                self.foliage_cache.mark_rect(center - r, center + r);
+            }
+            tf_terrain::update_vertices_in(
+                &self.terrain,
+                &self.paint,
+                &mut self.mesh.vertices,
+                area,
+            );
             self.vertices_dirty = true;
         }
         ui.ctx().request_repaint();
+    }
+
+    /// End a stroke, if one is going, and add it to the history.
+    fn finish_stroke(&mut self) {
+        if let Some(stroke) = self.stroke.take()
+            && stroke.changed
+        {
+            self.message = format!("{}. Ctrl+Z undoes it.", stroke.label);
+            self.history.push(stroke.label, stroke.before);
+        }
+    }
+
+    /// Ramp brush: first click sets the start, the ramp follows the mouse as
+    /// a preview, the second click builds it.
+    fn ramp_input(&mut self, response: &egui::Response) {
+        if self.preview.as_ref().is_some_and(|p| !p.from_ramp) {
+            if response.clicked_by(PointerButton::Primary) {
+                self.message = "Apply or cancel the preview first (Enter or Esc).".into();
+            }
+            return;
+        }
+        let clicked = response.clicked_by(PointerButton::Primary);
+        match (self.ramp_start, self.hover_hit) {
+            (None, Some(hit)) if clicked => {
+                self.ramp_start = Some(hit);
+                self.message =
+                    "The ramp starts here. Now click where it should end. Esc cancels.".into();
+            }
+            (Some(_), Some(_)) if clicked && self.preview.is_some() => {
+                self.ramp_start = None;
+                self.apply_preview();
+            }
+            (Some(start), Some(end)) => {
+                let ramp = Ramp {
+                    start,
+                    end,
+                    half_width: self.brush.radius,
+                    falloff: self.brush.falloff,
+                };
+                let mut hm = self.terrain.clone();
+                ramp.apply(&mut hm);
+                let lo = Vec2::new(start.x.min(end.x), start.z.min(end.z));
+                let hi = Vec2::new(start.x.max(end.x), start.z.max(end.z));
+                let area = self.terrain.points_in_circle(
+                    (lo + hi) * 0.5,
+                    (hi - lo).max_element() * 0.5 + ramp.half_width,
+                );
+                self.set_preview(Preview {
+                    label: "Built a ramp".into(),
+                    summary: format!(
+                        "Ramp {:.0} m long and {:.0} m wide, {} {:.1} m ({:.1}°).",
+                        ramp.length(),
+                        ramp.half_width * 2.0,
+                        if ramp.rise() >= 0.0 {
+                            "rising"
+                        } else {
+                            "falling"
+                        },
+                        ramp.rise().abs(),
+                        ramp.slope_degrees()
+                    ),
+                    heights: Some(hm),
+                    paint: None,
+                    area,
+                    from_ramp: true,
+                });
+            }
+            _ => {}
+        }
     }
 
     fn plants_input(&mut self, ui: &egui::Ui, response: &egui::Response, dt: f32) {
@@ -204,8 +357,13 @@ impl EditorApp {
             && ui.input(|i| i.pointer.primary_down() && !i.pointer.secondary_down());
         let center = self.hover_hit.map(|h| Vec2::new(h.x, h.z));
 
-        if !painting {
+        // While a terrain preview waits for Apply or Cancel, painting waits too.
+        let blocked = self.preview.is_some();
+        if !painting || blocked {
             self.end_plant_stroke();
+            if blocked && response.clicked_by(PointerButton::Primary) {
+                self.message = "Apply or cancel the preview first (Enter or Esc).".into();
+            }
             // Show what the brush would do here before any change is made.
             self.plant_preview_removes = shift;
             self.plant_preview = center.map(|c| {
@@ -253,11 +411,17 @@ impl EditorApp {
                 WeatherView::Moving | WeatherView::Still => Precipitation::Shown,
             },
             brush: self.hover_hit.and_then(|h| match self.tool {
+                Tool::Look | Tool::Markers | Tool::Pose => None,
                 Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),
+                Tool::Paint => Some((h.x, h.z, self.paint_brush.radius)),
+                Tool::Scatter | Tool::Erase => Some((h.x, h.z, self.scatter.brush.radius)),
                 Tool::Plants => Some((h.x, h.z, self.plant_brush.radius)),
-                Tool::Look => None,
             }),
             plant_preview_removes: self.plant_preview_removes,
+            marker: self
+                .ramp_start
+                .filter(|_| self.tool == Tool::Sculpt)
+                .map(|s| (s.x, s.z, self.brush.radius)),
             grid_spacing: if self.settings.show_grid { 10.0 } else { 0.0 },
             max_height: max_h.max(1.0),
         }

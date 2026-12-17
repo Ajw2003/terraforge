@@ -7,7 +7,7 @@ use tf_core::FlyCamera;
 use tf_core::glam::{Vec2, Vec3};
 use tf_foliage::{Dab, FoliageCache, FoliageMap, MixPreset, StrokeRecord, paint};
 use tf_render::{COLOR_FORMAT, FrameSettings, Precipitation, ViewportRenderer};
-use tf_terrain::{Heightmap, build_mesh};
+use tf_terrain::{Heightmap, PaintLayers, build_mesh};
 use tf_weather::{WeatherPreset, WeatherSettings, WeatherState};
 
 const W: u32 = 960;
@@ -60,7 +60,9 @@ fn main() {
 
     let mut renderer = ViewportRenderer::new(&device);
     renderer.resize(&device, W, H);
-    renderer.set_terrain(&device, &build_mesh(&ground));
+    let mut paint = PaintLayers::for_heightmap(&ground);
+    paint.auto_paint(&ground);
+    renderer.set_terrain(&device, &build_mesh(&ground, &paint));
     renderer.set_plants(&device, &queue, &plants, &ranges);
 
     let mut camera = FlyCamera {
@@ -95,6 +97,7 @@ fn main() {
                 weather: weather.uniforms(),
                 precipitation: Precipitation::Shown,
                 brush: None,
+                marker: None,
                 plant_preview_removes: false,
                 grid_spacing: 0.0,
                 max_height: max_h.max(1.0),

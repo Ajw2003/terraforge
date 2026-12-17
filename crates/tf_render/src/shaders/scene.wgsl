@@ -1,6 +1,8 @@
 // Sky, lit terrain, and falling rain and snow. The shared `weather`
 // uniform and its helpers (wind_at, fog_amount, cloud_density...) come from
 // tf_weather's weather.wgsl, which is placed in front of this file.
+// Characters and placed objects (objects.wgsl, appended) use the same
+// weather light and fog.
 
 struct Scene {
     view_proj: mat4x4<f32>,
@@ -10,6 +12,8 @@ struct Scene {
     brush: vec4<f32>,
     // x: grid spacing in world units (0 = off). y: max terrain height for tinting.
     misc: vec4<f32>,
+    // A second fixed ring, e.g. where a ramp starts. Same layout as brush.
+    marker: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> scene: Scene;
@@ -85,12 +89,15 @@ fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
 struct TerrainIn {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
+    // rgb: painted ground colour (linear). a: preview highlight.
+    @location(2) color: vec4<f32>,
 };
 
 struct TerrainOut {
     @builtin(position) pos: vec4<f32>,
     @location(0) world: vec3<f32>,
     @location(1) normal: vec3<f32>,
+    @location(2) color: vec4<f32>,
 };
 
 @vertex
@@ -99,6 +106,7 @@ fn vs_terrain(in: TerrainIn) -> TerrainOut {
     out.pos = scene.view_proj * vec4<f32>(in.position, 1.0);
     out.world = in.position;
     out.normal = in.normal;
+    out.color = in.color;
     return out;
 }
 
@@ -111,16 +119,9 @@ fn grid_line(coord: vec2<f32>) -> f32 {
 @fragment
 fn fs_terrain(in: TerrainOut) -> @location(0) vec4<f32> {
     let n = normalize(in.normal);
-    let slope = 1.0 - n.y;
-    let height = in.world.y / max(scene.misc.y, 1.0);
-
-    // Calm, natural colours: grass on flat ground, rock on slopes, snow up high.
-    let grass = vec3<f32>(0.30, 0.42, 0.22);
-    let rock = vec3<f32>(0.42, 0.40, 0.37);
-    let snow = vec3<f32>(0.88, 0.89, 0.91);
-    var albedo = mix(grass, rock, smoothstep(0.25, 0.45, slope));
-    albedo = mix(albedo, snow, smoothstep(0.75, 0.9, height) * (1.0 - smoothstep(0.4, 0.6, slope)));
-    albedo = apply_wet_and_snow(albedo, n, in.world);
+    // Colour comes from the paint layers (grass, dirt, rock...), then the
+    // weather makes it wet or snowy.
+    let albedo = apply_wet_and_snow(in.color.rgb, n, in.world);
 
     let l = normalize(weather.light_dir.xyz);
     let light = weather.light_color.rgb * cloud_shadow(in.world);
@@ -138,6 +139,10 @@ fn fs_terrain(in: TerrainOut) -> @location(0) vec4<f32> {
         col = mix(col, col * 0.75, grid_line(in.world.xz / scene.misc.x) * 0.5);
     }
 
+    // Preview: ground a pending change would alter, in the calm accent blue.
+    let accent = vec3<f32>(0.16, 0.39, 0.72);
+    col = mix(col, accent, clamp(in.color.a, 0.0, 1.0) * 0.45);
+
     // Brush outline: a clear ring plus a light tint inside.
     if (scene.brush.w > 0.5) {
         let d = distance(in.world.xz, scene.brush.xy);
@@ -148,6 +153,15 @@ fn fs_terrain(in: TerrainOut) -> @location(0) vec4<f32> {
         let brush_col = vec3<f32>(0.95, 0.80, 0.35);
         col = mix(col, brush_col, inside * 0.12);
         col = mix(col, brush_col, ring);
+    }
+
+    // Fixed marker ring (for example where a ramp starts), in accent blue.
+    if (scene.marker.w > 0.5) {
+        let d = distance(in.world.xz, scene.marker.xy);
+        let r = scene.marker.z;
+        let ring_w = max(fwidth(d) * 1.5, r * 0.015);
+        let ring = 1.0 - smoothstep(0.0, ring_w, abs(d - r));
+        col = mix(col, vec3<f32>(0.44, 0.66, 0.86), ring);
     }
 
     // Height fog and distance haze.
@@ -227,6 +241,31 @@ fn vs_precip(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> 
     return out;
 }
 
+// ---------- Models (characters) ----------
+
+struct ModelIn {
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) color: vec3<f32>,
+};
+
+struct ModelOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) color: vec3<f32>,
+};
+
+@vertex
+fn vs_model(in: ModelIn) -> ModelOut {
+    var out: ModelOut;
+    out.pos = scene.view_proj * vec4<f32>(in.position, 1.0);
+    out.world = in.position;
+    out.normal = in.normal;
+    out.color = in.color;
+    return out;
+}
+
 @fragment
 fn fs_precip(in: PrecipOut) -> @location(0) vec4<f32> {
     var a = in.alpha;
@@ -239,4 +278,22 @@ fn fs_precip(in: PrecipOut) -> @location(0) vec4<f32> {
     let brightness = 0.25 + 0.75 * weather.sun_dir.w;
     let col = mix(weather.sky_horizon.rgb, vec3<f32>(0.95), 0.6) * brightness;
     return vec4<f32>(col, a);
+}
+
+@fragment
+fn fs_model(in: ModelOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    var n = normalize(in.normal);
+    if (!front) {
+        n = -n;
+    }
+    // Same light, sky, wet, snow and fog as the terrain, from the weather.
+    let albedo = apply_wet_and_snow(in.color, n, in.world);
+    let l = normalize(weather.light_dir.xyz);
+    let light = weather.light_color.rgb * cloud_shadow(in.world);
+    // Soft wrap lighting so the shaded side still shows its shape.
+    let diffuse = clamp((dot(n, l) + 0.3) / 1.3, 0.0, 1.0);
+    let ambient = mix(weather.sky_horizon.rgb, weather.sky_zenith.rgb, 0.5 + 0.5 * n.y) * 0.5;
+    var col = albedo * (light * diffuse * 0.85 + ambient);
+    col = mix(col, weather.fog_color.rgb, fog_amount(scene.camera_pos.xyz, in.world));
+    return vec4<f32>(col, 1.0);
 }

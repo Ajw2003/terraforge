@@ -245,6 +245,26 @@ fn capitalise(s: &str) -> String {
         .unwrap_or_default()
 }
 
+impl crate::app::EditorApp {
+    /// The Inspector for the Paint plants tool.
+    pub fn plants_section(&mut self, ui: &mut egui::Ui) {
+        let weather = tf_weather::WeatherState::compute(&self.weather, self.weather_clock);
+        let held_still =
+            (!self.settings.weather_moves()).then_some(if self.settings.reduce_motion {
+                "Reduce motion is on"
+            } else {
+                "weather in the view is set to Still or Hidden"
+            });
+        let facts = PanelFacts {
+            plants_on_terrain: self.foliage_cache.total(),
+            preview_change: self.plant_preview.as_ref().map(|p| p.change),
+            weather: &weather,
+            held_still,
+        };
+        plants_panel(ui, &mut self.plant_brush, self.settings.detail, facts);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

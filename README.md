@@ -4,11 +4,12 @@ A calm, engine-agnostic editor for terrain, scenes, characters and
 cinematics, written in Rust. It brings Unreal-style world-building tools to
 any engine: everything it makes is exported as plain files.
 
-![TerraForge editor with a hilly terrain and the sculpt brush](docs/screenshot.png)
+![TerraForge editor: nine fixed regions, a hilly terrain, the sculpt brush and the "Make a new terrain" guide](docs/screenshot.png)
 
-**Status:** first version (milestone M0) plus sky and weather (M4). You can
-sculpt terrain, set the time of day and the weather (clouds, fog, rain, snow,
-wind), undo anything, and export the heightmap to Unity. The plan
+**Status:** first version (milestone M0), terrain tools, and sky and weather
+(M4). You can sculpt terrain, paint ground layers, import heightmaps, set the
+time of day and the weather (clouds, fog, rain, snow, wind), undo anything,
+and export the terrain to Unity. The plan
 and roadmap are in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Run it on Windows
@@ -37,11 +38,17 @@ then run again.
 | Change fly speed | Mouse wheel while holding right mouse |
 | Slide the view | Hold middle mouse and drag |
 | Move forward or back | Mouse wheel |
-| Show the whole terrain | F |
-| Sculpt | Left mouse (Sculpt ground tool) |
+| Show the whole terrain (or the character, in Characters mode) | F |
+| Sculpt | Left mouse (Sculpt ground tool: Raise, Lower, Smooth, Flatten, Erode) |
 | Do the opposite (raise ↔ lower) | Hold Shift while sculpting |
+| Build a ramp | Sculpt ground, Ramp: click where it starts, then where it ends |
+| Paint grass, dirt, rock, sand | Left mouse (Paint ground tool) |
+| Remove the painted layer | Hold Shift while painting |
 | Brush size | `[` and `]` |
-| Switch tool | 1 = Look around, 2 = Sculpt ground |
+| Switch tool | 1 = Look around, 2 = Sculpt ground or Move joint markers, 3 = Paint ground or Pose bones |
+| Pose a character | Pose bones tool: drag a hand or foot and the arm or leg follows; drag any other bone to point it |
+| Play or pause a clip | Space (Characters mode) |
+| Apply or cancel a preview | Enter / Esc |
 | Undo / redo | Ctrl+Z / Ctrl+Y |
 
 The bottom bar always shows what the mouse does with the current tool.
@@ -52,14 +59,59 @@ The **Settings** tab on the right has text size, three colour themes (calm
 dark, calm light, high contrast), reduce motion, Simple or Full panels, and
 mouse options. Settings are saved when you close the app.
 
+## Previews
+
+Big changes (a ramp, an imported heightmap, a new terrain, auto paint,
+eroding the whole terrain) show first as a preview. The ground that would
+change is tinted blue, and a strip on top of the 3D view says what will
+happen, with **Apply** (Enter) and **Cancel** (Esc). Every change, big or
+small, can be undone with Ctrl+Z.
+
+## Import a heightmap
+
+**File > Import heightmap**, or drop a `.raw` or `.png` file on the window.
+TerraForge reads square 16-bit RAW files (like Unity's "Export Raw") and
+8 or 16-bit greyscale PNG files. Set **Height of white (m)** in the Inspector
+first: the brightest value becomes that height.
+
 ## Export a terrain to Unity
 
-1. In TerraForge, click **Export heightmap for Unity (.raw)**. The bottom
-   bar shows where the file was saved and the exact Unity settings to use.
+1. In TerraForge, click **Export terrain for Unity** (File menu, or the Inspector in Terrain mode).
+   It saves a folder in `exports/` with the heightmap (`heightmap.raw` and a
+   16-bit `heightmap.png`), the paint layers (`splatmap_0.png` at Unity's
+   control texture size, plus a colour texture and a mask per layer),
+   `terrain.json` for an import script, and `unity-import.txt` with the exact
+   Unity settings.
 2. In Unity, select your Terrain, open **Terrain Settings**, and click
    **Import Raw...**.
 3. Use Depth **16 bit**, Byte Order **Windows**, and the Resolution and
-   Terrain Size from the bottom bar.
+   Terrain Size from the bottom bar or `unity-import.txt`.
+4. For paint layers, make Terrain Layers in the order the note lists, each with
+   its `_color.png` texture, then use Unity's Terrain Toolbox (Terrain Tools
+   package) **Import Splatmaps**. The colours then match TerraForge's view.
+
+## Characters and rigging
+
+Open **Characters and Rigging** at the top, then follow the Guide on the right.
+Each step shows a preview first, and every change can be undone.
+
+1. **Bring in a model:** File > Open a model (.glb, .gltf, .fbx, .obj), drag the
+   file onto the window, or try a practice model. A model with its own
+   skeleton skips to step 6.
+2. **Stand it up and face it forward.**
+3. **Pick the body type:** two legs, four legs, bendy chain, or one piece.
+4. **Check the joint markers:** drag any dot that is in the wrong place.
+   Mirror keeps left and right the same.
+5. **Make the skeleton and skin.** Colours show which bone moves each part.
+6. **Try a pose:** ready-made poses, or drag bones with Pose bones.
+7. **Play a clip:** pick one and press Play or Space.
+
+**File > Export character for Unity (.glb)** saves the model, skeleton, skin
+and clips in `exports/`. In Unity, add the glTFast package and drag the file into
+Assets. Two-legged characters use Unity's Humanoid bone names. Details:
+[docs/CHARACTERS.md](docs/CHARACTERS.md).
+
+![Characters mode](docs/characters.png)
 
 ## For developers
 
@@ -72,6 +124,9 @@ cargo clippy --workspace   # lint
 |---|---|
 | `apps/terraforge` | The editor app: panels, input, settings, themes |
 | `crates/tf_core` | Camera and ray math |
-| `crates/tf_terrain` | Heightmap, brushes, terrain mesh, hills, export |
+| `crates/tf_terrain` | Heightmap, sculpt and paint brushes, erosion, ramps, paint layers, terrain mesh, hills, import and export |
 | `crates/tf_render` | wgpu renderer for the 3D view |
+| `crates/tf_anim` | Characters: model import, auto-rig, skin weights, poses, IK, clips, .glb export |
 | `docs/DESIGN.md` | Goals, accessibility rules, architecture, roadmap |
+| `docs/TERRAIN.md` | Terrain tools, file formats, and the height lookup other tools use |
+| `docs/CHARACTERS.md` | Characters: rig format, clips, the .glb file for Unity |
