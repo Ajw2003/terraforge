@@ -1,4 +1,5 @@
-use crate::{MeshData, builtin, import_gltf};
+use crate::cleanup::{self, CleanupStep};
+use crate::{Catalog, MeshData, builtin, import_gltf};
 use std::path::{Path, PathBuf};
 
 /// Stands for one object in the [`Library`] for as long as the editor runs.
@@ -45,7 +46,28 @@ pub struct Asset {
     pub description: String,
     pub category: Category,
     pub source: Source,
+    /// The mesh the editor draws and exports: the model's own mesh with its
+    /// clean-up steps run on it.
     pub mesh: MeshData,
+    /// The model's own mesh, kept while clean-up steps change `mesh`.
+    raw_mesh: Option<MeshData>,
+    /// The clean-up steps `mesh` was made with.
+    applied: Vec<CleanupStep>,
+    /// Goes up each time `mesh` changes, so pictures and detail levels made
+    /// from the old mesh can be told apart.
+    pub revision: u32,
+}
+
+impl Asset {
+    /// The model's own mesh, before any clean-up.
+    pub fn raw_mesh(&self) -> &MeshData {
+        self.raw_mesh.as_ref().unwrap_or(&self.mesh)
+    }
+
+    /// The clean-up steps the shown mesh was made with.
+    pub fn applied_cleanup(&self) -> &[CleanupStep] {
+        &self.applied
+    }
 }
 
 /// Every object the drawer shows.
@@ -97,6 +119,9 @@ impl Library {
             existing.category = category;
             existing.source = source;
             existing.mesh = mesh;
+            existing.raw_mesh = None;
+            existing.applied.clear();
+            existing.revision += 1;
             return existing.id;
         }
         let id = AssetId(self.assets.len() as u32);
@@ -108,8 +133,38 @@ impl Library {
             category,
             source,
             mesh,
+            raw_mesh: None,
+            applied: Vec::new(),
+            revision: 0,
         });
         id
+    }
+
+    /// Run each object's saved clean-up steps on its own mesh where they
+    /// differ from what the shown mesh was made with. Returns the objects
+    /// whose mesh changed.
+    pub fn sync_cleanup(&mut self, catalog: &Catalog) -> Vec<AssetId> {
+        let mut changed = Vec::new();
+        for a in &mut self.assets {
+            let steps = catalog
+                .get(&a.key)
+                .map(|i| i.cleanup.as_slice())
+                .unwrap_or_default();
+            if steps == a.applied.as_slice() {
+                continue;
+            }
+            let raw = a.raw_mesh.take().unwrap_or_else(|| a.mesh.clone());
+            if steps.is_empty() {
+                a.mesh = raw;
+            } else {
+                a.mesh = cleanup::apply_all(&raw, steps);
+                a.raw_mesh = Some(raw);
+            }
+            a.applied = steps.to_vec();
+            a.revision += 1;
+            changed.push(a.id);
+        }
+        changed
     }
 
     /// Load a `.glb` or `.gltf` file into "My models". Loading the same file
@@ -198,5 +253,33 @@ mod tests {
         assert_eq!(a, b);
         assert_eq!(lib.len(), 1);
         assert_eq!(lib.name(a), "B");
+    }
+
+    #[test]
+    fn cleanup_runs_on_the_own_mesh_and_can_be_taken_off() {
+        let mut lib = Library::with_builtins();
+        let mut catalog = Catalog::default();
+        let key = "builtin:boulder";
+        let id = lib.by_key(key).unwrap().id;
+        let raw = lib.get(id).unwrap().mesh.clone();
+        assert!(lib.sync_cleanup(&catalog).is_empty());
+
+        catalog
+            .entry(key)
+            .cleanup
+            .push(CleanupStep::RecalculateNormals {
+                smooth_angle: 180.0,
+                face_outward: true,
+            });
+        assert_eq!(lib.sync_cleanup(&catalog), vec![id]);
+        let a = lib.get(id).unwrap();
+        assert_ne!(a.mesh, raw);
+        assert_eq!(a.raw_mesh(), &raw);
+        assert_eq!(a.revision, 1);
+        assert!(lib.sync_cleanup(&catalog).is_empty(), "nothing new to run");
+
+        catalog.entry(key).cleanup.clear();
+        assert_eq!(lib.sync_cleanup(&catalog), vec![id]);
+        assert_eq!(lib.get(id).unwrap().mesh, raw);
     }
 }

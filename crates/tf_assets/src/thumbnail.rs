@@ -16,6 +16,12 @@ const SUPERSAMPLE: usize = 3;
 /// Draw `mesh` from a three-quarter view above, filling a `size` x `size`
 /// picture. Runs on the CPU, so it works without a graphics card and in tests.
 pub fn render_thumbnail(mesh: &MeshData, size: usize) -> Thumbnail {
+    render_thumbnail_with(mesh, size, false)
+}
+
+/// Like [`render_thumbnail`]; with `wireframe` each triangle's edges are drawn
+/// darker, so you can see how many triangles a model has.
+pub fn render_thumbnail_with(mesh: &MeshData, size: usize, wireframe: bool) -> Thumbnail {
     let size = size.max(1);
     let n = size * SUPERSAMPLE;
     // Turn the model 35 degrees and look down at it from 22 degrees.
@@ -67,6 +73,10 @@ pub fn render_thumbnail(mesh: &MeshData, size: usize) -> Thumbnail {
         let max_x = (a.x.max(b.x).max(c.x).ceil() as usize).min(n - 1);
         let min_y = a.y.min(b.y).min(c.y).floor().max(0.0) as usize;
         let max_y = (a.y.max(b.y).max(c.y).ceil() as usize).min(n - 1);
+        // Distance from a corner's opposite edge = weight * height of the triangle.
+        let heights = [(b, c), (c, a), (a, b)]
+            .map(|(p, q)| area.abs() / ((q.x - p.x).hypot(q.y - p.y)).max(1e-6));
+        let line = SUPERSAMPLE as f32 * 0.55;
         for y in min_y..=max_y {
             for x in min_x..=max_x {
                 let p = Vec3::new(x as f32 + 0.5, y as f32 + 0.5, 0.0);
@@ -83,7 +93,15 @@ pub fn render_thumbnail(mesh: &MeshData, size: usize) -> Thumbnail {
                 if z > depth[i] {
                     depth[i] = z;
                     covered[i] = true;
-                    color[i] = (shade[0] * w0 + shade[1] * w1 + shade[2] * w2).to_array();
+                    let mut c = shade[0] * w0 + shade[1] * w1 + shade[2] * w2;
+                    if wireframe
+                        && (w0 * heights[0] < line
+                            || w1 * heights[1] < line
+                            || w2 * heights[2] < line)
+                    {
+                        c = c * 0.3 + Vec3::splat(0.02);
+                    }
+                    color[i] = c.to_array();
                 }
             }
         }
@@ -151,6 +169,23 @@ mod tests {
                 b.name
             );
         }
+    }
+
+    #[test]
+    fn wireframe_darkens_edges() {
+        let mesh = &builtin::all()[0].mesh;
+        let plain = render_thumbnail(mesh, 64);
+        let wire = render_thumbnail_with(mesh, 64, true);
+        let brightness = |t: &Thumbnail| {
+            t.rgba
+                .chunks(4)
+                .map(|p| p[0] as u32 + p[1] as u32 + p[2] as u32)
+                .sum::<u32>()
+        };
+        assert!(brightness(&wire) < brightness(&plain));
+        // Same outline.
+        let alpha = |t: &Thumbnail| t.rgba.chunks(4).map(|p| p[3]).collect::<Vec<_>>();
+        assert_eq!(alpha(&wire), alpha(&plain));
     }
 
     #[test]

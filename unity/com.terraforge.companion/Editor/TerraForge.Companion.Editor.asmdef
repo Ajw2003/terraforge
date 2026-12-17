@@ -1,7 +1,7 @@
 {
     "name": "TerraForge.Companion.Editor",
     "rootNamespace": "TerraForge.EditorTools",
-    "references": ["TerraForge.Companion"],
+    "references": ["TerraForge.Companion", "Unity.Timeline"],
     "includePlatforms": ["Editor"],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

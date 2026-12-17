@@ -2951,6 +2951,8 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "gltf",
+ "serde",
+ "serde_json",
  "tf_core",
 ]
 

@@ -95,6 +95,36 @@ namespace TerraForge.EditorTools
                     plan.problems.Add($"scene.json names {s.weather}, but that file is missing.");
             }
 
+            if (!string.IsNullOrEmpty(s.water))
+            {
+                string wpath = SceneBundle.Resolve(full, s.water);
+                if (wpath == null || !File.Exists(wpath))
+                    plan.problems.Add($"scene.json names {s.water}, but that file is missing.");
+                else
+                {
+                    try
+                    {
+                        var wf = WaterFile.FromJson(File.ReadAllText(wpath));
+                        int rivers = wf.bodies.Count(b => b.IsRiver);
+                        plan.willMake.Add($"Water: {wf.bodies.Length - rivers} lakes and {rivers} rivers from {s.water}");
+                        if (WaterNeedsSettings(out string which))
+                            plan.willMake.Add($"Water: turn on {which} in your URP settings asset, or the water looks flat");
+                    }
+                    catch (Exception e)
+                    {
+                        plan.problems.Add($"{s.water} could not be read: {e.Message}");
+                    }
+                }
+            }
+
+            foreach (var a in s.assets.Where(a => a.material != null && a.material.Present))
+            {
+                if (MaterialImporter.Read(full, a.material, out string problem) == null)
+                    plan.problems.Add($"Material for \"{(string.IsNullOrEmpty(a.name) ? a.id : a.name)}\": {problem}");
+                else
+                    plan.willMake.Add($"Material \"{a.material.name}\" on every {(string.IsNullOrEmpty(a.name) ? a.id : a.name)}");
+            }
+
             plan.replaces = UnityEngine.Object.FindObjectsByType<TerraForgeScene>(FindObjectsSortMode.None)
                 .FirstOrDefault(x => FullPath(x.bundleFolder) == full);
             return plan;
@@ -146,6 +176,13 @@ namespace TerraForge.EditorTools
             var prefabs = new Dictionary<string, GameObject>();
             ResolveAssets(root, s, full, assetFolder, meshes, prefabs);
 
+            foreach (var a in s.assets.Where(a => a.material != null && a.material.Present))
+            {
+                Material m = MaterialImporter.Load(full, a.material);
+                if (m != null)
+                    root.materials.Add(new AssetMaterial { asset = a.id, material = m });
+            }
+
             var objectsGo = new GameObject("Objects");
             objectsGo.transform.SetParent(rootGo.transform, false);
             root.objectsParent = objectsGo.transform;
@@ -179,6 +216,9 @@ namespace TerraForge.EditorTools
                 Component weather = WeatherBridge.FindInScene() ?? WeatherBridge.AddTo(rootGo);
                 WeatherBridge.LoadJson(weather, File.ReadAllText(SceneBundle.Resolve(full, s.weather)));
             }
+
+            if (!string.IsNullOrEmpty(s.water))
+                MakeWater(root, SceneBundle.Resolve(full, s.water), assetFolder);
 
             root.RefreshGroundColor();
             Undo.CollapseUndoOperations(group);
@@ -365,6 +405,9 @@ namespace TerraForge.EditorTools
                 r.sharedMaterial = SharedMaterial("TerraForge Objects", PlantMaterials.PlantShaderName, sway: 0f);
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
+            Material chosen = root.MaterialFor(info.asset);
+            if (chosen != null)
+                MaterialImporter.PutOn(go, chosen, undo: false);
             AssetInfo a = root.FindAsset(info.asset);
             go.name = a != null && !string.IsNullOrEmpty(a.name) ? a.name : info.asset;
             go.transform.SetParent(root.objectsParent, false);
@@ -372,6 +415,44 @@ namespace TerraForge.EditorTools
             tfo.Apply(info, root);
             Undo.RegisterCreatedObjectUndo(go, "Add object");
             return go;
+        }
+
+        // ---------- water ----------
+
+        /// <summary>Lakes and rivers with TerraForgeWater, from a copy of water.json kept with the scene's assets.</summary>
+        static void MakeWater(TerraForgeScene root, string waterPath, string assetFolder)
+        {
+            string stored = StoredPath(waterPath);
+            if (!stored.StartsWith("Assets/"))
+            {
+                stored = assetFolder + "/water.json";
+                File.Copy(waterPath, FullPath(stored), true);
+                AssetDatabase.ImportAsset(stored, ImportAssetOptions.ForceSynchronousImport);
+            }
+            var go = new GameObject("Water");
+            go.transform.SetParent(root.transform, false);
+            var water = go.AddComponent<TerraForgeWater>();
+            water.waterJson = AssetDatabase.LoadAssetAtPath<TextAsset>(stored);
+            if (water.waterJson != null)
+                water.Build();
+            else
+                water.LoadJson(File.ReadAllText(waterPath));
+        }
+
+        /// <summary>The water shader reads the depth and opaque textures; true and their names when URP has one turned off.</summary>
+        public static bool WaterNeedsSettings(out string which)
+        {
+            var missing = new List<string>();
+            object asset = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+            if (asset != null)
+            {
+                if (asset.GetType().GetProperty("supportsCameraDepthTexture")?.GetValue(asset) is bool depth && !depth)
+                    missing.Add("Depth Texture");
+                if (asset.GetType().GetProperty("supportsCameraOpaqueTexture")?.GetValue(asset) is bool opaque && !opaque)
+                    missing.Add("Opaque Texture");
+            }
+            which = string.Join(" and ", missing);
+            return missing.Count > 0;
         }
 
         // ---------- shared assets ----------

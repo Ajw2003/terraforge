@@ -765,6 +765,9 @@ impl EditorApp {
                 "Left mouse: pick or drag a bone   Right mouse + W A S D: fly   Space: play"
             }
             Tool::Select => self.select_hint(),
+            Tool::Prepare => {
+                "Click a Library model: show it   Ctrl+click: choose more   Drag a model onto the ground: place it"
+            }
             Tool::Move | Tool::Turn | Tool::Resize | Tool::Knife => self.model_hint(),
         }
     }

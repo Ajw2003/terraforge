@@ -15,6 +15,8 @@ namespace TerraForge
         public int version = 1;
         public string name = "";
         public string weather = "";
+        /// <summary>Lakes and rivers (docs/WATER.md), relative to the bundle. Empty: no water.</summary>
+        public string water = "";
         public TerrainInfo terrain = new TerrainInfo();
         public AssetInfo[] assets = new AssetInfo[0];
         public ObjectInfo[] objects = new ObjectInfo[0];
@@ -57,6 +59,24 @@ namespace TerraForge
         public string id = "";
         public string name = "";
         public string mesh = "";
+        /// <summary>The node-graph material this asset uses (docs/MATERIALS.md). Empty settings_file: none.</summary>
+        public MaterialRef material = new MaterialRef();
+    }
+
+    /// <summary>
+    /// Where an exported TerraForge material lives, the same record as objects.json's
+    /// <c>objects[].material</c>. Paths are relative to the file that holds the record.
+    /// </summary>
+    [Serializable]
+    public class MaterialRef
+    {
+        public string name = "";
+        public string shader = "";
+        public string folder = "";
+        public string settings_file = "";
+        public string box_uv_toggle = "_TFBoxUV";
+
+        public bool Present => !string.IsNullOrEmpty(settings_file);
     }
 
     [Serializable]

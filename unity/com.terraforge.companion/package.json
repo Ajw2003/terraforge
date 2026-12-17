@@ -3,9 +3,10 @@
   "displayName": "TerraForge Companion",
   "version": "0.1.0",
   "unity": "2022.3",
-  "description": "Brings TerraForge scenes into Unity (URP) so they look the same, and lets you keep editing sky, weather, objects, plants and ground paint in Unity, then save back to TerraForge. Also builds TerraForge particle effects as Particle System prefabs.",
+  "description": "Brings TerraForge scenes into Unity (URP) so they look the same, and lets you keep editing sky, weather, objects, plants and ground paint in Unity, then save back to TerraForge. Also rebuilds TerraForge timelines (cameras, cuts, moving objects, character clips and weather) as Unity Timelines, and builds TerraForge particle effects as Particle System prefabs.",
   "dependencies": {
-    "com.unity.render-pipelines.universal": "14.0.8"
+    "com.unity.render-pipelines.universal": "14.0.8",
+    "com.unity.timeline": "1.7.6"
   },
   "samples": [
     {
