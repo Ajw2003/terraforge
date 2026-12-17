@@ -4,6 +4,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use tf_core::glam::{Mat4, Vec3, Vec4};
+use tf_foliage::{FoliageInstance, FoliageVertex, KindRanges, PlantKind};
 use tf_terrain::{TerrainMesh, TerrainVertex};
 use tf_weather::WeatherUniforms;
 use wgpu::util::DeviceExt;
@@ -13,14 +14,21 @@ pub use wgpu;
 pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SCENE_SHADER: &str = include_str!("shaders/scene.wgsl");
+const FOLIAGE_SHADER: &str = include_str!("shaders/foliage.wgsl");
 
 /// Most rain drops and snowflakes drawn at full rain or snow.
 pub const MAX_RAIN_DROPS: u32 = 12_000;
 pub const MAX_SNOWFLAKES: u32 = 8_000;
 
-/// The scene shader with the shared weather code in front of it.
+/// The scene and plant shaders with the shared weather and sway code in front.
 fn shader_source() -> String {
-    format!("{}\n{}", tf_weather::WGSL, SCENE_SHADER)
+    format!(
+        "{}\n{}\n{}\n{}",
+        tf_weather::WGSL,
+        SCENE_SHADER,
+        tf_foliage::SWAY_WGSL,
+        FOLIAGE_SHADER
+    )
 }
 
 /// Everything the shader needs for one frame. Matches `Scene` in scene.wgsl.
@@ -45,6 +53,8 @@ pub struct FrameSettings {
     pub precipitation: Precipitation,
     /// (x, z, radius) of the brush outline, or None to hide it.
     pub brush: Option<(f32, f32, f32)>,
+    /// The plant preview shows plants that will be removed (amber), not added (blue).
+    pub plant_preview_removes: bool,
     /// World units between grid lines; 0 hides the grid.
     pub grid_spacing: f32,
     pub max_height: f32,
@@ -61,7 +71,13 @@ impl From<&FrameSettings> for SceneUniforms {
             inv_view_proj: f.view_proj.inverse().to_cols_array_2d(),
             camera_pos: f.camera_pos.extend(1.0).to_array(),
             brush,
-            misc: Vec4::new(f.grid_spacing, f.max_height, 0.0, 0.0).to_array(),
+            misc: Vec4::new(
+                f.grid_spacing,
+                f.max_height,
+                if f.plant_preview_removes { 1.0 } else { 0.0 },
+                0.0,
+            )
+            .to_array(),
         }
     }
 }
@@ -103,10 +119,84 @@ struct GpuMesh {
     vertex_count: usize,
 }
 
+/// Plants on the GPU: one instance buffer, grouped by kind.
+#[derive(Default)]
+struct PlantSet {
+    buffer: Option<wgpu::Buffer>,
+    capacity: usize,
+    ranges: KindRanges,
+}
+
+impl PlantSet {
+    fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        plants: &[FoliageInstance],
+        ranges: &KindRanges,
+    ) {
+        self.ranges = ranges.clone();
+        if plants.is_empty() {
+            return;
+        }
+        if self.buffer.is_none() || plants.len() > self.capacity {
+            // Grow in steps so painting does not make a new buffer every frame.
+            self.capacity = plants.len().next_power_of_two().max(1024);
+            self.buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("plants"),
+                size: (self.capacity * std::mem::size_of::<FoliageInstance>()) as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
+        }
+        if let Some(buffer) = &self.buffer {
+            queue.write_buffer(buffer, 0, bytemuck::cast_slice(plants));
+        }
+    }
+
+    fn clear(&mut self) {
+        self.ranges = Default::default();
+    }
+
+    fn is_empty(&self) -> bool {
+        self.ranges.iter().all(|r| r.is_empty())
+    }
+
+    fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, meshes: &'a PlantMeshes) {
+        let Some(buffer) = &self.buffer else { return };
+        if self.is_empty() {
+            return;
+        }
+        pass.set_vertex_buffer(0, meshes.vertices.slice(..));
+        pass.set_vertex_buffer(1, buffer.slice(..));
+        for (mesh, plants) in meshes.ranges.iter().zip(&self.ranges) {
+            if !plants.is_empty() {
+                pass.draw(mesh.clone(), plants.clone());
+            }
+        }
+    }
+}
+
+/// Every plant kind's mesh in one vertex buffer.
+struct PlantMeshes {
+    vertices: wgpu::Buffer,
+    ranges: Vec<std::ops::Range<u32>>,
+}
+
+/// Total plants drawn by the last upload.
+pub fn plant_count(ranges: &KindRanges) -> usize {
+    ranges.iter().map(|r| r.len()).sum()
+}
+
 pub struct ViewportRenderer {
     sky_pipeline: wgpu::RenderPipeline,
     terrain_pipeline: wgpu::RenderPipeline,
     precip_pipeline: wgpu::RenderPipeline,
+    plant_pipeline: wgpu::RenderPipeline,
+    plant_ghost_pipeline: wgpu::RenderPipeline,
+    plant_meshes: PlantMeshes,
+    plants: PlantSet,
+    plant_preview: PlantSet,
     uniforms: wgpu::Buffer,
     weather_uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
@@ -270,10 +360,91 @@ impl ViewportRenderer {
             cache: None,
         });
 
+        // Plants: mesh vertices (slot 0) and one instance per plant (slot 1).
+        // Not culled: grass blades are seen from both sides.
+        let plant_buffers = [
+            Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<FoliageVertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![
+                    0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32
+                ],
+            }),
+            Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<FoliageInstance>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![
+                    4 => Float32x3, 5 => Float32, 6 => Float32, 7 => Float32,
+                    8 => Float32, 9 => Float32, 10 => Float32
+                ],
+            }),
+        ];
+        let plant_pipeline_with = |label, entry, blend, write_depth| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_plant"),
+                    compilation_options: Default::default(),
+                    buffers: &plant_buffers,
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: COLOR_FORMAT,
+                        blend,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(write_depth),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let plant_pipeline = plant_pipeline_with("plants", "fs_plant", None, true);
+        let plant_ghost_pipeline = plant_pipeline_with(
+            "plant preview",
+            "fs_plant_ghost",
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+            false,
+        );
+
+        let mut mesh_vertices: Vec<FoliageVertex> = Vec::new();
+        let mut mesh_ranges = Vec::new();
+        for kind in PlantKind::ALL {
+            let start = mesh_vertices.len() as u32;
+            mesh_vertices.extend(kind.mesh());
+            mesh_ranges.push(start..mesh_vertices.len() as u32);
+        }
+        let plant_meshes = PlantMeshes {
+            vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("plant meshes"),
+                contents: bytemuck::cast_slice(&mesh_vertices),
+                usage: wgpu::BufferUsages::VERTEX,
+            }),
+            ranges: mesh_ranges,
+        };
+
         Self {
             sky_pipeline,
             terrain_pipeline,
             precip_pipeline,
+            plant_pipeline,
+            plant_ghost_pipeline,
+            plant_meshes,
+            plants: PlantSet::default(),
+            plant_preview: PlantSet::default(),
             uniforms,
             weather_uniforms,
             bind_group,
@@ -364,6 +535,30 @@ impl ViewportRenderer {
         }
     }
 
+    /// Replace every plant. `plants` is grouped by kind as `ranges` says.
+    pub fn set_plants(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        plants: &[FoliageInstance],
+        ranges: &KindRanges,
+    ) {
+        self.plants.upload(device, queue, plants, ranges);
+    }
+
+    /// See-through plants that show what the brush would do, or None to hide them.
+    pub fn set_plant_preview(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        preview: Option<(&[FoliageInstance], &KindRanges)>,
+    ) {
+        match preview {
+            Some((plants, ranges)) => self.plant_preview.upload(device, queue, plants, ranges),
+            None => self.plant_preview.clear(),
+        }
+    }
+
     /// Draw one frame into the offscreen image.
     pub fn render(&self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &FrameSettings) {
         let Some(target) = &self.target else { return };
@@ -412,6 +607,10 @@ impl ViewportRenderer {
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
+            pass.set_pipeline(&self.plant_pipeline);
+            self.plants.draw(&mut pass, &self.plant_meshes);
+            pass.set_pipeline(&self.plant_ghost_pipeline);
+            self.plant_preview.draw(&mut pass, &self.plant_meshes);
             if rain_drops + snowflakes > 0 {
                 pass.set_pipeline(&self.precip_pipeline);
                 pass.draw(0..6, 0..rain_drops + snowflakes);

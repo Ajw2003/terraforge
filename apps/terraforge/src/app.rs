@@ -1,9 +1,11 @@
 use crate::history::{History, Snapshot};
+use crate::plants_ui::{self, PlantBrush};
 use crate::settings::{Detail, Settings, Theme, WeatherView};
 use crate::theme;
 use eframe::egui::{self, RichText};
 use tf_core::FlyCamera;
 use tf_core::glam::Vec3;
+use tf_foliage::{FoliageCache, FoliageMap, Preview, StrokeRecord};
 use tf_render::ViewportRenderer;
 use tf_terrain::{Brush, BrushMode, Falloff, Heightmap, TerrainMesh};
 use tf_weather::WeatherSettings;
@@ -16,6 +18,7 @@ const HILL_HEIGHT: f32 = 30.0;
 pub enum Tool {
     Look,
     Sculpt,
+    Plants,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,6 +34,13 @@ pub struct Stroke {
     pub flatten_to: f32,
     pub label: &'static str,
     pub changed: bool,
+}
+
+/// A plant stroke in progress: from mouse press to release.
+pub struct PlantStroke {
+    pub record: StrokeRecord,
+    pub remove: bool,
+    pub mix_name: &'static str,
 }
 
 pub struct EditorApp {
@@ -61,6 +71,18 @@ pub struct EditorApp {
     pub texture: Option<egui::TextureId>,
     /// Where the brush would land, if the mouse is over the terrain.
     pub hover_hit: Option<Vec3>,
+    /// How thickly each plant kind grows where. Saved with the project (later).
+    pub foliage: FoliageMap,
+    /// Plants worked out from `foliage`, rebuilt tile by tile.
+    pub foliage_cache: FoliageCache,
+    pub plant_brush: PlantBrush,
+    pub plant_stroke: Option<PlantStroke>,
+    /// What the plant brush would do under the mouse, while not painting.
+    pub plant_preview: Option<Preview>,
+    /// The plant preview must be sent to the GPU again.
+    pub plant_preview_dirty: bool,
+    /// The preview shows plants that would be removed (Shift held).
+    pub plant_preview_removes: bool,
 }
 
 impl EditorApp {
@@ -93,6 +115,13 @@ impl EditorApp {
             renderer: None,
             texture: None,
             hover_hit: None,
+            foliage: FoliageMap::default(),
+            foliage_cache: FoliageCache::default(),
+            plant_brush: PlantBrush::default(),
+            plant_stroke: None,
+            plant_preview: None,
+            plant_preview_dirty: false,
+            plant_preview_removes: false,
         }
     }
 
@@ -108,6 +137,10 @@ impl EditorApp {
     pub fn terrain_changed_shape(&mut self) {
         self.mesh = tf_terrain::build_mesh(&self.terrain);
         self.mesh_rebuild = true;
+        // Plants follow the ground. The plant map only grows, so plants
+        // outside a smaller terrain come back when it is undone.
+        self.foliage.ensure_covers(self.terrain.size());
+        self.foliage_cache.mark_all();
     }
 
     /// Put a snapshot into the project, returning what was there.
@@ -122,6 +155,12 @@ impl EditorApp {
                 let old = std::mem::replace(&mut self.weather, w);
                 self.weather_committed = w;
                 Snapshot::Weather(old)
+            }
+            Snapshot::Plants(diff) => {
+                if let Some((lo, hi)) = diff.bounds() {
+                    self.foliage_cache.mark_rect(lo, hi);
+                }
+                Snapshot::Plants(self.foliage.swap(diff))
             }
         }
     }
@@ -178,6 +217,44 @@ impl EditorApp {
         };
     }
 
+    /// Save every plant for Unity: meshes, places and sway numbers.
+    fn export_plants(&mut self) {
+        self.foliage_cache.rebuild(&self.foliage, &self.terrain);
+        let total = self.foliage_cache.total();
+        let json = tf_foliage::export::plants_json(&self.foliage_cache);
+        let dir = std::env::current_dir().unwrap_or_default().join("exports");
+        let path = dir.join("plants.json");
+        let result = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, json));
+        self.message = match result {
+            Ok(()) => format!(
+                "Saved {} plants to {}. docs/FOLIAGE.md says how Unity reads it.",
+                plants_ui::count(total as u64),
+                path.display()
+            ),
+            Err(e) => format!("Could not save {}: {e}", path.display()),
+        };
+    }
+
+    /// Finish a plant stroke: one undo step with a plain name.
+    pub fn end_plant_stroke(&mut self) {
+        let Some(stroke) = self.plant_stroke.take() else {
+            return;
+        };
+        let change = stroke.record.plant_change(&self.foliage);
+        let diff = stroke.record.into_diff(&self.foliage);
+        if diff.cells.is_empty() {
+            return;
+        }
+        let words = plants_ui::change_words(change);
+        let label = if stroke.remove {
+            format!("Removed plants ({}): {words}", stroke.mix_name)
+        } else {
+            format!("Painted {}: {words}", stroke.mix_name)
+        };
+        self.message = format!("{label}. Ctrl+Z undoes it.");
+        self.history.push(label, Snapshot::Plants(diff));
+    }
+
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         use egui::{Key, KeyboardShortcut, Modifiers};
         let undo = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
@@ -207,11 +284,18 @@ impl EditorApp {
             if i.key_pressed(Key::Num2) {
                 self.tool = Tool::Sculpt;
             }
+            if i.key_pressed(Key::P) {
+                self.tool = Tool::Plants;
+            }
+            let (radius, max) = match self.tool {
+                Tool::Plants => (&mut self.plant_brush.radius, 64.0),
+                _ => (&mut self.brush.radius, 128.0),
+            };
             if i.key_pressed(Key::OpenBracket) {
-                self.brush.radius = (self.brush.radius / 1.2).max(1.0);
+                *radius = (*radius / 1.2).max(1.0);
             }
             if i.key_pressed(Key::CloseBracket) {
-                self.brush.radius = (self.brush.radius * 1.2).min(128.0);
+                *radius = (*radius * 1.2).min(max);
             }
         });
         if ctx.input(|i| i.key_pressed(Key::F)) {
@@ -225,6 +309,15 @@ impl EditorApp {
             ui.menu_button("File", |ui| {
                 if ui.button("Export heightmap for Unity (.raw)").clicked() {
                     self.export_raw();
+                }
+                if ui
+                    .button("Export plants for Unity (.json)")
+                    .on_hover_text(
+                        "Saves every plant's mesh, place and size to exports/plants.json.",
+                    )
+                    .clicked()
+                {
+                    self.export_plants();
                 }
                 ui.separator();
                 if ui.button("Quit").clicked() {
@@ -278,9 +371,35 @@ impl EditorApp {
                 "Shape the terrain with the left mouse button.",
             );
         });
+        ui.horizontal(|ui| {
+            tool_button(
+                ui,
+                &mut self.tool,
+                Tool::Plants,
+                "Paint plants",
+                "P",
+                "Paint grass, flowers, bushes and trees onto the ground. They react to wind, rain and snow.",
+            );
+        });
         ui.separator();
 
         match self.tool {
+            Tool::Plants => {
+                let weather = tf_weather::WeatherState::compute(&self.weather, self.weather_clock);
+                let held_still =
+                    (!self.settings.weather_moves()).then_some(if self.settings.reduce_motion {
+                        "Reduce motion is on"
+                    } else {
+                        "weather in the view is set to Still or Hidden"
+                    });
+                let facts = plants_ui::PanelFacts {
+                    plants_on_terrain: self.foliage_cache.total(),
+                    preview_change: self.plant_preview.as_ref().map(|p| p.change),
+                    weather: &weather,
+                    held_still,
+                };
+                plants_ui::plants_panel(ui, &mut self.plant_brush, self.settings.detail, facts);
+            }
             Tool::Look => {
                 ui.label(RichText::new("Camera").strong());
                 ui.label("Right mouse + W A S D: fly.\nQ / E: down / up.\nMiddle mouse: slide.\nWheel: move forward or back.\nF: show the whole terrain.");
@@ -444,7 +563,12 @@ impl EditorApp {
 
         ui.separator();
         ui.label(RichText::new("Coming next").strong());
-        ui.label(RichText::new("Object and foliage painting, characters and the timeline. See docs/DESIGN.md for the order.").weak());
+        ui.label(
+            RichText::new(
+                "Object painting, characters and the timeline. See docs/DESIGN.md for the order.",
+            )
+            .weak(),
+        );
     }
 
     fn settings_tab(&mut self, ui: &mut egui::Ui) {
@@ -525,6 +649,7 @@ impl EditorApp {
             let tool = match self.tool {
                 Tool::Look => "Look around".to_string(),
                 Tool::Sculpt => format!("Sculpt: {}", self.brush.mode.label()),
+                Tool::Plants => format!("Paint plants: {}", self.plant_brush.mix_name()),
             };
             ui.label(RichText::new(tool).strong());
             if self.settings.show_hints {
@@ -535,6 +660,9 @@ impl EditorApp {
                     }
                     Tool::Sculpt => {
                         "Left mouse: sculpt   Right mouse + W A S D: fly   [ ]: brush size"
+                    }
+                    Tool::Plants => {
+                        "Left mouse: paint   Shift + left mouse: remove   [ ]: brush size"
                     }
                 };
                 ui.label(hint);

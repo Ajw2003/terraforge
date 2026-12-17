@@ -91,6 +91,7 @@ crates/tf_core         rays, camera, shared math
 crates/tf_terrain      heightmap, brushes, terrain mesh, hill generator, Unity .raw export
 crates/tf_render       wgpu renderer: draws the 3D view into an image
 crates/tf_weather      time of day, sun and moon, sky, clouds, fog, rain, snow, wind
+crates/tf_foliage      plant painting (coverage per kind), plant placement, sway, Unity plant export
 ```
 
 Planned crates, added when their milestone starts:
@@ -99,7 +100,7 @@ Planned crates, added when their milestone starts:
 crates/tf_scene        objects, hierarchy, transforms, selection
 crates/tf_project      saving and loading projects, autosave
 crates/tf_assets       importing glTF models and textures, thumbnails for the drawer
-crates/tf_scatter      object and foliage brushes, object pools, instancing data
+crates/tf_scatter      object brushes, object pools, instancing data (plants are in tf_foliage)
 crates/tf_anim         skeletons, auto-rigging, IK, poses, animation clips
 crates/tf_timeline     tracks, keyframes, curves, camera cuts, playback
 crates/tf_export       glTF scene and animation export, image sequence render
@@ -137,6 +138,7 @@ frames to disk for cinematics.
 |---|---|---|---|
 | 16-bit `.raw` heightmap | out | Unity Terrain "Import Raw" | Built |
 | 16-bit PNG heightmap | in and out | Any engine, image editors | Planned (M1) |
+| Plants JSON (`plants.json`) | out | Every plant, its mesh and the sway and weather numbers, for a Unity reader (docs/FOLIAGE.md) | Built |
 | glTF 2.0 (`.glb`) | in and out | Models, scenes, skinned characters, animation. Unity reads it with the glTFast package. | Planned (M2, M5, M7) |
 | Splat / layer masks (PNG) | out | Terrain paint layers for Unity and others | Planned (M1) |
 | Image sequence (PNG) | out | Cinematics; turn into video with any editor | Planned (M7) |
@@ -159,6 +161,10 @@ Each milestone ends with something you can use. Order can change.
   random size, clamped random size, a random object from a pool, random
   rotation, align to slope, spacing and density; an erase brush; GPU
   instancing for thousands of plants; grass.
+  *Built (foliage):* the Paint plants tool (key P) with seven low-poly
+  plant kinds and six mixes, a see-through preview before painting, one undo
+  step per stroke, plants that sway, look wet, gather snow and sit in the fog,
+  and a plants export for Unity. See docs/FOLIAGE.md.
 - **M4 Sky and weather:** time of day, clouds, height fog, rain and snow,
   wind. Weather drives foliage: wind sway, wet look in rain, snow build-up.
   Presets like "foggy morning" and "storm".
@@ -167,8 +173,8 @@ Each milestone ends with something you can use. Order can change.
   drifting clouds with cloud shadows, height fog, rain and snow with wet and
   snowy ground, gusting wind. Every change is one undo step. "Rain and snow
   in the view" (Moving, Still, Hidden) and Reduce motion keep the view calm.
-  Lightning flashes are left out on purpose. Foliage will read the shared
-  `WeatherState` (see section 9).
+  Lightning flashes are left out on purpose. Foliage reads the shared
+  `WeatherState` (see section 9 and docs/FOLIAGE.md).
 - **M5 Characters and rigging:** import skinned glTF characters; auto-rig
   templates for two-legged, four-legged and simple chain creatures; bone
   handles; simple IK; a pose library.

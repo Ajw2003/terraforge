@@ -1,3 +1,4 @@
+use tf_foliage::FoliageDiff;
 use tf_terrain::Heightmap;
 use tf_weather::WeatherSettings;
 
@@ -8,6 +9,8 @@ const MAX_STEPS: usize = 50;
 pub enum Snapshot {
     Terrain(Heightmap),
     Weather(WeatherSettings),
+    /// The plant cells one stroke changed, as they were.
+    Plants(FoliageDiff),
 }
 
 /// The one undo/redo list for every kind of change. Each entry keeps what

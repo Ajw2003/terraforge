@@ -9,9 +9,14 @@ rust-version.workspace = true
 tf_core.workspace = true
 tf_terrain.workspace = true
 tf_weather.workspace = true
+tf_foliage.workspace = true
 bytemuck.workspace = true
 # Same major version eframe/egui-wgpu 0.38 uses, so textures can be shared.
 wgpu = { version = "30", default-features = false, features = ["wgsl"] }
 
 [dev-dependencies]
 naga = { version = "30", default-features = false, features = ["wgsl-in"] }
+# For the plant_shots example, which renders without a window.
+pollster = "1"
+png = "0.18"
+wgpu = { version = "30", default-features = false, features = ["wgsl", "vulkan", "gles"] }

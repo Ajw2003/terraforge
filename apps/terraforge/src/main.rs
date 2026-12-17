@@ -4,6 +4,7 @@
 
 mod app;
 mod history;
+mod plants_ui;
 mod settings;
 mod theme;
 mod viewport;

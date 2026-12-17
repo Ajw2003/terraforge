@@ -1,6 +1,6 @@
 //! The 3D view: camera controls, sculpting, and showing the rendered image.
 
-use crate::app::{EditorApp, Stroke, Tool};
+use crate::app::{EditorApp, PlantStroke, Stroke, Tool};
 use crate::settings::WeatherView;
 use eframe::egui::{self, Key, PointerButton, Sense};
 use tf_core::glam::{Vec2, Vec3};
@@ -23,6 +23,7 @@ impl EditorApp {
 
         self.camera_input(ui, &response, dt);
         self.sculpt_input(ui, &response, aspect, dt);
+        self.plants_input(ui, &response, dt);
 
         // Weather moves only when allowed; otherwise its clock stands still.
         if self.settings.weather_moves() {
@@ -41,6 +42,17 @@ impl EditorApp {
             self.vertices_dirty = false;
         } else if std::mem::take(&mut self.vertices_dirty) {
             renderer.update_terrain_vertices(&rs.queue, &self.mesh.vertices);
+        }
+        if self.foliage_cache.rebuild(&self.foliage, &self.terrain) {
+            let (plants, ranges) = self.foliage_cache.gather();
+            renderer.set_plants(&rs.device, &rs.queue, &plants, &ranges);
+        }
+        if std::mem::take(&mut self.plant_preview_dirty) {
+            let preview = self
+                .plant_preview
+                .as_ref()
+                .map(|p| (&p.plants[..], &p.ranges));
+            renderer.set_plant_preview(&rs.device, &rs.queue, preview);
         }
         let ppp = ui.ctx().pixels_per_point();
         let (w, h) = ((rect.width() * ppp) as u32, (rect.height() * ppp) as u32);
@@ -69,7 +81,7 @@ impl EditorApp {
             ui.painter().image(id, rect, uv, egui::Color32::WHITE);
         }
 
-        if self.tool == Tool::Sculpt && self.hover_hit.is_some() {
+        if matches!(self.tool, Tool::Sculpt | Tool::Plants) && self.hover_hit.is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }
     }
@@ -170,7 +182,61 @@ impl EditorApp {
         ) {
             stroke.changed = true;
             tf_terrain::update_vertices(&self.terrain, &mut self.mesh.vertices);
+            // Plants under the brush move with the ground.
+            let r = Vec2::splat(brush.radius + 1.0);
+            let c = Vec2::new(hit.x, hit.z);
+            self.foliage_cache.mark_rect(c - r, c + r);
             self.vertices_dirty = true;
+        }
+        ui.ctx().request_repaint();
+    }
+
+    fn plants_input(&mut self, ui: &egui::Ui, response: &egui::Response, dt: f32) {
+        if self.tool != Tool::Plants {
+            self.end_plant_stroke();
+            if self.plant_preview.take().is_some() {
+                self.plant_preview_dirty = true;
+            }
+            return;
+        }
+        let shift = ui.input(|i| i.modifiers.shift);
+        let painting = response.is_pointer_button_down_on()
+            && ui.input(|i| i.pointer.primary_down() && !i.pointer.secondary_down());
+        let center = self.hover_hit.map(|h| Vec2::new(h.x, h.z));
+
+        if !painting {
+            self.end_plant_stroke();
+            // Show what the brush would do here before any change is made.
+            self.plant_preview_removes = shift;
+            self.plant_preview = center.map(|c| {
+                tf_foliage::preview(
+                    &self.foliage,
+                    &self.terrain,
+                    &self.plant_brush.dab(c, shift),
+                )
+            });
+            self.plant_preview_dirty = true;
+            return;
+        }
+        if self.plant_preview.take().is_some() {
+            self.plant_preview_dirty = true;
+        }
+        let Some(center) = center else { return };
+        let brush = self.plant_brush;
+        let stroke = self.plant_stroke.get_or_insert_with(|| PlantStroke {
+            record: Default::default(),
+            remove: shift,
+            mix_name: brush.mix_name(),
+        });
+        let dab = brush.dab(center, stroke.remove);
+        if let Some((lo, hi)) = tf_foliage::paint(
+            &mut self.foliage,
+            &self.terrain,
+            &dab,
+            dt,
+            &mut stroke.record,
+        ) {
+            self.foliage_cache.mark_rect(lo, hi);
         }
         ui.ctx().request_repaint();
     }
@@ -186,10 +252,12 @@ impl EditorApp {
                 WeatherView::Hidden => Precipitation::Hidden,
                 WeatherView::Moving | WeatherView::Still => Precipitation::Shown,
             },
-            brush: (self.tool == Tool::Sculpt)
-                .then_some(self.hover_hit)
-                .flatten()
-                .map(|h| (h.x, h.z, self.brush.radius)),
+            brush: self.hover_hit.and_then(|h| match self.tool {
+                Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),
+                Tool::Plants => Some((h.x, h.z, self.plant_brush.radius)),
+                Tool::Look => None,
+            }),
+            plant_preview_removes: self.plant_preview_removes,
             grid_spacing: if self.settings.show_grid { 10.0 } else { 0.0 },
             max_height: max_h.max(1.0),
         }
