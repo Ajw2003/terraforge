@@ -14,6 +14,10 @@ const LOOK_RADIANS_PER_POINT: f32 = 0.004;
 
 impl EditorApp {
     pub fn viewport(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if self.mode == crate::layout::Mode::Effects {
+            self.effects_view(ui);
+            return;
+        }
         let rect = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(rect, Sense::click_and_drag());
         let Some(rs) = frame.wgpu_render_state() else {
@@ -28,7 +32,11 @@ impl EditorApp {
             || response.dragged_by(PointerButton::Middle);
         self.timeline_frame(ui, dt, flying);
         self.sculpt_input(ui, &response, aspect, dt);
-        self.select_input(ui, &response, aspect);
+        if self.mode == crate::layout::Mode::Model {
+            self.model_input(ui, &response, aspect);
+        } else {
+            self.select_input(ui, &response, aspect);
+        }
         self.scatter_input(ui, &response);
         self.plants_input(ui, &response, dt);
         self.water_input(ui, &response, aspect);
@@ -45,6 +53,10 @@ impl EditorApp {
 
         // Upload, render, show.
         let frame_settings = self.frame_settings(aspect);
+        if self.renderer.is_none() {
+            self.renderer = Some(ViewportRenderer::new(&rs.device));
+        }
+        self.upload_models(&rs.device);
         if let Some(mut r) = self.renderer.take() {
             let terrain_moved = self.mesh_rebuild || self.vertices_dirty;
             self.upload_water(&mut r, &rs.device, &rs.queue, terrain_moved);
@@ -117,10 +129,14 @@ impl EditorApp {
         self.draw_character_overlay(ui, rect);
         self.render_step(ui.ctx(), &rs.device, &rs.queue);
         self.draw_selection(ui, rect, aspect);
+        self.draw_model_overlay(ui, rect, aspect);
         self.draw_camera_markers(ui, rect, aspect);
         self.shot_strip(ui, rect);
 
-        if self.tool != Tool::Look && self.hover_hit.is_some() {
+        if self.tool != Tool::Look
+            && self.hover_hit.is_some()
+            && self.mode != crate::layout::Mode::Model
+        {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }
         self.preview_strip(ui, rect);
@@ -469,7 +485,11 @@ impl EditorApp {
                     | Tool::Pose
                     | Tool::Select
                     | Tool::Lake
-                    | Tool::Ripple => None,
+                    | Tool::Ripple
+                    | Tool::Move
+                    | Tool::Turn
+                    | Tool::Resize
+                    | Tool::Knife => None,
                     Tool::River => Some((h.x, h.z, self.water.river_width * 0.5)),
                     Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),
                     Tool::Paint => Some((h.x, h.z, self.paint_brush.radius)),

@@ -4,6 +4,7 @@
 
 mod app;
 mod characters;
+mod effects;
 mod export_objects;
 mod graph_view;
 mod guide;
@@ -12,11 +13,13 @@ mod layout;
 mod left_off;
 mod material_uses;
 mod materials;
+mod modeling;
 mod plants_ui;
 mod scatter;
 mod select_tool;
 mod settings;
 mod terrain_tools;
+mod textures;
 mod theme;
 mod timeline;
 mod viewport;

@@ -12,7 +12,7 @@ Terrain mode has three water tools:
 | Tool | Key | What it does |
 |---|---|---|
 | Add a lake | 3 | Click low ground. The lake fills that hollow up to the water level and shows as a preview: how big, how deep, and whether it spills over the lowest edge. Enter keeps it, Esc cancels. |
-| Draw a river | 4 | Click points along the ground, then press Enter. The river follows the ground downhill. With **Dig a bed for it** on, the bed is dug in the same step, so one undo takes back both. |
+| Draw a river | 4 | Hold the left button and drag along the ground, or click points one at a time, then press Enter. The river follows the ground downhill. With **Dig a bed for it** on, the bed is dug in the same step, so one undo takes back both. |
 | Test ripples | 5 | Click water to drop a stone. Shift-click to skip a stone along the water from that spot. |
 
 Pick a lake or river in the scene list to change its look. Presets come first
