@@ -1,0 +1,15 @@
+[package]
+name = "tf_water"
+description = "Lakes and rivers for TerraForge: shapes that fit the terrain, looks, waves, ripples and Unity export"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tf_core.workspace = true
+tf_terrain.workspace = true
+bytemuck.workspace = true
+# Lets lake and river points (glam vectors) be saved with serde.
+glam = { workspace = true, features = ["serde"] }
+serde.workspace = true
+serde_json = "1"

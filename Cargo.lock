@@ -2916,6 +2916,7 @@ dependencies = [
  "tf_scatter",
  "tf_select",
  "tf_terrain",
+ "tf_water",
  "tf_weather",
 ]
 
@@ -3007,6 +3008,7 @@ dependencies = [
  "tf_foliage",
  "tf_material",
  "tf_terrain",
+ "tf_water",
  "tf_weather",
  "wgpu",
 ]
@@ -3035,6 +3037,18 @@ dependencies = [
  "bytemuck",
  "png",
  "tf_core",
+]
+
+[[package]]
+name = "tf_water"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "serde",
+ "serde_json",
+ "tf_core",
+ "tf_terrain",
 ]
 
 [[package]]

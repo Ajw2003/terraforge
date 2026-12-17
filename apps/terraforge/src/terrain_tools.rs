@@ -59,10 +59,13 @@ impl EditorApp {
         );
         let old = self.preview.replace(preview).map(|p| p.area);
         if !self.preview.as_ref().is_some_and(|p| p.from_ramp) {
-            self.message = format!(
-                "Preview: {} Blue shows what changes. Enter applies, Esc cancels.",
-                self.preview.as_ref().unwrap().summary
-            );
+            let p = self.preview.as_ref().unwrap();
+            let blue = if p.heights.is_some() || p.paint.is_some() {
+                " Blue shows what changes."
+            } else {
+                ""
+            };
+            self.message = format!("Preview: {}{blue} Enter applies, Esc cancels.", p.summary);
         }
         self.refresh_mesh_after_preview(old);
     }
@@ -71,6 +74,7 @@ impl EditorApp {
     pub fn cancel_preview(&mut self) {
         if let Some(p) = self.preview.take() {
             self.message = "Cancelled the preview. Nothing changed.".to_string();
+            self.drop_water_preview();
             self.refresh_mesh_after_preview(Some(p.area));
         }
     }
@@ -82,6 +86,7 @@ impl EditorApp {
         let mut before = Snapshot {
             heights: p.heights.map(|h| std::mem::replace(&mut self.terrain, h)),
             paint: p.paint.map(|x| std::mem::replace(&mut self.paint, x)),
+            water: self.take_water_preview(),
             ..Default::default()
         };
         let resized = old_size != (self.terrain.width(), self.terrain.depth());
@@ -715,6 +720,11 @@ impl EditorApp {
             Tool::Scatter => "Left mouse: place   Shift: erase   [ ]: brush size",
             Tool::Erase => "Left mouse: erase   Shift: place   [ ]: brush size",
             Tool::Plants => "Left mouse: paint   Shift: remove   [ ]: brush size",
+            Tool::Lake => "Left click: fill low ground   Enter: add it   Esc: cancel",
+            Tool::River => "Left click: add a point   Enter: add the river   Esc: cancel",
+            Tool::Ripple => {
+                "Left click: ripple   Shift+click: skipping stone   Right mouse + W A S D: fly"
+            }
             Tool::Markers => {
                 "Left mouse: drag a dot   Right mouse + W A S D: fly   F: whole character"
             }
