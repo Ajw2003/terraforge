@@ -9,6 +9,7 @@ rust-version.workspace = true
 tf_core.workspace = true
 tf_terrain.workspace = true
 tf_render.workspace = true
+tf_anim.workspace = true
 eframe.workspace = true
 egui-wgpu.workspace = true
 serde.workspace = true

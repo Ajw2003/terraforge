@@ -1,0 +1,19 @@
+[package]
+name = "tf_anim"
+description = "Characters for TerraForge: model import, skeletons, auto-rigging, skin weights, poses, IK and animation clips"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tf_core.workspace = true
+glam = { workspace = true, features = ["serde"] }
+serde.workspace = true
+# glTF / GLB reading. No image decoding: TerraForge only needs shapes, skins and animations.
+gltf = { version = "1.4", default-features = false, features = ["utils", "names", "extras"] }
+base64 = "0.22"
+# Unpacks the compressed arrays inside binary FBX files.
+miniz_oxide = "0.8"
+# Writing .glb files.
+serde_json = "1"
+

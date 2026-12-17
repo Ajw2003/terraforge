@@ -82,6 +82,7 @@ impl EditorApp {
         let before = Snapshot {
             heights: p.heights.map(|h| std::mem::replace(&mut self.terrain, h)),
             paint: p.paint.map(|x| std::mem::replace(&mut self.paint, x)),
+            characters: None,
         };
         self.history.push(&p.label, before);
         self.terrain_changed_shape();
@@ -666,11 +667,15 @@ impl EditorApp {
                 "Paint: {}",
                 self.paint.layers()[self.paint_brush.layer].name
             ),
+            other => other.label().into(),
         }
     }
 
     pub fn status_hint(&self) -> &'static str {
         match self.tool {
+            Tool::Look if self.mode == crate::layout::Mode::Characters => {
+                "Right mouse + W A S D: fly   Middle mouse: slide   F: whole character"
+            }
             Tool::Look => "Right mouse + W A S D: fly   Middle mouse: slide   F: whole terrain",
             Tool::Sculpt if self.brush.mode == BrushMode::Ramp => {
                 if self.ramp_start.is_some() {
@@ -682,6 +687,12 @@ impl EditorApp {
             Tool::Sculpt => "Left mouse: sculpt   Right mouse + W A S D: fly   [ ]: brush size",
             Tool::Paint => {
                 "Left mouse: paint   Shift: remove   Right mouse + W A S D: fly   [ ]: brush size"
+            }
+            Tool::Markers => {
+                "Left mouse: drag a dot   Right mouse + W A S D: fly   F: whole character"
+            }
+            Tool::Pose => {
+                "Left mouse: pick or drag a bone   Right mouse + W A S D: fly   Space: play"
             }
         }
     }

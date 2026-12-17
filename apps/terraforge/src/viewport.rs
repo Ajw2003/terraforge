@@ -23,6 +23,9 @@ impl EditorApp {
 
         self.camera_input(ui, &response, dt);
         self.sculpt_input(ui, &response, aspect, dt);
+        self.advance_playback(ui, dt);
+        self.character_input(ui, &response);
+        let character_offset = self.character_offset();
 
         // Upload, render, show.
         let frame_settings = self.frame_settings(aspect);
@@ -35,6 +38,8 @@ impl EditorApp {
         } else if std::mem::take(&mut self.vertices_dirty) {
             renderer.update_terrain_vertices(&rs.queue, &self.mesh.vertices);
         }
+        self.chars
+            .upload(renderer, character_offset, &rs.device, &rs.queue);
         let ppp = ui.ctx().pixels_per_point();
         let (w, h) = ((rect.width() * ppp) as u32, (rect.height() * ppp) as u32);
         if renderer.resize(&rs.device, w, h) {
@@ -61,6 +66,7 @@ impl EditorApp {
             let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
             ui.painter().image(id, rect, uv, egui::Color32::WHITE);
         }
+        self.draw_character_overlay(ui, rect);
 
         if self.tool != Tool::Look && self.hover_hit.is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
@@ -321,7 +327,7 @@ impl EditorApp {
             sky_top_color: sky_top,
             fog_density: self.env.haze * self.env.haze * 0.01,
             brush: self.hover_hit.and_then(|h| match self.tool {
-                Tool::Look => None,
+                Tool::Look | Tool::Markers | Tool::Pose => None,
                 Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),
                 Tool::Paint => Some((h.x, h.z, self.paint_brush.radius)),
             }),

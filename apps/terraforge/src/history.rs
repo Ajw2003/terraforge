@@ -1,27 +1,31 @@
+use crate::characters::CharacterDoc;
 use tf_terrain::{Heightmap, PaintLayers};
 
 const MAX_STEPS: usize = 50;
 
-/// The parts of the terrain a change touched, as they were before it.
+/// The parts of the project a change touched, as they were before it.
 /// Only what changed is kept, so paint strokes do not store heights.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct Snapshot {
     pub heights: Option<Heightmap>,
     pub paint: Option<PaintLayers>,
+    /// Characters mode. The model itself is shared (`Arc`), so a pose
+    /// change does not copy the mesh.
+    pub characters: Option<Box<CharacterDoc>>,
 }
 
 impl Snapshot {
     pub fn heights(h: Heightmap) -> Self {
         Self {
             heights: Some(h),
-            paint: None,
+            ..Self::default()
         }
     }
 
     pub fn paint(p: PaintLayers) -> Self {
         Self {
-            heights: None,
             paint: Some(p),
+            ..Self::default()
         }
     }
 
@@ -30,19 +34,42 @@ impl Snapshot {
         Self {
             heights: Some(h),
             paint: Some(p),
+            ..Self::default()
         }
     }
 
-    /// Put this snapshot into the terrain and return what it replaced.
-    fn swap_into(self, heights: &mut Heightmap, paint: &mut PaintLayers) -> Self {
+    pub fn characters(doc: CharacterDoc) -> Self {
         Self {
-            heights: self.heights.map(|h| std::mem::replace(heights, h)),
-            paint: self.paint.map(|p| std::mem::replace(paint, p)),
+            characters: Some(Box::new(doc)),
+            ..Self::default()
+        }
+    }
+
+    /// True when undoing this step changes Characters mode.
+    pub fn touches_characters(&self) -> bool {
+        self.characters.is_some()
+    }
+
+    /// Put this snapshot into the project and return what it replaced.
+    fn swap_into(self, to: &mut Parts) -> Self {
+        Self {
+            heights: self.heights.map(|h| std::mem::replace(to.heights, h)),
+            paint: self.paint.map(|p| std::mem::replace(to.paint, p)),
+            characters: self
+                .characters
+                .map(|c| Box::new(std::mem::replace(to.characters, *c))),
         }
     }
 }
 
-/// Undo/redo of terrain changes. Each entry keeps the parts of the terrain
+/// The parts of the project that undo and redo can swap.
+pub struct Parts<'a> {
+    pub heights: &'a mut Heightmap,
+    pub paint: &'a mut PaintLayers,
+    pub characters: &'a mut CharacterDoc,
+}
+
+/// Undo/redo of changes. Each entry keeps the parts of the project
 /// a change touched as they were before it, plus a plain name for the change.
 #[derive(Default)]
 pub struct History {
@@ -61,19 +88,23 @@ impl History {
     }
 
     /// Step back. Returns the name of the undone change.
-    pub fn undo(&mut self, heights: &mut Heightmap, paint: &mut PaintLayers) -> Option<String> {
+    /// Also says whether Characters mode changed.
+    pub fn undo(&mut self, to: &mut Parts) -> Option<(String, bool)> {
         let (label, before) = self.undo.pop()?;
-        let after = before.swap_into(heights, paint);
+        let chars = before.touches_characters();
+        let after = before.swap_into(to);
         self.redo.push((label.clone(), after));
-        Some(label)
+        Some((label, chars))
     }
 
     /// Step forward again. Returns the name of the redone change.
-    pub fn redo(&mut self, heights: &mut Heightmap, paint: &mut PaintLayers) -> Option<String> {
+    /// Also says whether Characters mode changed.
+    pub fn redo(&mut self, to: &mut Parts) -> Option<(String, bool)> {
         let (label, after) = self.redo.pop()?;
-        let before = after.swap_into(heights, paint);
+        let chars = after.touches_characters();
+        let before = after.swap_into(to);
         self.undo.push((label.clone(), before));
-        Some(label)
+        Some((label, chars))
     }
 
     pub fn can_undo(&self) -> bool {
@@ -111,6 +142,51 @@ mod tests {
         p
     }
 
+    fn undo(h: &mut History, cur: &mut Heightmap, p: &mut PaintLayers) -> Option<String> {
+        let mut c = CharacterDoc::default();
+        let mut parts = Parts {
+            heights: cur,
+            paint: p,
+            characters: &mut c,
+        };
+        h.undo(&mut parts).map(|(label, _)| label)
+    }
+
+    fn redo(h: &mut History, cur: &mut Heightmap, p: &mut PaintLayers) -> Option<String> {
+        let mut c = CharacterDoc::default();
+        let mut parts = Parts {
+            heights: cur,
+            paint: p,
+            characters: &mut c,
+        };
+        h.redo(&mut parts).map(|(label, _)| label)
+    }
+
+    #[test]
+    fn character_steps_leave_the_terrain_alone() {
+        use crate::characters::RigStep;
+        let mut h = History::default();
+        let (mut cur, mut p) = (hm(4.0), paint(1));
+        let mut doc = CharacterDoc::default();
+        h.push("Posed", Snapshot::characters(doc.clone()));
+        doc.step = RigStep::Play;
+        let mut parts = Parts {
+            heights: &mut cur,
+            paint: &mut p,
+            characters: &mut doc,
+        };
+        assert_eq!(h.undo(&mut parts), Some(("Posed".into(), true)));
+        assert_eq!(doc.step, CharacterDoc::default().step);
+        assert_eq!((cur.clone(), p.clone()), (hm(4.0), paint(1)));
+        let mut parts = Parts {
+            heights: &mut cur,
+            paint: &mut p,
+            characters: &mut doc,
+        };
+        assert_eq!(h.redo(&mut parts), Some(("Posed".into(), true)));
+        assert_eq!(doc.step, RigStep::Play);
+    }
+
     #[test]
     fn undo_then_redo_round_trips() {
         let mut h = History::default();
@@ -118,9 +194,9 @@ mod tests {
         let mut p = paint(0);
         h.push("Raise", Snapshot::heights(cur.clone()));
         cur = hm(2.0);
-        assert_eq!(h.undo(&mut cur, &mut p).as_deref(), Some("Raise"));
+        assert_eq!(undo(&mut h, &mut cur, &mut p).as_deref(), Some("Raise"));
         assert_eq!(cur, hm(1.0));
-        assert_eq!(h.redo(&mut cur, &mut p).as_deref(), Some("Raise"));
+        assert_eq!(redo(&mut h, &mut cur, &mut p).as_deref(), Some("Raise"));
         assert_eq!(cur, hm(2.0));
         assert!(!h.can_redo());
     }
@@ -132,10 +208,10 @@ mod tests {
         let mut p = paint(0);
         h.push("Painted Rock", Snapshot::paint(p.clone()));
         p = paint(2);
-        h.undo(&mut cur, &mut p);
+        undo(&mut h, &mut cur, &mut p);
         assert_eq!(p, paint(0));
         assert_eq!(cur, hm(5.0));
-        h.redo(&mut cur, &mut p);
+        redo(&mut h, &mut cur, &mut p);
         assert_eq!(p, paint(2));
     }
 
@@ -145,9 +221,9 @@ mod tests {
         let (mut cur, mut p) = (hm(1.0), paint(0));
         h.push("Imported", Snapshot::both(cur.clone(), p.clone()));
         (cur, p) = (hm(9.0), paint(3));
-        h.undo(&mut cur, &mut p);
+        undo(&mut h, &mut cur, &mut p);
         assert_eq!((cur.clone(), p.clone()), (hm(1.0), paint(0)));
-        h.redo(&mut cur, &mut p);
+        redo(&mut h, &mut cur, &mut p);
         assert_eq!((cur, p), (hm(9.0), paint(3)));
     }
 
@@ -156,7 +232,7 @@ mod tests {
         let mut h = History::default();
         let (mut cur, mut p) = (hm(0.0), paint(0));
         h.push("A", Snapshot::heights(cur.clone()));
-        h.undo(&mut cur, &mut p);
+        undo(&mut h, &mut cur, &mut p);
         h.push("B", Snapshot::heights(cur.clone()));
         assert!(!h.can_redo());
     }
@@ -175,7 +251,7 @@ mod tests {
     fn empty_history_does_nothing() {
         let mut h = History::default();
         let (mut cur, mut p) = (hm(3.0), paint(0));
-        assert_eq!(h.undo(&mut cur, &mut p), None);
+        assert_eq!(undo(&mut h, &mut cur, &mut p), None);
         assert_eq!(cur, hm(3.0));
     }
 }
