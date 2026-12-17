@@ -1,4 +1,5 @@
 use crate::characters::CharacterState;
+use crate::effects::EffectsState;
 use crate::guide::{GuideDef, RunningGuide};
 use crate::history::{Changed, History, SceneParts, Snapshot};
 use crate::layout::{LayoutState, Mode};
@@ -9,6 +10,7 @@ use crate::scatter::Scatter;
 use crate::select_tool::SelectTool;
 use crate::settings::Settings;
 use crate::terrain_tools::{Preview, TerrainToolState};
+use crate::textures::TexturesState;
 use crate::theme;
 use crate::timeline::TimelineState;
 use eframe::egui;
@@ -217,6 +219,8 @@ pub struct EditorApp {
     pub texture: Option<egui::TextureId>,
     /// The material library and the Materials mode editor.
     pub materials: MaterialsState,
+    /// The texture library and the Textures page of Materials mode.
+    pub textures: TexturesState,
     /// Where the brush would land, if the mouse is over the terrain.
     pub hover_hit: Option<Vec3>,
     /// The Library drawer, placed objects and the scatter brush.
@@ -238,6 +242,8 @@ pub struct EditorApp {
     /// What Copy took, ready to paste.
     pub clipboard: Option<Clipboard>,
     pub select: SelectTool,
+    /// Effects mode: the particle effect being made and its stage.
+    pub fx: EffectsState,
     /// Lakes, rivers and ripples.
     pub water: crate::water_ui::WaterState,
     /// Model mode: models, edit tools and their previews.
@@ -298,6 +304,9 @@ impl EditorApp {
                     .unwrap_or_default()
                     .join("materials"),
             ),
+            textures: TexturesState::load(
+                std::env::current_dir().unwrap_or_default().join("textures"),
+            ),
             hover_hit: None,
             scatter,
             foliage: FoliageMap::default(),
@@ -310,6 +319,7 @@ impl EditorApp {
             selection: Selection::default(),
             clipboard: None,
             select: SelectTool::default(),
+            fx: EffectsState::default(),
             water: Default::default(),
             models: Default::default(),
         };
@@ -340,6 +350,7 @@ impl EditorApp {
         if self.preview.is_some() {
             self.cancel_preview();
         }
+        self.fx.preview = None;
         self.cancel_model_op();
         self.finish_model_drag();
         self.models.knife.clear();
@@ -395,6 +406,7 @@ impl EditorApp {
     fn history_step(&mut self, back: bool) {
         // Typing or a drag still under way becomes its own step first.
         self.flush_material_edits();
+        self.flush_texture_edits();
         let mut doc = std::mem::take(&mut self.chars.doc);
         let parts = SceneParts {
             heights: &mut self.terrain,
@@ -406,9 +418,11 @@ impl EditorApp {
             plants: &mut self.foliage,
             plant_tiles: &mut self.foliage_cache,
             materials: &mut self.materials.library,
+            textures: &mut self.textures.library,
             material_uses: &mut self.materials.uses.map,
             selection: &mut self.selection,
             clipboard: &mut self.clipboard,
+            effect: &mut self.fx.effect,
             timeline: &mut self.tl.seq,
             water: &mut self.water.doc,
             models: &mut self.models.doc,
@@ -456,10 +470,16 @@ impl EditorApp {
         if changed.clipboard && self.clipboard.is_none() {
             self.select.pasting = false;
         }
+        if changed.effect {
+            self.effect_restored();
+        }
         // Weather is already in the history, so don't record it a second time.
         self.weather_committed = self.weather;
         if changed.materials {
             self.materials.after_undo();
+        }
+        if changed.textures {
+            self.textures.after_undo();
         }
         if changed.timeline {
             self.timeline_restored();
@@ -660,7 +680,11 @@ impl EditorApp {
 
         if self.mode == Mode::Materials {
             // Pictures go to the material; the terrain keys below do not apply.
-            self.material_dropped_files(ctx);
+            if self.textures.open {
+                self.texture_dropped_files(ctx);
+            } else {
+                self.material_dropped_files(ctx);
+            }
             return;
         }
         if let Some(path) = crate::terrain_tools::dropped_heightmap(ctx) {
@@ -672,6 +696,8 @@ impl EditorApp {
                 self.cancel_ramp();
             } else if self.chars.preview.is_some() {
                 self.cancel_character_preview();
+            } else if self.fx.preview.is_some() {
+                self.cancel_effect_preview();
             } else {
                 self.cancel_preview();
             }
@@ -681,6 +707,8 @@ impl EditorApp {
                 self.apply_preview();
             } else if self.chars.preview.is_some() {
                 self.apply_character_preview();
+            } else if self.fx.preview.is_some() {
+                self.apply_effect_preview(false);
             }
         }
 
@@ -731,7 +759,9 @@ impl EditorApp {
             self.cancel_ramp();
         }
         if ctx.input(|i| i.key_pressed(Key::F)) {
-            if self.mode == Mode::Model {
+            if self.mode == Mode::Effects {
+                self.frame_effect();
+            } else if self.mode == Mode::Model {
                 self.frame_models();
             } else if self.mode == Mode::Characters && self.chars.doc.character.is_some() {
                 self.frame_character();
@@ -739,8 +769,12 @@ impl EditorApp {
                 self.frame_terrain();
             }
         }
-        if self.mode == Mode::Characters && ctx.input(|i| i.key_pressed(Key::Space)) {
-            self.toggle_playing();
+        if ctx.input(|i| i.key_pressed(Key::Space)) {
+            match self.mode {
+                Mode::Characters => self.toggle_playing(),
+                Mode::Effects => self.toggle_effect_playing(),
+                _ => {}
+            }
         }
         if self.mode == Mode::Animate {
             self.timeline_keys(ctx);
@@ -803,7 +837,9 @@ impl eframe::App for EditorApp {
 
         self.layout(ui, frame);
         self.commit_weather_change(ui.ctx());
+        self.commit_effect_change(ui.ctx());
         self.commit_material_edits(ui.ctx());
+        self.commit_texture_edits(ui.ctx());
         self.commit_water_change(ui.ctx());
         self.commit_model_edits(ui.ctx());
     }

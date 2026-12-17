@@ -1,0 +1,13 @@
+[package]
+name = "tf_texture"
+description = "Procedural textures for TerraForge: node graphs of noise, patterns and filters, baked to tiling maps and PNGs for Unity URP"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tf_graph.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ron = "0.12"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tga", "bmp"] }
