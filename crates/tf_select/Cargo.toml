@@ -1,0 +1,10 @@
+[package]
+name = "tf_select"
+description = "One selection and one clipboard for everything in a TerraForge scene, terrain areas included"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tf_core.workspace = true
+tf_terrain.workspace = true

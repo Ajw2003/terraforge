@@ -12,6 +12,7 @@ mod layout;
 mod left_off;
 mod materials;
 mod scatter;
+mod select_tool;
 mod settings;
 mod terrain_tools;
 mod theme;

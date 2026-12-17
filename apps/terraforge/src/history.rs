@@ -1,6 +1,7 @@
 use crate::characters::CharacterDoc;
 use crate::materials::MaterialEntry;
 use tf_scatter::{Placements, Pool};
+use tf_select::{Clipboard, Selection};
 use tf_terrain::{Heightmap, PaintLayers};
 use tf_weather::WeatherSettings;
 
@@ -24,6 +25,10 @@ pub struct Snapshot {
     pub weather: Option<WeatherSettings>,
     /// The whole material library (materials are small).
     pub materials: Option<Vec<MaterialEntry>>,
+    /// What was selected.
+    pub selection: Option<Selection>,
+    /// What Copy held (`Some(None)`: nothing had been copied).
+    pub clipboard: Option<Option<Clipboard>>,
 }
 
 impl Snapshot {
@@ -69,6 +74,20 @@ impl Snapshot {
         }
     }
 
+    pub fn selection(s: Selection) -> Self {
+        Self {
+            selection: Some(s),
+            ..Default::default()
+        }
+    }
+
+    pub fn clipboard(c: Option<Clipboard>) -> Self {
+        Self {
+            clipboard: Some(c),
+            ..Default::default()
+        }
+    }
+
     pub fn characters(doc: CharacterDoc) -> Self {
         Self {
             characters: Some(Box::new(doc)),
@@ -95,6 +114,8 @@ impl Snapshot {
             characters: self.characters.is_some(),
             weather: self.weather.is_some(),
             materials: self.materials.is_some(),
+            selection: self.selection.is_some(),
+            clipboard: self.clipboard.is_some(),
         }
     }
 
@@ -117,6 +138,12 @@ impl Snapshot {
             materials: self
                 .materials
                 .map(|m| std::mem::replace(scene.materials, m)),
+            selection: self
+                .selection
+                .map(|x| std::mem::replace(scene.selection, x)),
+            clipboard: self
+                .clipboard
+                .map(|c| std::mem::replace(scene.clipboard, c)),
         }
     }
 }
@@ -130,6 +157,8 @@ pub struct SceneParts<'a> {
     pub characters: &'a mut CharacterDoc,
     pub weather: &'a mut WeatherSettings,
     pub materials: &'a mut Vec<MaterialEntry>,
+    pub selection: &'a mut Selection,
+    pub clipboard: &'a mut Option<Clipboard>,
 }
 
 /// Which parts an undo or redo changed, so the editor refreshes only those.
@@ -145,6 +174,8 @@ pub struct Changed {
     pub weather: bool,
     /// The material library changed.
     pub materials: bool,
+    pub selection: bool,
+    pub clipboard: bool,
 }
 
 /// Undo/redo of scene changes. Each entry keeps the parts of the scene
@@ -241,6 +272,8 @@ mod tests {
         c: CharacterDoc,
         w: WeatherSettings,
         m: Vec<MaterialEntry>,
+        sel: Selection,
+        clip: Option<Clipboard>,
     }
 
     impl Scene {
@@ -253,6 +286,8 @@ mod tests {
                 c: CharacterDoc::default(),
                 w: WeatherSettings::default(),
                 m: vec![MaterialEntry::new_in(std::path::Path::new("m"), "Bark")],
+                sel: Selection::default(),
+                clip: None,
             }
         }
 
@@ -265,8 +300,54 @@ mod tests {
                 characters: &mut self.c,
                 weather: &mut self.w,
                 materials: &mut self.m,
+                selection: &mut self.sel,
+                clipboard: &mut self.clip,
             }
         }
+    }
+
+    #[test]
+    fn terrain_and_selection_share_one_list() {
+        let mut h = History::default();
+        let mut s = Scene::new(0.0);
+        h.push("Raised ground", Snapshot::heights(s.h.clone()));
+        s.h = hm(4.0);
+        h.push("Selected ground", Snapshot::selection(s.sel.clone()));
+        s.sel.ground = Some(tf_select::GroundArea::rect(0, 0, 2, 2, 1.0));
+        assert_eq!(
+            h.recent().collect::<Vec<_>>(),
+            ["Selected ground", "Raised ground"]
+        );
+        let (label, changed) = h.undo(s.parts()).unwrap();
+        assert_eq!(label, "Selected ground");
+        assert!(changed.selection && !changed.heights);
+        assert!(s.sel.is_empty());
+        assert_eq!(s.h, hm(4.0));
+        assert_eq!(h.undo(s.parts()).unwrap().0, "Raised ground");
+        assert_eq!(s.h, hm(0.0));
+    }
+
+    #[test]
+    fn a_paste_is_one_step() {
+        let mut h = History::default();
+        let mut s = Scene::new(0.0);
+        // A paste changes the ground, the objects and the selection at once.
+        h.push(
+            "Pasted 1 object and ground",
+            Snapshot {
+                selection: Some(s.sel.clone()),
+                objects: Some(s.o.clone()),
+                ..Snapshot::both(s.h.clone(), s.p.clone())
+            },
+        );
+        s.h = hm(3.0);
+        s.o.paste(&[(tf_core::glam::Vec2::new(1.0, 0.0), tree(1.0))]);
+        s.sel.ground = Some(tf_select::GroundArea::rect(0, 0, 2, 2, 1.0));
+        let (_, changed) = h.undo(s.parts()).unwrap();
+        assert!(changed.heights && changed.objects && changed.selection);
+        assert_eq!(s.h, hm(0.0));
+        assert!(s.o.is_empty());
+        assert!(s.sel.is_empty());
     }
 
     #[test]

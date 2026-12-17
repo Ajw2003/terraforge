@@ -77,6 +77,7 @@ impl Mode {
     /// The tools this mode puts in the Tool shelf.
     pub fn tools(self) -> &'static [Tool] {
         match self {
+            Self::Scene => &[Tool::Look, Tool::Select],
             Self::Terrain => &[Tool::Look, Tool::Sculpt],
             Self::PaintScatter => &[Tool::Look, Tool::Paint, Tool::Scatter, Tool::Erase],
             Self::Characters => &[Tool::Look, Tool::Markers, Tool::Pose],
@@ -415,6 +416,9 @@ impl EditorApp {
                 Tool::Erase => {
                     ui.label("Removes placed objects under the circle. Hold Shift to place.");
                 }
+                Tool::Select => {
+                    ui.label("Drag a box over the view. Shift adds, Ctrl takes away.");
+                }
             }
             ui.separator();
             ui.label(RichText::new("Settings are in the Inspector.").weak());
@@ -528,6 +532,7 @@ impl EditorApp {
             ui.separator();
         }
         match self.mode {
+            Mode::Scene if self.tool == Tool::Select => self.selection_panel(ui),
             Mode::Scene => match self.selected {
                 SceneItem::Terrain => self.terrain_inspector(ui),
                 SceneItem::SkyAndWeather => self.weather_section(ui),
@@ -617,6 +622,10 @@ impl EditorApp {
             let preview = matches!(self.tool, Tool::Scatter | Tool::Erase)
                 .then(|| self.scatter.status_line())
                 .flatten();
+            if self.tool == Tool::Select && !self.selection.is_empty() {
+                ui.label(format!("Selected: {}", self.selection.describe()));
+                ui.separator();
+            }
             ui.label(preview.as_deref().unwrap_or(&self.message));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let label = format!("Notices: {}", self.notices.len());
