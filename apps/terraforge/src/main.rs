@@ -5,6 +5,7 @@
 mod app;
 mod history;
 mod settings;
+mod terrain_tools;
 mod theme;
 mod viewport;
 mod weather_ui;

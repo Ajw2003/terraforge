@@ -13,3 +13,4 @@ tf_weather.workspace = true
 eframe.workspace = true
 egui-wgpu.workspace = true
 serde.workspace = true
+rfd = "0.18.0"

@@ -88,7 +88,7 @@ tools (for example a command-line exporter).
 ```
 apps/terraforge        the editor: panels, input, settings
 crates/tf_core         rays, camera, shared math
-crates/tf_terrain      heightmap, brushes, terrain mesh, hill generator, Unity .raw export
+crates/tf_terrain      heightmap, sculpt and paint brushes, erosion, paint layers, terrain mesh, hills, import and export
 crates/tf_render       wgpu renderer: draws the 3D view into an image
 crates/tf_weather      time of day, sun and moon, sky, clouds, fog, rain, snow, wind
 ```
@@ -135,10 +135,11 @@ frames to disk for cinematics.
 
 | Format | Direction | Use | Status |
 |---|---|---|---|
-| 16-bit `.raw` heightmap | out | Unity Terrain "Import Raw" | Built |
-| 16-bit PNG heightmap | in and out | Any engine, image editors | Planned (M1) |
+| 16-bit `.raw` heightmap | in and out | Unity Terrain "Import Raw" / "Export Raw" | Built |
+| 16-bit PNG heightmap | in and out (8-bit in too) | Any engine, image editors | Built |
 | glTF 2.0 (`.glb`) | in and out | Models, scenes, skinned characters, animation. Unity reads it with the glTFast package. | Planned (M2, M5, M7) |
-| Splat / layer masks (PNG) | out | Terrain paint layers for Unity and others | Planned (M1) |
+| Splat / layer masks (PNG) | out | Terrain paint layers for Unity and others | Built |
+| `terrain.json` + layer colour PNGs | out | Lets a Unity import script rebuild the terrain exactly (see docs/TERRAIN.md) | Built |
 | Image sequence (PNG) | out | Cinematics; turn into video with any editor | Planned (M7) |
 | FBX | out | Only if a target needs it. FBX's official SDK is closed, so glTF comes first. | Open decision |
 | USD | in and out | Film pipelines | Later |
@@ -153,6 +154,9 @@ Each milestone ends with something you can use. Order can change.
 - **M1 Terrain, finished:** more brushes (noise, erode, terrace, ramp,
   paint height), material painting with layers (grass, dirt, rock), heightmap
   import, large terrains split into chunks, save and load projects, autosave.
+  Built so far: Erode and Ramp brushes, whole-terrain erosion, paint layers
+  with auto paint by slope, heightmap import, layer export, previews. See
+  docs/TERRAIN.md.
 - **M2 Scene and object drawer:** objects with move/rotate/scale handles,
   glTF import, a drawer of placeable objects with thumbnails.
 - **M3 Scatter and foliage:** paint objects from the drawer with fixed size,
