@@ -16,7 +16,9 @@ pub use materials::{MaterialMeshVertex, object_material_shader};
 pub use tf_material::SceneMaterial;
 pub use wgpu;
 
+mod offscreen;
 mod water;
+pub use offscreen::{DrawParts, OffscreenImage};
 pub use water::{WaterFrameUniforms, WaterRenderer};
 
 pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -412,6 +414,8 @@ pub struct ViewportRenderer {
     materials: materials::ObjectMaterials,
     /// Lakes and rivers, drawn last.
     pub water: WaterRenderer,
+    /// Objects drawn instead of the placed ones in an offscreen render.
+    isolated: InstanceSet,
 }
 
 impl ViewportRenderer {
@@ -786,6 +790,7 @@ impl ViewportRenderer {
             model: None,
             built_models: None,
             water: WaterRenderer::new(device),
+            isolated: InstanceSet::default(),
         }
     }
 
@@ -1053,10 +1058,10 @@ impl ViewportRenderer {
         }
     }
 
-    /// Draw one frame into the offscreen image.
+    /// Draw one frame into the view's image.
     pub fn render(&self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &FrameSettings) {
         if let Some(target) = &self.target {
-            self.draw_into(target, device, queue, frame);
+            self.draw_into(target, device, queue, frame, DrawParts::VIEW, None);
         }
     }
 
@@ -1072,25 +1077,13 @@ impl ViewportRenderer {
         height: u32,
     ) -> Result<Vec<u8>, String> {
         let size = (width.max(1), height.max(1));
-        if self.export_target.as_ref().is_none_or(|t| t.size != size) {
-            self.export_target = Some(Target::new(device, size));
-        }
-        let target = self.export_target.take().expect("just made");
-        // The water looks through copies of this image, not the editor's.
-        self.bind_water_to(device, &target);
-        self.draw_into(&target, device, queue, frame);
-        let pixels = read_back(device, queue, &target.color, size);
-        self.export_target = Some(target);
-        if let Some(t) = self.target.take() {
-            self.bind_water_to(device, &t);
-            self.target = Some(t);
-        }
-        pixels
+        self.render_offscreen(device, queue, frame, size, DrawParts::VIEW, None)
+            .map(|image| image.rgba)
     }
 
     /// Let go of the render out image.
     pub fn drop_export_image(&mut self) {
-        self.export_target = None;
+        self.release_offscreen();
     }
 
     fn bind_water_to(&mut self, device: &wgpu::Device, target: &Target) {
@@ -1102,19 +1095,29 @@ impl ViewportRenderer {
         );
     }
 
+    /// Record and submit one frame into `target`. `parts` says what to draw;
+    /// `isolated`, when set, is drawn instead of the placed objects.
+    #[allow(clippy::too_many_arguments)]
     fn draw_into(
         &self,
         target: &Target,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         frame: &FrameSettings,
+        parts: DrawParts,
+        isolated: Option<&InstanceSet>,
     ) {
         queue.write_buffer(
             &self.uniforms,
             0,
             bytemuck::bytes_of(&SceneUniforms::from(frame)),
         );
-        let (rain_drops, snowflakes) = frame.precipitation_counts();
+        let (rain_drops, snowflakes) = if parts.falling {
+            frame.precipitation_counts()
+        } else {
+            (0, 0)
+        };
+        let water = parts.water && self.water.has_bodies();
         let mut weather = frame.weather;
         weather.time[1] = rain_drops as f32;
         queue.write_buffer(&self.weather_uniforms, 0, bytemuck::bytes_of(&weather));
@@ -1133,7 +1136,12 @@ impl ViewportRenderer {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        // Without the sky, the background stays see-through.
+                        load: wgpu::LoadOp::Clear(if parts.sky {
+                            wgpu::Color::BLACK
+                        } else {
+                            wgpu::Color::TRANSPARENT
+                        }),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -1151,9 +1159,11 @@ impl ViewportRenderer {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.bind_group, &[]);
-            pass.set_pipeline(&self.sky_pipeline);
-            pass.draw(0..3, 0..1);
-            if let Some(mesh) = &self.terrain {
+            if parts.sky {
+                pass.set_pipeline(&self.sky_pipeline);
+                pass.draw(0..3, 0..1);
+            }
+            if let Some(mesh) = self.terrain.as_ref().filter(|_| parts.terrain) {
                 pass.set_pipeline(&self.terrain_pipeline);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -1161,45 +1171,57 @@ impl ViewportRenderer {
                 // Ground layers that use a material, over the ground.
                 self.materials.draw_ground(&mut pass, mesh.index_count);
             }
-            pass.set_pipeline(&self.object_pipeline);
-            self.objects
-                .draw(&mut pass, &self.object_meshes, |m| !self.materials.has(m));
-            // Solid materials first, then see-through ones over them.
-            for see_through in [false, true] {
-                for &(mesh, _, _) in &self.objects.ranges {
-                    let Some((pipeline, bind, blend)) = self.materials.for_mesh(mesh) else {
-                        continue;
-                    };
-                    if blend != see_through {
-                        continue;
+            if let Some(objects) = isolated.or(parts.objects.then_some(&self.objects)) {
+                pass.set_pipeline(&self.object_pipeline);
+                objects.draw(&mut pass, &self.object_meshes, |m| !self.materials.has(m));
+                // Solid materials first, then see-through ones over them.
+                for see_through in [false, true] {
+                    for &(mesh, _, _) in &objects.ranges {
+                        let Some((pipeline, bind, blend)) = self.materials.for_mesh(mesh) else {
+                            continue;
+                        };
+                        if blend != see_through {
+                            continue;
+                        }
+                        pass.set_pipeline(pipeline);
+                        pass.set_bind_group(1, bind, &[]);
+                        objects.draw(&mut pass, &self.object_meshes, |m| m == mesh);
                     }
-                    pass.set_pipeline(pipeline);
-                    pass.set_bind_group(1, bind, &[]);
-                    self.objects
-                        .draw(&mut pass, &self.object_meshes, |m| m == mesh);
                 }
             }
-            self.materials.draw_meshes(&mut pass, false);
-            self.materials.draw_meshes(&mut pass, true);
-            pass.set_pipeline(&self.plant_pipeline);
-            self.plants.draw(&mut pass, &self.plant_meshes);
-            pass.set_pipeline(&self.ghost_pipeline);
-            self.ghosts.draw(&mut pass, &self.object_meshes, |_| true);
-            pass.set_pipeline(&self.plant_ghost_pipeline);
-            self.plant_preview.draw(&mut pass, &self.plant_meshes);
-            for mesh in [&self.model, &self.built_models].into_iter().flatten() {
+            // Whole meshes with a material: for now, the character.
+            if parts.character {
+                self.materials.draw_meshes(&mut pass, false);
+                self.materials.draw_meshes(&mut pass, true);
+            }
+            if parts.plants {
+                pass.set_pipeline(&self.plant_pipeline);
+                self.plants.draw(&mut pass, &self.plant_meshes);
+            }
+            if parts.previews {
+                pass.set_pipeline(&self.ghost_pipeline);
+                self.ghosts.draw(&mut pass, &self.object_meshes, |_| true);
+                pass.set_pipeline(&self.plant_ghost_pipeline);
+                self.plant_preview.draw(&mut pass, &self.plant_meshes);
+            }
+            let character = self.model.as_ref().filter(|_| parts.character);
+            let built = self
+                .built_models
+                .as_ref()
+                .filter(|_| parts.objects && isolated.is_none());
+            for mesh in [character, built].into_iter().flatten() {
                 pass.set_pipeline(&self.model_pipeline);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
             // With water in view, rain and snow come after it (see draw_water).
-            if rain_drops + snowflakes > 0 && !self.water.has_bodies() {
+            if rain_drops + snowflakes > 0 && !water {
                 pass.set_pipeline(&self.precip_pipeline);
                 pass.draw(0..6, 0..rain_drops + snowflakes);
             }
         }
-        if self.water.has_bodies() {
+        if water {
             self.draw_water(queue, &mut encoder, target, frame, rain_drops + snowflakes);
         }
         if frame.look_overlay && look.a[0] > 0.5 {
@@ -1406,7 +1428,7 @@ fn vertex_bytes(vertices: &[TerrainVertex]) -> &[u8] {
 }
 
 /// Copy a texture into memory. Waits for the GPU.
-fn read_back(
+pub(crate) fn read_back(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,

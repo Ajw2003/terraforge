@@ -23,6 +23,7 @@ tf_timeline.workspace = true
 tf_movie.workspace = true
 tf_foliage.workspace = true
 tf_water.workspace = true
+tf_art.workspace = true
 tf_model.workspace = true
 eframe.workspace = true
 egui-wgpu.workspace = true

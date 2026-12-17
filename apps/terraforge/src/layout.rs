@@ -90,7 +90,7 @@ impl Mode {
     /// The tools this mode puts in the Tool shelf.
     pub fn tools(self) -> &'static [Tool] {
         match self {
-            Self::Scene => &[Tool::Look, Tool::Select, Tool::Prepare],
+            Self::Scene => &[Tool::Look, Tool::Select, Tool::Prepare, Tool::RenderImages],
             Self::Terrain => &[
                 Tool::Look,
                 Tool::Sculpt,
@@ -585,6 +585,9 @@ impl EditorApp {
                 }
                 Tool::Lake | Tool::River | Tool::Ripple => self.water_tool_options(ui),
                 Tool::Move | Tool::Turn | Tool::Resize | Tool::Knife => self.model_tool_options(ui),
+                Tool::RenderImages => {
+                    ui.label("Pick what to make in the Inspector. Preview it there, then save.");
+                }
             }
             ui.separator();
             ui.label(RichText::new("Settings are in the Inspector.").weak());
@@ -700,6 +703,7 @@ impl EditorApp {
         match self.mode {
             Mode::Scene if self.tool == Tool::Select => self.selection_panel(ui),
             Mode::Scene if self.tool == Tool::Prepare => self.library_inspector(ui),
+            Mode::Scene if self.tool == Tool::RenderImages => self.render_art_panel(ui, frame),
             Mode::Scene => match self.selected {
                 SceneItem::Terrain => self.terrain_inspector(ui),
                 SceneItem::SkyAndWeather => self.weather_section(ui),

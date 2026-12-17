@@ -653,6 +653,10 @@ impl EditorApp {
             s.highlighted = vec![id];
             self.message = format!("Picked {name}.");
         }
+        if self.tool == Tool::RenderImages {
+            // The Render images tool pictures the highlighted objects.
+            return;
+        }
         // Prepare models shows the picked object; the scatter tools place it.
         if !matches!(self.tool, Tool::Scatter | Tool::Erase | Tool::Prepare) {
             self.tool = Tool::Scatter;

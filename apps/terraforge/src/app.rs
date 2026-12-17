@@ -65,6 +65,8 @@ pub enum Tool {
     Resize,
     /// Model mode: cut new edges across faces.
     Knife,
+    /// Save item icons, card art, sprite sheets and store images.
+    RenderImages,
 }
 
 impl Tool {
@@ -87,6 +89,7 @@ impl Tool {
             Self::Turn => "Turn",
             Self::Resize => "Resize",
             Self::Knife => "Knife",
+            Self::RenderImages => "Render images",
         }
     }
 
@@ -119,6 +122,9 @@ impl Tool {
             Self::Turn => "Drag in the view to turn what is picked around its middle. Key: R",
             Self::Resize => "Drag in the view to make what is picked bigger or smaller. Key: S",
             Self::Knife => "Click points on edges to draw a cut, then press Enter. Key: K",
+            Self::RenderImages => {
+                "Save item icons, card art, sprite sheets and store images as PNG files. The scene is not changed."
+            }
         }
     }
 
@@ -127,7 +133,7 @@ impl Tool {
             Self::Look => "1",
             Self::Sculpt | Self::Markers | Self::Select => "2",
             Self::Paint | Self::Pose | Self::Lake | Self::Move | Self::Prepare => "3",
-            Self::Scatter | Self::River | Self::Turn => "4",
+            Self::Scatter | Self::River | Self::Turn | Self::RenderImages => "4",
             Self::Erase | Self::Ripple | Self::Resize => "5",
             Self::Plants | Self::Knife => "6",
         }
@@ -272,6 +278,8 @@ pub struct EditorApp {
     pub water: crate::water_ui::WaterState,
     /// Model mode: models, edit tools and their previews.
     pub models: crate::modeling::ModelState,
+    /// The Render images tool: icons, sprite sheets and stills.
+    pub art: crate::render_art::ArtState,
 }
 
 impl EditorApp {
@@ -353,6 +361,7 @@ impl EditorApp {
             fx: EffectsState::default(),
             water: Default::default(),
             models: Default::default(),
+            art: Default::default(),
         };
         // A model file given on the command line (or by "Open with" on
         // Windows) is brought in straight away.
