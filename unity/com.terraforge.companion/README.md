@@ -130,6 +130,22 @@ installed (Window > Package Manager). Without it a sheet comes in as one sprite 
 Notices list says how to fix that. A setting you change by hand stays until TerraForge saves
 that picture again. Details are in the shared export notes, "Unity PNG import settings".
 
+## Painted and stylised looks
+
+TerraForge's Look panel (Ink on paper, Soft toon, Watercolour and others) comes over too:
+
+1. Add the **TerraForge Look** renderer feature to your URP Renderer once (select the Universal
+   Renderer Data asset, press **Add Renderer Feature**, choose **TerraForge Look**). It draws the
+   ink outlines, hatching and paper over the picture, and does nothing while no look needs it.
+2. Add **TerraForge > TerraForge Look** to the scene. Pick a look from the component's menu (the
+   three dots), or choose **Load look.json from TerraForge...** for a file from TerraForge's
+   **File > Export look for Unity**. **Show Before** compares with the scene as it is lit.
+3. The ground and plants take the light bands by themselves. Give your own characters and props
+   the **TerraForge/Look Lit** shader to get them too. Outlines and hatching reach everything.
+
+Works with URP 14 (Unity 2022.3) and URP 17 (Unity 6). Details: `docs/LOOKS.md` in the TerraForge
+repository. Like the rest of this package, it has not been opened in Unity yet.
+
 ## Left and right
 
 TerraForge and Unity mirror each other. The package uses one rule everywhere: a TerraForge point

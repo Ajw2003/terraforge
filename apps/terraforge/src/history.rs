@@ -6,6 +6,7 @@ use crate::textures::TextureEntry;
 use tf_assets::Catalog;
 use tf_foliage::{FoliageCache, FoliageDiff, FoliageMap};
 use tf_fx::Effect;
+use tf_look::LookSettings;
 use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
 use tf_terrain::{Heightmap, PaintLayers};
@@ -31,6 +32,8 @@ pub struct Snapshot {
     pub characters: Option<Box<CharacterDoc>>,
     /// Sky and weather settings.
     pub weather: Option<WeatherSettings>,
+    /// The scene look (Ink on paper, Soft toon...).
+    pub look: Option<LookSettings>,
     /// Painted plants: only the cells a stroke changed, with their old values.
     pub plants: Option<FoliageDiff>,
     /// The whole material library (materials are small).
@@ -87,6 +90,13 @@ impl Snapshot {
     pub fn weather(w: WeatherSettings) -> Self {
         Self {
             weather: Some(w),
+            ..Default::default()
+        }
+    }
+
+    pub fn look(l: LookSettings) -> Self {
+        Self {
+            look: Some(l),
             ..Default::default()
         }
     }
@@ -193,6 +203,7 @@ impl Snapshot {
             pools: self.pools.is_some(),
             characters: self.characters.is_some(),
             weather: self.weather.is_some(),
+            look: self.look.is_some(),
             plants: self.plants.is_some(),
             materials: self.materials.is_some(),
             library: self.library.is_some(),
@@ -223,6 +234,7 @@ impl Snapshot {
                 .characters
                 .map(|c| Box::new(std::mem::replace(scene.characters, *c))),
             weather: self.weather.map(|w| std::mem::replace(scene.weather, w)),
+            look: self.look.map(|l| std::mem::replace(scene.look, l)),
             plants: self.plants.map(|diff| {
                 if let Some((lo, hi)) = diff.bounds() {
                     scene.plant_tiles.mark_rect(lo, hi);
@@ -270,6 +282,7 @@ pub struct SceneParts<'a> {
     pub pools: &'a mut Vec<Pool>,
     pub characters: &'a mut CharacterDoc,
     pub weather: &'a mut WeatherSettings,
+    pub look: &'a mut LookSettings,
     pub plants: &'a mut FoliageMap,
     /// Plants worked out from `plants`; undo marks the tiles it changed.
     pub plant_tiles: &'a mut FoliageCache,
@@ -296,6 +309,8 @@ pub struct Changed {
     pub characters: bool,
     /// Sky and weather changed.
     pub weather: bool,
+    /// The scene look changed.
+    pub look: bool,
     /// Painted plants changed (their tiles are already marked for rebuilding).
     pub plants: bool,
     /// The material library changed.
@@ -411,6 +426,7 @@ mod tests {
         pools: Vec<Pool>,
         c: CharacterDoc,
         w: WeatherSettings,
+        look: LookSettings,
         plants: FoliageMap,
         tiles: FoliageCache,
         m: Vec<MaterialEntry>,
@@ -434,6 +450,7 @@ mod tests {
                 pools: Vec::new(),
                 c: CharacterDoc::default(),
                 w: WeatherSettings::default(),
+                look: LookSettings::default(),
                 plants: FoliageMap::default(),
                 tiles: FoliageCache::default(),
                 m: vec![MaterialEntry::new_in(std::path::Path::new("m"), "Bark")],
@@ -457,6 +474,7 @@ mod tests {
                 pools: &mut self.pools,
                 characters: &mut self.c,
                 weather: &mut self.w,
+                look: &mut self.look,
                 plants: &mut self.plants,
                 plant_tiles: &mut self.tiles,
                 materials: &mut self.m,
@@ -569,6 +587,25 @@ mod tests {
         assert_eq!(s.h, hm(4.0), "weather undo leaves the ground alone");
         assert_eq!(h.undo(s.parts()).unwrap().0, "Raised ground");
         assert_eq!(s.h, hm(0.0));
+    }
+
+    #[test]
+    fn a_look_change_is_one_step_and_leaves_the_weather_alone() {
+        let mut h = History::default();
+        let mut s = Scene::new(0.0);
+        h.push("Changed fog to 40 %", Snapshot::weather(s.w));
+        s.w.fog = 0.4;
+        let ink = tf_look::LookPreset::InkOnPaper.settings();
+        let label = ink.describe_change(&s.look).unwrap();
+        h.push(label, Snapshot::look(s.look.clone()));
+        s.look = ink.clone();
+        assert_eq!(h.recent().next(), Some("Look: Ink on paper"));
+        let (_, changed) = h.undo(s.parts()).unwrap();
+        assert!(changed.look && !changed.weather);
+        assert_eq!(s.look, LookSettings::default());
+        assert_eq!(s.w.fog, 0.4, "look undo leaves the weather alone");
+        h.redo(s.parts()).unwrap();
+        assert_eq!(s.look, ink);
     }
 
     #[test]

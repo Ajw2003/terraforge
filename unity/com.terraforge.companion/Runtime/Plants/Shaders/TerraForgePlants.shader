@@ -26,6 +26,7 @@ Shader "TerraForge/Plants"
             // From the weather runtime: globals (light_dir, light_color, sky_zenith, sky_horizon, fog_color,
             // fog, wind, precip, time, ...) and wind_at, fog_amount, value_noise, cloud_shadow.
             #include "Packages/com.terraforge.companion/Runtime/Weather/Shaders/TerraForgeWeather.hlsl"
+            #include "Packages/com.terraforge.companion/Runtime/Look/Shaders/TerraForgeLook.hlsl"
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseColor;
@@ -153,6 +154,7 @@ Shader "TerraForge/Plants"
                 float through = max(dot(-n, l), 0.0) * 0.35 * (1.0 - snowy);
                 float3 ambient = lerp(sky_horizon.rgb, sky_zenith.rgb, 0.5 + 0.5 * n.y) * 0.45;
                 float3 col = albedo * (light * (diffuse + through) + ambient);
+                if (tf_look_on()) col = tf_look_light_surface(albedo, n, i.worldTF, 0.2, through);
 
                 float3 view = normalize(cam - i.worldTF);
                 float shine = pow(max(dot(reflect(-l, n), view), 0.0), 24.0);

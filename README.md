@@ -104,8 +104,20 @@ Open **Model** at the top and add a shape in the Inspector. Press **Edit
 shape** (Tab) to extrude, inset, bevel, cut and lay out UVs; add modifiers
 such as Mirror and Bevel under **Whole models**. Tools with amounts show a
 preview first, and every step can be undone. **File > Export models for
-Unity (.glb)** saves them in `exports/`. Help > Guides > **Make a game
+Unity (.fbx)** saves them in `exports/`, centred at 0 0 0 so a prop arrives
+ready to place (.glb and .obj are in the Inspector too). Help > Guides > **Make a game
 prop** walks through it, and docs/MODELING.md lists every tool and key.
+
+## Painted and stylised looks
+
+Pick **Look** in the scene list to turn the whole scene into **Ink on paper**, **Soft toon**,
+**Watercolour**, **Flat and golden** or **Bold cartoon**. Hold the mouse over a look to
+preview it, and use **Before / After** to compare. Sliders set light bands, outlines,
+hatching, paper and colour strength, and every change can be undone. Materials mode has
+matching painted nodes. **File > Export look for Unity** writes `look.json` for the Unity
+companion. Details: [docs/LOOKS.md](docs/LOOKS.md).
+
+![The six looks](docs/looks.png)
 
 ## Characters and rigging
 
