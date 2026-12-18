@@ -812,7 +812,9 @@ mod tests {
                 continue;
             }
             let shipped = std::fs::read_to_string(dir.join(format!("{stem}.effect.json")))
-                .unwrap_or_else(|e| panic!("{folder}: {e}. Write the presets again (see this test)."))
+                .unwrap_or_else(|e| {
+                    panic!("{folder}: {e}. Write the presets again (see this test).")
+                })
                 .replace("\r\n", "\n");
             let now = serde_json::to_string_pretty(&describe(&fx)).unwrap();
             assert_eq!(
@@ -825,8 +827,13 @@ mod tests {
         if writing {
             std::fs::write(&index_path, &index).unwrap();
         } else {
-            let shipped = std::fs::read_to_string(&index_path).unwrap().replace("\r\n", "\n");
-            assert_eq!(shipped, index, "presets.json is out of date. Write the presets again.");
+            let shipped = std::fs::read_to_string(&index_path)
+                .unwrap()
+                .replace("\r\n", "\n");
+            assert_eq!(
+                shipped, index,
+                "presets.json is out of date. Write the presets again."
+            );
         }
     }
 }
