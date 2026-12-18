@@ -72,7 +72,7 @@ page instead of the steps below.
 ### Save your Unity changes back to TerraForge
 
 1. Make your changes: brush objects, plants or ground paint, change the weather, or reshape the
-   ground with Unity's terrain tools.
+   ground on the **Ground shape** page.
 2. On **Import and save**, press **Check what will be saved** and read the list.
 3. Press **Save these changes to TerraForge**. Every file that is replaced first gets a copy
    next to it ending in `.before-unity`, so nothing is lost.
@@ -213,11 +213,13 @@ TerraForge scene first.
 3. Turn on **Spread objects**. The Scene view shows a ring with how many objects it will add.
 4. Set **Brush size**, **Objects per 100 m²** and **Smallest gap**.
 5. Click or drag on the ground in the Scene view to place objects.
-6. Hold Shift and drag to remove objects. Under **More settings**, tick **Shift removes every kind**
-   to remove all kinds, and set random turning and leaning with the slope.
-7. Press Esc to put the brush down.
-8. After you reshape the ground, select the objects and press
-   **Put selected objects on the ground**.
+6. Hold Shift and drag to remove objects.
+7. Open **More settings** to set random turning, leaning with the slope, the
+   **Steepest ground** objects go on, how far they **Sink into the ground**, and whether
+   **Shift removes every kind**.
+8. Press Esc to put the brush down.
+9. After you reshape the ground, open **After you change the ground** and press
+   **Put selected objects on the ground** or **Put every object on the ground**.
 
 ### Materials from TerraForge
 
@@ -232,26 +234,52 @@ The Plants brush paints how thick each plant grows. Import a TerraForge scene fi
 1. Open the **Plants** page.
 2. Pick the plant under **Plant**.
 3. Turn on **Paint plants**.
-4. Set **Brush size**, **Strength** and **Fill up to**.
+4. Set **Brush size**, **Strength**, **Thickness** and
+   **Leave bare ground steeper than**, so cliffs stay bare.
 5. Drag on the ground in the Scene view to add plants. Each stroke is one undo step.
 6. Hold Shift and drag to thin plants out.
 7. Press Esc to put the brush down.
-8. Open **More settings** to change the plant's size, how stiff it is in the wind, and how far
-   away it fades. **Draw distance** saves work on big scenes.
+8. Open **This plant's settings** to change how many grow in a slot, how scattered they are,
+   their sizes, how stiff they are in the wind and how far away they fade.
+   **Remove every** clears one plant from all of the ground.
+9. Open **Drawing in Unity** to set **Draw distance**, which saves work on big scenes.
 
 ## Paint the ground
 
 The Ground paint brush paints the ground's layers, such as grass, dirt and rock. Import a
-TerraForge scene first.
+TerraForge scene first. If the ground has no layers yet, press **Make paint layers**.
+
+### Paint with a brush
 
 1. Open the **Ground paint** page.
-2. Pick the layer to paint under **Layer**.
-3. Turn on **Paint the ground**.
-4. Set **Brush size** and **Strength**.
-5. Drag on the ground in the Scene view. Hold Shift and drag to take the layer away.
-6. Press Esc to put the brush down.
-7. To raise, lower or smooth the ground, select the **Ground** object and use Unity's own
-   terrain tools. Saving back to TerraForge includes the new shape.
+2. Pick what the brush does: **Paint**, **Remove**, **Blend** (softens hard edges),
+   **Patches** (natural-looking patches) or **Speckles** (small spots).
+3. Pick the layer to paint under **Layer**.
+4. Turn on **Paint the ground**.
+5. Set **Brush size** and **Strength**. Patches and Speckles each add one more setting.
+6. Drag on the ground in the Scene view. Hold Shift and drag to do the opposite.
+7. Press Esc to put the brush down.
+
+### Paint only where it belongs
+
+1. Open **Only paint where**.
+2. Tick **Limit by slope** and set **Slope from** and **Slope to**, for example 35° to 90°
+   for rock on cliffs.
+3. Tick **Limit by height** and set **Height from** and **Height to**, for example for snow
+   on the tops.
+4. Paint as usual. The brush skips ground outside the limits, with a soft edge.
+
+### Change the layers
+
+1. Open **Layers**. Top to bottom is TerraForge's order.
+2. Click a colour to change it, or type a new name and press Enter.
+3. Use **Up** and **Down** to reorder, **Copy** to split a layer in two, and **Remove…** to
+   remove one; you pick the layer that takes over its ground.
+4. Press **Add a layer** for an empty one (up to 8).
+5. Open **Whole ground** to **Auto paint by slope** (grass, dirt, rock and sand from the first
+   four layers) or **Fill** the ground with one layer.
+
+To change the ground's shape, use the **Ground shape** page.
 
 ## Build a particle effect
 

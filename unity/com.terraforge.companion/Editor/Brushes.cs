@@ -8,6 +8,9 @@ namespace TerraForge.EditorTools
     public enum BrushKind { None, Objects, Plants, GroundPaint, Sculpt }
     public enum SizeMode { SameSize, RandomSize, MostlyUsualSize }
 
+    /// <summary>How a ground paint stroke changes the layers (TerraForge's PaintKind).</summary>
+    public enum PaintKind { Paint, Remove, Blend, Patches, Speckles }
+
     /// <summary>Brush settings, kept between Unity sessions.</summary>
     public class BrushSettings
     {
@@ -26,6 +29,18 @@ namespace TerraForge.EditorTools
         public int plantIndex, layerIndex;
         public float strength = Pref("Strength", 0.5f);
         public float fillTo = Pref("FillTo", 1f);
+        // Objects and plants: steepest ground they go on, and how deep objects sink in.
+        public float objectMaxSlope = Pref("ObjectMaxSlope", 90f);
+        public float sink = Pref("Sink", 0f);
+        public float plantMaxSlope = Pref("PlantMaxSlope", 80f);
+        // Ground paint
+        public PaintKind paintKind = (PaintKind)EditorPrefs.GetInt("TerraForge.PaintKind", 0);
+        public float patternSize = Pref("PatternSize", 6f);
+        public float density = Pref("Density", 0.2f);
+        public bool slopeLimit = EditorPrefs.GetBool("TerraForge.SlopeLimit", false);
+        public float slopeMin = Pref("SlopeMin", 0f), slopeMax = Pref("SlopeMax", 30f);
+        public bool heightLimit = EditorPrefs.GetBool("TerraForge.HeightLimit", false);
+        public float heightMin = Pref("HeightMin", 0f), heightMax = Pref("HeightMax", 20f);
 
         static float Pref(string key, float fallback) => EditorPrefs.GetFloat("TerraForge." + key, fallback);
 
@@ -43,6 +58,18 @@ namespace TerraForge.EditorTools
             EditorPrefs.SetBool("TerraForge.EraseEveryKind", eraseEveryKind);
             EditorPrefs.SetFloat("TerraForge.Strength", strength);
             EditorPrefs.SetFloat("TerraForge.FillTo", fillTo);
+            EditorPrefs.SetFloat("TerraForge.ObjectMaxSlope", objectMaxSlope);
+            EditorPrefs.SetFloat("TerraForge.Sink", sink);
+            EditorPrefs.SetFloat("TerraForge.PlantMaxSlope", plantMaxSlope);
+            EditorPrefs.SetInt("TerraForge.PaintKind", (int)paintKind);
+            EditorPrefs.SetFloat("TerraForge.PatternSize", patternSize);
+            EditorPrefs.SetFloat("TerraForge.Density", density);
+            EditorPrefs.SetBool("TerraForge.SlopeLimit", slopeLimit);
+            EditorPrefs.SetFloat("TerraForge.SlopeMin", slopeMin);
+            EditorPrefs.SetFloat("TerraForge.SlopeMax", slopeMax);
+            EditorPrefs.SetBool("TerraForge.HeightLimit", heightLimit);
+            EditorPrefs.SetFloat("TerraForge.HeightMin", heightMin);
+            EditorPrefs.SetFloat("TerraForge.HeightMax", heightMax);
         }
     }
 
@@ -219,6 +246,13 @@ namespace TerraForge.EditorTools
                 {
                     if (Scene.layers.Count == 0) return "This ground has no paint layers.";
                     var layer = Scene.layers[Mathf.Clamp(Settings.layerIndex, 0, Scene.layers.Count - 1)];
+                    switch (Settings.paintKind)
+                    {
+                        case PaintKind.Blend: return "Blends every layer with its neighbours. You can undo this.";
+                        case PaintKind.Remove: return removing ? $"Paints {layer.name}. You can undo this." : $"Takes away {layer.name}. Shift: paint it. You can undo this.";
+                        case PaintKind.Patches: return removing ? $"Takes away {layer.name} in patches. You can undo this." : $"Paints {layer.name} in patches. Shift: take it away. You can undo this.";
+                        case PaintKind.Speckles: return removing ? $"Takes away {layer.name} in spots. You can undo this." : $"Paints {layer.name} in spots. Shift: take it away. You can undo this.";
+                    }
                     return removing
                         ? $"Takes away {layer.name}. You can undo this."
                         : $"Paints {layer.name}. Shift: take it away. You can undo this.";
@@ -281,7 +315,8 @@ namespace TerraForge.EditorTools
                     byte[] after = AllWeights();
                     SetAllWeights(strokeBefore);
                     var layer = Scene.layers[Mathf.Clamp(Settings.layerIndex, 0, Scene.layers.Count - 1)];
-                    name = (removing ? "Take away " : "Paint ") + layer.name;
+                    bool erase = removing != (Settings.paintKind == PaintKind.Remove);
+                    name = Settings.paintKind == PaintKind.Blend ? "Blend ground layers" : (erase ? "Take away " : "Paint ") + layer.name;
                     Undo.RegisterCompleteObjectUndo(Scene, name);
                     SetAllWeights(after);
                     EditorUtility.SetDirty(Scene);
@@ -361,6 +396,7 @@ namespace TerraForge.EditorTools
                 float d = Mathf.Sqrt((float)rng.NextDouble()) * r;
                 var p = new Vector2(c.x + Mathf.Cos(a) * d, c.z + Mathf.Sin(a) * d);
                 if (!Scene.ContainsTF(p.x, p.y)) continue;
+                if (Settings.objectMaxSlope < 89.9f && SlopeAt(p.x, p.y) > Settings.objectMaxSlope) continue;
                 bool clear = true;
                 foreach (var q in taken)
                     if ((q - p).sqrMagnitude < gap2) { clear = false; break; }
@@ -411,6 +447,7 @@ namespace TerraForge.EditorTools
                     yaw = Settings.randomTurn ? (float)rng.NextDouble() * 360f : 0f,
                     scale = PickSize(rng),
                     slope_follow = Settings.lean,
+                    ground_offset = -Settings.sink,
                 };
                 SceneImporter.MakeObject(Scene, info, null, prefabs);
                 occupied.Add(p);
@@ -457,6 +494,7 @@ namespace TerraForge.EditorTools
                     float dx = (cx + 0.5f) * cell - c.x, dz = (cz + 0.5f) * cell - c.z;
                     float fall = Falloff(Mathf.Sqrt(dx * dx + dz * dz) / r);
                     if (fall <= 0f) continue;
+                    if (!removing && Settings.plantMaxSlope < 89.9f && SlopeAt((cx + 0.5f) * cell, (cz + 0.5f) * cell) > Settings.plantMaxSlope) continue;
                     int at = cz * plants.cellsX + cx;
                     float v = cov[at] / 255f;
                     float target = removing ? 0f : Settings.fillTo;
@@ -489,6 +527,58 @@ namespace TerraForge.EditorTools
             }
         }
 
+        /// <summary>Slope of the ground in degrees at TerraForge (x, z): 0 = flat, 90 = a wall.</summary>
+        public static float SlopeAt(float tfX, float tfZ) =>
+            Mathf.Acos(Mathf.Clamp(Scene.GroundNormal(tfX, tfZ).y, -1f, 1f)) * Mathf.Rad2Deg;
+
+        /// <summary>0..1: how much the paint limits let a stroke paint at TerraForge (x, z). TerraForge's PaintLimits.</summary>
+        public static float LimitFactor(float tfX, float tfZ)
+        {
+            float f = 1f;
+            if (Settings.slopeLimit)
+                f *= Band(SlopeAt(tfX, tfZ), Mathf.Min(Settings.slopeMin, Settings.slopeMax), Mathf.Max(Settings.slopeMin, Settings.slopeMax), 2f);
+            if (Settings.heightLimit)
+            {
+                float a = Mathf.Min(Settings.heightMin, Settings.heightMax), b = Mathf.Max(Settings.heightMin, Settings.heightMax);
+                f *= Band(Scene.GroundHeight(tfX, tfZ), a, b, Mathf.Max((b - a) * 0.02f, 0.05f));
+            }
+            return f;
+        }
+
+        static float Band(float v, float lo, float hi, float margin) =>
+            SmoothStep(lo - margin, lo, v) * (1f - SmoothStep(hi, hi + margin, v));
+
+        static float SmoothStep(float a, float b, float x)
+        {
+            float t = Mathf.Clamp01((x - a) / (b - a));
+            return t * t * (3f - 2f * t);
+        }
+
+        static float NoiseHash(int x, int z, uint seed)
+        {
+            unchecked
+            {
+                uint h = ((uint)x * 0x27d4eb2du) ^ ((uint)z * 0x165667b1u) ^ seed;
+                h ^= h >> 15; h *= 0x85ebca6bu; h ^= h >> 13; h *= 0xc2b2ae35u; h ^= h >> 16;
+                return (h & 0x00ffffffu) / (float)0x00ffffff;
+            }
+        }
+
+        /// <summary>Smooth 0..1 noise, two octaves (TerraForge's paint patches).</summary>
+        static float PatchNoise(Vector2 p, uint seed)
+        {
+            float One(Vector2 q, uint sd)
+            {
+                float fx = Mathf.Floor(q.x), fz = Mathf.Floor(q.y), tx = q.x - fx, tz = q.y - fz;
+                int ix = (int)fx, iz = (int)fz;
+                float sx = tx * tx * (3f - 2f * tx), sz = tz * tz * (3f - 2f * tz);
+                float a = NoiseHash(ix, iz, sd), b = NoiseHash(ix + 1, iz, sd), c = NoiseHash(ix, iz + 1, sd), d = NoiseHash(ix + 1, iz + 1, sd);
+                float top = a + (b - a) * sx, bottom = c + (d - c) * sx;
+                return top + (bottom - top) * sz;
+            }
+            return (One(p, seed) * 2f + One(p * 2.3f, seed ^ 0x9e37u)) / 3f;
+        }
+
         static void DabGround(Vector3 c, bool removing)
         {
             if (Scene.layers.Count == 0) return;
@@ -496,32 +586,98 @@ namespace TerraForge.EditorTools
             float s = Scene.spacing, r = Settings.radius;
             int x0 = Mathf.Max(0, Mathf.FloorToInt((c.x - r) / s)), x1 = Mathf.Min(Scene.pointsX - 1, Mathf.CeilToInt((c.x + r) / s));
             int z0 = Mathf.Max(0, Mathf.FloorToInt((c.z - r) / s)), z1 = Mathf.Min(Scene.pointsZ - 1, Mathf.CeilToInt((c.z + r) / s));
+            PaintKind kind = Settings.paintKind;
+            bool erase = removing != (kind == PaintKind.Remove);
+            byte[][] before = null;
+            if (kind == PaintKind.Blend)
+            {
+                before = new byte[Scene.layers.Count][];
+                for (int j = 0; j < before.Length; j++) before[j] = (byte[])Scene.layers[j].weights.Clone();
+            }
+            uint speckleSeed = unchecked((uint)Mathf.RoundToInt(c.x * 4f) * 73856093u ^ (uint)Mathf.RoundToInt(c.z * 4f) * 19349663u);
+            float size = Mathf.Max(Settings.patternSize, 0.5f);
+            bool limits = Settings.slopeLimit || Settings.heightLimit;
             for (int k = z0; k <= z1; k++)
                 for (int i = x0; i <= x1; i++)
                 {
                     float dx = i * s - c.x, dz = k * s - c.z;
-                    float fall = Falloff(Mathf.Sqrt(dx * dx + dz * dz) / r);
-                    if (fall <= 0f) continue;
+                    float w = Falloff(Mathf.Sqrt(dx * dx + dz * dz) / r);
+                    if (w <= 0f) continue;
+                    if (limits) w *= LimitFactor(i * s, k * s);
+                    if (kind == PaintKind.Patches) w *= SmoothStep(0.42f, 0.58f, PatchNoise(new Vector2(i * s, k * s) / size, 7u));
+                    else if (kind == PaintKind.Speckles && NoiseHash(i, k, speckleSeed) > Mathf.Clamp01(Settings.density)) w = 0f;
+                    if (w <= 0f) continue;
+                    float amount = Mathf.Min(Settings.strength * w * 0.5f, 1f);
                     int at = k * Scene.pointsX + i;
-                    float amount = Settings.strength * fall * 0.5f;
-                    // Weights are shares of 255: raise (or lower) this layer and scale the others to fill the rest.
-                    float mine = Scene.layers[li].weights[at] / 255f;
-                    float others = 0f;
-                    for (int j = 0; j < Scene.layers.Count; j++)
-                        if (j != li) others += Scene.layers[j].weights[at] / 255f;
-                    float total = mine + others;
-                    if (total <= 0f) { mine = 0f; total = 1f; others = 0f; }
-                    mine /= total; others /= total;
-                    float newMine = Mathf.Clamp01(mine + (removing ? -amount : amount));
-                    float scale = others > 0f ? (1f - newMine) / others : 0f;
-                    for (int j = 0; j < Scene.layers.Count; j++)
-                    {
-                        byte[] w = Scene.layers[j].weights;
-                        float v = j == li ? newMine : (others > 0f ? w[at] / 255f / total * scale : (removing ? (1f - newMine) / (Scene.layers.Count - 1) : 0f));
-                        w[at] = (byte)Mathf.RoundToInt(Mathf.Clamp01(v) * 255f);
-                    }
+                    if (before != null) BlendWithNeighbours(before, i, k, at, amount);
+                    else PaintPoint(at, li, amount, erase);
                 }
             Throttled(() => Scene.RefreshGroundColor());
+        }
+
+        /// <summary>Raises (or lowers) one layer at a point; the others share what is left, keeping their proportions.</summary>
+        static void PaintPoint(int at, int layer, float amount, bool erase)
+        {
+            int n = Scene.layers.Count;
+            float[] old = new float[n];
+            float total = 0f;
+            for (int j = 0; j < n; j++) { old[j] = Scene.layers[j].weights[at] / 255f; total += old[j]; }
+            if (total <= 0f) { old[0] = 1f; total = 1f; }
+            for (int j = 0; j < n; j++) old[j] /= total;
+            float cur = old[layer];
+            float target = erase ? cur * (1f - amount) : cur + (1f - cur) * amount;
+            float others = 1f - cur, free = 1f - target;
+            var mix = new float[n];
+            mix[layer] = target;
+            if (others > 1e-6f)
+            {
+                for (int j = 0; j < n; j++) if (j != layer) mix[j] = old[j] / others * free;
+            }
+            else if (n > 1) mix[layer == 0 ? 1 : 0] = free; // only this layer was here: another one takes the ground
+            else mix[layer] = 1f;
+            Store(at, mix);
+        }
+
+        static void BlendWithNeighbours(byte[][] before, int x, int z, int at, float amount)
+        {
+            int n = before.Length;
+            var avg = new float[n];
+            float count = 0f;
+            for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int nx = x + dx, nz = z + dz;
+                    if (nx < 0 || nz < 0 || nx >= Scene.pointsX || nz >= Scene.pointsZ) continue;
+                    int j = nz * Scene.pointsX + nx;
+                    for (int l = 0; l < n; l++) avg[l] += before[l][j];
+                    count++;
+                }
+            var mix = new float[n];
+            for (int l = 0; l < n; l++)
+            {
+                float cur = Scene.layers[l].weights[at];
+                mix[l] = cur + (avg[l] / count - cur) * amount;
+            }
+            Store(at, mix);
+        }
+
+        /// <summary>Writes shares that add up to 1 as bytes that add up to exactly 255.</summary>
+        public static void Store(int at, float[] mix)
+        {
+            int n = mix.Length;
+            float total = 0f;
+            for (int j = 0; j < n; j++) total += Mathf.Max(mix[j], 0f);
+            if (total <= 0f) { mix = new float[n]; mix[0] = 1f; total = 1f; }
+            int sum = 0, big = 0;
+            var bytes = new int[n];
+            for (int j = 0; j < n; j++)
+            {
+                bytes[j] = Mathf.FloorToInt(Mathf.Max(mix[j], 0f) / total * 255f);
+                sum += bytes[j];
+                if (mix[j] > mix[big]) big = j;
+            }
+            bytes[big] += 255 - sum;
+            for (int j = 0; j < n; j++) Scene.layers[j].weights[at] = (byte)Mathf.Clamp(bytes[j], 0, 255);
         }
 
         static float Falloff(float t) => t >= 1f ? 0f : 1f - t * t * (3f - 2f * t);

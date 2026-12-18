@@ -68,7 +68,7 @@ namespace TerraForge.EditorTools
                 tutorial = "Paint grass and plants" },
             new PageInfo { page = Page.GroundPaint, label = "Ground paint", icon = TfIcon.Brush, kind = TfKind.Look,
                 tip = "Paint the ground's colour layers (grass, dirt, rock) with a brush.",
-                guide = "Pick a layer, then drag on the ground. Shift + drag takes it away. Esc stops the brush.",
+                guide = "Pick what the brush does and a layer, then drag on the ground. Shift + drag does the opposite. Esc stops the brush.",
                 tutorial = "Paint the ground" },
             new PageInfo { page = Page.SkyAndWeather, group = "Sky and Weather", label = "Sky and weather", icon = TfIcon.Sky, kind = TfKind.World,
                 tip = "Time of day, clouds, fog, rain, snow and wind, as in TerraForge.",
@@ -463,6 +463,9 @@ namespace TerraForge.EditorTools
             {
                 case Page.Start: return StartPage();
                 case Page.Ground: return GroundPage();
+                case Page.Objects: return ObjectsPageNative();
+                case Page.Plants: return PlantsPageNative();
+                case Page.GroundPaint: return GroundPaintPageNative();
                 case Page.SkyAndWeather: return WeatherPage();
                 case Page.Look: return LookPageNative();
                 case Page.Glossary: return GlossaryPage();
@@ -480,9 +483,6 @@ namespace TerraForge.EditorTools
                 {
                     case Page.Scene: SceneTab(scene); break;
                     case Page.Water: WaterPage(); break;
-                    case Page.Objects: ObjectsTab(scene); break;
-                    case Page.Plants: PlantsTab(scene); break;
-                    case Page.GroundPaint: GroundTab(scene); break;
                     case Page.Effects: EffectsPage(); break;
                     case Page.Pictures: PicturesPage(); break;
                     case Page.Library: LibraryTab(); break;
@@ -526,6 +526,9 @@ namespace TerraForge.EditorTools
             {
                 case Page.Start: return StartSignature();
                 case Page.Ground: return GroundSignature();
+                case Page.Objects: return ObjectsSignature();
+                case Page.Plants: return PlantsSignature();
+                case Page.GroundPaint: return GroundPaintSignature();
                 case Page.SkyAndWeather: return WeatherSignature();
                 case Page.Look: return LookSignature();
                 default: return "";
