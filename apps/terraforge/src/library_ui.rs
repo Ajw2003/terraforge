@@ -7,6 +7,7 @@
 //! is in `tf_assets` (`lod`, `cleanup`, `unity_library`).
 
 use crate::app::{EditorApp, Tool};
+use crate::help::Note;
 use crate::history::Snapshot;
 use crate::layout::Mode;
 use crate::scatter::{Preview, Scatter};
@@ -295,7 +296,7 @@ fn name_list(names: &[String]) -> String {
 fn heading(ui: &mut egui::Ui, text: &str, help: &str) {
     ui.add_space(6.0);
     ui.label(RichText::new(text).strong())
-        .on_hover_text(format!("{text}\n{help}"));
+        .note(format!("{text}\n{help}"));
 }
 
 impl EditorApp {
@@ -337,10 +338,10 @@ impl EditorApp {
                 .hint_text("Search names, tags and folders")
                 .desired_width(ui.available_width()),
         )
-        .on_hover_text("Search\nShows only objects whose name, tags, folder or section has every word you type.");
+        .note("Search\nShows only objects whose name, tags, folder or section has every word you type.");
         ui.horizontal_wrapped(|ui| {
             ui.toggle_value(&mut f.favourites_only, "Favourites")
-                .on_hover_text("Favourites\nShows only objects marked as favourites (\"fav\" on the tile). Right-click a tile to mark one.");
+                .note("Favourites\nShows only objects marked as favourites (\"fav\" on the tile). Right-click a tile to mark one.");
             ui.selectable_value(&mut f.category, None, "All");
             for c in tf_assets::Category::ALL {
                 ui.selectable_value(&mut f.category, Some(c), c.label());
@@ -364,7 +365,7 @@ impl EditorApp {
                     }
                 })
                 .response
-                .on_hover_text("Folder\nShows only objects in this folder and the folders inside it. Right-click a tile to move it.");
+                .note("Folder\nShows only objects in this folder and the folders inside it. Right-click a tile to move it.");
             egui::ComboBox::from_id_salt("library_tag_filter")
                 .selected_text(f.tag.clone().unwrap_or_else(|| "All tags".into()))
                 .width(90.0)
@@ -376,11 +377,11 @@ impl EditorApp {
                     }
                 })
                 .response
-                .on_hover_text("Tag\nShows only objects with this tag. Add tags in Scene mode, Prepare models.");
+                .note("Tag\nShows only objects with this tag. Add tags in Scene mode, Prepare models.");
             if !f.is_empty()
                 && ui
                     .small_button("Clear")
-                    .on_hover_text("Clear\nShows every object again.")
+                    .note("Clear\nShows every object again.")
                     .clicked()
             {
                 *f = LibraryFilter::default();
@@ -453,7 +454,7 @@ impl EditorApp {
         });
         if ui
             .button("Prepare for games")
-            .on_hover_text("Prepare for games\nOpens it in Scene mode with Prepare models: detail levels, clean-up and Send to Unity.")
+            .note("Prepare for games\nOpens it in Scene mode with Prepare models: detail levels, clean-up and Send to Unity.")
             .clicked()
         {
             self.open_in_prepare(id);
@@ -569,7 +570,7 @@ impl EditorApp {
             .picture(ui.ctx(), pic_name, &mesh, BIG_PICTURE, edges);
         ui.add(egui::Image::new((tex, egui::vec2(150.0, 150.0))));
         ui.checkbox(&mut self.lib.show_edges, "Show edges")
-            .on_hover_text("Show edges\nDraws the triangle edges on the pictures, so you can see how much detail each version has.");
+            .note("Show edges\nDraws the triangle edges on the pictures, so you can see how much detail each version has.");
 
         self.order_section(ui, &key, &name, &info);
         self.lod_section(ui, id, &info);
@@ -594,7 +595,7 @@ impl EditorApp {
         let mut fav = info.favourite;
         if ui
             .checkbox(&mut fav, "Favourite")
-            .on_hover_text("Favourite\nFavourites show when Favourites is on above the Library tiles. You can undo this.")
+            .note("Favourite\nFavourites show when Favourites is on above the Library tiles. You can undo this.")
             .changed()
         {
             let label = if fav {
@@ -629,7 +630,7 @@ impl EditorApp {
                     }
                 })
                 .response
-                .on_hover_text("Folder\nWhere this model sits in the Library, such as Plunderspell/Props. You can undo this.");
+                .note("Folder\nWhere this model sits in the Library, such as Plunderspell/Props. You can undo this.");
             if let Some(to) = to.filter(|t| *t != info.folder) {
                 let label = if to.is_empty() {
                     format!("Took {name} out of its folder")
@@ -646,14 +647,14 @@ impl EditorApp {
             let path = tf_assets::clean_folder(&self.lib.new_folder);
             let make = ui
                 .add_enabled(!path.is_empty(), egui::Button::new("Make and move"))
-                .on_hover_text("Make and move\nMakes the folder and moves this model into it. You can undo this.")
+                .note("Make and move\nMakes the folder and moves this model into it. You can undo this.")
                 .clicked();
             ui.add(
                 egui::TextEdit::singleline(&mut self.lib.new_folder)
                     .hint_text("New folder name")
                     .desired_width(ui.available_width()),
             )
-            .on_hover_text("New folder\nA slash makes a folder inside a folder.");
+            .note("New folder\nA slash makes a folder inside a folder.");
             if make {
                 let key = key.to_string();
                 self.lib.change(format!("Moved {name} to {path}"), |c| {
@@ -671,7 +672,7 @@ impl EditorApp {
             for tag in &info.tags {
                 if ui
                     .small_button(format!("{tag} ×"))
-                    .on_hover_text(format!(
+                    .note(format!(
                         "{tag}\nClick to take this tag off. You can undo this."
                     ))
                     .clicked()
@@ -687,7 +688,7 @@ impl EditorApp {
             let ready = !self.lib.new_tag.trim().is_empty();
             let add = ui
                 .add_enabled(ready, egui::Button::new("Add tag"))
-                .on_hover_text("Add tag\nYou can undo this.")
+                .note("Add tag\nYou can undo this.")
                 .clicked();
             let r = ui
                 .add(
@@ -695,7 +696,7 @@ impl EditorApp {
                         .hint_text("New tag, like pirate")
                         .desired_width(ui.available_width()),
                 )
-                .on_hover_text("Tag\nA word to find this model by. Press Enter or Add tag.");
+                .note("Tag\nA word to find this model by. Press Enter or Add tag.");
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let tag = self.lib.new_tag.trim().to_string();
             if (add || enter) && !tag.is_empty() {
@@ -729,7 +730,7 @@ impl EditorApp {
             for p in LodPreset::READY_MADE {
                 if ui
                     .selectable_label(lod.preset == p, p.label())
-                    .on_hover_text(format!("{}\n{}", p.label(), p.help()))
+                    .note(format!("{}\n{}", p.label(), p.help()))
                     .clicked()
                 {
                     lod = LodSettings::preset(p);
@@ -738,7 +739,7 @@ impl EditorApp {
             if lod.preset == LodPreset::Custom {
                 let _ = ui
                     .selectable_label(true, "Custom")
-                    .on_hover_text(LodPreset::Custom.help());
+                    .note(LodPreset::Custom.help());
             }
         });
         ui.label(RichText::new(lod.preset.help()).italics());
@@ -785,7 +786,7 @@ impl EditorApp {
                         ui.label(RichText::new(when).small().weak());
                     })
                     .response
-                    .on_hover_text(format!(
+                    .note(format!(
                         "LOD{i}\n{} triangles. Unity draws this version while {name} is taller than {until:.0}% of the screen height{}.",
                         count(*tris),
                         if i + 1 == pictures.len() { ", and nothing below that" } else { "" }
@@ -823,7 +824,7 @@ impl EditorApp {
                     if i > 0 {
                         edited |= ui
                             .add(egui::Slider::new(&mut level.keep_percent, 1.0..=99.0).suffix(" % of triangles"))
-                            .on_hover_text("Keep\nHow many of the model's triangles this level keeps.")
+                            .note("Keep\nHow many of the model's triangles this level keeps.")
                             .changed();
                     }
                     let what = if i + 1 == n { "hide under" } else { "use down to" };
@@ -833,13 +834,13 @@ impl EditorApp {
                                 .logarithmic(true)
                                 .suffix(format!(" % of screen ({what})")),
                         )
-                        .on_hover_text("Screen size\nThe model's height as a share of the screen height where Unity switches to the next level. Below the last level's value, Unity hides the model.")
+                        .note("Screen size\nThe model's height as a share of the screen height where Unity switches to the next level. Below the last level's value, Unity hides the model.")
                         .changed();
                 }
                 ui.horizontal(|ui| {
                     if ui
                         .add_enabled(n < tf_assets::lod::MAX_LEVELS, egui::Button::new("Add a level"))
-                        .on_hover_text("Add a level\nAdds a lower level after the last one. You can undo this.")
+                        .note("Add a level\nAdds a lower level after the last one. You can undo this.")
                         .clicked()
                     {
                         let last = *lod.levels.last().expect("at least one level");
@@ -851,7 +852,7 @@ impl EditorApp {
                     }
                     if ui
                         .add_enabled(n > 1, egui::Button::new("Remove the last level"))
-                        .on_hover_text("Remove the last level\nYou can undo this.")
+                        .note("Remove the last level\nYou can undo this.")
                         .clicked()
                     {
                         lod.levels.pop();
@@ -891,9 +892,7 @@ impl EditorApp {
                 ui.label(format!("{}. {}", i + 1, step.describe()));
                 if ui
                     .small_button("Take off")
-                    .on_hover_text(
-                        "Take off\nGoes back to the model without this step. You can undo this.",
-                    )
+                    .note("Take off\nGoes back to the model without this step. You can undo this.")
                     .clicked()
                 {
                     take_off = Some(i);
@@ -944,7 +943,7 @@ impl EditorApp {
             ] {
                 if ui
                     .button(label)
-                    .on_hover_text(format!("{label}\n{help}\nNow: {}.\nShows a preview first.", step.describe()))
+                    .note(format!("{label}\n{help}\nNow: {}.\nShows a preview first.", step.describe()))
                     .clicked()
                 {
                     start = Some(step);
@@ -957,17 +956,17 @@ impl EditorApp {
                 ui.spacing_mut().slider_width = 110.0;
                 ui.label("Merge points closer than");
                 ui.add(egui::Slider::new(&mut cs.merge_mm, 0.01..=50.0).logarithmic(true).suffix(" mm"))
-                    .on_hover_text("Merge distance\nPoints closer than this become one point.");
+                    .note("Merge distance\nPoints closer than this become one point.");
                 ui.label("Remove pieces smaller than");
                 ui.add(egui::Slider::new(&mut cs.loose_percent, 0.1..=25.0).logarithmic(true).suffix(" % of the model"))
-                    .on_hover_text("Piece size\nA piece goes when its size is at most this share of the whole model's size. The biggest piece always stays.");
+                    .note("Piece size\nA piece goes when its size is at most this share of the whole model's size. The biggest piece always stays.");
                 ui.add(egui::Slider::new(&mut cs.loose_triangles, 0..=100).suffix(" triangles or fewer"))
-                    .on_hover_text("Small pieces\nAlso removes pieces with this many triangles or fewer. 0 turns this off.");
+                    .note("Small pieces\nAlso removes pieces with this many triangles or fewer. 0 turns this off.");
                 ui.label("Smooth shading up to");
                 ui.add(egui::Slider::new(&mut cs.smooth_angle, 0.0..=180.0).suffix("°"))
-                    .on_hover_text("Smooth angle\nFaces that meet at less than this angle are shaded smoothly. 0° keeps the flat low-poly look.");
+                    .note("Smooth angle\nFaces that meet at less than this angle are shaded smoothly. 0° keeps the flat low-poly look.");
                 ui.checkbox(&mut cs.face_outward, "Turn faces to point outward")
-                    .on_hover_text("Turn faces outward\nMakes all faces of each piece point the same way, outward. Back-to-back leaf faces are left as they are.");
+                    .note("Turn faces outward\nMakes all faces of each piece point the same way, outward. Back-to-back leaf faces are left as they are.");
             });
 
         if let Some(step) = start {
@@ -1064,7 +1063,7 @@ impl EditorApp {
             ui.horizontal(|ui| {
                 if ui
                     .button("Apply")
-                    .on_hover_text("Apply\nKeeps this step with the model. You can undo this.")
+                    .note("Apply\nKeeps this step with the model. You can undo this.")
                     .clicked()
                 {
                     let (k, step) = (key.to_string(), p.step);
@@ -1076,7 +1075,7 @@ impl EditorApp {
                 }
                 if ui
                     .button("Cancel")
-                    .on_hover_text("Cancel\nLeaves the model as it is.")
+                    .note("Cancel\nLeaves the model as it is.")
                     .clicked()
                 {
                     keep = false;
@@ -1113,7 +1112,7 @@ impl EditorApp {
         let shown = self.library_shown();
         if ui
             .add_enabled(!shown.is_empty(), egui::Button::new(format!("Choose all {} shown in the Library", shown.len())))
-            .on_hover_text("Choose all shown\nChooses every model the Library shows now, with its search and filters.")
+            .note("Choose all shown\nChooses every model the Library shows now, with its search and filters.")
             .clicked()
         {
             self.scatter.highlighted = shown;
@@ -1133,7 +1132,7 @@ impl EditorApp {
         });
         if ui
             .button("Pick the Unity project…")
-            .on_hover_text("Pick the Unity project\nThe folder that holds Assets and ProjectSettings. TerraForge remembers it.")
+            .note("Pick the Unity project\nThe folder that holds Assets and ProjectSettings. TerraForge remembers it.")
             .clicked()
             && let Some(folder) = rfd::FileDialog::new().pick_folder()
         {
@@ -1164,7 +1163,7 @@ impl EditorApp {
             self.lib.send = None;
             if ui
                 .button("Check what will be written")
-                .on_hover_text("Check what will be written\nMakes the detail levels and lists the files, without writing anything yet.")
+                .note("Check what will be written\nMakes the detail levels and lists the files, without writing anything yet.")
                 .clicked()
             {
                 let items: Vec<SendItem> = chosen
@@ -1217,7 +1216,7 @@ impl EditorApp {
             ui.horizontal(|ui| {
                 if ui
                     .button("Send to Unity")
-                    .on_hover_text("Send to Unity\nWrites the files listed above. Sending again later replaces them.")
+                    .note("Send to Unity\nWrites the files listed above. Sending again later replaces them.")
                     .clicked()
                 {
                     keep = false;
@@ -1239,7 +1238,7 @@ impl EditorApp {
                         }
                     }
                 }
-                if ui.button("Cancel").on_hover_text("Cancel\nWrites nothing.").clicked() {
+                if ui.button("Cancel").note("Cancel\nWrites nothing.").clicked() {
                     keep = false;
                 }
             });

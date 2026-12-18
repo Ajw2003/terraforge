@@ -27,7 +27,18 @@ use tf_anim::{BodyType, Character, Markers, Pose, Skeleton};
 use tf_core::glam::{Mat4, Quat, Vec3};
 
 /// The steps of the rigging guide, in order.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub enum RigStep {
     #[default]
     Bring,

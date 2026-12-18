@@ -6,6 +6,7 @@ use super::{
     weather_from_settings,
 };
 use crate::app::EditorApp;
+use crate::help::Note;
 use eframe::egui::{self, Color32, Pos2, RichText, Sense, Shape, Stroke, Vec2};
 use tf_core::glam::Vec3;
 use tf_timeline::{CameraPose, Channel, Ease, Place, Settings, Strip, TrackKind};
@@ -41,7 +42,7 @@ impl EditorApp {
         ui.separator();
         if ui
             .button("Export timeline for Unity")
-            .on_hover_text("Saves timeline.json and the character into the exports folder. The TerraForge Unity tools build a Timeline from it.")
+            .note("Saves timeline.json and the character into the exports folder. The TerraForge Unity tools build a Timeline from it.")
             .clicked()
         {
             self.export_timeline();
@@ -55,14 +56,14 @@ impl EditorApp {
         ui.label(RichText::new("Each one adds tracks you can change. You can undo it.").weak());
         if ui
             .button("Slow push in")
-            .on_hover_text("Adds Camera 1: from this view at 0 s, gliding 15 m forward by the end.")
+            .note("Adds Camera 1: from this view at 0 s, gliding 15 m forward by the end.")
             .clicked()
         {
             self.preset_push_in();
         }
         if ui
             .button("Turn around the middle")
-            .on_hover_text("Adds Camera 1 circling the character once, or the whole terrain when there is no character.")
+            .note("Adds Camera 1 circling the character once, or the whole terrain when there is no character.")
             .clicked()
         {
             self.preset_orbit();
@@ -70,9 +71,9 @@ impl EditorApp {
         let walk = self.walk_clip();
         let r = ui.add_enabled(walk.is_some(), egui::Button::new("Character walks across"));
         let r = if walk.is_some() {
-            r.on_hover_text("Adds the character walking 12 m across the middle, a camera watching from the side, and the walking clip.")
+            r.note("Adds the character walking 12 m across the middle, a camera watching from the side, and the walking clip.")
         } else {
-            r.on_disabled_hover_text("Needs a character with a skeleton and a walking clip. Make one in Characters and Rigging mode.")
+            r.disabled_note("Needs a character with a skeleton and a walking clip. Make one in Characters and Rigging mode.")
         };
         if r.clicked()
             && let Some(clip) = walk
@@ -269,7 +270,7 @@ impl EditorApp {
                             e.label().into()
                         },
                     )
-                    .on_hover_text(e.help());
+                    .note(e.help());
                 if r.clicked() && e != ease {
                     self.set_key_ease(track, index, e);
                 }
@@ -277,7 +278,7 @@ impl EditorApp {
         }
         if ui
             .button("Remove key")
-            .on_hover_text("Takes this key away. Key: Delete. You can undo it.")
+            .note("Takes this key away. Key: Delete. You can undo it.")
             .clicked()
         {
             self.remove_picked();
@@ -318,7 +319,7 @@ impl EditorApp {
                             .speed(0.02)
                             .suffix(suffix),
                     )
-                    .on_hover_text(help);
+                    .note(help);
                 app.timeline_drag(&r, &format!("Changed the {} strip", s.clip));
             });
         };
@@ -369,7 +370,7 @@ impl EditorApp {
         );
         let lr = ui
             .checkbox(&mut e.looping, "Loop the clip")
-            .on_hover_text("On: starts the clip again at its end. Off: holds its last frame.");
+            .note("On: starts the clip again at its end. Off: holds its last frame.");
         self.timeline_drag(&lr, &format!("Changed the {} strip", s.clip));
         egui::CollapsingHeader::new("Advanced")
             .id_salt("strip_adv")
@@ -405,7 +406,7 @@ impl EditorApp {
         }
         if ui
             .button("Remove strip")
-            .on_hover_text("Key: Delete. You can undo it.")
+            .note("Key: Delete. You can undo it.")
             .clicked()
         {
             self.remove_picked();
@@ -439,7 +440,7 @@ impl EditorApp {
         }
         if ui
             .button("Remove cut")
-            .on_hover_text("Key: Delete. You can undo it.")
+            .note("Key: Delete. You can undo it.")
             .clicked()
         {
             self.remove_picked();
@@ -502,7 +503,7 @@ impl EditorApp {
                 }
                 if ui
                     .button("Stand on the ground here")
-                    .on_hover_text("Sets Up (y) so it stands on the terrain at this spot, as a key at the play head.")
+                    .note("Sets Up (y) so it stands on the terrain at this spot, as a key at the play head.")
                     .clicked()
                 {
                     let mut g = place;
@@ -529,7 +530,7 @@ impl EditorApp {
             }
             if ui
                 .button("Remove this track")
-                .on_hover_text("Takes the whole track away, with its keys. Cuts to it go too. You can undo it.")
+                .note("Takes the whole track away, with its keys. Cuts to it go too. You can undo it.")
                 .clicked()
             {
                 self.tl.picked = Some(Picked::Track(id));
@@ -561,7 +562,7 @@ impl EditorApp {
                 let hour = p.hour(&w);
                 if ui
                     .button(p.label())
-                    .on_hover_text(format!("Sets {} as a key here.", tf_weather::clock(hour)))
+                    .note(format!("Sets {} as a key here.", tf_weather::clock(hour)))
                     .clicked()
                 {
                     w.time_of_day = hour;
@@ -572,7 +573,7 @@ impl EditorApp {
         ui.label("Weather");
         ui.horizontal_wrapped(|ui| {
             for p in tf_weather::WeatherPreset::ALL {
-                if ui.button(p.label()).on_hover_text(p.help()).clicked() {
+                if ui.button(p.label()).note(p.help()).clicked() {
                     p.apply(&mut w);
                     preset = Some(p.label());
                 }
@@ -653,7 +654,7 @@ impl EditorApp {
             );
             if ui
                 .button("Back to the shot")
-                .on_hover_text("Puts the view back to what the keys say. Nothing changes.")
+                .note("Puts the view back to what the keys say. Nothing changes.")
                 .clicked()
             {
                 self.tl.moved_not_keyed = false;
@@ -662,7 +663,7 @@ impl EditorApp {
         }
         if ui
             .button(RichText::new("Key camera from this view").strong())
-            .on_hover_text("Sets a key at the play head from where the 3D view looks now. Key: K. You can undo it.")
+            .note("Sets a key at the play head from where the 3D view looks now. Key: K. You can undo it.")
             .clicked()
         {
             self.key_camera(id);
@@ -670,9 +671,9 @@ impl EditorApp {
         let shot_here = self.tl.seq.shot_camera(t) == Some(id);
         let cut = ui.add_enabled(!shot_here, egui::Button::new("Cut to this camera here"));
         let cut = if shot_here {
-            cut.on_disabled_hover_text("The shot already uses this camera at the play head.")
+            cut.disabled_note("The shot already uses this camera at the play head.")
         } else {
-            cut.on_hover_text(
+            cut.note(
                 "From the play head on, the movie is seen through this camera. You can undo it.",
             )
         };
@@ -683,7 +684,7 @@ impl EditorApp {
         }
         if ui
             .button("Look through this camera")
-            .on_hover_text("Shows its view at the play head in the 3D view. Nothing changes.")
+            .note("Shows its view at the play head in the 3D view. Nothing changes.")
             .clicked()
             && let Some(pose) = keys.sample(t)
         {
@@ -704,7 +705,7 @@ impl EditorApp {
             "Lens: field of view (°)",
             egui::Slider::new(&mut fov, 10.0..=100.0),
         )
-        .on_hover_text("Smaller is zoomed in, like a long lens. Unity uses the same number.");
+        .note("Smaller is zoomed in, like a long lens. Unity uses the same number.");
         self.timeline_drag(&r, &format!("Changed the lens of {name} at {}", secs(t)));
         if (fov - pose.fov).abs() > 1e-4 {
             self.set_key_now(id, t, KeyValue::Camera(CameraPose { fov, ..pose }));
@@ -736,7 +737,7 @@ impl EditorApp {
         ));
         for clip in &ch.clips {
             ui.horizontal(|ui| {
-                let r = ui.button("Add").on_hover_text(format!(
+                let r = ui.button("Add").note(format!(
                     "Puts {} on the Timeline at {}. If it overlaps a strip before it, the two fade into each other.",
                     clip.name,
                     secs(t)
@@ -785,9 +786,7 @@ impl EditorApp {
         ui.label(RichText::new("Add a track").strong());
         if ui
             .button("Camera from this view")
-            .on_hover_text(
-                "A new camera with one key at the play head, where the 3D view looks now.",
-            )
+            .note("A new camera with one key at the play head, where the 3D view looks now.")
             .clicked()
         {
             self.add_camera_track();
@@ -801,9 +800,9 @@ impl EditorApp {
             .is_some_and(|c| c.skeleton.is_some());
         let r = ui.add_enabled(rigged, egui::Button::new("Character clips"));
         let r = if rigged {
-            r.on_hover_text("Plays and blends the character's animation clips.")
+            r.note("Plays and blends the character's animation clips.")
         } else {
-            r.on_disabled_hover_text(
+            r.disabled_note(
                 "Needs a character with a skeleton. Make one in Characters and Rigging mode.",
             )
         };
@@ -812,11 +811,9 @@ impl EditorApp {
         }
         let r = ui.add_enabled(has_char, egui::Button::new("Character position"));
         let r = if has_char {
-            r.on_hover_text("Moves, turns and sizes the character over time.")
+            r.note("Moves, turns and sizes the character over time.")
         } else {
-            r.on_disabled_hover_text(
-                "Needs a character. Bring one in in Characters and Rigging mode.",
-            )
+            r.disabled_note("Needs a character. Bring one in in Characters and Rigging mode.")
         };
         if r.clicked() {
             self.add_place_track();
@@ -827,20 +824,20 @@ impl EditorApp {
             egui::Button::new("Picked object position"),
         );
         let r = match object {
-            Some(id) => r.on_hover_text(format!(
+            Some(id) => r.note(format!(
                 "Moves, turns and sizes {} over time.",
                 self.target_name(&tf_timeline::Target::Object(id))
             )),
-            None => r.on_disabled_hover_text(
-                "Pick one placed object with the Select tool in Scene mode first.",
-            ),
+            None => {
+                r.disabled_note("Pick one placed object with the Select tool in Scene mode first.")
+            }
         };
         if r.clicked() {
             self.add_object_track();
         }
         if ui
             .button("Weather")
-            .on_hover_text("Keys the time of day, clouds, fog, rain, snow and wind over time. Starts from the weather set in Sky and Weather mode.")
+            .note("Keys the time of day, clouds, fog, rain, snow and wind over time. Starts from the weather set in Sky and Weather mode.")
             .clicked()
         {
             self.add_scene_track();
@@ -861,7 +858,7 @@ impl EditorApp {
             "Length (s)",
             egui::Slider::new(&mut length, 1.0..=120.0).logarithmic(true),
         )
-        .on_hover_text("How long the shot runs. Keys after the end stay but do not play.");
+        .note("How long the shot runs. Keys after the end stay but do not play.");
         self.timeline_drag(&r, "Changed the shot length");
         if (length - self.tl.seq.length).abs() > 1e-4 {
             self.tl.seq.length = length;
@@ -880,7 +877,7 @@ impl EditorApp {
                             fps.to_string()
                         },
                     )
-                    .on_hover_text(match fps {
+                    .note(match fps {
                         24 => "Film.",
                         25 => "TV in Europe.",
                         30 => "Video and most games.",
@@ -915,7 +912,7 @@ fn name_field(
             ui.text_edit_singleline(&mut buf)
         })
         .inner
-        .on_hover_text("Press Enter to rename. You can undo it.");
+        .note("Press Enter to rename. You can undo it.");
     if r.has_focus() {
         ui.data_mut(|d| d.insert_temp(id, buf));
         None

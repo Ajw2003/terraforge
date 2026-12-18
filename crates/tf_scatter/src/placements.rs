@@ -6,7 +6,7 @@ use tf_core::glam::{Mat4, Quat, Vec2, Vec3};
 /// It stores where it stands, not a fixed height: its height comes from the
 /// ground each time it is drawn or exported. So objects stay on the terrain
 /// when it is reshaped, and when a terrain change is undone.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Instance {
     /// Stays the same while the object exists and is never given to another
     /// object. 0 means "not placed yet" (a preview). Set by [`Placements::extend`].
@@ -61,7 +61,7 @@ impl Instance {
 }
 
 /// Every placed object in a scene layer.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Placements {
     items: Vec<Instance>,
     /// Next id to hand out. Only goes up, even across undo, so ids are never reused.
@@ -140,6 +140,13 @@ impl Placements {
     /// this when it puts back an older list, so new objects never reuse an id.
     pub fn keep_ids_from(&mut self, id: u64) {
         self.next_id = self.next_id.max(id);
+    }
+
+    /// Change or drop objects in place, keeping their ids. `f` returns
+    /// false to drop one. Opening a project uses this to point objects at
+    /// the Library as it is now.
+    pub fn retain_mut(&mut self, f: impl FnMut(&mut Instance) -> bool) {
+        self.items.retain_mut(f);
     }
 
     /// Positions of objects within `radius` of `center` (x, z). If `only` is

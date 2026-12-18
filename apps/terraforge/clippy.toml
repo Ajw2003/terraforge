@@ -1,0 +1,8 @@
+# Hover notes go through crate::help::Note (.note / .disabled_note), so any
+# card that uses a Glossary word can point to the Glossary (F1).
+disallowed-methods = [
+    { path = "egui::Response::on_hover_text", reason = "use .note(...) from crate::help::Note" },
+    { path = "egui::Response::on_disabled_hover_text", reason = "use .disabled_note(...) from crate::help::Note" },
+    { path = "egui::Response::on_hover_ui", reason = "use .note(...) from crate::help::Note" },
+    { path = "egui::Response::on_hover_text_at_pointer", reason = "use .note(...) from crate::help::Note" },
+]

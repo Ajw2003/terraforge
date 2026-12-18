@@ -81,7 +81,7 @@ pub const SHORT_SHOT: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Go to Animate mode",
-            how: "Press Animate in the top bar. The Timeline at the bottom gets play controls and tracks.",
+            how: "Press Animate in the top bar. The Timeline appears at the bottom with play controls and tracks.",
         },
         Step {
             name: "Start with a preset",

@@ -7,6 +7,7 @@ use tf_assets::Catalog;
 use tf_foliage::{FoliageCache, FoliageDiff, FoliageMap};
 use tf_fx::Effect;
 use tf_look::LookSettings;
+use tf_paint::{PaintDoc, PaintUndo};
 use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
 use tf_terrain::{Heightmap, PaintLayers};
@@ -56,6 +57,9 @@ pub struct Snapshot {
     pub water: Option<WaterDoc>,
     /// Model mode: models, what is picked and what Copy holds there.
     pub models: Option<Box<ModelDoc>>,
+    /// Texture painting: a whole paint document, or the tiles one brush
+    /// stroke changed.
+    pub painting: Option<PaintUndo>,
 }
 
 impl Snapshot {
@@ -164,6 +168,13 @@ impl Snapshot {
         }
     }
 
+    pub fn painting(undo: PaintUndo) -> Self {
+        Self {
+            painting: Some(undo),
+            ..Default::default()
+        }
+    }
+
     pub fn timeline(seq: Sequence) -> Self {
         Self {
             timeline: Some(Box::new(seq)),
@@ -215,6 +226,7 @@ impl Snapshot {
             timeline: self.timeline.is_some(),
             water: self.water.is_some(),
             models: self.models.is_some(),
+            painting: self.painting.is_some(),
         }
     }
 
@@ -270,6 +282,7 @@ impl Snapshot {
             models: self
                 .models
                 .map(|m| Box::new(std::mem::replace(scene.models, *m))),
+            painting: self.painting.map(|u| u.swap(scene.painting)),
         }
     }
 }
@@ -296,6 +309,7 @@ pub struct SceneParts<'a> {
     pub timeline: &'a mut Sequence,
     pub water: &'a mut WaterDoc,
     pub models: &'a mut ModelDoc,
+    pub painting: &'a mut PaintDoc,
 }
 
 /// Which parts an undo or redo changed, so the editor refreshes only those.
@@ -331,42 +345,87 @@ pub struct Changed {
     pub water: bool,
     /// Model mode changed.
     pub models: bool,
+    /// Texture painting changed.
+    pub painting: bool,
+}
+
+impl Changed {
+    /// Every part of a scene: after a whole scene is opened.
+    pub fn all() -> Self {
+        Self {
+            heights: true,
+            paint: true,
+            objects: true,
+            pools: true,
+            characters: true,
+            weather: true,
+            look: true,
+            plants: true,
+            materials: true,
+            // Library folders and tags are not part of a scene.
+            library: false,
+            textures: true,
+            material_uses: true,
+            selection: true,
+            clipboard: true,
+            effect: true,
+            timeline: true,
+            water: true,
+            models: true,
+            painting: true,
+        }
+    }
 }
 
 /// Undo/redo of scene changes. Each entry keeps the parts of the scene
 /// a change touched as they were before it, plus a plain name for the change.
+///
+/// Every entry also has a number that is never reused, so [`History::state`]
+/// can tell whether the scene is the one that was saved: undoing back to
+/// the saved point counts as saved again.
 #[derive(Default)]
 pub struct History {
-    undo: Vec<(String, Snapshot)>,
-    redo: Vec<(String, Snapshot)>,
+    undo: Vec<(String, Snapshot, u64)>,
+    redo: Vec<(String, Snapshot, u64)>,
+    /// Number of the newest entry dropped off the bottom of the list.
+    floor: u64,
+    next: u64,
 }
 
 impl History {
     /// Record a change. `before` is the scene before it happened.
     pub fn push(&mut self, label: impl Into<String>, before: Snapshot) {
-        self.undo.push((label.into(), before));
+        self.next += 1;
+        self.undo.push((label.into(), before, self.next));
         if self.undo.len() > MAX_STEPS {
-            self.undo.remove(0);
+            self.floor = self.undo.remove(0).2;
         }
         self.redo.clear();
     }
 
     /// Step back. Returns the name of the undone change and what it changed.
     pub fn undo(&mut self, mut scene: SceneParts<'_>) -> Option<(String, Changed)> {
-        let (label, before) = self.undo.pop()?;
+        let (label, before, id) = self.undo.pop()?;
         let changed = before.parts();
         let after = before.swap_into(&mut scene);
-        self.redo.push((label.clone(), after));
+        self.redo.push((label.clone(), after, id));
         Some((label, changed))
     }
 
     /// Step forward again. Returns the name of the redone change and what it changed.
     pub fn redo(&mut self, mut scene: SceneParts<'_>) -> Option<(String, Changed)> {
-        let (label, after) = self.redo.pop()?;
+        let (label, after, id) = self.redo.pop()?;
         let changed = after.parts();
         let before = after.swap_into(&mut scene);
-        self.undo.push((label.clone(), before));
+        self.undo.push((label.clone(), before, id));
         Some((label, changed))
+    }
+
+    /// A number for the scene as it is now. It changes with every change,
+    /// undo and redo, and comes back when undo or redo return to the same
+    /// point. Saving remembers it.
+    pub fn state(&self) -> u64 {
+        self.undo.last().map_or(self.floor, |e| e.2)
     }
 
     pub fn can_undo(&self) -> bool {
@@ -379,12 +438,12 @@ impl History {
 
     /// Names of past changes, newest first.
     pub fn recent(&self) -> impl Iterator<Item = &str> {
-        self.undo.iter().rev().map(|(l, _)| l.as_str())
+        self.undo.iter().rev().map(|(l, _, _)| l.as_str())
     }
 
     /// Names of undone changes that can be redone, next one first.
     pub fn upcoming(&self) -> impl Iterator<Item = &str> {
-        self.redo.iter().rev().map(|(l, _)| l.as_str())
+        self.redo.iter().rev().map(|(l, _, _)| l.as_str())
     }
 }
 
@@ -439,6 +498,7 @@ mod tests {
         t: Sequence,
         water: WaterDoc,
         models: ModelDoc,
+        painting: PaintDoc,
     }
 
     impl Scene {
@@ -463,6 +523,7 @@ mod tests {
                 t: Sequence::default(),
                 water: WaterDoc::default(),
                 models: ModelDoc::default(),
+                painting: PaintDoc::default(),
             }
         }
 
@@ -487,6 +548,7 @@ mod tests {
                 timeline: &mut self.t,
                 water: &mut self.water,
                 models: &mut self.models,
+                painting: &mut self.painting,
             }
         }
     }
@@ -510,6 +572,41 @@ mod tests {
         assert_eq!(s.h, hm(4.0));
         assert_eq!(h.undo(s.parts()).unwrap().0, "Raised ground");
         assert_eq!(s.h, hm(0.0));
+    }
+
+    #[test]
+    fn state_comes_back_when_undo_returns_to_it() {
+        let mut h = History::default();
+        let mut s = Scene::new(0.0);
+        let fresh = h.state();
+        h.push("Raised ground", Snapshot::heights(s.h.clone()));
+        s.h = hm(1.0);
+        let saved = h.state();
+        assert_ne!(saved, fresh);
+        h.push("Raised ground", Snapshot::heights(s.h.clone()));
+        s.h = hm(2.0);
+        assert_ne!(h.state(), saved);
+        h.undo(s.parts());
+        assert_eq!(h.state(), saved, "undo back to the saved point");
+        h.undo(s.parts());
+        assert_eq!(h.state(), fresh);
+        h.redo(s.parts());
+        assert_eq!(h.state(), saved, "redo back to it too");
+        // A new change after undo is a new state, never an old number.
+        h.undo(s.parts());
+        h.push("Lowered ground", Snapshot::heights(s.h.clone()));
+        assert_ne!(h.state(), saved);
+        assert_ne!(h.state(), fresh);
+        // Dropping old steps off the bottom keeps the number of the scene.
+        for _ in 0..MAX_STEPS + 5 {
+            h.push("Raised ground", Snapshot::heights(s.h.clone()));
+        }
+        let top = h.state();
+        for _ in 0..MAX_STEPS {
+            h.undo(s.parts());
+        }
+        assert_ne!(h.state(), top);
+        assert_ne!(h.state(), fresh);
     }
 
     #[test]
@@ -825,5 +922,21 @@ mod tests {
         assert!(s.models.list.models.is_empty());
         h.redo(s.parts()).unwrap();
         assert_eq!(s.models.list.names(), ["Cube"]);
+    }
+
+    #[test]
+    fn painting_changes_undo_and_redo() {
+        let mut h = History::default();
+        let mut s = Scene::new(0.0);
+        h.push(
+            "Started painting Cube",
+            Snapshot::painting(PaintUndo::Whole(Box::new(s.painting.clone()))),
+        );
+        s.painting.projects.insert(7, tf_paint::Project::new(64));
+        let (_, changed) = h.undo(s.parts()).unwrap();
+        assert!(changed.painting && !changed.models);
+        assert!(s.painting.projects.is_empty());
+        h.redo(s.parts()).unwrap();
+        assert_eq!(s.painting.projects[&7].resolution, 64);
     }
 }

@@ -2,6 +2,7 @@
 //! and heightmap and paint layer files.
 
 use crate::app::{EditorApp, Tool, labeled};
+use crate::help::Note;
 use crate::history::Snapshot;
 use crate::settings::Detail;
 use eframe::egui::{self, RichText};
@@ -168,7 +169,7 @@ impl EditorApp {
                     let selected = self.brush.mode == mode;
                     let button = egui::Button::selectable(selected, mode.label())
                         .min_size(egui::vec2(110.0, 30.0));
-                    if ui.add(button).on_hover_text(mode_hover(mode)).clicked() {
+                    if ui.add(button).note(mode_hover(mode)).clicked() {
                         self.set_brush_mode(mode);
                     }
                     if i % 2 == 1 {
@@ -204,7 +205,7 @@ impl EditorApp {
             size_label,
             egui::Slider::new(&mut self.brush.radius, 1.0..=128.0).logarithmic(true),
         )
-        .on_hover_text(
+        .note(
             "Width of the circle, from its centre to its edge, in metres. Keys [ and ] change it too.",
         );
         if self.brush.mode != BrushMode::Ramp {
@@ -213,7 +214,7 @@ impl EditorApp {
                 &format!("Strength ({})", self.brush.mode.strength_unit()),
                 egui::Slider::new(&mut self.brush.strength, 0.5..=40.0).logarithmic(true),
             )
-            .on_hover_text("How fast the ground changes while you hold the mouse button.");
+            .note("How fast the ground changes while you hold the mouse button.");
         }
         if self.settings.detail == Detail::Full {
             falloff_row(ui, &mut self.brush.falloff);
@@ -229,74 +230,68 @@ impl EditorApp {
         let full = self.settings.detail == Detail::Full;
         let e = &mut self.brush.erosion;
         ui.label(RichText::new("Erosion settings").strong())
-            .on_hover_text(
-                "Used by the Erode brush and by Erode whole terrain in the Scene panel.",
-            );
+            .note("Used by the Erode brush and by Erode whole terrain in the Scene panel.");
         labeled(
             ui,
             "Rain",
             egui::Slider::new(&mut e.rain, 0.1..=8.0).logarithmic(true),
         )
-        .on_hover_text("How much rain falls. More rain cuts deeper channels. 1 is normal.");
+        .note("How much rain falls. More rain cuts deeper channels. 1 is normal.");
         labeled(
             ui,
             "Channel width (m)",
             egui::Slider::new(&mut e.channel_width, 0.5..=20.0).logarithmic(true),
         )
-        .on_hover_text("How wide each rain channel is. Wider channels look softer.");
+        .note("How wide each rain channel is. Wider channels look softer.");
         labeled(
             ui,
             "Soften after",
             egui::Slider::new(&mut e.soften, 0.0..=1.0),
         )
-        .on_hover_text("Smooths the ground a little after the rain. 0 keeps every detail.");
-        ui.checkbox(&mut e.remove_spikes, "Remove spikes").on_hover_text(
+        .note("Smooths the ground a little after the rain. 0 keeps every detail.");
+        ui.checkbox(&mut e.remove_spikes, "Remove spikes").note(
             "Pulls lone points, and ridges or cracks only one point wide, back in line with their neighbours, so the lighting stays smooth.",
         );
         if full {
             labeled(ui, "Digging", egui::Slider::new(&mut e.digging, 0.0..=1.0))
-                .on_hover_text("How fast running water picks up soil.");
+                .note("How fast running water picks up soil.");
             labeled(ui, "Soil settling", egui::Slider::new(&mut e.settling, 0.0..=1.0))
-                .on_hover_text("How fast water lets soil drop when it slows down. Higher builds bigger fans of soil.");
+                .note("How fast water lets soil drop when it slows down. Higher builds bigger fans of soil.");
             labeled(
                 ui,
                 "Soil carried",
                 egui::Slider::new(&mut e.carry, 0.5..=32.0).logarithmic(true),
             )
-            .on_hover_text("How much soil fast water can carry before it has to drop some.");
+            .note("How much soil fast water can carry before it has to drop some.");
             labeled(
                 ui,
                 "Straight channels",
                 egui::Slider::new(&mut e.straightness, 0.0..=0.95),
             )
-            .on_hover_text(
-                "How much water keeps going the same way. Higher makes straighter channels.",
-            );
+            .note("How much water keeps going the same way. Higher makes straighter channels.");
             labeled(ui, "Drying", egui::Slider::new(&mut e.drying, 0.0..=0.5))
-                .on_hover_text("How fast the water dries up. Higher makes shorter channels.");
+                .note("How fast the water dries up. Higher makes shorter channels.");
             labeled(
                 ui,
                 "Water travel (steps)",
                 egui::Slider::new(&mut e.drop_steps, 5..=200),
             )
-            .on_hover_text(
-                "How far each rain drop can run before it stops, in steps of about one point.",
-            );
+            .note("How far each rain drop can run before it stops, in steps of about one point.");
             labeled(
                 ui,
                 "Crumble slopes steeper than (°)",
                 egui::Slider::new(&mut e.crumble_angle, 10.0..=80.0),
             )
-            .on_hover_text("Loose soil slides off slopes steeper than this angle.");
+            .note("Loose soil slides off slopes steeper than this angle.");
             labeled(
                 ui,
                 "Pattern number",
                 egui::Slider::new(&mut e.seed, 1..=999),
             )
-            .on_hover_text("The same number gives the same rain pattern every time.");
+            .note("The same number gives the same rain pattern every time.");
             if ui
                 .button("Reset erosion settings")
-                .on_hover_text("Puts every erosion setting back to its starting value.")
+                .note("Puts every erosion setting back to its starting value.")
                 .clicked()
             {
                 *e = ErosionSettings::default();
@@ -321,7 +316,7 @@ impl EditorApp {
 
     /// Paint tool settings.
     pub fn paint_panel(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Layers").strong()).on_hover_text(
+        ui.label(RichText::new("Layers").strong()).note(
             "A layer is one ground material, like grass or rock. Each spot can mix several layers.",
         );
         let mut remove = None;
@@ -338,7 +333,7 @@ impl EditorApp {
                 let button = egui::Button::selectable(selected, &name).min_size(egui::vec2(width, 26.0));
                 if ui
                     .add(button)
-                    .on_hover_text(format!("Paint with {name}. Shift + left mouse removes it."))
+                    .note(format!("Paint with {name}. Shift + left mouse removes it."))
                     .clicked()
                 {
                     self.paint_brush.layer = i;
@@ -347,7 +342,7 @@ impl EditorApp {
                     let mut c = self.paint.layers()[i].color;
                     if ui
                         .color_edit_button_srgb(&mut c)
-                        .on_hover_text("Colour of this layer in the 3D view. It does not export.")
+                        .note("Colour of this layer in the 3D view. It does not export.")
                         .changed()
                     {
                         self.paint.layer_mut(i).color = c;
@@ -356,7 +351,7 @@ impl EditorApp {
                     if self.paint.layers().len() > 1
                         && ui
                             .small_button("Remove")
-                            .on_hover_text(format!(
+                            .note(format!(
                                 "Removes {name}. The first layer covers where it was. You can undo this."
                             ))
                             .clicked()
@@ -387,7 +382,7 @@ impl EditorApp {
                 let name = self.tool_state.new_layer_name.trim().to_string();
                 if ui
                     .add_enabled(!name.is_empty(), egui::Button::new("Add layer"))
-                    .on_hover_text(format!("Adds an empty layer. Up to {MAX_LAYERS} layers."))
+                    .note(format!("Adds an empty layer. Up to {MAX_LAYERS} layers."))
                     .clicked()
                 {
                     let before = self.paint.clone();
@@ -413,15 +408,13 @@ impl EditorApp {
             "Size (m)",
             egui::Slider::new(&mut self.paint_brush.radius, 1.0..=128.0).logarithmic(true),
         )
-        .on_hover_text("Width of the circle, from its centre to its edge, in metres. Keys [ and ] change it too.");
+        .note("Width of the circle, from its centre to its edge, in metres. Keys [ and ] change it too.");
         labeled(
             ui,
             "Strength (per second)",
             egui::Slider::new(&mut self.paint_brush.strength, 0.1..=10.0).logarithmic(true),
         )
-        .on_hover_text(
-            "1 covers the centre fully in about one second. Lower values build up slowly.",
-        );
+        .note("1 covers the centre fully in about one second. Lower values build up slowly.");
         if self.settings.detail == Detail::Full {
             falloff_row(ui, &mut self.paint_brush.falloff);
         }
@@ -431,7 +424,7 @@ impl EditorApp {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .button("Auto paint by slope")
-                .on_hover_text(
+                .note(
                     "Grass on flat ground, dirt on gentle slopes, rock on steep slopes, sand in the lowest places. \
                      Uses the first four layers. Shows a preview first.",
                 )
@@ -450,7 +443,7 @@ impl EditorApp {
             }
             if ui
                 .button(format!("Fill with {layer_name}"))
-                .on_hover_text(format!(
+                .note(format!(
                     "Covers the whole terrain with {layer_name}. Shows a preview first."
                 ))
                 .clicked()
@@ -501,7 +494,7 @@ impl EditorApp {
         ui.horizontal(|ui| {
             if ui
                 .button("New flat terrain")
-                .on_hover_text("Replaces the terrain with flat ground. Shows a preview first. You can undo it.")
+                .note("Replaces the terrain with flat ground. Shows a preview first. You can undo it.")
                 .clicked()
             {
                 let hm = Heightmap::flat(new_size, new_size, 1.0);
@@ -509,7 +502,7 @@ impl EditorApp {
             }
             if ui
                 .button("New hilly terrain")
-                .on_hover_text("Replaces the terrain with fresh hills. Shows a preview first. You can undo it.")
+                .note("Replaces the terrain with fresh hills. Shows a preview first. You can undo it.")
                 .clicked()
             {
                 let seed = (ui.input(|i| i.time) * 1000.0) as u32;
@@ -521,15 +514,13 @@ impl EditorApp {
 
         ui.add_space(6.0);
         ui.label(RichText::new("Heightmap files").strong())
-            .on_hover_text(
-                "A heightmap is a greyscale image of the ground: black is low, white is high.",
-            );
+            .note("A heightmap is a greyscale image of the ground: black is low, white is high.");
         labeled(
             ui,
             "Height of white (m)",
             egui::Slider::new(&mut self.tool_state.import.height_range, 1.0..=2000.0).logarithmic(true),
         )
-        .on_hover_text(
+        .note(
             "When importing, the brightest value becomes this height. In Unity this is Terrain Height.",
         );
         if self.settings.detail == Detail::Full {
@@ -538,9 +529,9 @@ impl EditorApp {
                 "Point spacing (m)",
                 egui::Slider::new(&mut self.tool_state.import.spacing, 0.25..=8.0),
             )
-            .on_hover_text("Distance between heightmap points when importing.");
+            .note("Distance between heightmap points when importing.");
             ui.horizontal(|ui| {
-                ui.label("RAW byte order:").on_hover_text(
+                ui.label("RAW byte order:").note(
                     "How 16-bit RAW files store each number. Unity calls these Windows and Mac. Use Windows unless the file came from a Mac setting.",
                 );
                 ui.selectable_value(&mut self.tool_state.import.byte_order, ByteOrder::Windows, "Windows");
@@ -549,7 +540,7 @@ impl EditorApp {
         }
         if ui
             .button("Import heightmap (.raw or .png)")
-            .on_hover_text(
+            .note(
                 "Opens a file and shows it as a preview first. Reads 16-bit RAW and 8 or 16-bit PNG. You can also drop a file on the window.",
             )
             .clicked()
@@ -561,7 +552,7 @@ impl EditorApp {
         }
         if ui
             .button("Export terrain for Unity")
-            .on_hover_text(
+            .note(
                 "Saves the heightmap (16-bit RAW and PNG), the paint layers (splat maps and one mask per layer) and a note with the Unity settings, in the exports folder.",
             )
             .clicked()
@@ -572,7 +563,7 @@ impl EditorApp {
         if self.settings.detail == Detail::Full {
             ui.add_space(6.0);
             ui.label(RichText::new("Erosion").strong())
-                .on_hover_text("Erosion is how rain and loose soil wear land down over time.");
+                .note("Erosion is how rain and loose soil wear land down over time.");
             ui.label(
                 RichText::new(
                     "Uses the erosion settings of the Erode brush (Sculpt ground, Erode).",
@@ -581,9 +572,7 @@ impl EditorApp {
             );
             if ui
                 .button("Erode whole terrain")
-                .on_hover_text(
-                    "Runs rain over the whole terrain. Shows a preview first. You can undo it.",
-                )
+                .note("Runs rain over the whole terrain. Shows a preview first. You can undo it.")
                 .clicked()
             {
                 let mut hm = self.terrain.clone();
@@ -772,6 +761,9 @@ impl EditorApp {
                 "Click a Library model: show it   Ctrl+click: choose more   Drag a model onto the ground: place it"
             }
             Tool::Move | Tool::Turn | Tool::Resize | Tool::Knife => self.model_hint(),
+            Tool::PaintTexture => {
+                "Left drag paints on the picked model. [ and ] change the size. Ctrl+Z undoes a stroke."
+            }
         }
     }
 }
@@ -1112,7 +1104,7 @@ fn json_str(s: &str) -> String {
 fn falloff_row(ui: &mut egui::Ui, falloff: &mut Falloff) {
     ui.horizontal(|ui| {
         ui.label("Edge:")
-            .on_hover_text("How the effect fades toward the edge of the circle.");
+            .note("How the effect fades toward the edge of the circle.");
         for f in Falloff::ALL {
             ui.selectable_value(falloff, f, f.label());
         }

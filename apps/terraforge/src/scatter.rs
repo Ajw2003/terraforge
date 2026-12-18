@@ -4,6 +4,7 @@
 //! input, previews and sending objects to the renderer.
 
 use crate::app::{EditorApp, Tool};
+use crate::help::Note;
 use crate::history::Snapshot;
 use crate::settings::Detail;
 use eframe::egui::{self, RichText, Sense};
@@ -81,16 +82,7 @@ impl Scatter {
     pub fn new() -> (Self, Option<String>) {
         let library = Library::with_builtins();
         let pine = library.by_key("builtin:pine_tree").map(|a| a.id);
-        let mut forest = Pool::new("Forest edge");
-        for (key, chance) in [
-            ("builtin:pine_tree", 50.0),
-            ("builtin:leafy_tree", 30.0),
-            ("builtin:bush", 20.0),
-        ] {
-            if let Some(a) = library.by_key(key) {
-                forest.add(a.id.0, chance);
-            }
-        }
+        let pools = starter_pools(&library);
         let mut scatter = Self {
             pending_meshes: library.iter().map(|a| a.id).collect(),
             library,
@@ -98,7 +90,7 @@ impl Scatter {
             brush: ScatterBrush::default(),
             object_mode: ObjectMode::One,
             highlighted: pine.into_iter().collect(),
-            pools: vec![forest],
+            pools,
             active_pool: 0,
             erase_filter: EraseFilter::Any,
             seed: 1,
@@ -334,7 +326,7 @@ impl EditorApp {
 
         if !erase_tool {
             ui.label(RichText::new("Which object").strong())
-                .on_hover_text("Which Library object each placement uses.");
+                .note("Which Library object each placement uses.");
             ui.horizontal_wrapped(|ui| {
                 for mode in ObjectMode::ALL {
                     let label = match mode {
@@ -343,7 +335,7 @@ impl EditorApp {
                         ObjectMode::Pool => "From a pool",
                     };
                     ui.selectable_value(&mut s.object_mode, mode, label)
-                        .on_hover_text(format!("{}\n{}", mode.label(), mode.help()));
+                        .note(format!("{}\n{}", mode.label(), mode.help()));
                 }
             });
             ui.label(RichText::new(s.choice_summary()).italics());
@@ -353,7 +345,7 @@ impl EditorApp {
 
             ui.add_space(4.0);
             ui.label(RichText::new("Size").strong())
-                .on_hover_text("How big each object is, as a multiple of its own size: 1 is as made, 2 is twice as big.");
+                .note("How big each object is, as a multiple of its own size: 1 is as made, 2 is twice as big.");
             ui.horizontal_wrapped(|ui| {
                 for mode in SizeMode::ALL {
                     let label = match mode {
@@ -362,7 +354,7 @@ impl EditorApp {
                         SizeMode::ClampedRandom => "Clamped random",
                     };
                     ui.selectable_value(&mut s.brush.size.mode, mode, label)
-                        .on_hover_text(format!("{}\n{}", mode.label(), mode.help()));
+                        .note(format!("{}\n{}", mode.label(), mode.help()));
                 }
             });
             ui.label(RichText::new(s.brush.size.mode.help()).italics());
@@ -377,15 +369,15 @@ impl EditorApp {
                 }
                 SizeMode::ClampedRandom => {
                     labeled(ui, "Usual size (× its own size)", times(&mut size.usual))
-                        .on_hover_text("Usual size\nMost objects are close to this size.");
+                        .note("Usual size\nMost objects are close to this size.");
                     let mut pct = size.variation * 100.0;
                     labeled(ui, "Variation (%)", egui::Slider::new(&mut pct, 0.0..=100.0).suffix(" %"))
-                        .on_hover_text("Variation\nHow far sizes usually spread from the usual size. 20% means most are within a fifth of it.");
+                        .note("Variation\nHow far sizes usually spread from the usual size. 20% means most are within a fifth of it.");
                     size.variation = pct / 100.0;
                     labeled(ui, "Smallest (× its own size)", times(&mut size.smallest))
-                        .on_hover_text("Smallest\nNo object is made smaller than this.");
+                        .note("Smallest\nNo object is made smaller than this.");
                     labeled(ui, "Largest (× its own size)", times(&mut size.largest))
-                        .on_hover_text("Largest\nNo object is made bigger than this.");
+                        .note("Largest\nNo object is made bigger than this.");
                 }
             }
             if let Some(id) = s.current().filter(|_| s.object_mode == ObjectMode::One) {
@@ -406,13 +398,13 @@ impl EditorApp {
         } else {
             ui.label(RichText::new("Erase which objects").strong());
             ui.selectable_value(&mut s.erase_filter, EraseFilter::Any, "Any object")
-                .on_hover_text("Any object\nRemoves every object under the circle.");
+                .note("Any object\nRemoves every object under the circle.");
             ui.selectable_value(
                 &mut s.erase_filter,
                 EraseFilter::ThisBrush,
                 "Only what the scatter brush places",
             )
-            .on_hover_text(format!(
+            .note(format!(
                 "Only what the scatter brush places\nRemoves only the objects set in the Scatter objects tool. Now: {}",
                 s.choice_summary()
             ));
@@ -427,9 +419,7 @@ impl EditorApp {
                 .logarithmic(true)
                 .suffix(" m"),
         )
-        .on_hover_text(
-            "Brush size\nDistance from the centre of the circle to its edge. Keys: [ and ]",
-        );
+        .note("Brush size\nDistance from the centre of the circle to its edge. Keys: [ and ]");
         if erase_tool {
             ui.label(RichText::new("Hold Shift to paint objects instead.").small());
             return;
@@ -439,13 +429,13 @@ impl EditorApp {
             "Density (per 100 m²)",
             egui::Slider::new(&mut s.brush.density, 0.1..=200.0).logarithmic(true),
         )
-        .on_hover_text("Density\nHow many objects to aim for in each 10 by 10 m patch. Going over a spot again never adds more than this.");
+        .note("Density\nHow many objects to aim for in each 10 by 10 m patch. Going over a spot again never adds more than this.");
         labeled(
             ui,
             "Space between (m)",
             egui::Slider::new(&mut s.brush.spacing, 0.0..=30.0).suffix(" m"),
         )
-        .on_hover_text(
+        .note(
             "Space between\nThe closest two objects from this brush can stand, centre to centre.",
         );
         ui.label(RichText::new("Hold Shift to erase instead.").small());
@@ -454,23 +444,23 @@ impl EditorApp {
             .default_open(self.settings.detail == Detail::Full)
             .show(ui, |ui| {
                 ui.checkbox(&mut s.brush.random_turn, "Random turn")
-                    .on_hover_text("Random turn\nTurns each object to face a random direction, so copies look less alike.");
+                    .note("Random turn\nTurns each object to face a random direction, so copies look less alike.");
                 let mut lean = s.brush.follow_slope * 100.0;
                 labeled(ui, "Lean with slope (%)", egui::Slider::new(&mut lean, 0.0..=100.0).suffix(" %"))
-                    .on_hover_text("Lean with slope\n0% stands straight up (trees). 100% sits square to the ground (rocks).");
+                    .note("Lean with slope\n0% stands straight up (trees). 100% sits square to the ground (rocks).");
                 s.brush.follow_slope = lean / 100.0;
                 labeled(
                     ui,
                     "Steepest ground (°)",
                     egui::Slider::new(&mut s.brush.max_slope, 0.0..=90.0).suffix("°"),
                 )
-                .on_hover_text("Steepest ground\nNothing is placed on ground steeper than this. 90° places everywhere.");
+                .note("Steepest ground\nNothing is placed on ground steeper than this. 90° places everywhere.");
                 labeled(
                     ui,
                     "Sink into ground (m)",
                     egui::Slider::new(&mut s.brush.sink, -1.0..=3.0).suffix(" m"),
                 )
-                .on_hover_text("Sink into ground\nPushes each object down by this much, so it doesn't float on slopes.");
+                .note("Sink into ground\nPushes each object down by this much, so it doesn't float on slopes.");
             });
     }
 
@@ -478,7 +468,7 @@ impl EditorApp {
     pub fn library_drawer(&mut self, ui: &mut egui::Ui) {
         self.sync_library_meshes();
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Library").strong()).on_hover_text(
+            ui.label(RichText::new("Library").strong()).note(
                 "Library\nObjects you can paint into the scene with the Scatter objects tool, or drag onto the ground. Right-click one for more.",
             );
             ui.label(RichText::new(format!("{} objects", self.scatter.library.len())).weak());
@@ -515,7 +505,7 @@ impl EditorApp {
                     );
                     if ui
                         .button("Load the models folder again")
-                        .on_hover_text("Load the models folder again\nAdds new files from the models folder and refreshes changed ones.")
+                        .note("Load the models folder again\nAdds new files from the models folder and refreshes changed ones.")
                         .clicked()
                     {
                         let before = self.scatter.library.len();
@@ -627,7 +617,7 @@ impl EditorApp {
                 sorted.insert(0, '\n');
             }
         }
-        let response = response.on_hover_text(format!(
+        let response = response.note(format!(
             "{name}\n{desc}{sorted}\nClick: use only this. Ctrl+click: add it to the highlighted set, or take it out. Drag it onto the ground to place one. Right-click for more."
         ));
         response.context_menu(|ui| self.library_tile_menu(ui, id));
@@ -848,10 +838,10 @@ fn pool_editor(
                 }
             })
             .response
-            .on_hover_text("Pool\nA saved list of objects with a chance for each.");
+            .note("Pool\nA saved list of objects with a chance for each.");
         if ui
             .button("New pool")
-            .on_hover_text("New pool\nMakes an empty pool. You can undo this.")
+            .note("New pool\nMakes an empty pool. You can undo this.")
             .clicked()
         {
             let name = format!("Pool {}", s.pools.len() + 1);
@@ -887,7 +877,7 @@ fn pool_editor(
             ui.label(&name);
             let r = ui
                 .add(egui::Slider::new(&mut entry.chance, 0.0..=100.0).show_value(false))
-                .on_hover_text(format!(
+                .note(format!(
                     "Chance\n{name} is picked for {:.0}% of placements. Chances are shared out, so they don't need to add up to 100.",
                     percents[i]
                 ));
@@ -898,7 +888,7 @@ fn pool_editor(
                 ui.label(format!("{:>3.0}%", percents[i]));
                 if ui
                     .small_button("Remove")
-                    .on_hover_text(format!("Remove\nTakes {name} out of this pool. You can undo this."))
+                    .note(format!("Remove\nTakes {name} out of this pool. You can undo this."))
                     .clicked()
                 {
                     remove = Some(i);
@@ -931,7 +921,7 @@ fn pool_editor(
         Some(label) => {
             if ui
                 .button(&label)
-                .on_hover_text("Add to pool\nAdds the objects highlighted in the Library, each with a chance of 50. You can undo this.")
+                .note("Add to pool\nAdds the objects highlighted in the Library, each with a chance of 50. You can undo this.")
                 .clicked()
             {
                 let mut n = 0;
@@ -984,6 +974,21 @@ pub fn is_model(path: &Path) -> bool {
 
 /// Copy a dropped `.glb` into the models folder so it loads next time.
 /// `.gltf` files often come with separate parts, so they are loaded where they are.
+/// The pools a new scene starts with.
+pub fn starter_pools(library: &Library) -> Vec<Pool> {
+    let mut forest = Pool::new("Forest edge");
+    for (key, chance) in [
+        ("builtin:pine_tree", 50.0),
+        ("builtin:leafy_tree", 30.0),
+        ("builtin:bush", 20.0),
+    ] {
+        if let Some(a) = library.by_key(key) {
+            forest.add(a.id.0, chance);
+        }
+    }
+    vec![forest]
+}
+
 fn copy_into_models_dir(path: &Path) -> Option<PathBuf> {
     let is_glb = path
         .extension()

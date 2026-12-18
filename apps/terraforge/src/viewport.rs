@@ -1,6 +1,7 @@
 //! The 3D view: camera controls, sculpting, and showing the rendered image.
 
 use crate::app::{EditorApp, PlantStroke, Stroke, Tool};
+use crate::help::Note;
 use crate::history::Snapshot;
 use crate::material_uses::character_key;
 use crate::settings::WeatherView;
@@ -58,6 +59,7 @@ impl EditorApp {
         if self.renderer.is_none() {
             self.renderer = Some(ViewportRenderer::new(&rs.device));
         }
+        self.paint_frame(&rs.device, &rs.queue);
         self.upload_models(&rs.device);
         if let Some(mut r) = self.renderer.take() {
             let terrain_moved = self.mesh_rebuild || self.vertices_dirty;
@@ -159,6 +161,7 @@ impl EditorApp {
         self.render_step(ui.ctx(), &rs.device, &rs.queue);
         self.draw_selection(ui, rect, aspect);
         self.draw_model_overlay(ui, rect, aspect);
+        self.draw_paint_overlay(ui, rect, aspect);
         self.draw_camera_markers(ui, rect, aspect);
         self.shot_strip(ui, rect);
 
@@ -190,11 +193,11 @@ impl EditorApp {
                 } else {
                     apply = ui
                         .button("Apply")
-                        .on_hover_text("Makes the change. Key: Enter. You can undo it with Ctrl+Z.")
+                        .note("Makes the change. Key: Enter. You can undo it with Ctrl+Z.")
                         .clicked();
                     cancel = ui
                         .button("Cancel")
-                        .on_hover_text("Drops the preview. Nothing changes. Key: Esc.")
+                        .note("Drops the preview. Nothing changes. Key: Esc.")
                         .clicked();
                     let blue = if tints { " Blue shows what changes." } else { "" };
                     ui.label(format!("{summary}{blue} You can undo this."));
@@ -534,6 +537,7 @@ impl EditorApp {
                     | Tool::Turn
                     | Tool::Resize
                     | Tool::Knife
+                    | Tool::PaintTexture
                     | Tool::Prepare
                     | Tool::RenderImages => None,
                     Tool::River => Some((h.x, h.z, self.water.river_width * 0.5)),

@@ -239,8 +239,9 @@ fn category_key(c: Category) -> &'static str {
     }
 }
 
-/// A file name that is safe on Windows and unique per object.
-fn mesh_file_stem(a: &Asset) -> String {
+/// A file name that is safe on Windows and unique per object. The engine
+/// exports use it too, so every export names a model's file the same way.
+pub fn mesh_file_stem(a: &Asset) -> String {
     let base = match &a.source {
         Source::BuiltIn => a.key.trim_start_matches("builtin:").to_owned(),
         Source::File(p) => format!(

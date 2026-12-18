@@ -12,7 +12,69 @@ time of day and the weather (clouds, fog, rain, snow, wind), undo anything,
 and export the terrain to Unity. The plan
 and roadmap are in [docs/DESIGN.md](docs/DESIGN.md).
 
-## Run it on Windows
+## Install on Windows
+
+1. Open the [Releases page](https://github.com/Ajw2003/terraforge/releases)
+   and download `TerraForge-<version>-windows-x64-setup.exe` from the
+   newest release.
+2. Run it. Windows may show "Windows protected your PC" because the
+   installer is not signed: click **More info**, then **Run anyway**.
+3. The installer needs no admin rights. It puts TerraForge in
+   `%LOCALAPPDATA%\Programs\TerraForge`, adds it to the Start menu (and the
+   desktop, if you tick that box), and makes `Documents\TerraForge`, where
+   TerraForge keeps your materials, textures, models, exports and autosaves.
+4. To update, run the newer installer over the old one. To remove it, use
+   **Settings > Apps**. Your `Documents\TerraForge` folder is left alone.
+
+### Make a new release
+
+1. Change `version` under `[workspace.package]` in `Cargo.toml` (for
+   example to `0.2.0`) and merge that to `main`.
+2. Tag that commit with the same version and push the tag:
+
+   ```
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+3. The **Windows release** workflow on the Actions tab builds the app,
+   builds the installer, checks that it installs and uninstalls, and
+   publishes it as a new release. If the tag and `Cargo.toml` disagree, it
+   stops and says so. To build an installer without publishing, use
+   **Run workflow** on that workflow's page; the installer is kept as a
+   download on the run's page, as long as the account has GitHub Actions
+   storage left.
+
+The installer script is `packaging/windows/terraforge.iss` (Inno Setup).
+Tagged builds attach the installer straight to the release, so they do not
+use your GitHub Actions artifact storage.
+
+### Build the installer on your own PC
+
+1. Install [Rust](https://rustup.rs) (let it install the Visual Studio C++
+   build tools when it asks), [Git](https://git-scm.com/download/win) and
+   Inno Setup 6:
+
+   ```
+   winget install JRSoftware.InnoSetup
+   ```
+
+   Open a new terminal afterwards so it finds them.
+2. Get the code and build:
+
+   ```
+   git clone https://github.com/Ajw2003/terraforge.git
+   cd terraforge
+   powershell -ExecutionPolicy Bypass -File packaging\windows\build-installer.ps1
+   ```
+
+   The first build takes a while. When it is done it prints where the
+   installer is: `target\installer\TerraForge-<version>-windows-x64-setup.exe`.
+3. Run that file to install, or upload it to a release by hand: on the
+   release's page, **Edit**, drag the file into the assets box, then
+   **Update release**.
+
+## Build and run from source on Windows
 
 1. Install Rust from [rustup.rs](https://rustup.rs). When it asks, let it
    install the Visual Studio C++ build tools.
@@ -50,8 +112,23 @@ then run again.
 | Play or pause a clip | Space (Characters mode) |
 | Apply or cancel a preview | Enter / Esc |
 | Undo / redo | Ctrl+Z / Ctrl+Y |
+| Save / save as / open / new scene | Ctrl+S / Ctrl+Shift+S / Ctrl+O / Ctrl+N |
+| Explain a word in a hover note | F1 (opens the Glossary) |
+| Every keyboard shortcut | Ctrl+/ |
+| Hide every panel but the one in use | F11 (Focus mode) |
 
 The bottom bar always shows what the mouse does with the current tool.
+Press Ctrl+/ in the app for the full list of keys for the mode you are in.
+See docs/HELP-AND-FOCUS.md for the Glossary, the shortcut list and Focus mode.
+
+## Saving scenes
+
+**File > Save scene** (Ctrl+S) saves everything in the scene to one
+`.tfscene` file, and **File > Open scene...** (Ctrl+O) brings it all back.
+The top bar says whether the scene is saved. Changes are also autosaved every
+2 minutes to `autosave/`, and when you close the app, without touching your
+scene file. Details, and how a new feature adds itself to scene files, are in
+[docs/PROJECT-FILES.md](docs/PROJECT-FILES.md).
 
 ## Comfort settings
 
@@ -89,6 +166,16 @@ first: the brightest value becomes that height.
 4. For paint layers, make Terrain Layers in the order the note lists, each with
    its `_color.png` texture, then use Unity's Terrain Toolbox (Terrain Tools
    package) **Import Splatmaps**. The colours then match TerraForge's view.
+
+## Export a scene to Godot, Unreal or USD
+
+The File menu has **Export scene for Godot**, **Export scene for Unreal** and
+**Export scene as USD (.usda)**. Each saves a folder in `exports/` with the
+ground, its paint layers and every placed object, plus a text file with the
+steps for that program. Godot opens `terraforge_scene.tscn` as it is; Unreal
+makes a Landscape from the heightmap and then runs `import_terraforge.py`;
+any USD tool opens `scene.usda`. Plants, water and characters are not in these
+yet. Details: `docs/ENGINE-EXPORTS.md`.
 
 ## Lakes and rivers
 
@@ -142,6 +229,13 @@ Assets. Two-legged characters use Unity's Humanoid bone names. Details:
 
 ![Characters mode](docs/characters.png)
 
+## Export the whole scene as one glTF
+
+**File > Export whole scene (.glb)** (Scene and Animate modes) saves the ground,
+water, placed objects, plants, character, sun, cameras and the timeline's
+animation in one file in `exports/scene_<project>/`. Blender, Godot, Unreal and
+Unity (glTFast) open it. Details: [docs/EXPORT-SCENE.md](docs/EXPORT-SCENE.md).
+
 ## Icons, card art, sprite sheets and store images
 
 In Scene mode, the **Render images** tool (key 4) saves PNG pictures for 2D use:
@@ -167,6 +261,9 @@ cargo clippy --workspace   # lint
 | `crates/tf_terrain` | Heightmap, sculpt and paint brushes, erosion, ramps, paint layers, terrain mesh, hills, import and export |
 | `crates/tf_render` | wgpu renderer for the 3D view |
 | `crates/tf_anim` | Characters: model import, auto-rig, skin weights, poses, IK, clips, .glb export |
+| `crates/tf_engines` | Scene exports for Godot, Unreal and USD |
 | `docs/DESIGN.md` | Goals, accessibility rules, architecture, roadmap |
 | `docs/TERRAIN.md` | Terrain tools, file formats, and the height lookup other tools use |
 | `docs/CHARACTERS.md` | Characters: rig format, clips, the .glb file for Unity |
+| `docs/ENGINE-EXPORTS.md` | Scene exports for Godot, Unreal and USD: files and axis rules |
+| `docs/PROJECT-FILES.md` | Scene files, autosave, and how a feature adds itself to saves |

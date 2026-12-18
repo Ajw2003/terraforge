@@ -1,6 +1,7 @@
 //! The "Paint plants" tool: its settings and its panel. Mixes first, then
 //! brush size and thickness; the rest waits under Advanced.
 
+use crate::help::Note;
 use crate::settings::Detail;
 use eframe::egui::{self, RichText};
 use tf_core::glam::Vec2;
@@ -146,11 +147,7 @@ pub fn plants_panel(
                 let selected = MixPreset::matching(&brush.mix) == Some(p);
                 let button =
                     egui::Button::selectable(selected, p.label()).min_size(egui::vec2(120.0, 28.0));
-                if ui
-                    .add(button)
-                    .on_hover_text(card(p.label(), p.help()))
-                    .clicked()
-                {
+                if ui.add(button).note(card(p.label(), p.help())).clicked() {
                     brush.mix = p.mix();
                 }
                 if i % 2 == 1 {
@@ -170,7 +167,7 @@ pub fn plants_panel(
             .logarithmic(true)
             .suffix(" m"),
     )
-    .on_hover_text(card(
+    .note(card(
         "Brush size",
         "Distance from the centre of the circle to its edge. Keys [ and ] change it too.",
     ));
@@ -182,7 +179,7 @@ pub fn plants_panel(
                 .suffix(" %")
                 .fixed_decimals(0),
         )
-        .on_hover_text(card(
+        .note(card(
             "Thickness",
             "How close together the plants grow. 100 % is the mix at full strength.",
         ))
@@ -209,7 +206,7 @@ pub fn plants_panel(
                 let mut pct = brush.mix.get(kind) * 100.0;
                 if ui
                     .add(egui::Slider::new(&mut pct, 0.0..=100.0).suffix(" %").fixed_decimals(0))
-                    .on_hover_text(card(
+                    .note(card(
                         kind.label(),
                         &format!("{} 0 % leaves this kind out of the mix.", kind.help()),
                     ))
@@ -220,7 +217,7 @@ pub fn plants_panel(
             }
             ui.label("Leave bare ground steeper than (°)");
             ui.add(egui::Slider::new(&mut brush.max_slope, 5.0..=80.0).suffix("°").fixed_decimals(0))
-                .on_hover_text(card(
+                .note(card(
                     "Leave bare ground steeper than",
                     "Slope is how steep the ground is: 0° is flat, 90° is a wall. Plants are not painted on steeper ground.",
                 ));

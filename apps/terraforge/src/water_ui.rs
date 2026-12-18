@@ -3,6 +3,7 @@
 //! water.json export. The maths lives in the tf_water crate.
 
 use crate::app::{EditorApp, SceneItem, Tool};
+use crate::help::Note;
 use crate::history::Snapshot;
 use crate::terrain_tools::Preview;
 use eframe::egui::{self, PointerButton, RichText};
@@ -592,7 +593,7 @@ impl EditorApp {
                     "Water depth where you click",
                     egui::Slider::new(&mut self.water.lake_depth, 0.2..=30.0).suffix(" m"),
                 )
-                .on_hover_text("How deep the water is at the spot you click. The lake fills every low point it joins up to that level.");
+                .note("How deep the water is at the spot you click. The lake fills every low point it joins up to that level.");
                 preset_picker(ui, "Look for new lakes", &mut self.water.lake_preset, false);
             }
             Tool::River => {
@@ -607,7 +608,7 @@ impl EditorApp {
                     egui::Slider::new(&mut self.water.river_depth, 0.1..=10.0).suffix(" m"),
                 );
                 ui.checkbox(&mut self.water.dig_bed, "Dig a bed for it")
-                    .on_hover_text("Cuts a channel into the ground so the water shows, and raises a low bank where the ground beside it is lower.");
+                    .note("Cuts a channel into the ground so the water shows, and raises a low bank where the ground beside it is lower.");
                 preset_picker(
                     ui,
                     "Look for new rivers",
@@ -659,7 +660,7 @@ impl EditorApp {
                     .map(|b| (b.id, b.name.clone()))
                     .collect();
                 for (id, name) in rows {
-                    if ui.button(&name).on_hover_text("Change its look.").clicked() {
+                    if ui.button(&name).note("Change its look.").clicked() {
                         self.selected = SceneItem::Water(id);
                     }
                 }
@@ -690,7 +691,7 @@ impl EditorApp {
         ui.horizontal_wrapped(|ui| {
             for p in PRESETS.iter().filter(|p| p.river == is_river || p.is_ink()) {
                 let b = egui::Button::selectable(current == Some(p.name), p.name);
-                if ui.add(b).on_hover_text(p.help).clicked() {
+                if ui.add(b).note(p.help).clicked() {
                     body.look = p.look();
                     if is_river && body.look.flow_speed <= 0.0 {
                         // A river keeps flowing whatever look it takes.
@@ -714,7 +715,7 @@ impl EditorApp {
                     .suffix(" m")
                     .clamping(egui::SliderClamping::Never),
             )
-            .on_hover_text("Height of the lake's surface. Raising it floods more low ground.")
+            .note("Height of the lake's surface. Raising it floods more low ground.")
             .changed()
         {
             changed = Some("water level");
@@ -771,7 +772,7 @@ impl EditorApp {
         ];
         for ((label, word, v, range, suffix), help) in rows.into_iter().zip(helps) {
             if crate::app::labeled(ui, label, egui::Slider::new(v, range).suffix(suffix))
-                .on_hover_text(help)
+                .note(help)
                 .changed()
             {
                 changed = Some(word);
@@ -861,7 +862,7 @@ impl EditorApp {
                     "Ink tones",
                     egui::Slider::new(&mut look.ink_tones, 2..=8),
                 )
-                .on_hover_text("How many flat shades the ink style uses.")
+                .note("How many flat shades the ink style uses.")
                 .changed()
                 {
                     changed = Some("ink tones");
@@ -895,7 +896,7 @@ impl EditorApp {
         ui.separator();
         if ui
             .button(format!("Remove {name}"))
-            .on_hover_text("Takes the water away. Ground dug for a river stays. You can undo this.")
+            .note("Takes the water away. Ground dug for a river stays. You can undo this.")
             .clicked()
         {
             self.remove_water(id);
@@ -910,7 +911,7 @@ fn preset_picker(ui: &mut egui::Ui, label: &str, chosen: &mut &'static str, rive
         for p in PRESETS.iter().filter(|p| p.river == river || p.is_ink()) {
             if ui
                 .add(egui::Button::selectable(*chosen == p.name, p.name))
-                .on_hover_text(p.help)
+                .note(p.help)
                 .clicked()
             {
                 *chosen = p.name;

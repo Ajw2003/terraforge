@@ -2909,6 +2909,7 @@ version = "0.1.0"
 dependencies = [
  "eframe",
  "egui-wgpu",
+ "image",
  "rfd",
  "serde",
  "serde_json",
@@ -2916,6 +2917,8 @@ dependencies = [
  "tf_art",
  "tf_assets",
  "tf_core",
+ "tf_engines",
+ "tf_export",
  "tf_foliage",
  "tf_fx",
  "tf_graph",
@@ -2923,6 +2926,7 @@ dependencies = [
  "tf_material",
  "tf_model",
  "tf_movie",
+ "tf_paint",
  "tf_render",
  "tf_scatter",
  "tf_select",
@@ -2972,6 +2976,30 @@ name = "tf_core"
 version = "0.1.0"
 dependencies = [
  "glam",
+]
+
+[[package]]
+name = "tf_engines"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "serde",
+ "serde_json",
+ "tf_assets",
+ "tf_core",
+ "tf_terrain",
+]
+
+[[package]]
+name = "tf_export"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "gltf",
+ "serde_json",
+ "tf_anim",
+ "tf_terrain",
+ "tf_timeline",
 ]
 
 [[package]]
@@ -3052,6 +3080,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "tf_paint"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "image",
+ "ron",
+ "serde",
+ "serde_json",
+ "tf_material",
+ "tf_model",
+ "tf_texture",
+]
+
+[[package]]
 name = "tf_render"
 version = "0.1.0"
 dependencies = [
@@ -3074,6 +3116,7 @@ dependencies = [
 name = "tf_scatter"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "tf_core",
  "tf_select",
  "tf_terrain",

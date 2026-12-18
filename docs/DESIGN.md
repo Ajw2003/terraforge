@@ -23,6 +23,9 @@ How this doc is laid out:
 
 ## 1. Key words
 
+The app has its own Glossary of about 60 words (F1, or Help > Glossary);
+see docs/HELP-AND-FOCUS.md. These are the words this document uses.
+
 - **Heightmap:** a grid of numbers, one height per point. Terrain is drawn from it.
 - **Brush:** a circle you drag over the scene that changes what is under it.
 - **Scatter:** placing many copies of objects (trees, rocks) by painting.
@@ -70,14 +73,13 @@ already built.
 | Calm look | Busy layouts overwhelm | Muted colours, three themes (calm dark, calm light, high contrast), adjustable text size, "Reduce motion". |
 | Less on screen | Cutting extra material lowers load | "Simple" panels by default; "Full" shows every option. |
 | Say what will happen first | Surprises cause anxiety | Hover notes on big actions say what they replace and whether they can be undone. |
+| Less to remember | Working memory is small | The Glossary (F1) explains the words in any hover note; Ctrl+/ lists every key for the current mode, in the help panel, and it can stay open. |
+| Fewer things at once | Every extra panel pulls attention | Focus mode (F11) hides every panel except the 3D view and the one you last used. |
 
 Planned:
 
 - **Project autosave.** The "Where you left off" card already brings back the mode, the guide step, the last changes and your own note; saving the scene itself comes with project files.
 - **More guides** for long jobs like rigging. The first guide, "Make a new terrain", is built.
-- **Focus mode** that hides every panel except the one in use.
-- **In-app glossary** of key words, opened from any hover note.
-- **Keyboard cheat sheet** panel that can stay open.
 
 ## 4. How the code is organised
 
@@ -97,7 +99,9 @@ crates/tf_foliage      plant painting (coverage per kind), plant placement, sway
 crates/tf_graph        node graphs: typed links, evaluation order, tidy layout (materials now, the texture maker next)
 crates/tf_material     material nodes, node previews, live GPU preview, WGSL and Unity URP shader code (docs/MATERIALS.md)
 crates/tf_fx           particle effects: emitters, forces, curves, presets, simulation, effect files, Unity Particle System export (docs/EFFECTS.md)
+crates/tf_engines      scene exports for Godot, Unreal and USD: ground, paint layers and placed objects (docs/ENGINE-EXPORTS.md)
 crates/tf_look         painted and stylised looks: look settings and presets, toon, hatching, paper and ink shader maths (docs/LOOKS.md)
+crates/tf_export       whole-scene glTF export: a neutral scene model, the .glb writer and timeline baking (docs/EXPORT-SCENE.md)
 ```
 
 Planned crates, added when their milestone starts:
@@ -109,7 +113,6 @@ crates/tf_assets       importing glTF models and textures, thumbnails for the dr
 crates/tf_scatter      object brushes, object pools, instancing data (plants are in tf_foliage)
 crates/tf_anim         skeletons, auto-rigging, IK, poses, animation clips
 crates/tf_timeline     tracks, keyframes, curves, camera cuts, playback
-crates/tf_export       glTF scene and animation export, image sequence render
 ```
 
 How the pieces talk:
@@ -145,14 +148,16 @@ frames to disk for cinematics.
 | 16-bit `.raw` heightmap | in and out | Unity Terrain "Import Raw" / "Export Raw" | Built |
 | 16-bit PNG heightmap | in and out (8-bit in too) | Any engine, image editors | Built |
 | Plants JSON (`plants.json`) | out | Every plant, its mesh and the sway and weather numbers, for a Unity reader (docs/FOLIAGE.md) | Built |
-| glTF 2.0 (`.glb`, `.gltf`) | in and out | Models, scenes, skinned characters, animation. Unity reads it with the glTFast package. | Characters: built (M5). Scenes: planned (M2, M7) |
+| glTF 2.0 (`.glb`, `.gltf`) | in and out | Models, scenes, skinned characters, animation. Unity reads it with the glTFast package. | Characters: built (M5). Whole scenes with the timeline: built (M7, docs/EXPORT-SCENE.md) |
 | FBX binary (`.fbx`) | in | Model shape only; skeletons and animations from FBX are not read yet (auto-rig instead) | Built (shape) |
 | OBJ (`.obj`) | in | Model shape | Built |
 | Splat / layer masks (PNG) | out | Terrain paint layers for Unity and others | Built |
 | `terrain.json` + layer colour PNGs | out | Lets a Unity import script rebuild the terrain exactly (see docs/TERRAIN.md) | Built |
 | Image sequence (PNG) | out | Cinematics; turn into video with any editor | Planned (M7) |
 | FBX binary (`.fbx`) | out | Static models from Model mode: shape, normals, UVs, colours. No skeletons or animations. | Built (models) |
-| USD | in and out | Film pipelines | Later |
+| Godot scene (`.tscn` + `.glb`) | out | Godot 4: ground, collision, paint layers and placed objects (docs/ENGINE-EXPORTS.md) | Built |
+| Unreal landscape and objects (PNG + `.glb` + Python) | out | Unreal 5: Landscape heightmap and weight maps, placed objects by script (docs/ENGINE-EXPORTS.md) | Built |
+| USD (`.usda`) | out | Film pipelines and any USD tool: ground and instanced placed objects (docs/ENGINE-EXPORTS.md) | Built (out). In: later |
 
 ## 7. Roadmap
 
@@ -199,6 +204,19 @@ Each milestone ends with something you can use. Order can change.
   of day; keyframes with easing curves; camera cuts; scrubbing and playback.
 - **M7 Export and render:** glTF export of whole scenes and animations;
   terrain plus layer export; render the timeline to an image sequence.
+  *Built (whole-scene glTF):* File > Export whole scene (.glb) writes the
+  ground, water, placed objects, plants (as GPU copies), the character with
+  its clips, the sun, every shot camera plus a shot camera that cuts between
+  them, and the timeline baked frame by frame, in one file. The `tf_export`
+  crate keeps a format-neutral scene model so other formats can reuse it.
+  See docs/EXPORT-SCENE.md.
+  *Built (engine exports):* File > Export scene for Godot, for Unreal and as
+  USD, each with the ground, its paint layers and every placed object. Next:
+  plants, water and characters in these exports, reusing the glTF scene
+  export once it lands. See docs/ENGINE-EXPORTS.md.
+- **Interface helpers (across milestones):** *Built:* the Glossary (F1,
+  opened at the words in any hover note), the Keyboard shortcuts list
+  (Ctrl+/) and Focus mode (F11). See docs/HELP-AND-FOCUS.md.
 - **M8 Low-poly modelling:** make and edit simple meshes in the app
   (extrude, bevel, loop cut, vertex colours), with the same calm interface.
 
@@ -224,8 +242,9 @@ the ground.
 - Wind for plants: `state.wind_at(position)` in Rust, or `wind_at()` in
   WGSL. Both give the same gusting wind in metres per second.
 - Shaders prepend `tf_weather::WGSL` and bind `WeatherUniforms` at group 0,
-  binding 1. That gives `wind_at`, `fog_amount`, `cloud_shadow` and
-  `apply_wet_and_snow`.
+  binding 1. That gives `wind_at`, `fog_amount`, `cloud_shadow`,
+  `apply_wet_and_snow` and `snow_mask`. `snow_mask` is 0 when there is no
+  snow on the ground, so bare ground never shows specks of white.
 - When Reduce motion is on, the weather clock stops, so anything driven by
   `seconds` holds still without extra code.
 

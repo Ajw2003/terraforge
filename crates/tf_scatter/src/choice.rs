@@ -37,7 +37,7 @@ impl ObjectMode {
 }
 
 /// One line of a pool.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PoolEntry {
     /// The library object.
     pub object: u32,
@@ -48,7 +48,7 @@ pub struct PoolEntry {
 
 /// A saved, named list of objects with a chance for each, like
 /// "Forest edge: 60% pine tree, 30% bush, 10% boulder".
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Pool {
     pub name: String,
     pub entries: Vec<PoolEntry>,

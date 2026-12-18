@@ -24,6 +24,7 @@ use tf_render::ViewportRenderer;
 use tf_render::wgpu;
 
 use crate::app::EditorApp;
+use crate::help::Note;
 use crate::history::Snapshot;
 use crate::materials::{MaterialEntry, MaterialsState};
 
@@ -334,7 +335,7 @@ impl EditorApp {
     /// the ground layers that should be drawn with the current material.
     pub fn material_uses_section(&mut self, ui: &mut egui::Ui) {
         ui.label(RichText::new("Use this material on").strong())
-            .on_hover_text(
+            .note(
                 "Ticked parts of the scene are drawn with this material in the 3D view, and the \
              Unity exports carry the choice. Each part uses one material at a time.",
             );
@@ -394,7 +395,7 @@ impl EditorApp {
                 }
                 None => does.clone(),
             };
-            if ui.checkbox(&mut on, name).on_hover_text(help).changed() {
+            if ui.checkbox(&mut on, name).note(help).changed() {
                 change = Some((key.clone(), name.clone(), on));
             }
         }

@@ -1,0 +1,112 @@
+name: Windows release
+
+# Push a tag like v0.2.0 to build the Windows installer and publish it on the
+# Releases page. "Run workflow" on the Actions tab builds the installer
+# without publishing it (it is kept as a download on the run's page).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Read the version from Cargo.toml
+        id: version
+        shell: pwsh
+        run: |
+          $meta = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
+          $version = ($meta.packages | Where-Object name -eq 'terraforge').version
+          if (-not $version) { throw "Could not read the terraforge version" }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Tag $env:GITHUB_REF_NAME does not match Cargo.toml version $version. Change [workspace.package] version or the tag."
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Install Inno Setup if needed
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          if (-not (Test-Path $iscc)) { throw "Inno Setup was not found after installing it" }
+
+      # The same script you run to build the installer on your own PC.
+      - name: Build TerraForge and the installer
+        shell: pwsh
+        run: packaging\windows\build-installer.ps1
+
+      - name: Check the installer installs
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem target\installer\*.exe | Select-Object -First 1
+          $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=install.log' -Wait -PassThru
+          Get-Content install.log -Tail 20
+          if ($p.ExitCode -ne 0) { throw "Installer exited with $($p.ExitCode)" }
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\TerraForge\terraforge.exe'
+          if (-not (Test-Path $exe)) { throw "terraforge.exe was not installed at $exe" }
+          $docs = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'TerraForge'
+          if (-not (Test-Path $docs)) { throw "The work folder $docs was not made" }
+          $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\TerraForge.lnk'
+          if (-not (Test-Path $lnk)) { throw "The Start menu shortcut was not made" }
+          "Installed to $exe, work folder $docs, shortcut $lnk"
+
+      - name: Check the installed app starts
+        # The build machine has no graphics card, so this only checks that
+        # the app gets far enough to open a window without crashing.
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\TerraForge\terraforge.exe'
+          $docs = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'TerraForge'
+          $env:WGPU_BACKEND = 'dx12'
+          $p = Start-Process $exe -WorkingDirectory $docs -PassThru
+          Start-Sleep -Seconds 20
+          if ($p.HasExited) { throw "TerraForge closed by itself with exit code $($p.ExitCode)" }
+          "TerraForge was still running after 20 seconds"
+          Stop-Process -Id $p.Id -Force
+
+      - name: Check the uninstaller
+        shell: pwsh
+        run: |
+          $un = Join-Path $env:LOCALAPPDATA 'Programs\TerraForge\unins000.exe'
+          $p = Start-Process $un -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Uninstaller exited with $($p.ExitCode)" }
+
+      # Only for "Run workflow" builds: a tagged build puts the installer on
+      # the release instead, which does not use the account's Actions
+      # storage. A full storage quota should not fail the build.
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type != 'tag'
+        continue-on-error: true
+        with:
+          retention-days: 3
+          name: TerraForge-${{ steps.version.outputs.version }}-windows-installer
+          path: target/installer/*.exe
+          if-no-files-found: error
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $setup = (Get-ChildItem target\installer\*.exe | Select-Object -First 1).FullName
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $setup --clobber
+          } else {
+            gh release create $tag $setup --title "TerraForge $tag" --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Publishing the release failed" }

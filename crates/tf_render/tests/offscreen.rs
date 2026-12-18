@@ -2,7 +2,10 @@
 //! note, when the machine has none.
 
 use tf_core::glam::{Mat4, Vec3};
-use tf_render::{DrawParts, FrameSettings, InstanceData, Precipitation, ViewportRenderer};
+use tf_render::{
+    DrawParts, FrameSettings, InstanceData, PaintedMaps, PaintedVertex, Precipitation,
+    ViewportRenderer,
+};
 use tf_weather::{WeatherSettings, WeatherState};
 
 fn gpu() -> Option<(wgpu::Device, wgpu::Queue)> {
@@ -94,4 +97,69 @@ fn object_on_see_through_background_and_view_untouched() {
     let view_tex = r.color_texture().expect("view image");
     assert_eq!((view_tex.width(), view_tex.height()), (32, 32));
     r.release_offscreen();
+}
+
+#[test]
+fn painted_model_shows_its_base_colour() {
+    let Some((device, queue)) = gpu() else {
+        eprintln!("No graphics adapter: painted model render test skipped.");
+        return;
+    };
+    let mut r = ViewportRenderer::new(&device);
+    r.resize(&device, 32, 32);
+    // A 2 m square facing the camera, painted plain red.
+    let size = 4u32;
+    let n = (size * size) as usize;
+    let red: Vec<u8> = [220, 20, 20, 255].repeat(n);
+    let orm: Vec<u8> = [255, 150, 0, 255].repeat(n);
+    let flat: Vec<u8> = [128, 128, 255, 255].repeat(n);
+    let dark: Vec<u8> = [0, 0, 0, 255].repeat(n);
+    let maps = PaintedMaps {
+        size,
+        base: &red,
+        orm: &orm,
+        normal: &flat,
+        glow: &dark,
+    };
+    r.set_painted_maps(&device, &queue, 1, &maps, None);
+    let corner = |x: f32, y: f32| PaintedVertex {
+        position: [x, y, 0.0],
+        normal: [0.0, 0.0, 1.0],
+        uv: [(x + 1.0) * 0.5, (y + 1.0) * 0.5],
+        tangent: [1.0, 0.0, 0.0, 1.0],
+    };
+    let v = [
+        corner(-1.0, -1.0),
+        corner(1.0, -1.0),
+        corner(1.0, 1.0),
+        corner(-1.0, 1.0),
+    ];
+    r.set_painted_mesh(&device, 1, &v, &[0, 1, 2, 0, 2, 3]);
+    assert!(r.has_painted(1));
+    let eye = Vec3::new(0.0, 0.0, 4.0);
+    let view = Mat4::look_at_rh(eye, Vec3::ZERO, Vec3::Y);
+    let proj = Mat4::perspective_rh(40f32.to_radians(), 1.0, 0.01, 50.0);
+    let parts = DrawParts {
+        objects: true,
+        ..DrawParts::NONE
+    };
+    let img = r
+        .render_offscreen(
+            &device,
+            &queue,
+            &frame(proj * view, eye),
+            (32, 32),
+            parts,
+            None,
+        )
+        .expect("render");
+    let at = ((16 * 32 + 16) * 4) as usize;
+    let px = &img.rgba[at..at + 4];
+    assert_eq!(px[3], 255, "the painted square should be in the middle");
+    assert!(
+        px[0] > px[1] + 40 && px[0] > px[2] + 40,
+        "should look red: {px:?}"
+    );
+    r.retain_painted(|_| false);
+    assert!(!r.has_painted(1));
 }

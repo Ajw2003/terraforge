@@ -8,6 +8,7 @@
 //! editor at a time, so the window keeps responding during a big batch.
 
 use crate::app::EditorApp;
+use crate::help::Note;
 use crate::settings::{Detail, WeatherView};
 use eframe::egui::{self, Color32, RichText};
 use std::collections::{BTreeMap, HashSet};
@@ -458,7 +459,7 @@ impl EditorApp {
                 let on = self.art.settings.make == make;
                 if ui
                     .add(egui::Button::selectable(on, make.label()))
-                    .on_hover_text(make.help())
+                    .note(make.help())
                     .clicked()
                     && !on
                 {
@@ -532,38 +533,38 @@ impl EditorApp {
             .spacing([8.0, 6.0])
             .show(ui, |ui| {
                 if matches!(make, Make::Icons | Make::Card) {
-                    ui.label("Show").on_hover_text("What goes in the picture.");
+                    ui.label("Show").note("What goes in the picture.");
                     egui::ComboBox::from_id_salt("art_subject")
                         .selected_text(s.subject.label())
                         .width(210.0)
                         .show_ui(ui, |ui| {
                             for subject in Subject::ALL {
                                 ui.selectable_value(&mut s.subject, subject, subject.label())
-                                    .on_hover_text(subject.help());
+                                    .note(subject.help());
                             }
                         })
                         .response
-                        .on_hover_text(s.subject.help());
+                        .note(s.subject.help());
                     ui.end_row();
                 }
                 if make == Make::Sheet {
                     ui.label("Frames from")
-                        .on_hover_text("Where the frames of the sheet come from.");
+                        .note("Where the frames of the sheet come from.");
                     egui::ComboBox::from_id_salt("art_sheet_source")
                         .selected_text(s.sheet_source.label())
                         .width(210.0)
                         .show_ui(ui, |ui| {
                             for source in [SheetSource::Clip, SheetSource::Weather] {
                                 ui.selectable_value(&mut s.sheet_source, source, source.label())
-                                    .on_hover_text(source.help());
+                                    .note(source.help());
                             }
                         })
                         .response
-                        .on_hover_text(s.sheet_source.help());
+                        .note(s.sheet_source.help());
                     ui.end_row();
                     if s.sheet_source == SheetSource::Clip {
                         ui.label("Animation")
-                            .on_hover_text("Which of the character's animations to draw.");
+                            .note("Which of the character's animations to draw.");
                         let shown = clips
                             .get(s.clip)
                             .cloned()
@@ -577,20 +578,20 @@ impl EditorApp {
                                 }
                             })
                             .response
-                            .on_hover_text(
+                            .note(
                                 "Animations are made in Characters mode. Each becomes its own sheet.",
                             );
                         ui.end_row();
                     }
                     ui.label("Frames")
-                        .on_hover_text("How many pictures the animation is cut into.");
+                        .note("How many pictures the animation is cut into.");
                     ui.add(egui::DragValue::new(&mut s.frames).range(1..=64).suffix(" frames"))
-                        .on_hover_text(
+                        .note(
                             "How many pictures the animation is cut into, evenly spaced in time. More frames move more smoothly but make a bigger sheet.",
                         );
                     ui.end_row();
                     ui.label("Frame size")
-                        .on_hover_text("Width and height of each frame.");
+                        .note("Width and height of each frame.");
                     pick_size(ui, "art_frame_size", &mut s.frame_size, FRAME_SIZES.iter().map(|&n| format!("{n} x {n} px")), "Width and height of each frame, in pixels.");
                     ui.end_row();
                 }
@@ -598,7 +599,7 @@ impl EditorApp {
                     && !(make == Make::Sheet && s.sheet_source == SheetSource::Weather);
                 if framed {
                     ui.label("Angle")
-                        .on_hover_text("Where the camera looks from. The subject is fitted to the picture.");
+                        .note("Where the camera looks from. The subject is fitted to the picture.");
                     let shown = if s.custom_angle {
                         "Your own (More settings)".to_string()
                     } else {
@@ -613,7 +614,7 @@ impl EditorApp {
                                 let on = !s.custom_angle && s.angle == preset;
                                 if ui
                                     .selectable_label(on, preset.label())
-                                    .on_hover_text(preset.help())
+                                    .note(preset.help())
                                     .clicked()
                                 {
                                     picked = Some(preset);
@@ -621,7 +622,7 @@ impl EditorApp {
                             }
                         })
                         .response
-                        .on_hover_text(s.angle.help());
+                        .note(s.angle.help());
                     if let Some(p) = picked {
                         let keep_flat = make == Make::Sheet && s.flat_lens;
                         s.set_angle(p);
@@ -632,35 +633,35 @@ impl EditorApp {
                 match make {
                     Make::Icons => {
                         ui.label("Sizes")
-                            .on_hover_text("One picture is saved for each ticked size.");
+                            .note("One picture is saved for each ticked size.");
                         ui.horizontal(|ui| {
                             for (on, size) in s.icon_sizes.iter_mut().zip(ICON_SIZES) {
-                                ui.checkbox(on, format!("{size} px")).on_hover_text(format!(
+                                ui.checkbox(on, format!("{size} px")).note(format!(
                                     "Save a {size} x {size} pixel picture of each object."
                                 ));
                             }
                         });
                         ui.end_row();
-                        ui.label("Outline").on_hover_text("A solid line around the shape.");
-                        ui.checkbox(&mut s.outline, "Draw an outline").on_hover_text(
+                        ui.label("Outline").note("A solid line around the shape.");
+                        ui.checkbox(&mut s.outline, "Draw an outline").note(
                             "A solid line around the shape, so it reads on any background. Thickness and colour are in More settings.",
                         );
                         ui.end_row();
-                        ui.label("Shadow").on_hover_text("A soft shadow under the shape.");
-                        ui.checkbox(&mut s.shadow, "Drop shadow").on_hover_text(
+                        ui.label("Shadow").note("A soft shadow under the shape.");
+                        ui.checkbox(&mut s.shadow, "Drop shadow").note(
                             "A soft dark copy of the shape, a little down and right, so it stands off the background.",
                         );
                         ui.end_row();
                     }
                     Make::Card => {
-                        ui.label("Size").on_hover_text("Width and height of the picture.");
+                        ui.label("Size").note("Width and height of the picture.");
                         pick_size(ui, "art_card_size", &mut s.card_size, CARD_SIZES.iter().map(|(n, w, h)| format!("{n}, {w} x {h} px")), "Width and height of the picture, in pixels.");
                         ui.end_row();
                         background_row(ui, s);
                     }
                     Make::Sheet => {}
                     Make::Still => {
-                        ui.label("Size").on_hover_text("Width and height of the picture.");
+                        ui.label("Size").note("Width and height of the picture.");
                         pick_size(ui, "art_still_size", &mut s.still_size, STILL_SIZES.iter().map(|(n, w, h)| format!("{n}, {w} x {h} px")), "Width and height of the picture, in pixels. It shows what the 3D view's camera sees.");
                         ui.end_row();
                         smoothing_row(ui, s);
@@ -721,80 +722,80 @@ impl EditorApp {
                     background_row(ui, s);
                 }
                 if framed {
-                    ui.label("Light").on_hover_text("How the subject is lit.");
+                    ui.label("Light").note("How the subject is lit.");
                     ui.horizontal(|ui| {
-                        ui.selectable_value(&mut s.light, Light::Studio, "Studio").on_hover_text(
+                        ui.selectable_value(&mut s.light, Light::Studio, "Studio").note(
                             "Clear, even light from the camera's upper left, with no fog or rain. Every picture matches.",
                         );
-                        ui.selectable_value(&mut s.light, Light::Scene, "Scene").on_hover_text(
+                        ui.selectable_value(&mut s.light, Light::Scene, "Scene").note(
                             "The scene's own sun, sky and weather, as set in Sky and weather.",
                         );
                     });
                     ui.end_row();
-                    ui.label("Lens").on_hover_text("How the camera shows depth.");
+                    ui.label("Lens").note("How the camera shows depth.");
                     ui.horizontal(|ui| {
-                        ui.selectable_value(&mut s.flat_lens, false, "Normal").on_hover_text(
+                        ui.selectable_value(&mut s.flat_lens, false, "Normal").note(
                             "Perspective: far parts look a little smaller, like a photo.",
                         );
-                        ui.selectable_value(&mut s.flat_lens, true, "Flat").on_hover_text(
+                        ui.selectable_value(&mut s.flat_lens, true, "Flat").note(
                             "No perspective (orthographic): sizes stay the same at any distance. Suits 2D and isometric games.",
                         );
                     });
                     ui.end_row();
                     ui.label("Own angle")
-                        .on_hover_text("Set the camera angle by number instead of a preset.");
+                        .note("Set the camera angle by number instead of a preset.");
                     ui.checkbox(&mut s.custom_angle, "Use my own angle")
-                        .on_hover_text("Set the camera angle by number instead of a preset.");
+                        .note("Set the camera angle by number instead of a preset.");
                     ui.end_row();
                     if s.custom_angle {
-                        ui.label("Turn").on_hover_text("Degrees round from the subject's front. 90 is its left side.");
+                        ui.label("Turn").note("Degrees round from the subject's front. 90 is its left side.");
                         ui.add(egui::Slider::new(&mut s.turn, -180.0..=180.0).suffix(" °"))
-                            .on_hover_text("Degrees round from the subject's front. 90 is its left side.");
+                            .note("Degrees round from the subject's front. 90 is its left side.");
                         ui.end_row();
-                        ui.label("Tilt").on_hover_text("Degrees the camera looks down. 90 is straight down.");
+                        ui.label("Tilt").note("Degrees the camera looks down. 90 is straight down.");
                         ui.add(egui::Slider::new(&mut s.tilt, -30.0..=90.0).suffix(" °"))
-                            .on_hover_text("Degrees the camera looks down. 90 is straight down.");
+                            .note("Degrees the camera looks down. 90 is straight down.");
                         ui.end_row();
                     }
-                    ui.label("Space around").on_hover_text("Empty space left on each side of the subject.");
+                    ui.label("Space around").note("Empty space left on each side of the subject.");
                     ui.add(egui::Slider::new(&mut s.margin_percent, 0.0..=30.0).suffix(" %"))
-                        .on_hover_text("Empty space left on each side, as a share of the picture. Outlines and shadows need some.");
+                        .note("Empty space left on each side, as a share of the picture. Outlines and shadows need some.");
                     ui.end_row();
                 }
                 if s.effects_apply() {
-                    ui.label("Outline").on_hover_text("A solid line around the shape.");
+                    ui.label("Outline").note("A solid line around the shape.");
                     ui.horizontal(|ui| {
-                        ui.checkbox(&mut s.outline, "").on_hover_text("Draw an outline around the shape.");
+                        ui.checkbox(&mut s.outline, "").note("Draw an outline around the shape.");
                         ui.add_enabled(
                             s.outline,
                             egui::Slider::new(&mut s.outline_percent, 0.2..=6.0).suffix(" %"),
                         )
-                        .on_hover_text("Outline thickness, as a share of the picture's shorter side.");
+                        .note("Outline thickness, as a share of the picture's shorter side.");
                         ui.color_edit_button_srgb(&mut s.outline_colour)
-                            .on_hover_text("Outline colour.");
+                            .note("Outline colour.");
                     });
                     ui.end_row();
-                    ui.label("Shadow").on_hover_text("A soft shadow under the shape.");
+                    ui.label("Shadow").note("A soft shadow under the shape.");
                     ui.checkbox(&mut s.shadow, "Drop shadow")
-                        .on_hover_text("A soft dark copy of the shape, a little down and right.");
+                        .note("A soft dark copy of the shape, a little down and right.");
                     ui.end_row();
                     if s.shadow {
-                        ui.label("Shadow distance").on_hover_text("How far down and right the shadow falls.");
+                        ui.label("Shadow distance").note("How far down and right the shadow falls.");
                         ui.add(egui::Slider::new(&mut s.shadow_offset_percent, 0.0..=10.0).suffix(" %"))
-                            .on_hover_text("How far down and right the shadow falls, as a share of the picture's shorter side.");
+                            .note("How far down and right the shadow falls, as a share of the picture's shorter side.");
                         ui.end_row();
-                        ui.label("Shadow softness").on_hover_text("How blurred the shadow's edge is.");
+                        ui.label("Shadow softness").note("How blurred the shadow's edge is.");
                         ui.add(egui::Slider::new(&mut s.shadow_blur_percent, 0.0..=10.0).suffix(" %"))
-                            .on_hover_text("How blurred the shadow's edge is, as a share of the picture's shorter side.");
+                            .note("How blurred the shadow's edge is, as a share of the picture's shorter side.");
                         ui.end_row();
-                        ui.label("Shadow darkness").on_hover_text("How dark the shadow is.");
+                        ui.label("Shadow darkness").note("How dark the shadow is.");
                         ui.add(egui::Slider::new(&mut s.shadow_darkness, 0.0..=100.0).suffix(" %"))
-                            .on_hover_text("How dark the shadow is. 100 % is solid black.");
+                            .note("How dark the shadow is. 100 % is solid black.");
                         ui.end_row();
                     }
                 }
                 if make == Make::Sheet {
-                    ui.label("Columns").on_hover_text("Frames in each row of the sheet.");
+                    ui.label("Columns").note("Frames in each row of the sheet.");
                     ui.add(
                         egui::DragValue::new(&mut s.columns)
                             .range(0..=64)
@@ -802,32 +803,32 @@ impl EditorApp {
                                 if v < 0.5 { "Automatic".into() } else { format!("{v:.0} frames") }
                             }),
                     )
-                    .on_hover_text("Frames in each row of the sheet. 0 picks a near-square grid.");
+                    .note("Frames in each row of the sheet. 0 picks a near-square grid.");
                     ui.end_row();
-                    ui.label("Gap").on_hover_text("Empty pixels between frames.");
+                    ui.label("Gap").note("Empty pixels between frames.");
                     ui.add(egui::DragValue::new(&mut s.gap).range(0..=16).suffix(" px"))
-                        .on_hover_text("Empty pixels between frames, so frames never bleed into each other in the game.");
+                        .note("Empty pixels between frames, so frames never bleed into each other in the game.");
                     ui.end_row();
                     if s.sheet_source == SheetSource::Weather {
-                        ui.label("Length").on_hover_text("Seconds of weather the frames cover.");
+                        ui.label("Length").note("Seconds of weather the frames cover.");
                         ui.add(egui::Slider::new(&mut s.weather_seconds, 0.1..=10.0).suffix(" s"))
-                            .on_hover_text("Seconds of weather the frames cover, starting now.");
+                            .note("Seconds of weather the frames cover, starting now.");
                         ui.end_row();
                     }
                 }
                 if make == Make::Still || (make == Make::Sheet && s.sheet_source == SheetSource::Weather) {
-                    ui.label("File name").on_hover_text("The start of the file name. The size is added.");
+                    ui.label("File name").note("The start of the file name. The size is added.");
                     ui.text_edit_singleline(&mut s.name)
-                        .on_hover_text("The start of the file name. The size is added.");
+                        .note("The start of the file name. The size is added.");
                     ui.end_row();
                 }
-                ui.label("Folder").on_hover_text("Where the pictures are saved.");
+                ui.label("Folder").note("Where the pictures are saved.");
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(short_path(&s.folder)).weak())
-                        .on_hover_text(s.folder.display().to_string());
+                        .note(s.folder.display().to_string());
                     if ui
                         .button("Choose…")
-                        .on_hover_text("Pick the folder. A folder inside a Unity project's Assets folder lets Unity import them straight away.")
+                        .note("Pick the folder. A folder inside a Unity project's Assets folder lets Unity import them straight away.")
                         .clicked()
                         && let Some(dir) = rfd::FileDialog::new().set_directory(&s.folder).pick_folder()
                     {
@@ -855,7 +856,7 @@ impl EditorApp {
             );
             if ui
                 .button("Stop")
-                .on_hover_text("Stops after the current frame. Pictures already saved stay.")
+                .note("Stops after the current frame. Pictures already saved stay.")
                 .clicked()
             {
                 self.art.job = None;
@@ -889,14 +890,14 @@ impl EditorApp {
             let ok = plan.is_ok();
             if ui
                 .add_enabled(ok, egui::Button::new("Preview"))
-                .on_hover_text("Draws the first picture here so you can check it. Nothing is saved.")
+                .note("Draws the first picture here so you can check it. Nothing is saved.")
                 .clicked()
             {
                 self.start_art_job(max_side, true);
             }
             if ui
                 .add_enabled(ok, egui::Button::new("Save pictures"))
-                .on_hover_text("Saves every picture listed above as a PNG file, and a list Unity reads to set them up.")
+                .note("Saves every picture listed above as a PNG file, and a list Unity reads to set them up.")
                 .clicked()
             {
                 self.start_art_job(max_side, false);
@@ -1493,22 +1494,21 @@ fn subject_parts(s: &ArtSettings, character: bool) -> DrawParts {
 }
 
 fn background_row(ui: &mut egui::Ui, s: &mut ArtSettings) {
-    ui.label("Background")
-        .on_hover_text("What is behind the subject.");
+    ui.label("Background").note("What is behind the subject.");
     ui.horizontal(|ui| {
         ui.selectable_value(&mut s.background, Background::SeeThrough, "See-through")
-            .on_hover_text("No background: the picture is transparent around the subject.");
+            .note("No background: the picture is transparent around the subject.");
         ui.selectable_value(&mut s.background, Background::Sky, "Sky")
-            .on_hover_text("The scene's sky behind the subject.");
+            .note("The scene's sky behind the subject.");
     });
     ui.end_row();
 }
 
 fn smoothing_row(ui: &mut egui::Ui, s: &mut ArtSettings) {
     let help = "Smoothing (supersampling): the picture is drawn this many times bigger, then shrunk, so edges come out smooth. Higher takes longer.";
-    ui.label("Smoothing").on_hover_text(help);
+    ui.label("Smoothing").note(help);
     ui.add(egui::Slider::new(&mut s.smoothing, 1..=4).suffix(" ×"))
-        .on_hover_text(help);
+        .note(help);
     ui.end_row();
 }
 
@@ -1530,7 +1530,7 @@ fn pick_size(
             }
         })
         .response
-        .on_hover_text(help);
+        .note(help);
 }
 
 /// The preview, on a checkerboard so see-through parts show.
