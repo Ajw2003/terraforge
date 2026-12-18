@@ -130,6 +130,8 @@ pub struct Settings {
     pub autosave_minutes: u32,
     /// Show every region in every mode, instead of only what the mode needs.
     pub show_every_panel: bool,
+    /// Look for a newer TerraForge on the releases page when the app opens.
+    pub check_updates_on_start: bool,
 }
 
 impl Settings {
@@ -156,6 +158,7 @@ impl Default for Settings {
             guide_pacing: GuidePacing::ShowAll,
             show_left_off: true,
             show_every_panel: false,
+            check_updates_on_start: true,
         }
     }
 }

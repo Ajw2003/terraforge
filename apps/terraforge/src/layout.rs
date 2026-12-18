@@ -263,6 +263,17 @@ impl EditorApp {
                 {
                     self.settings_open = true;
                 }
+                if let Some(version) = self.updater.ready_version() {
+                    let text = RichText::new(format!("Update {version} ready"))
+                        .color(ui.visuals().hyperlink_color);
+                    if ui
+                        .button(text)
+                        .note("A newer TerraForge is ready to install. Opens Settings > Updates.")
+                        .clicked()
+                    {
+                        self.settings_open = true;
+                    }
+                }
                 self.save_state_button(ui);
                 if ui
                     .add_enabled(self.history.can_redo(), egui::Button::new("Redo"))
@@ -646,6 +657,15 @@ impl EditorApp {
                     .clicked()
                 {
                     self.open_keys();
+                }
+                ui.separator();
+                if ui
+                    .button("Check for updates")
+                    .note("Looks for a newer TerraForge and shows it in Settings > Updates.")
+                    .clicked()
+                {
+                    self.settings_open = true;
+                    self.updater.check(ui.ctx(), false);
                 }
             });
         }
@@ -1045,6 +1065,12 @@ impl EditorApp {
         let mut fly_speed = self.camera.speed;
         fixed_window("Settings", ctx, &mut open, |ui| {
             settings_contents(ui, &mut self.settings, &mut fly_speed);
+            ui.separator();
+            crate::updater::settings_section(
+                ui,
+                &mut self.updater,
+                &mut self.settings.check_updates_on_start,
+            );
         });
         self.camera.speed = fly_speed;
         self.settings_open = open;
