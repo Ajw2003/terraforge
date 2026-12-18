@@ -1,5 +1,11 @@
 # Unity water + look check (handoff notes, 2026-12-18 ~02:40 UTC)
 
+**Finished later the same day.** Everything below "Left" was done and merged: the C# and shader
+checks pass in CI for Unity 2022.3 and Unity 6 (the shader check preprocesses with DXC and
+compiles with FXC /Gec against URP plus its universal-config package), the setup menu item,
+unity/TestProject with its check menu, and the docs. What is left is opening the test project
+in Unity. These notes are kept as the record of the earlier session.
+
 Branch `unity-check` on Ajw2003/terraforge (pushed, 445b18a). Approved plan: docs/design/2026-12-18-unity-water-look-check-design.md (on the branch), research in docs/design/2026-12-18-unity-water-look-check-research.md. Eden approved the plan (01:58 thread, 02:04 main channel) and turned lean-rules off at 02:05.
 
 ## Why this session stopped
