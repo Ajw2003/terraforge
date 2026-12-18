@@ -976,13 +976,17 @@ impl EditorApp {
     }
 
     fn posing_section(&mut self, ui: &mut egui::Ui, clip: &Clip, skel: &Skeleton) {
-        ui.label("Dragging a hand or foot");
-        ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.chars.anim.reach, true, "The arm or leg follows")
-                .note("The hand or foot goes where you drag it, and the elbow or knee bends to match.");
-            ui.selectable_value(&mut self.chars.anim.reach, false, "Turn one bone")
-                .note("Only the bone you drag turns, one bone at a time.");
-        });
+        if self.has_rig_controls() {
+            self.chain_modes_ui(ui);
+        } else {
+            ui.label("Dragging a hand or foot");
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(&mut self.chars.anim.reach, true, "The arm or leg follows")
+                    .note("The hand or foot goes where you drag it, and the elbow or knee bends to match.");
+                ui.selectable_value(&mut self.chars.anim.reach, false, "Turn one bone")
+                    .note("Only the bone you drag turns, one bone at a time.");
+            });
+        }
 
         // Pins.
         if let Some(b) = self

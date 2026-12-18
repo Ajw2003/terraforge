@@ -413,6 +413,11 @@ impl EditorApp {
             }
         });
 
+        if self.has_rig_controls() {
+            ui.separator();
+            self.chain_modes_ui(ui);
+        }
+
         ui.separator();
         ui.label(RichText::new("Picked bone").strong());
         match self.chars.selected_bone {

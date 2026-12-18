@@ -338,10 +338,15 @@ impl EditorApp {
     /// Put a bone change made from `base` where Characters mode's posing
     /// puts it: keys at the play head in the clip being edited, for the
     /// bones that changed, else the edited pose.
-    pub(crate) fn put_bone_pose(&mut self, base: &Pose, pose: Pose) {
-        let changed: Vec<usize> = (0..pose.local.len())
+    pub(crate) fn put_bone_pose(&mut self, base: &Pose, mut pose: Pose) {
+        let mut changed: Vec<usize> = (0..pose.local.len())
             .filter(|&i| base.local.get(i) != Some(&pose.local[i]))
             .collect();
+        // Feet in IK stay planted when the body moves.
+        if let Some(skel) = self.chars.doc.skeleton().cloned() {
+            let held = self.hold_feet_after(&skel, base, &mut pose, &changed);
+            changed.extend(held);
+        }
         self.set_shown_pose(pose, &changed);
     }
 

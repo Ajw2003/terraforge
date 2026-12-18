@@ -11,6 +11,7 @@
 mod clip_edit;
 mod clip_sheet;
 mod panels;
+mod rig_controls;
 mod view;
 pub(crate) use view::{Reach, reach_of};
 
@@ -135,6 +136,8 @@ pub struct CharacterDoc {
     pub skeleton_from_file: bool,
     /// Where it stands. None: on the middle of the terrain.
     pub place: Option<CharacterPlace>,
+    /// IK or FK for each arm, leg and the back. All start in IK.
+    pub chain_modes: tf_anim::controls::ChainModes,
 }
 
 impl CharacterDoc {
@@ -260,6 +263,8 @@ pub struct PoseGizmoDrag {
 pub enum DragWhat {
     Marker(MarkerId),
     Bone(usize),
+    /// An IK square or diamond, or the ground ring.
+    Handle(rig_controls::Handle),
     Slider,
 }
 
@@ -317,6 +322,10 @@ pub struct CharacterState {
     pub timeline: Option<TimelineShow>,
     /// Clip editing: picked keys, pins, ghosts and tool settings.
     pub anim: AnimEdit,
+    /// The size of each joint's circle, for the character it was made for.
+    pub joint_rings: Option<(usize, Vec<f32>)>,
+    /// The IK control or ring under the mouse, drawn brighter.
+    pub hovered_handle: Option<rig_controls::Handle>,
 }
 
 /// How the Timeline shows the character at one moment.
@@ -356,6 +365,8 @@ impl Default for CharacterState {
             box_unwrap: None,
             timeline: None,
             anim: AnimEdit::default(),
+            joint_rings: None,
+            hovered_handle: None,
         }
     }
 }
@@ -500,6 +511,7 @@ impl EditorApp {
             },
             skeleton_from_file: from_file,
             place: None,
+            chain_modes: Default::default(),
         }
     }
 

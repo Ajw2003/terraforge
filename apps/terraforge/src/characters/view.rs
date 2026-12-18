@@ -1,6 +1,7 @@
 //! The character in the 3D view: sending the model to the GPU, drawing the
 //! joint markers and bones over it, and dragging them with the mouse.
 
+use super::rig_controls::{Handle as RigHandle, circle_points};
 use super::{CharacterState, Drag, DragWhat, PoseGizmoDrag, Preview, RigStep};
 use crate::app::{EditorApp, Tool};
 use crate::gizmo::{self, Allowed, Change, DragStart, Handle, Screen, Space};
@@ -8,6 +9,7 @@ use crate::history::Snapshot;
 use crate::layout::Mode;
 use crate::things::{Thing, change_bone};
 use eframe::egui::{self, Align2, Color32, FontId, PointerButton, Pos2, Rect, Stroke};
+use tf_anim::controls;
 use tf_anim::{Character, Pose, Skeleton, ik};
 use tf_core::FlyCamera;
 use tf_core::glam::{Mat4, Quat, Vec2, Vec3};
@@ -269,6 +271,29 @@ impl ViewMath {
         let t = (through - ray.origin).dot(normal) / denom;
         (t > 0.0).then(|| ray.at(t))
     }
+
+    /// Where the mouse points on the level plane at height `y` (the ground
+    /// under the character), for sliding the ground ring.
+    fn on_level_plane(&self, pointer: Pos2, y: f32) -> Option<Vec3> {
+        let uv = Vec2::new(
+            (pointer.x - self.rect.min.x) / self.rect.width(),
+            (pointer.y - self.rect.min.y) / self.rect.height(),
+        );
+        let ray = self.camera.screen_ray(uv, self.aspect);
+        if ray.dir.y.abs() < 1e-4 {
+            return None;
+        }
+        let t = (y - ray.origin.y) / ray.dir.y;
+        (t > 0.0).then(|| ray.at(t))
+    }
+}
+
+/// How far `p` is from a line through `points`, on screen.
+fn distance_to_polyline(p: Pos2, points: &[Pos2]) -> f32 {
+    points
+        .windows(2)
+        .map(|w| distance_to_segment(p, w[0], w[1]))
+        .fold(f32::MAX, f32::min)
 }
 
 fn distance_to_segment(p: Pos2, a: Pos2, b: Pos2) -> f32 {
@@ -353,6 +378,8 @@ impl EditorApp {
     /// Mouse work on the character: picking and dragging markers and bones.
     pub fn character_input(&mut self, ui: &egui::Ui, response: &egui::Response) {
         self.chars.hovered = None;
+        self.chars.hovered_handle = None;
+        self.refresh_joint_rings();
         let active = self.mode == Mode::Characters && self.chars.preview.is_none();
         if !active || !matches!(self.tool, Tool::Markers | Tool::Pose) {
             // A slider drag in the Inspector is not this view's to end.
@@ -461,8 +488,20 @@ impl EditorApp {
         };
         let screen = self.model_screen(view.rect, view.aspect);
         let at = pick_point(ui, response);
-        let nearest = at.and_then(|p| self.bone_line_near(view, placement, p));
-        if let Some(b) = nearest {
+        let on_gizmo = at.is_some_and(|p| self.pose_gizmo_hit(&screen, view.aspect, p).is_some());
+        // The IK squares, diamonds and the ground ring come before bones;
+        // the picked bone's gizmo comes before them.
+        let rig_hit = at
+            .filter(|_| !on_gizmo && self.chars.drag.is_none())
+            .and_then(|p| self.rig_handle_near(view, placement, p));
+        let nearest = at
+            .filter(|_| rig_hit.is_none())
+            .and_then(|p| self.bone_line_near(view, placement, p));
+        if let Some(h) = rig_hit {
+            self.chars.hovered = Some(h.label());
+            self.chars.hovered_handle = Some(h);
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+        } else if let Some(b) = nearest {
             self.chars.hovered = Some(skel.bones[b].label.clone());
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
         }
@@ -477,10 +516,12 @@ impl EditorApp {
         }
 
         if response.drag_started_by(PointerButton::Primary) {
-            if let Some(at) = at {
+            if let Some(h) = rig_hit {
+                self.rig_drag_begin(h);
+            } else if let Some(at) = at {
                 self.pose_drag_begin(at, nearest, &screen, view.aspect);
             }
-        } else if response.clicked_by(PointerButton::Primary) {
+        } else if response.clicked_by(PointerButton::Primary) && rig_hit.is_none() {
             self.pose_click(at, nearest, &screen, view.aspect);
         }
 
@@ -496,6 +537,12 @@ impl EditorApp {
             self.pose_gizmo_update(pointer, ctrl, &screen, view.aspect);
             return;
         }
+        if let Some(DragWhat::Handle(h)) = self.chars.drag.as_ref().map(|d| d.what) {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            self.chars.hovered_handle = Some(h);
+            self.rig_handle_drag(h, pointer, response.drag_delta(), view, placement);
+            return;
+        }
         if self.bone_line_drag(pointer, view, placement) {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
@@ -505,18 +552,41 @@ impl EditorApp {
     fn bone_line_near(&self, view: &ViewMath, placement: Mat4, p: Pos2) -> Option<usize> {
         let skel = self.chars.doc.skeleton()?;
         let shown = self.chars.view_pose()?;
+        let controls = self.has_rig_controls();
+        let modes = self.chars.doc.chain_modes;
+        let rings = self.joint_ring_sizes();
         shown
             .bone_segments(skel)
             .iter()
             .enumerate()
+            .filter(|(i, _)| !controls || modes.ik_chain_of(skel, *i).is_none())
             .filter_map(|(i, (a, b))| {
                 let sa = view.to_screen(placement.transform_point3(*a))?;
                 let sb = view.to_screen(placement.transform_point3(*b))?;
-                let d = distance_to_segment(p, sa, sb);
+                let mut d = distance_to_segment(p, sa, sb);
+                // The joint's circle grabs the bone too.
+                if controls && let Some(r) = rings.and_then(|r| r.get(i)) {
+                    let ring: Vec<Pos2> = circle_points(*a, *b - *a, *r, 24)
+                        .into_iter()
+                        .filter_map(|q| view.to_screen(placement.transform_point3(q)))
+                        .collect();
+                    d = d.min(distance_to_polyline(p, &ring));
+                }
                 (d <= PICK_RADIUS).then_some((d, i))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, i)| i)
+    }
+
+    /// Whether hand or foot `b` ends an arm or leg the plugin's controls
+    /// have switched to FK, so it only turns and never pulls the limb.
+    fn limb_in_fk(&self, skel: &Skeleton, b: usize) -> bool {
+        let modes = self.chars.doc.chain_modes;
+        self.has_rig_controls()
+            && controls::Chain::ALL.into_iter().any(|c| {
+                modes.get(c) == controls::ChainMode::Fk
+                    && c.bones(skel).is_some_and(|bones| bones[2] == b)
+            })
     }
 
     /// The handles the Pose tool shows on bone `b`: rings on any bone, and
@@ -527,7 +597,11 @@ impl EditorApp {
             .doc
             .skeleton()
             .filter(|s| b < s.len() && self.chars.doc.is_rigged())?;
-        let moves = matches!(reach_of(skel, b), Reach::Shift | Reach::Limb);
+        let moves = match reach_of(skel, b) {
+            Reach::Shift => true,
+            Reach::Limb => !self.limb_in_fk(skel, b),
+            _ => false,
+        };
         Some(Allowed {
             move_axes: moves,
             move_free: moves,
@@ -719,10 +793,16 @@ impl EditorApp {
         };
         drag.moved = true;
         let segments = shown.bone_segments(skel);
+        let before = shown.clone();
         let mut pose = shown;
         let (joint, tip) = segments[b];
         let mut reach = reach_of(skel, b);
         if reach == Reach::Limb && !self.chars.anim.reach {
+            reach = Reach::Point;
+        }
+        // With the plugin's controls, a hand or foot whose arm or leg is in
+        // FK only turns, one bone at a time; in IK the arm or leg follows.
+        if reach == Reach::Limb && self.limb_in_fk(skel, b) {
             reach = Reach::Point;
         }
         let keyed = match &reach {
@@ -752,8 +832,186 @@ impl EditorApp {
                 }
             }
         }
+        let mut keyed = keyed;
+        keyed.extend(self.hold_feet_after(skel, &before, &mut pose, &keyed.clone()));
         self.set_shown_pose(pose, &keyed);
         true
+    }
+
+    /// The ground ring, the IK squares and the diamonds with a thin line to
+    /// the elbow or knee they bend. Shapes differ, so colour is never the
+    /// only sign; the one under the mouse is drawn thicker.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_rig_handles(
+        &self,
+        painter: &egui::Painter,
+        skel: &Skeleton,
+        pose: &Pose,
+        screen: &dyn Fn(Vec3) -> Option<Pos2>,
+        accent: Color32,
+        strong: Color32,
+        weak: Color32,
+    ) {
+        let ctrls = self.rig_controls(skel, pose);
+        let hot = self.chars.hovered_handle;
+        let width = |h: RigHandle| if hot == Some(h) { 3.0 } else { 1.8 };
+        if let Some(ring) = ctrls.ring {
+            let line: Vec<Pos2> = circle_points(ring.centre, Vec3::Y, ring.radius, 48)
+                .into_iter()
+                .filter_map(screen)
+                .collect();
+            painter.line(line, Stroke::new(width(RigHandle::Ring), accent));
+        }
+        for c in &ctrls.ik {
+            if let (Some(m), Some(p)) = (screen(c.middle), screen(c.pole)) {
+                let dashes = egui::Shape::dashed_line(&[m, p], Stroke::new(1.0, weak), 4.0, 4.0);
+                painter.extend(dashes);
+                let h = RigHandle::Pole(c.chain);
+                let r = if hot == Some(h) { 8.0 } else { 6.5 };
+                let diamond = vec![
+                    p + egui::vec2(0.0, -r),
+                    p + egui::vec2(r, 0.0),
+                    p + egui::vec2(0.0, r),
+                    p + egui::vec2(-r, 0.0),
+                ];
+                painter.add(egui::Shape::convex_polygon(
+                    diamond,
+                    Color32::TRANSPARENT,
+                    Stroke::new(width(h), strong),
+                ));
+            }
+            if let Some(p) = screen(c.target) {
+                let h = RigHandle::Target(c.chain);
+                let side = if hot == Some(h) { 18.0 } else { 15.0 };
+                painter.rect_stroke(
+                    Rect::from_center_size(p, egui::vec2(side, side)),
+                    1.0,
+                    Stroke::new(width(h) + 0.4, accent),
+                    egui::StrokeKind::Middle,
+                );
+            }
+        }
+    }
+
+    /// The joint circle sizes for the character shown, if made.
+    fn joint_ring_sizes(&self) -> Option<&Vec<f32>> {
+        let ch = self.chars.doc.character.as_ref()?;
+        let (key, sizes) = self.chars.joint_rings.as_ref()?;
+        (*key == std::sync::Arc::as_ptr(ch) as usize).then_some(sizes)
+    }
+
+    /// The IK square or diamond, or the ground ring, within reach of `p`.
+    fn rig_handle_near(&self, view: &ViewMath, placement: Mat4, p: Pos2) -> Option<RigHandle> {
+        if !self.has_rig_controls() {
+            return None;
+        }
+        let skel = self.chars.doc.skeleton()?;
+        let shown = self.chars.view_pose()?;
+        let ctrls = self.rig_controls(skel, &shown);
+        let screen = |q: Vec3| view.to_screen(placement.transform_point3(q));
+        let mut found: Vec<(f32, RigHandle)> = Vec::new();
+        for c in &ctrls.ik {
+            if let Some(s) = screen(c.target) {
+                found.push((s.distance(p), RigHandle::Target(c.chain)));
+            }
+            if let Some(s) = screen(c.pole) {
+                found.push((s.distance(p), RigHandle::Pole(c.chain)));
+            }
+        }
+        if let Some(ring) = ctrls.ring {
+            let line: Vec<Pos2> = circle_points(ring.centre, Vec3::Y, ring.radius, 48)
+                .into_iter()
+                .filter_map(screen)
+                .collect();
+            // A little behind the squares, which sit right on it at the feet.
+            found.push((distance_to_polyline(p, &line) + 2.0, RigHandle::Ring));
+        }
+        found
+            .into_iter()
+            .filter(|(d, _)| *d <= PICK_RADIUS)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, h)| h)
+    }
+
+    /// Start dragging an IK square or diamond, or the ground ring.
+    fn rig_drag_begin(&mut self, h: RigHandle) {
+        let (verb, what) = match h {
+            RigHandle::Target(c) => ("Moved", format!("{} control", c.end_label())),
+            RigHandle::Pole(c) => ("Bent", c.fold_label().to_owned()),
+            RigHandle::Ring => ("Moved", "whole character".to_owned()),
+        };
+        let label = self.pose_drag_label(verb, &what);
+        self.chars.drag = Some(Drag {
+            before: self.chars.doc.clone(),
+            label,
+            what: DragWhat::Handle(h),
+            moved: false,
+        });
+    }
+
+    /// Carry on dragging an IK square or diamond, or the ground ring.
+    fn rig_handle_drag(
+        &mut self,
+        h: RigHandle,
+        pointer: Pos2,
+        delta: egui::Vec2,
+        view: &ViewMath,
+        placement: Mat4,
+    ) {
+        let to_world = |p: Vec3| placement.transform_point3(p);
+        let to_model = placement.inverse();
+        let (Some(skel), Some(shown)) =
+            (self.chars.doc.skeleton().cloned(), self.chars.view_pose())
+        else {
+            return;
+        };
+        let mut pose = shown.clone();
+        let moved: Vec<usize> = match h {
+            RigHandle::Target(chain) | RigHandle::Pole(chain) => {
+                let Some(mut c) = controls::ik_control(&skel, &shown, chain) else {
+                    return;
+                };
+                let through = if matches!(h, RigHandle::Target(_)) {
+                    c.target
+                } else {
+                    c.pole
+                };
+                let Some(hit) = view.on_facing_plane(pointer, to_world(through)) else {
+                    return;
+                };
+                let hit = to_model.transform_point3(hit);
+                match h {
+                    RigHandle::Target(_) => c.target = hit,
+                    _ => c.pole = hit,
+                }
+                controls::solve(&skel, &mut pose, &c)
+                    .map(Vec::from)
+                    .unwrap_or_default()
+            }
+            RigHandle::Ring => {
+                let Some(ring) = controls::ground_ring(&skel, &shown) else {
+                    return;
+                };
+                let y = to_world(ring.centre).y;
+                let (Some(now), Some(was)) = (
+                    view.on_level_plane(pointer, y),
+                    view.on_level_plane(pointer - delta, y),
+                ) else {
+                    return;
+                };
+                let mut d = to_model.transform_vector3(now - was);
+                d.y = 0.0;
+                controls::move_ring(&mut pose, &ring, d);
+                vec![ring.bone]
+            }
+        };
+        if pose == shown {
+            return;
+        }
+        if let Some(drag) = &mut self.chars.drag {
+            drag.moved = true;
+        }
+        self.set_shown_pose(pose, &moved);
     }
 
     /// End a drag: one History line for the whole drag.
@@ -847,13 +1105,50 @@ impl EditorApp {
                     && (self.tool == Tool::Pose || self.chars.doc.step >= RigStep::Skin);
                 if show_bones && let (Some(s), Some(pose)) = (&ch.skeleton, self.chars.view_pose())
                 {
+                    // The plugin's controls while posing: circles on joints
+                    // turned one by one, squares and diamonds for IK.
+                    let controls = self.tool == Tool::Pose && self.has_rig_controls();
+                    let modes = self.chars.doc.chain_modes;
+                    let rings = self.joint_ring_sizes().filter(|_| controls);
                     for (i, (a, b)) in pose.bone_segments(s).into_iter().enumerate() {
                         let picked = self.chars.selected_bone == Some(i);
                         let colour = if picked { accent } else { strong };
-                        line(a, b, Stroke::new(if picked { 4.0 } else { 2.0 }, colour));
-                        if let Some(p) = screen(a) {
-                            painter.circle(p, 3.5, colour, Stroke::new(1.0, outline));
+                        let bent_by_ik = controls && modes.ik_chain_of(s, i).is_some();
+                        let width = if picked {
+                            4.0
+                        } else if bent_by_ik {
+                            1.5
+                        } else {
+                            2.0
+                        };
+                        line(
+                            a,
+                            b,
+                            Stroke::new(width, if bent_by_ik { weak } else { colour }),
+                        );
+                        if bent_by_ik {
+                            continue;
                         }
+                        match rings.and_then(|r| r.get(i)) {
+                            Some(r) => {
+                                let ring: Vec<Pos2> = circle_points(a, b - a, *r, 32)
+                                    .into_iter()
+                                    .filter_map(screen)
+                                    .collect();
+                                painter.line(
+                                    ring,
+                                    Stroke::new(if picked { 2.5 } else { 1.5 }, colour),
+                                );
+                            }
+                            None => {
+                                if let Some(p) = screen(a) {
+                                    painter.circle(p, 3.5, colour, Stroke::new(1.0, outline));
+                                }
+                            }
+                        }
+                    }
+                    if controls {
+                        self.draw_rig_handles(&painter, s, &pose, &screen, accent, strong, weak);
                     }
                 }
                 // Handles on the picked bone.
@@ -1185,6 +1480,121 @@ mod tests {
         );
         assert_eq!(a.chars.doc.pose, Some(expected));
         a.finish_drag();
+    }
+
+    #[test]
+    fn a_hand_in_fk_only_turns() {
+        let mut a = posing_editor("fk_hand");
+        a.character_change("FK", |d| {
+            d.chain_modes
+                .set(controls::Chain::LeftArm, controls::ChainMode::Fk)
+        });
+        let hand = bone(&a, "LeftHand");
+        let placement = a.character_placement();
+        let skel = a.chars.doc.skeleton().unwrap().clone();
+        let start = a.chars.view_pose().unwrap();
+        let (joint, tip) = start.bone_segments(&skel)[hand];
+        let joint_w = placement.transform_point3(joint);
+        look_at(&mut a, joint_w);
+        let view = ViewMath::new(&a.camera, RECT);
+        let screen = a.model_screen(RECT, aspect());
+        let at = view
+            .to_screen(joint_w.lerp(placement.transform_point3(tip), 0.5))
+            .unwrap();
+        assert!(a.pose_gizmo_allowed(hand).is_some_and(|g| !g.move_axes));
+        a.pose_drag_begin(at, Some(hand), &screen, aspect());
+        assert!(a.bone_line_drag(at + egui::vec2(20.0, 30.0), &view, placement));
+        let after = a.chars.doc.pose.clone().unwrap();
+        for b in 0..skel.len() {
+            if b != hand {
+                assert_eq!(after.local[b], start.local[b], "only the hand turns");
+            }
+        }
+        assert_ne!(after.local[hand], start.local[hand]);
+        a.finish_drag();
+    }
+
+    #[test]
+    fn the_square_moves_the_hand_and_the_ring_carries_the_body() {
+        let mut a = posing_editor("square_ring");
+        let placement = a.character_placement();
+        let skel = a.chars.doc.skeleton().unwrap().clone();
+        let start = a.chars.view_pose().unwrap();
+        let ctrl = controls::ik_control(&skel, &start, controls::Chain::LeftArm).unwrap();
+        let target_w = placement.transform_point3(ctrl.target);
+        look_at(&mut a, target_w);
+        let view = ViewMath::new(&a.camera, RECT);
+        let at = view.to_screen(target_w).unwrap();
+        assert_eq!(
+            a.rig_handle_near(&view, placement, at),
+            Some(RigHandle::Target(controls::Chain::LeftArm))
+        );
+        let h = RigHandle::Target(controls::Chain::LeftArm);
+        a.rig_drag_begin(h);
+        let to = at + egui::vec2(-30.0, -40.0);
+        a.rig_handle_drag(h, to, to - at, &view, placement);
+        a.finish_drag();
+        let moved = a.chars.view_pose().unwrap();
+        let hand = bone(&a, "LeftHand");
+        let want = placement
+            .inverse()
+            .transform_point3(view.on_facing_plane(to, target_w).unwrap());
+        let got = moved.bone_segments(&skel)[hand].0;
+        assert!(got.distance(want) < 0.01, "hand at {got}, square at {want}");
+        assert_eq!(
+            a.history.recent().next().unwrap(),
+            "Moved the left hand control"
+        );
+
+        // Look down at the ring and slide it: every joint moves the same.
+        let ring = controls::ground_ring(&skel, &moved).unwrap();
+        let centre_w = placement.transform_point3(ring.centre);
+        a.camera.yaw = 0.0;
+        a.camera.pitch = -0.8;
+        a.camera.position = centre_w - a.camera.forward() * 5.0;
+        let view = ViewMath::new(&a.camera, RECT);
+        let edge = view
+            .to_screen(placement.transform_point3(ring.centre + Vec3::X * ring.radius))
+            .unwrap();
+        assert_eq!(
+            a.rig_handle_near(&view, placement, edge),
+            Some(RigHandle::Ring)
+        );
+        a.rig_drag_begin(RigHandle::Ring);
+        a.rig_handle_drag(
+            RigHandle::Ring,
+            edge + egui::vec2(40.0, 0.0),
+            egui::vec2(40.0, 0.0),
+            &view,
+            placement,
+        );
+        a.finish_drag();
+        let slid = a.chars.view_pose().unwrap();
+        let shift = slid.bone_segments(&skel)[0].0 - moved.bone_segments(&skel)[0].0;
+        assert!(shift.length() > 0.01 && shift.y.abs() < 1e-5);
+        for (x, y) in slid
+            .bone_segments(&skel)
+            .iter()
+            .zip(moved.bone_segments(&skel))
+        {
+            assert!((x.0 - y.0 - shift).length() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn switching_ik_and_fk_keeps_the_pose_and_undoes() {
+        let mut a = posing_editor("switch_modes");
+        let pose = a.chars.view_pose().unwrap();
+        a.character_change("FK", |d| {
+            d.chain_modes
+                .set(controls::Chain::RightLeg, controls::ChainMode::Fk)
+        });
+        assert_eq!(a.chars.view_pose().unwrap(), pose);
+        a.undo();
+        assert_eq!(
+            a.chars.doc.chain_modes.get(controls::Chain::RightLeg),
+            controls::ChainMode::Ik
+        );
     }
 
     #[test]

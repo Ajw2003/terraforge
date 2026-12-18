@@ -21,6 +21,7 @@
 pub mod bake;
 pub mod character;
 pub mod clip;
+pub mod controls;
 pub mod export;
 pub mod ik;
 pub mod import;
