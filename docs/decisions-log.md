@@ -342,3 +342,10 @@ window. Design calls made without asking:
 6. Left out for now: the Clone tool, stencils, picture sizes over 2048 and blend modes beyond
    the four above. Project a picture lands on every face that looks towards the Scene view,
    without checking whether another part of the model is in front.
+
+## 2026-12-18: Unity window, ground in the way and ProBuilder 6
+
+1. Eden saw the ground and its grass and objects hidden unless the camera was very close. The cause was a second ground: the water and look check's own test ground and water were still in the open scene, and the Mirror test sample was imported over them. The higher ground covers the lower one from further away, and from close up the camera is under it, where ground isn't drawn.
+2. The import now looks for other ground or water where the TerraForge ground goes (another terrain, a big flat mesh, or lakes and rivers outside a TerraForge scene) and offers a new Unity scene, or to hide what is in the way. The ground pages show the same warning with a Hide them button. Hiding turns objects off and deletes nothing, so Undo brings them back.
+3. Water added on the Lakes and rivers page now goes in with the TerraForge scene when there is one, as an imported scene's water already does. The water check names its own objects (Water check ground, Water check water) so they are easy to tell apart.
+4. ProBuilder 6 (Unity 6) has no tool window; editing points, edges and faces is a Scene view tool context. Edit faces, edges and points now makes the selection a ProBuilder mesh if needed and turns that context on, falling back to the window on ProBuilder 5. Menu items are checked before they run, so a missing one never logs an error. New ProBuilder shape and Lay out UVs were added.
