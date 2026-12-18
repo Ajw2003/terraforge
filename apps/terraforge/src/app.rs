@@ -21,11 +21,11 @@ use tf_foliage::{FoliageCache, FoliageMap, StrokeRecord};
 use tf_look::{LookPreset, LookSettings};
 use tf_render::ViewportRenderer;
 use tf_select::{Clipboard, Selection};
-use tf_terrain::{Brush, Heightmap, PaintBrush, PaintLayers, TerrainMesh};
+use tf_terrain::{Brush, Heightmap, PaintBrush, PaintLayers};
 use tf_weather::WeatherSettings;
 
 /// Point counts offered for new terrains. Unity needs 2^n + 1.
-pub const TERRAIN_SIZES: [usize; 4] = [129, 257, 513, 1025];
+pub const TERRAIN_SIZES: [usize; 6] = [129, 257, 513, 1025, 2049, 4097];
 pub const HILL_HEIGHT: f32 = 30.0;
 
 const LEFT_OFF_KEY: &str = "where_you_left_off";
@@ -190,7 +190,8 @@ pub struct PlantStroke {
 
 /// A sculpt or paint stroke in progress: from mouse press to release.
 pub struct Stroke {
-    pub before: crate::history::Snapshot,
+    /// Heights and paint of the chunks the stroke has touched, as they were.
+    pub patch: tf_terrain::TerrainPatch,
     pub flatten_to: f32,
     pub label: String,
     pub changed: bool,
@@ -203,11 +204,8 @@ pub struct EditorApp {
     pub terrain: Heightmap,
     /// Which ground material covers each point. Always the same size as `terrain`.
     pub paint: PaintLayers,
-    pub mesh: TerrainMesh,
-    /// Whole mesh must be re-sent to the GPU (new size, undo, new terrain).
-    pub mesh_rebuild: bool,
-    /// Heights changed while sculpting; only vertex data needs re-sending.
-    pub vertices_dirty: bool,
+    /// Which terrain chunks the GPU holds and which must be sent again.
+    pub terrain_view: crate::terrain_view::TerrainView,
     pub history: History,
     /// Characters and Rigging mode.
     pub chars: CharacterState,
@@ -352,11 +350,9 @@ impl EditorApp {
             settings,
             applied_settings: None,
             camera,
-            mesh: tf_terrain::build_mesh(&terrain, &paint),
+            terrain_view: crate::terrain_view::TerrainView::new(terrain.width(), terrain.depth()),
             terrain,
             paint,
-            mesh_rebuild: true,
-            vertices_dirty: false,
             history: History::default(),
             chars: CharacterState::default(),
             tl: TimelineState::default(),
@@ -415,10 +411,10 @@ impl EditorApp {
         }
     }
 
-    /// Rebuild the whole mesh from what is shown (the preview, if any).
+    /// Send the whole terrain again, as shown (the preview, if any).
     pub fn terrain_changed_shape(&mut self) {
-        self.mesh = tf_terrain::build_mesh(self.shown_heights(), self.shown_paint());
-        self.mesh_rebuild = true;
+        let (h, _) = crate::terrain_tools::shown(&self.terrain, &self.paint, &self.preview);
+        self.terrain_view.mark_all(h.width(), h.depth());
         // Plants follow the ground. The plant map only grows, so plants
         // outside a smaller terrain come back when it is undone.
         self.foliage.ensure_covers(self.terrain.size());
@@ -543,9 +539,23 @@ impl EditorApp {
         self.message = format!("{verb}: {label}.");
     }
 
+    /// The terrain changed only in `area` (`paint`: its paint did): send
+    /// those chunks again and refresh the plants there.
+    pub(crate) fn terrain_changed_in(&mut self, area: crate::terrain_tools::Area, paint: bool) {
+        self.terrain_view.mark_area(area, paint);
+        let (x0, z0, x1, z1) = area;
+        let step = self.terrain.spacing();
+        let lo = tf_core::glam::Vec2::new(x0 as f32, z0 as f32) * step;
+        let hi = tf_core::glam::Vec2::new(x1 as f32, z1 as f32) * step;
+        self.foliage_cache.mark_rect(lo - step, hi + step);
+    }
+
     pub(crate) fn after_history_step(&mut self, changed: Changed) {
         if changed.heights || changed.paint {
-            self.terrain_changed_shape();
+            match changed.terrain_area {
+                Some(a) => self.terrain_changed_in(a, changed.paint),
+                None => self.terrain_changed_shape(),
+            }
         }
         if changed.heights || changed.objects {
             // Objects sit on the ground, so new heights move them too.

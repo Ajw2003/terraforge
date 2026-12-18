@@ -10,12 +10,14 @@ use tf_look::LookSettings;
 use tf_paint::{PaintDoc, PaintUndo};
 use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
-use tf_terrain::{Heightmap, PaintLayers};
+use tf_terrain::{Heightmap, PaintLayers, TerrainPatch};
 use tf_timeline::Sequence;
 use tf_water::WaterDoc;
 use tf_weather::WeatherSettings;
 
 const MAX_STEPS: usize = 50;
+/// History drops its oldest steps once the terrain data it holds passes this.
+const MAX_TERRAIN_BYTES: usize = 1 << 30;
 
 /// The parts of the scene a change touched, as they were before it.
 /// Only what changed is kept, so paint strokes do not store heights and
@@ -24,6 +26,9 @@ const MAX_STEPS: usize = 50;
 pub struct Snapshot {
     pub heights: Option<Heightmap>,
     pub paint: Option<PaintLayers>,
+    /// Heights and paint of only the chunks a stroke or paste changed. A
+    /// snapshot holds this or whole heights and paint, never both.
+    pub terrain: Option<TerrainPatch>,
     /// Placed objects (trees, rocks, your models).
     pub objects: Option<Placements>,
     /// The scatter brush's saved pools.
@@ -63,6 +68,7 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    #[cfg(test)]
     pub fn heights(h: Heightmap) -> Self {
         Self {
             heights: Some(h),
@@ -75,6 +81,24 @@ impl Snapshot {
             paint: Some(p),
             ..Default::default()
         }
+    }
+
+    /// Only the chunks a stroke or paste changed.
+    pub fn terrain_patch(p: TerrainPatch) -> Self {
+        Self {
+            terrain: Some(p),
+            ..Default::default()
+        }
+    }
+
+    /// Bytes of terrain data held: whole heights, whole paint and patches.
+    pub fn terrain_bytes(&self) -> usize {
+        self.heights.as_ref().map_or(0, |h| h.heights().len() * 4)
+            + self
+                .paint
+                .as_ref()
+                .map_or(0, |p| p.width() * p.depth() * 2 * p.layers().len())
+            + self.terrain.as_ref().map_or(0, TerrainPatch::bytes)
     }
 
     pub fn objects(o: Placements) -> Self {
@@ -207,9 +231,15 @@ impl Snapshot {
 
     /// Which parts this snapshot holds.
     fn parts(&self) -> Changed {
+        let patch = self.terrain.as_ref();
         Changed {
-            heights: self.heights.is_some(),
-            paint: self.paint.is_some(),
+            heights: self.heights.is_some() || patch.is_some_and(TerrainPatch::holds_heights),
+            paint: self.paint.is_some() || patch.is_some_and(TerrainPatch::holds_paint),
+            terrain_area: if self.heights.is_none() && self.paint.is_none() {
+                patch.and_then(TerrainPatch::area)
+            } else {
+                None
+            },
             objects: self.objects.is_some(),
             pools: self.pools.is_some(),
             characters: self.characters.is_some(),
@@ -235,6 +265,7 @@ impl Snapshot {
         Self {
             heights: self.heights.map(|h| std::mem::replace(scene.heights, h)),
             paint: self.paint.map(|p| std::mem::replace(scene.paint, p)),
+            terrain: self.terrain.map(|t| t.swap(scene.heights, scene.paint)),
             objects: self.objects.map(|o| {
                 let old = std::mem::replace(scene.objects, o);
                 // Ids only go up, so an object added after an undo never reuses one.
@@ -317,6 +348,9 @@ pub struct SceneParts<'a> {
 pub struct Changed {
     pub heights: bool,
     pub paint: bool,
+    /// Where a terrain step changed the ground, when it stored only some
+    /// chunks. None: the whole terrain (or nothing).
+    pub terrain_area: Option<(usize, usize, usize, usize)>,
     pub objects: bool,
     pub pools: bool,
     /// Characters mode changed.
@@ -355,6 +389,7 @@ impl Changed {
         Self {
             heights: true,
             paint: true,
+            terrain_area: None,
             objects: true,
             pools: true,
             characters: true,
@@ -383,13 +418,26 @@ impl Changed {
 /// Every entry also has a number that is never reused, so [`History::state`]
 /// can tell whether the scene is the one that was saved: undoing back to
 /// the saved point counts as saved again.
-#[derive(Default)]
 pub struct History {
     undo: Vec<(String, Snapshot, u64)>,
     redo: Vec<(String, Snapshot, u64)>,
     /// Number of the newest entry dropped off the bottom of the list.
     floor: u64,
     next: u64,
+    /// Most terrain data (bytes) kept before the oldest steps are dropped.
+    terrain_cap: usize,
+}
+
+impl Default for History {
+    fn default() -> Self {
+        Self {
+            undo: Vec::new(),
+            redo: Vec::new(),
+            floor: 0,
+            next: 0,
+            terrain_cap: MAX_TERRAIN_BYTES,
+        }
+    }
 }
 
 impl History {
@@ -397,10 +445,24 @@ impl History {
     pub fn push(&mut self, label: impl Into<String>, before: Snapshot) {
         self.next += 1;
         self.undo.push((label.into(), before, self.next));
+        self.redo.clear();
         if self.undo.len() > MAX_STEPS {
             self.floor = self.undo.remove(0).2;
         }
-        self.redo.clear();
+        // Big terrains: keep history's terrain data under the cap, but
+        // always keep the newest step.
+        while self.undo.len() > 1 && self.terrain_bytes() > self.terrain_cap {
+            self.floor = self.undo.remove(0).2;
+        }
+    }
+
+    /// Bytes of terrain data held by undo and redo steps.
+    pub fn terrain_bytes(&self) -> usize {
+        self.undo
+            .iter()
+            .chain(&self.redo)
+            .map(|e| e.1.terrain_bytes())
+            .sum()
     }
 
     /// Step back. Returns the name of the undone change and what it changed.
@@ -938,5 +1000,64 @@ mod tests {
         assert!(s.painting.projects.is_empty());
         h.redo(s.parts()).unwrap();
         assert_eq!(s.painting.projects[&7].resolution, 64);
+    }
+
+    #[test]
+    fn history_drops_oldest_steps_past_terrain_cap() {
+        let mut h = History {
+            terrain_cap: 1000,
+            ..Default::default()
+        };
+        let mut s = Scene::new(0.0);
+        let ten = |v: f32| {
+            let mut m = Heightmap::flat(10, 10, 1.0);
+            m.set(0, 0, v);
+            m
+        };
+        let fresh = h.state();
+        for v in 1..=3 {
+            h.push("Raised ground", Snapshot::heights(ten(v as f32)));
+        }
+        assert_eq!(h.undo.len(), 2, "1200 bytes is over the cap");
+        assert!(h.terrain_bytes() <= 1000);
+        let saved = h.state();
+        assert_ne!(saved, fresh);
+        h.push("Raised ground", Snapshot::heights(ten(4.0)));
+        assert_eq!(h.undo.len(), 2);
+        assert_ne!(h.state(), saved);
+        h.undo(s.parts());
+        assert_eq!(h.state(), saved, "undo back to the saved point");
+        h.redo(s.parts());
+        // One step bigger than the cap is still kept, on its own.
+        h.push(
+            "Raised ground",
+            Snapshot::heights(Heightmap::flat(25, 20, 1.0)),
+        );
+        assert_eq!(h.undo.len(), 1);
+        assert!(h.redo.is_empty());
+        assert_eq!(h.terrain_bytes(), 2000);
+        assert_ne!(h.state(), saved);
+        assert_ne!(h.state(), fresh);
+    }
+
+    #[test]
+    fn patch_step_reports_its_area() {
+        let mut h = History::default();
+        let mut s = Scene::new(0.0);
+        let mut patch = TerrainPatch::new(&s.h, &s.p);
+        patch.capture_heights(&s.h, (0, 0, 1, 1));
+        let area = patch.area();
+        assert!(area.is_some());
+        h.push("Raised ground", Snapshot::terrain_patch(patch));
+        s.h = hm(3.0);
+        let (_, changed) = h.undo(s.parts()).unwrap();
+        assert!(changed.heights && !changed.paint);
+        assert_eq!(changed.terrain_area, area);
+        assert_eq!(s.h, hm(0.0));
+
+        h.push("Raised ground", Snapshot::heights(s.h.clone()));
+        let (_, changed) = h.undo(s.parts()).unwrap();
+        assert!(changed.heights);
+        assert_eq!(changed.terrain_area, None);
     }
 }

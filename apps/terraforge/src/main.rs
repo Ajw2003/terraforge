@@ -27,6 +27,7 @@ mod scatter;
 mod select_tool;
 mod settings;
 mod terrain_tools;
+mod terrain_view;
 mod texture_paint;
 mod textures;
 mod theme;

@@ -103,6 +103,8 @@ fn main() {
                 max_height: max_h.max(1.0),
                 look: Default::default(),
                 look_overlay: false,
+                fov_y: camera.fov_y,
+                picture_height: H,
             };
             renderer.render(&device, &queue, &frame_settings);
             let path = format!("{out}/{name}_{frame}.png");

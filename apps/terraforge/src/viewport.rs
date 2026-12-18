@@ -9,7 +9,7 @@ use crate::terrain_tools::Preview;
 use eframe::egui::{self, Key, PointerButton, RichText, Sense};
 use tf_core::glam::{Vec2, Vec3};
 use tf_render::{FrameSettings, Precipitation, ViewportRenderer};
-use tf_terrain::{BrushMode, Ramp};
+use tf_terrain::{BrushMode, Ramp, TerrainPatch};
 use tf_weather::WeatherState;
 
 const LOOK_RADIANS_PER_POINT: f32 = 0.004;
@@ -55,27 +55,24 @@ impl EditorApp {
         }
 
         // Upload, render, show.
-        let frame_settings = self.frame_settings(aspect);
+        let ppp = ui.ctx().pixels_per_point();
+        let (w, h) = ((rect.width() * ppp) as u32, (rect.height() * ppp) as u32);
+        let mut frame_settings = self.frame_settings(aspect);
+        frame_settings.picture_height = h.max(1);
         if self.renderer.is_none() {
             self.renderer = Some(ViewportRenderer::new(&rs.device));
         }
         self.paint_frame(&rs.device, &rs.queue);
         self.upload_models(&rs.device);
+        let (terrain_moved, paint_moved) = self.terrain_view.take_changes();
         if let Some(mut r) = self.renderer.take() {
-            let terrain_moved = self.mesh_rebuild || self.vertices_dirty;
             self.upload_water(&mut r, &rs.device, &rs.queue, terrain_moved);
+            self.sync_terrain(&mut r, &rs.device, &rs.queue, &frame_settings);
             self.renderer = Some(r);
         }
         let renderer = self
             .renderer
             .get_or_insert_with(|| ViewportRenderer::new(&rs.device));
-        let terrain_moved = self.mesh_rebuild || self.vertices_dirty;
-        if std::mem::take(&mut self.mesh_rebuild) {
-            renderer.set_terrain(&rs.device, &self.mesh);
-            self.vertices_dirty = false;
-        } else if std::mem::take(&mut self.vertices_dirty) {
-            renderer.update_terrain_vertices(&rs.queue, &self.mesh.vertices);
-        }
         // Objects stand on the ground that is shown, so they follow a preview too.
         let ground = match &self.preview {
             Some(p) => p.heights.as_ref().unwrap_or(&self.terrain),
@@ -114,7 +111,7 @@ impl EditorApp {
             renderer,
             &rs.device,
             &rs.queue,
-            terrain_moved,
+            paint_moved,
         ));
         self.notices.extend(problems);
         // Plants stand on the shown ground too.
@@ -129,8 +126,6 @@ impl EditorApp {
                 .map(|p| (&p.plants[..], &p.ranges));
             renderer.set_plant_preview(&rs.device, &rs.queue, preview);
         }
-        let ppp = ui.ctx().pixels_per_point();
-        let (w, h) = ((rect.width() * ppp) as u32, (rect.height() * ppp) as u32);
         if renderer.resize(&rs.device, w, h) {
             let view = renderer.color_view().expect("just resized");
             let mut egui_renderer = rs.renderer.write();
@@ -300,6 +295,14 @@ impl EditorApp {
         let center = Vec2::new(hit.x, hit.z);
         let shift = ui.input(|i| i.modifiers.shift);
 
+        self.stroke_frame(center, hit.y, shift, dt);
+        ui.ctx().request_repaint();
+    }
+
+    /// One frame of a sculpt or paint stroke at world (x, z) `center`. `hit_y`
+    /// is the ground height there (Flatten's target on a stroke's first frame).
+    /// `shift` swaps Raise and Lower, or removes paint. True if the terrain changed.
+    pub(crate) fn stroke_frame(&mut self, center: Vec2, hit_y: f32, shift: bool, dt: f32) -> bool {
         let area = if self.tool == Tool::Paint {
             let mut brush = self.paint_brush;
             brush.erase = shift;
@@ -311,11 +314,18 @@ impl EditorApp {
                     format!("Painted {name}")
                 };
                 self.stroke = Some(Stroke {
-                    before: Snapshot::paint(self.paint.clone()),
+                    patch: TerrainPatch::new(&self.terrain, &self.paint),
                     flatten_to: 0.0,
                     label,
                     changed: false,
                 });
+            }
+            // Keep the paint of the chunks under the brush before it changes.
+            if let (Some(stroke), Some(rect)) = (
+                self.stroke.as_mut(),
+                self.terrain.points_in_circle(center, brush.radius),
+            ) {
+                stroke.patch.capture_paint(&self.paint, rect);
             }
             self.paint.paint(&brush, center, dt, self.terrain.spacing())
         } else {
@@ -329,45 +339,52 @@ impl EditorApp {
             }
             if self.stroke.is_none() {
                 self.stroke = Some(Stroke {
-                    before: Snapshot::heights(self.terrain.clone()),
-                    flatten_to: hit.y,
+                    patch: TerrainPatch::new(&self.terrain, &self.paint),
+                    flatten_to: hit_y,
                     label: brush.mode.history_label().into(),
                     changed: false,
                 });
             }
-            let flatten_to = self.stroke.as_ref().map_or(hit.y, |s| s.flatten_to);
-            brush
-                .apply(&mut self.terrain, center, dt, flatten_to)
-                .then(|| self.terrain.points_in_circle(center, brush.radius))
-                .flatten()
+            let reach = brush.changed_area(&self.terrain, center);
+            let flatten_to = match (self.stroke.as_mut(), reach) {
+                (Some(stroke), Some(rect)) => {
+                    // Keep the heights the brush may change before it does.
+                    stroke.patch.capture_heights(&self.terrain, rect);
+                    stroke.flatten_to
+                }
+                (Some(stroke), None) => stroke.flatten_to,
+                (None, _) => hit_y,
+            };
+            if brush.apply(&mut self.terrain, center, dt, flatten_to) {
+                reach
+            } else {
+                None
+            }
         };
-        if let Some(area) = area {
-            if let Some(stroke) = &mut self.stroke {
-                stroke.changed = true;
-            }
-            if self.tool == Tool::Sculpt {
-                // Plants under the brush move with the ground.
-                let r = Vec2::splat(self.brush.radius + 1.0);
-                self.foliage_cache.mark_rect(center - r, center + r);
-            }
-            tf_terrain::update_vertices_in(
-                &self.terrain,
-                &self.paint,
-                &mut self.mesh.vertices,
-                area,
-            );
-            self.vertices_dirty = true;
+        let Some(area) = area else { return false };
+        if let Some(stroke) = &mut self.stroke {
+            stroke.changed = true;
         }
-        ui.ctx().request_repaint();
+        if self.tool == Tool::Sculpt {
+            // Plants on the changed ground move with it.
+            let (x0, z0, x1, z1) = area;
+            let s = self.terrain.spacing();
+            let lo = Vec2::new(x0 as f32, z0 as f32) * s;
+            let hi = Vec2::new(x1 as f32, z1 as f32) * s;
+            self.foliage_cache.mark_rect(lo - s, hi + s);
+        }
+        self.terrain_view.mark_area(area, self.tool == Tool::Paint);
+        true
     }
 
     /// End a stroke, if one is going, and add it to the history.
-    fn finish_stroke(&mut self) {
+    pub(crate) fn finish_stroke(&mut self) {
         if let Some(stroke) = self.stroke.take()
             && stroke.changed
         {
             self.message = format!("{}. Ctrl+Z undoes it.", stroke.label);
-            self.history.push(stroke.label, stroke.before);
+            self.history
+                .push(stroke.label, Snapshot::terrain_patch(stroke.patch));
         }
     }
 
@@ -567,6 +584,9 @@ impl EditorApp {
             max_height: max_h.max(1.0),
             look: look.uniforms(1080),
             look_overlay: look.needs_overlay(),
+            fov_y: camera.fov_y,
+            // Callers that know the picture size set it.
+            picture_height: 0,
         }
     }
 }

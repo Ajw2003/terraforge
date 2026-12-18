@@ -195,6 +195,31 @@ impl Brush {
         changed
     }
 
+    /// Grid points one frame of this brush at world `center` may change:
+    /// the circle, and for Erode also how far its drops dig and soil slides.
+    /// `None` when the brush has no size or the area misses the grid.
+    pub fn changed_area(
+        &self,
+        hm: &Heightmap,
+        center: Vec2,
+    ) -> Option<(usize, usize, usize, usize)> {
+        if self.radius <= 0.0 {
+            return None;
+        }
+        let reach = match self.mode {
+            BrushMode::Erode => {
+                // A drop digs up to `k` cells around its rounded position,
+                // and crumbling moves soil one point past its area.
+                let k = (self.erosion.clamped().channel_width / hm.spacing() * 0.5)
+                    .max(0.5)
+                    .ceil();
+                (k + 2.0) * hm.spacing()
+            }
+            _ => 0.0,
+        };
+        hm.points_in_circle(center, self.radius + reach)
+    }
+
     /// One frame of the Erode brush: crumble steep spots, then run a few
     /// rain drops that start inside the circle.
     fn erode(&self, hm: &mut Heightmap, center: Vec2, dt: f32) -> bool {
@@ -357,5 +382,45 @@ mod tests {
         };
         assert!(brush.apply(&mut hm, Vec2::ZERO, 1.0, 0.0));
         assert_eq!(hm.get(0, 0), 1.0);
+    }
+
+    #[test]
+    fn changed_area_holds_every_change() {
+        for spacing in [1.0, 0.5] {
+            for mode in BrushMode::ALL {
+                if mode == BrushMode::Ramp {
+                    continue;
+                }
+                let mut hm = Heightmap::flat(129, 129, spacing);
+                crate::add_hills(&mut hm, 3, 20.0);
+                let brush = Brush {
+                    mode,
+                    radius: 6.0 * spacing,
+                    strength: 8.0,
+                    erosion: ErosionSettings {
+                        channel_width: 20.0 * spacing,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                };
+                for i in 0..20 {
+                    let c = Vec2::new(64.0 + (i % 5) as f32, 64.0 - (i % 3) as f32) * spacing;
+                    let before = hm.clone();
+                    let (x0, z0, x1, z1) = brush.changed_area(&hm, c).unwrap();
+                    brush.apply(&mut hm, c, 0.1, 3.0);
+                    for z in 0..hm.depth() {
+                        for x in 0..hm.width() {
+                            if hm.get(x, z) != before.get(x, z) {
+                                assert!(
+                                    (x0..=x1).contains(&x) && (z0..=z1).contains(&z),
+                                    "{mode:?} at spacing {spacing} changed ({x}, {z}) outside {:?}",
+                                    (x0, z0, x1, z1)
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

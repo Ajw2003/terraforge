@@ -451,7 +451,6 @@ impl EditorApp {
             self.selected = crate::app::SceneItem::Terrain;
         }
         self.after_history_step(Changed::all());
-        self.mesh_rebuild = true;
         self.project.saved_state = self.history.state();
         self.project.autosaved_state = self.project.saved_state;
         self.project.changed_at = None;

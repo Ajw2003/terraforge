@@ -89,6 +89,8 @@ fn main() {
             max_height: max_h.max(1.0),
             look: look.uniforms(H),
             look_overlay: look.needs_overlay(),
+            fov_y: camera.fov_y,
+            picture_height: H,
         };
         renderer.render(&device, &queue, &frame_settings);
         let name = preset.label().to_lowercase().replace(' ', "_");
