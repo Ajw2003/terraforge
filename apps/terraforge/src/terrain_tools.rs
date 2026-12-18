@@ -300,7 +300,7 @@ impl EditorApp {
 
     /// Paint tool settings.
     /// The layer list and what can be done to the chosen layer.
-    fn layers_section(&mut self, ui: &mut egui::Ui, picked: &mut bool) {
+    fn paint_layers_section(&mut self, ui: &mut egui::Ui, picked: &mut bool) {
         section_heading(
             ui,
             "Layers",
@@ -816,7 +816,7 @@ impl EditorApp {
         }
 
         ui.add_space(4.0);
-        self.layers_section(ui, &mut picked);
+        self.paint_layers_section(ui, &mut picked);
         if picked {
             self.tool = Tool::Paint;
         }
