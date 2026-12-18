@@ -6,6 +6,7 @@ use crate::app::{EditorApp, SceneItem, Tool};
 use crate::help::Note;
 use crate::history::Snapshot;
 use crate::terrain_tools::Preview;
+use crate::ui_kit::{self, Kind, Sections};
 use eframe::egui::{self, PointerButton, RichText};
 use tf_core::Ray;
 use tf_core::glam::{Vec2, Vec3};
@@ -579,7 +580,8 @@ impl EditorApp {
 
     /// Inspector in Terrain mode while a water tool is picked.
     pub fn water_panel(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new(self.tool.label()).strong());
+        // What you need right now: the tool's settings.
+        ui_kit::heading(ui, Kind::Shape, self.tool.label());
         let before = (
             self.water.lake_depth,
             self.water.river_width,
@@ -644,26 +646,34 @@ impl EditorApp {
                 _ => {}
             }
         }
-        ui.separator();
+        ui.add_space(8.0);
         match self.selected {
             SceneItem::Water(id) => self.water_inspector(ui, id),
             _ => {
-                ui.label(RichText::new("Lakes and rivers").strong());
-                if self.water.doc.bodies.is_empty() {
-                    ui.label(RichText::new("None yet.").weak());
-                }
-                let rows: Vec<_> = self
-                    .water
-                    .doc
-                    .bodies
-                    .iter()
-                    .map(|b| (b.id, b.name.clone()))
-                    .collect();
-                for (id, name) in rows {
-                    if ui.button(&name).note("Change its look.").clicked() {
-                        self.selected = SceneItem::Water(id);
+                let n = self.water.doc.bodies.len();
+                let summary = match n {
+                    0 => "None yet".to_string(),
+                    1 => "1 in the scene".to_string(),
+                    n => format!("{n} in the scene"),
+                };
+                let sections = Sections::new("water_list").first_open("list");
+                sections.show(ui, "list", Kind::Parts, "Lakes and rivers", summary, |ui| {
+                    if self.water.doc.bodies.is_empty() {
+                        ui.label(RichText::new("None yet.").weak());
                     }
-                }
+                    let rows: Vec<_> = self
+                        .water
+                        .doc
+                        .bodies
+                        .iter()
+                        .map(|b| (b.id, b.name.clone()))
+                        .collect();
+                    for (id, name) in rows {
+                        if ui.button(&name).note("Change its look.").clicked() {
+                            self.selected = SceneItem::Water(id);
+                        }
+                    }
+                });
             }
         }
     }
@@ -678,7 +688,8 @@ impl EditorApp {
             return;
         };
         let name = body.name.clone();
-        ui.label(RichText::new(&name).strong());
+        // What you need right now: its presets and, for a lake, its level.
+        ui_kit::heading(ui, Kind::Start, &name);
         if let Some(p) = problem {
             ui.label(RichText::new(p).color(ui.visuals().warn_fg_color));
         }
@@ -703,7 +714,6 @@ impl EditorApp {
         });
         let mut label = edit.map(|n| format!("Changed {name} to {n}"));
         let mut dirty = false;
-        ui.separator();
 
         let look = &mut body.look;
         let mut changed: Option<&'static str> = None;
@@ -721,65 +731,85 @@ impl EditorApp {
             changed = Some("water level");
             dirty = true;
         }
-        if look.style == WaterStyle::Ink {
-            changed = changed.or(color_row(
-                ui,
-                "Water wash",
-                &mut look.shallow_color,
-                "water colour",
-            ));
-            changed = changed.or(color_row(
-                ui,
-                "Deep wash",
-                &mut look.deep_color,
-                "deep colour",
-            ));
-        } else {
-            changed = changed.or(color_row(
-                ui,
-                "Shallow colour",
-                &mut look.shallow_color,
-                "shallow colour",
-            ));
-            changed = changed.or(color_row(
-                ui,
-                "Deep colour",
-                &mut look.deep_color,
-                "deep colour",
-            ));
-        }
-        let rows: [(&str, &str, &mut f32, std::ops::RangeInclusive<f32>, &str); 3] = [
-            (
-                "How clear",
-                "clearness",
-                &mut look.clearness,
-                0.2..=30.0,
-                " m",
-            ),
-            ("Foam", "foam", &mut look.foam, 0.0..=1.0, ""),
-            (
-                "Wave height",
-                "wave height",
-                &mut look.wave_height,
-                0.0..=2.0,
-                " m",
-            ),
-        ];
-        let helps = [
-            "How far you can see into the water before it turns to the deep colour.",
-            "White water along the shore and on wave tops in strong wind.",
-            "Waves on a calm day. Wind from the weather adds more.",
-        ];
-        for ((label, word, v, range, suffix), help) in rows.into_iter().zip(helps) {
-            if crate::app::labeled(ui, label, egui::Slider::new(v, range).suffix(suffix))
-                .note(help)
+        ui.add_space(6.0);
+        let sections = Sections::new("water_body").first_open("colour");
+        let summary = format!("You can see {:.1} m into it", look.clearness);
+        sections.show(
+            ui,
+            "colour",
+            Kind::Look,
+            "Colour and clearness",
+            summary,
+            |ui| {
+                if look.style == WaterStyle::Ink {
+                    changed = changed.or(color_row(
+                        ui,
+                        "Water wash",
+                        &mut look.shallow_color,
+                        "water colour",
+                    ));
+                    changed = changed.or(color_row(
+                        ui,
+                        "Deep wash",
+                        &mut look.deep_color,
+                        "deep colour",
+                    ));
+                } else {
+                    changed = changed.or(color_row(
+                        ui,
+                        "Shallow colour",
+                        &mut look.shallow_color,
+                        "shallow colour",
+                    ));
+                    changed = changed.or(color_row(
+                        ui,
+                        "Deep colour",
+                        &mut look.deep_color,
+                        "deep colour",
+                    ));
+                }
+                if crate::app::labeled(
+                    ui,
+                    "How clear",
+                    egui::Slider::new(&mut look.clearness, 0.2..=30.0).suffix(" m"),
+                )
+                .note("How far you can see into the water before it turns to the deep colour.")
+                .changed()
+                {
+                    changed = Some("clearness");
+                }
+            },
+        );
+        let summary = format!(
+            "Waves {:.2} m, foam {:.0} %",
+            look.wave_height,
+            look.foam * 100.0
+        );
+        sections.show(ui, "waves", Kind::Motion, "Waves and foam", summary, |ui| {
+            if crate::app::labeled(ui, "Foam", egui::Slider::new(&mut look.foam, 0.0..=1.0))
+                .note("White water along the shore and on wave tops in strong wind.")
                 .changed()
             {
-                changed = Some(word);
+                changed = Some("foam");
             }
-        }
+            if crate::app::labeled(
+                ui,
+                "Wave height",
+                egui::Slider::new(&mut look.wave_height, 0.0..=2.0).suffix(" m"),
+            )
+            .note("Waves on a calm day. Wind from the weather adds more.")
+            .changed()
+            {
+                changed = Some("wave height");
+            }
+        });
         if full {
-            egui::CollapsingHeader::new("More settings").show(ui, |ui| {
+            let summary = format!(
+                "{} style, flows at {:.1} m/s",
+                look.style.label(),
+                look.flow_speed
+            );
+            sections.show(ui, "more", Kind::More, "More settings", summary, |ui| {
                 ui.horizontal(|ui| {
                     ui.label("Style");
                     for s in WaterStyle::ALL {
@@ -893,7 +923,7 @@ impl EditorApp {
             self.water.edit_label = label;
         }
         self.water.meshes_dirty |= dirty;
-        ui.separator();
+        ui.add_space(6.0);
         if ui
             .button(format!("Remove {name}"))
             .note("Takes the water away. Ground dug for a river stays. You can undo this.")

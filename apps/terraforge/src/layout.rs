@@ -995,7 +995,7 @@ impl EditorApp {
             Mode::Terrain => {
                 if self.tool == Tool::Sculpt {
                     self.sculpt_panel(ui);
-                    ui.separator();
+                    ui.add_space(8.0);
                 }
                 self.terrain_inspector(ui);
             }
