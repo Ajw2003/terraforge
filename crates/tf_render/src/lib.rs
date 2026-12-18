@@ -1551,6 +1551,15 @@ mod tests {
     }
 
     #[test]
+    fn plants_and_ground_share_the_snow_mask() {
+        // A snow edge below 0 turns the low spots of the noise white with
+        // Snowfall at 0 %.
+        let src = shader_source();
+        assert!(src.contains("snow_mask(amount, blotch, 0.08)"), "plants");
+        assert!(!src.contains("smoothstep(blotch -"));
+    }
+
+    #[test]
     fn painted_model_shader_validates() {
         tf_material::wgsl::validate(&painted_shader()).expect("painted shader");
         assert_eq!(std::mem::size_of::<PaintedVertex>(), 48);

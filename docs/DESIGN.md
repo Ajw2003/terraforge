@@ -231,8 +231,9 @@ the ground.
 - Wind for plants: `state.wind_at(position)` in Rust, or `wind_at()` in
   WGSL. Both give the same gusting wind in metres per second.
 - Shaders prepend `tf_weather::WGSL` and bind `WeatherUniforms` at group 0,
-  binding 1. That gives `wind_at`, `fog_amount`, `cloud_shadow` and
-  `apply_wet_and_snow`.
+  binding 1. That gives `wind_at`, `fog_amount`, `cloud_shadow`,
+  `apply_wet_and_snow` and `snow_mask`. `snow_mask` is 0 when there is no
+  snow on the ground, so bare ground never shows specks of white.
 - When Reduce motion is on, the weather clock stops, so anything driven by
   `seconds` holds still without extra code.
 
