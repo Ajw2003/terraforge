@@ -1,0 +1,54 @@
+name: Unity check
+
+# Compiles the Unity companion package (unity/) against real Unity editors, with no Unity
+# licence: Unity's own C# compiler and assemblies come out of GameCI's editor images, and the
+# shaders go through Microsoft's FXC with URP's real shader library, as Unity does on Windows.
+# Nothing is uploaded as an artifact.
+on:
+  push:
+    paths:
+      - "unity/**"
+      - ".github/workflows/unity-check.yml"
+  pull_request:
+    paths:
+      - "unity/**"
+      - ".github/workflows/unity-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  csharp:
+    name: C# (Unity ${{ matrix.unity }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        unity: ["2022.3.76f1", "6000.0.87f1"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Copy Unity's compiler and assemblies out of the editor image
+        env:
+          IMAGE: unityci/editor:ubuntu-${{ matrix.unity }}-base-4.0.0
+        run: |
+          set -euo pipefail
+          docker pull --quiet "$IMAGE"
+          id=$(docker create "$IMAGE")
+          mkdir -p "$RUNNER_TEMP/unity/Data/MonoBleedingEdge/lib/mono" "$RUNNER_TEMP/unity/Data/Resources/PackageManager/ProjectTemplates"
+          src=/opt/unity/Editor/Data
+          for d in Managed NetStandard DotNetSdkRoslyn NetCoreRuntime; do
+            docker cp "$id:$src/$d" "$RUNNER_TEMP/unity/Data/$d"
+          done
+          docker cp "$id:$src/MonoBleedingEdge/lib/mono/4.7.1-api" "$RUNNER_TEMP/unity/Data/MonoBleedingEdge/lib/mono/4.7.1-api"
+          docker cp "$id:$src/Resources/PackageManager/ProjectTemplates/libcache" "$RUNNER_TEMP/unity/Data/Resources/PackageManager/ProjectTemplates/libcache" || echo "No libcache in this image"
+          docker rm "$id" > /dev/null
+          docker image rm "$IMAGE" > /dev/null || true
+
+      - name: Compile the package
+        run: |
+          args=()
+          if [ -d unity/TestProject/Assets/Editor ]; then args+=(--project-editor unity/TestProject/Assets/Editor); fi
+          python3 unity/tools/ci/compile_csharp.py --data "$RUNNER_TEMP/unity/Data" --version "${{ matrix.unity }}" --out "$RUNNER_TEMP/out" "${args[@]}"
