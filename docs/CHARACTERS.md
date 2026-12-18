@@ -101,6 +101,35 @@ there the pick is a History line and changes the same pose; while a clip is bein
 drag or the bone's angle sliders key that clip at the play head instead) and in Animate mode, where turning or moving a bone keys the
 character's Pose track instead (docs/TIMELINE.md).
 
+### Rig controls (IK and FK, like the Blender plugin)
+
+A person rig (Unity Humanoid bones) gets the controls from the Blender usability plugin while the
+Pose tool is picked. Each of the five chains, **Left arm, Right arm, Left leg, Right leg and Back**,
+poses by its control (IK, the default) or one bone at a time (FK). The Inspector's **Arms, legs and
+back** rows switch them, both in the Try a pose step and while editing a clip. A switch keeps the
+pose exactly; it is one History line, and it is saved with the project.
+
+- **Square** at each IK hand and foot, and at the top of the back (the neck): drag it and the arm, leg or back
+  bends to reach it. The hand or foot keeps its turn, as the plugin's copy-rotation does.
+- **Diamond** with a dashed line from the elbow or knee: drag it to set which way the joint bends.
+  Elbows fold backward, knees and the back forward; a straight limb gets a 0.01 rad pre-bend so it
+  never flips.
+- **Ground ring** under the hips, sized to the body: drag it to slide the whole character along the
+  ground (root translation, height kept).
+- **Circles** on every joint that turns one bone at a time, sized to the body's thickness there
+  (`controls::joint_ring_sizes`). The bending bones of an IK chain are drawn thin and are not picked;
+  only the current mode's controls show.
+- **Feet stay planted**: moving the hips, the spine or anything above an IK leg (by a bone line or the
+  W/E/R handles) keeps IK feet where they were; FK feet go along.
+
+A hand or foot in an IK chain still reaches when its bone line is dragged; in FK it only turns, and
+its move arrows are hidden. Squares, diamonds and the ring take the pick first, then the handles,
+then bone lines and circles. Shapes, not colour alone, tell them apart.
+
+Library: `tf_anim::controls` (`Chain`, `ChainMode`, `ChainModes::ik_chain_of`, `ik_control`,
+`solve`, `hold_feet`, `ground_ring`, `move_ring`, `joint_ring_sizes`). App side:
+`characters/rig_controls.rs` and the picking and drawing in `characters/view.rs`.
+
 ### Bringing a character in from Model mode
 
 **File > Bring in a model...** in Model mode, or dropping a file there, makes a file with a skeleton
@@ -171,7 +200,6 @@ Library calls the editor uses: `keys::key_pose`, `key_part`, `keys_at`, `next_ke
 - FBX skeletons and animations; textures.
 - Several characters in one scene.
 - Editing the points and faces of a rigged character in place.
-- The plugin's IK/FK switch per chain with square controls, diamond poles and a root ring.
 - GPU skinning (CPU is fine for low to medium poly).
 
 ## The .glb file for Unity

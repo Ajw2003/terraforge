@@ -571,6 +571,9 @@ mod characters {
         /// Files saved before characters had a place have none.
         #[serde(default)]
         place: Option<CharacterPlace>,
+        /// IK or FK per arm, leg and back. Older files start all in IK.
+        #[serde(default)]
+        chain_modes: tf_anim::controls::ChainModes,
     }
 
     pub fn save(app: &EditorApp, out: &mut Out<'_>) -> Result<(), String> {
@@ -584,6 +587,7 @@ mod characters {
                 step: d.step,
                 skeleton_from_file: d.skeleton_from_file,
                 place: d.place,
+                chain_modes: d.chain_modes,
             },
         )
     }
@@ -597,6 +601,7 @@ mod characters {
             step: s.step,
             skeleton_from_file: s.skeleton_from_file,
             place: s.place,
+            chain_modes: s.chain_modes,
         });
         Ok(())
     }
