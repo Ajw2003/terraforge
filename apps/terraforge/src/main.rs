@@ -8,6 +8,7 @@ mod effects;
 mod engine_exports;
 mod export_objects;
 mod export_scene;
+mod gizmo;
 mod graph_view;
 mod guide;
 mod history;

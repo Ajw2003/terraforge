@@ -3,6 +3,7 @@
 
 use super::{Axis, Drag};
 use crate::app::{EditorApp, Tool};
+use crate::gizmo::Screen;
 use crate::history::Snapshot;
 use crate::layout::Mode;
 use eframe::egui::{self, Color32, PointerButton, Pos2, Rect, Stroke};
@@ -16,36 +17,6 @@ use tf_render::ModelVertex;
 const PICK_RADIUS: f32 = 12.0;
 const ORANGE: Color32 = Color32::from_rgb(255, 160, 40);
 const ACTIVE: Color32 = Color32::from_rgb(255, 210, 120);
-
-/// Turns world points into screen points for one frame.
-pub struct Screen {
-    pub view_proj: Mat4,
-    pub rect: Rect,
-    pub camera: Vec3,
-}
-
-impl Screen {
-    pub fn project(&self, p: Vec3) -> Option<Pos2> {
-        let c = self.view_proj * p.extend(1.0);
-        if c.w <= 1e-5 {
-            return None;
-        }
-        let n = c.truncate() / c.w;
-        if n.z < 0.0 || n.z > 1.0 {
-            return None;
-        }
-        Some(Pos2::new(
-            self.rect.min.x + (n.x + 1.0) * 0.5 * self.rect.width(),
-            self.rect.min.y + (1.0 - n.y) * 0.5 * self.rect.height(),
-        ))
-    }
-
-    /// World metres per screen point at a distance from the camera.
-    pub fn metres_per_point(&self, at: Vec3, fov_y: f32) -> f32 {
-        let d = (at - self.camera).length().max(0.01);
-        2.0 * d * (fov_y * 0.5).tan() / self.rect.height().max(1.0)
-    }
-}
 
 /// Which faces point at the camera, and which points and edges can be seen.
 struct Visible {
