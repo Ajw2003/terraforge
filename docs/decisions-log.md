@@ -195,3 +195,17 @@ window. Design calls made without asking:
 6. **Keys follow the app where Unity has no meaning for them:** F1 Glossary, Ctrl+/ shortcuts,
    F11 Focus mode, Esc stops a brush. Unity's own W/E/R, F and fly keys are left alone.
 
+## 2026-12-18: Unity window parity, piece 2 (Ground shape)
+
+1. **Sculpting works on the TerraForge scene's own terrain**, not on any terrain in the scene.
+   Why: save back writes only that terrain, so a stroke elsewhere would be lost.
+2. **The brushes are ports of the app's (raise, lower, smooth, flatten, ramp, erode), not
+   Unity's terrain tools.** Unity's tools stay one click away on the page for anything else.
+3. **New ground, imported heightmaps and erosion keep the grid size.** Why: paint layers and
+   plant cells are stored per grid point, so a new size would shift them off the ground.
+4. **After a whole-ground change, the terrain's height range refits the way the importer does**
+   (a quarter of the range below the lowest point, half above the highest), so heights never
+   clip.
+5. **Heightmaps save as 16-bit RAW, little-endian by default**, the format Unity, World
+   Machine and Gaea all read. Import also takes PNG, resampled to the grid.
+
