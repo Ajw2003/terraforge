@@ -92,8 +92,13 @@ Set-up, files, global names and known differences are in the shared export notes
 **TerraForge/Look Lit** takes its light and sky colour from **TerraForge Weather**: add that to
 the scene too, or Look Lit objects are dark. OpenGL ES 2 is not supported.
 
-On every pull request, CI compiles the look's C# with Unity's own compiler for Unity 2022.3
-and Unity 6, and its shaders with FXC against URP 14 and URP 17 (docs/WATER.md, "What is
+The renderer feature uses the render graph in Unity 6. In Unity 6.0 to 6.2 it also works with
+URP's Compatibility Mode turned on; Unity 6.3 and later only have the render graph, so the
+feature leaves out its Compatibility Mode code there.
+
+On every pull request, CI compiles the look's C# with Unity's own compiler for Unity 2022.3,
+6.0, 6.3 and 6.6, and its shaders with FXC against URP 14 and URP 17 (docs/WATER.md, "What is
 checked"). The Unity test project's **TerraForge > Run water and look check** saves one
-picture per preset. Its sample looks are written by a test here; after changing a preset,
+picture per preset; [UNITY-TESTING.md](UNITY-TESTING.md) has the steps and TerraForge's own
+pictures to compare with. Its sample looks are written by a test here; after changing a preset,
 `TF_UPDATE_UNITY=1 cargo test -p tf_look` updates them with `LookPresets.cs`.

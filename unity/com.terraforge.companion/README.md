@@ -147,15 +147,18 @@ TerraForge's Look panel (Ink on paper, Soft toon, Watercolour and others) comes 
 3. The ground and plants take the light bands by themselves. Give your own characters and props
    the **TerraForge/Look Lit** shader to get them too. Outlines and hatching reach everything.
 
-Works with URP 14 (Unity 2022.3) and URP 17 (Unity 6). Details: `docs/LOOKS.md` in the TerraForge
-repository.
+Works with URP 14 (Unity 2022.3) and URP 17 (Unity 6). In Unity 6 it uses the render graph; URP's
+Compatibility Mode works too in Unity 6.0 to 6.2, and Unity 6.3 and later only have the render
+graph. Details: `docs/LOOKS.md` in the TerraForge repository.
 
 ## Checking the package
 
-CI compiles the package's C# with Unity's own compiler for Unity 2022.3 and Unity 6, and its
+CI compiles the package's C# with Unity's own compiler for Unity 2022.3, 6.0, 6.3 and 6.6, and its
 shaders against URP 14 and URP 17. To see water and looks in Unity, open `unity/TestProject` from
 this repository in Unity 6 and choose **TerraForge > Run water and look check**. It writes
 `report.txt` and seven pictures (one per look, plus ink water) to `unity/TestProject/CheckResults`.
+`docs/UNITY-TESTING.md` in the TerraForge repository has the steps, what to look for and
+TerraForge's own pictures of the same scene, in `unity/TestProject/Reference`.
 
 ## Left and right
 

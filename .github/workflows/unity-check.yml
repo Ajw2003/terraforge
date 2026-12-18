@@ -6,6 +6,12 @@ name: Unity check
 # URP's shader library ships inside the editor, so the Linux job takes it out of the image and
 # passes it (a few MB) to the Windows job through the Actions cache. Nothing is uploaded as an
 # artifact.
+#
+# Versions: 2022.3 (URP 14), 6.0 LTS (URP 17.0, the last with Compatibility Mode on by
+# default), 6.3 LTS (URP 17.3, Compatibility Mode only behind URP_COMPATIBILITY_MODE) and
+# 6.6 (URP 17.6, where the Compatibility Mode members are gone and old code fails with
+# CS0115). Unity 6.7 moves the editor to .NET 10 with a different folder layout that this
+# check can't read yet.
 on:
   push:
     paths:
@@ -28,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        unity: ["2022.3.76f1", "6000.0.87f1", "6000.3.31f1", "6000.7.1f1"]
+        unity: ["2022.3.76f1", "6000.0.87f1", "6000.3.31f1", "6000.6.12f1"]
     steps:
       - uses: actions/checkout@v4
 
@@ -41,10 +47,15 @@ jobs:
           id=$(docker create "$IMAGE")
           mkdir -p "$RUNNER_TEMP/unity/Data/MonoBleedingEdge/lib/mono" "$RUNNER_TEMP/unity/Data/Resources/PackageManager/ProjectTemplates"
           src=/opt/unity/Editor/Data
-          for d in Managed NetStandard DotNetSdkRoslyn NetCoreRuntime; do
+          for d in Managed NetStandard; do
             docker cp "$id:$src/$d" "$RUNNER_TEMP/unity/Data/$d"
           done
-          docker cp "$id:$src/MonoBleedingEdge/lib/mono/4.7.1-api" "$RUNNER_TEMP/unity/Data/MonoBleedingEdge/lib/mono/4.7.1-api"
+          # The compiler and the .NET Framework reference assemblies: Unity 6.3 and earlier have
+          # DotNetSdkRoslyn, NetCoreRuntime and Mono's 4.7.1-api; later Unity 6 versions have a
+          # .NET SDK and UnityReferenceAssemblies instead. Copy whichever the image has.
+          for d in DotNetSdkRoslyn NetCoreRuntime DotNetSdk UnityReferenceAssemblies MonoBleedingEdge/lib/mono/4.7.1-api; do
+            docker cp "$id:$src/$d" "$RUNNER_TEMP/unity/Data/$d" 2> /dev/null && echo "Copied $d" || true
+          done
           docker cp "$id:$src/Resources/PackageManager/ProjectTemplates/libcache" "$RUNNER_TEMP/unity/Data/Resources/PackageManager/ProjectTemplates/libcache" || echo "No libcache in this image"
           for p in core universal universal-config; do
             docker cp "$id:$src/Resources/PackageManager/BuiltInPackages/com.unity.render-pipelines.$p" "$RUNNER_TEMP/rp-$p"
@@ -81,7 +92,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        unity: ["2022.3.76f1", "6000.0.87f1", "6000.3.31f1", "6000.7.1f1"]
+        unity: ["2022.3.76f1", "6000.0.87f1", "6000.3.31f1", "6000.6.12f1"]
     steps:
       - uses: actions/checkout@v4
 

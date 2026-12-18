@@ -50,7 +50,8 @@ namespace TerraForge.TestProject
             EditorUtility.RevealInFinder(Path.Combine(folder, "report.txt"));
             EditorUtility.DisplayDialog("Water and look check",
                 (ok ? "The check passed." : "The check found problems.") +
-                $"\n\nThe pictures and report.txt are in {folder}. The scene stays open to look around.",
+                $"\n\nThe pictures and report.txt are in {folder}. Compare them with the pictures in " +
+                "the Reference folder next to it. The scene stays open to look around.",
                 "OK");
         }
 
@@ -157,9 +158,9 @@ namespace TerraForge.TestProject
             report.AppendLine(problems.Count == 0 ? "Result: PASSED" : "Result: FAILED");
             foreach (var p in problems) report.AppendLine("  " + p);
             report.AppendLine();
-            report.AppendLine("Look at the pictures too: the water should show the lake bed near the shore, " +
-                              "get darker where it is deep, and have foam along the edges; the looks should " +
-                              "match TerraForge's Look panel.");
+            report.AppendLine("Look at the pictures too: compare each with the picture of the same name in " +
+                              "unity/TestProject/Reference, which TerraForge rendered from the same scene. " +
+                              "docs/UNITY-TESTING.md says what to look for in each.");
             File.WriteAllText(Path.Combine(folder, "report.txt"), report.ToString());
             Debug.Log($"TerraForge water and look check: {(problems.Count == 0 ? "passed" : "FAILED")}. See {folder}/report.txt");
             return problems.Count == 0;
@@ -220,9 +221,10 @@ namespace TerraForge.TestProject
 
             var ground = new GameObject("Ground");
             ground.AddComponent<MeshFilter>().sharedMesh = GroundMesh(out Vector3 centre, out float size);
-            var groundMat = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "Ground" };
-            groundMat.SetColor("_BaseColor", new Color(0.42f, 0.38f, 0.26f));
-            groundMat.SetFloat("_Smoothness", 0.1f);
+            // TerraForge/Look Lit, plain colour: lit like a TerraForge object and painted by the look,
+            // as in TerraForge's reference pictures (tf_render's unity_reference example).
+            var groundMat = new Material(Shader.Find("TerraForge/Look Lit")) { name = "Ground" };
+            groundMat.SetColor("_BaseColor", new Color(0.42f, 0.38f, 0.26f)); // tf_water::test_scene::GROUND_COLOR
             ground.AddComponent<MeshRenderer>().sharedMaterial = groundMat;
 
             var waterObj = new GameObject("TerraForge Water");

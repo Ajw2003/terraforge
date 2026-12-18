@@ -72,6 +72,15 @@ NETSTANDARD_DEFINES = ["NET_STANDARD_2_0", "NET_STANDARD_2_1", "NET_STANDARD", "
 NETFX_DEFINES = ["NET_4_6", "NET_UNITY_4_8"]
 
 
+def first_existing(data, patterns):
+    """The first path under data that matches one of the glob patterns, or None."""
+    for pattern in patterns:
+        hits = sorted(glob.glob(os.path.join(data, pattern)))
+        if hits:
+            return hits[-1]
+    return None
+
+
 def dlls(folder):
     return sorted(glob.glob(os.path.join(folder, "*.dll")))
 
@@ -138,11 +147,13 @@ def main():
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
 
-    dotnet = os.path.join(data, "NetCoreRuntime", "dotnet")
-    csc = os.path.join(data, "DotNetSdkRoslyn", "csc.dll")
-    for p in (dotnet, csc):
-        if not os.path.exists(p):
-            fail_setup(f"Missing {p}")
+    # Unity 6.3 and earlier ship Roslyn and a .NET runtime in their own folders; later Unity 6
+    # versions ship a whole .NET SDK instead, with Roslyn inside it.
+    dotnet = first_existing(data, ["NetCoreRuntime/dotnet", "DotNetSdk/dotnet"])
+    csc = first_existing(data, ["DotNetSdkRoslyn/csc.dll", "DotNetSdk/sdk/*/Roslyn/bincore/csc.dll"])
+    if not dotnet or not csc:
+        fail_setup(f"No dotnet or csc.dll in {data}: " + ", ".join(sorted(os.listdir(data))))
+    print(f"Compiler: {os.path.relpath(csc, data)} run by {os.path.relpath(dotnet, data)}")
 
     engine_dir = os.path.join(data, "Managed", "UnityEngine")
     engine_all = dlls(engine_dir)
@@ -152,7 +163,8 @@ def main():
 
     netstandard = [os.path.join(data, "NetStandard", "ref", "2.1.0", "netstandard.dll")]
     netstandard += dlls(os.path.join(data, "NetStandard", "compat", "2.1.0", "shims", "netfx"))
-    netfx_dir = os.path.join(data, "MonoBleedingEdge", "lib", "mono", "4.7.1-api")
+    netfx_dir = first_existing(data, ["MonoBleedingEdge/lib/mono/4.7.1-api",
+                                      "UnityReferenceAssemblies/unity-4.8-api"]) or ""
     # Unity references netstandard 2.1 for the .NET Framework profile too (the 4.7.1-api Facades
     # folder holds the 2.0 one, which Unity 6's engine modules are too new for), plus the shims
     # that forward netstandard 2.1 types to mscorlib. compile_one keeps the first of each name.
