@@ -7,52 +7,81 @@ use super::{
 };
 use crate::app::EditorApp;
 use crate::help::Note;
+use crate::ui_kit::{self, Kind, Sections};
 use eframe::egui::{self, Color32, Pos2, RichText, Sense, Shape, Stroke, Vec2};
 use tf_core::glam::Vec3;
 use tf_timeline::{CameraPose, Channel, Ease, Place, Settings, Strip, TrackKind};
 
 impl EditorApp {
     pub fn timeline_inspector(&mut self, ui: &mut egui::Ui) {
+        // What you need right now: a preset on an empty timeline, then
+        // whatever is picked on the Timeline.
         if self.tl.seq.tracks.is_empty() {
             self.presets_section(ui);
-            ui.separator();
+            ui.add_space(8.0);
         }
         match self.tl.picked {
             Some(Picked::Item { track, index }) => {
                 self.item_section(ui, track, index);
-                ui.separator();
+                ui.add_space(8.0);
                 self.track_section(ui, track);
             }
             Some(Picked::Track(track)) => self.track_section(ui, track),
             Some(Picked::Cut(i)) => self.cut_section(ui, i),
             None => {
-                ui.label(RichText::new("Nothing picked").strong());
+                ui_kit::heading(ui, Kind::Start, "Nothing picked");
                 ui.label(
                     RichText::new("Pick a track name, a key or a clip strip on the Timeline to change it here.")
                         .weak(),
                 );
             }
         }
-        ui.separator();
-        self.add_tracks_section(ui);
-        ui.separator();
-        self.shot_section(ui);
-        ui.separator();
-        self.render_section(ui);
-        ui.separator();
-        if ui
-            .button("Export timeline for Unity")
-            .note("Saves timeline.json and the character into the exports folder. The TerraForge Unity tools build a Timeline from it.")
-            .clicked()
-        {
-            self.export_timeline();
+        // A render under way stays in view so it can be stopped.
+        if self.tl.job.is_some() {
+            ui.add_space(8.0);
+            ui_kit::heading(ui, Kind::Files, "Render out");
+            self.render_section(ui);
         }
+        ui.add_space(8.0);
+
+        let sections = Sections::new("animate");
+        let summary = match self.tl.seq.tracks.len() {
+            0 => "No tracks yet".to_string(),
+            1 => "1 track so far".to_string(),
+            n => format!("{n} tracks so far"),
+        };
+        sections.show(ui, "add", Kind::Parts, "Add a track", summary, |ui| {
+            self.add_tracks_section(ui)
+        });
+        let summary = format!("{}, {}", self.tl.seq.name, secs(self.tl.seq.length));
+        sections.show(ui, "shot", Kind::Play, "Shot", summary, |ui| {
+            self.shot_section(ui)
+        });
+        if self.tl.job.is_none() {
+            sections.show(
+                ui,
+                "render",
+                Kind::Files,
+                "Render out",
+                "Video or pictures",
+                |ui| self.render_section(ui),
+            );
+        }
+        sections.show(ui, "unity", Kind::Files, "Unity", "Export the timeline", |ui| {
+            if ui
+                .button("Export timeline for Unity")
+                .note("Saves timeline.json and the character into the exports folder. The TerraForge Unity tools build a Timeline from it.")
+                .clicked()
+            {
+                self.export_timeline();
+            }
+        });
     }
 
     // ---- Presets --------------------------------------------------------
 
     fn presets_section(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Start with a preset").strong());
+        ui_kit::heading(ui, Kind::Start, "Start with a preset");
         ui.label(RichText::new("Each one adds tracks you can change. You can undo it.").weak());
         if ui
             .button("Slow push in")
@@ -230,7 +259,7 @@ impl EditorApp {
         }
         let time = t.key_times().get(index).copied().unwrap_or(0.0);
         let ease = t.ease_of(index).unwrap_or_default();
-        ui.label(RichText::new(format!("Picked: key at {}", secs(time))).strong());
+        ui_kit::heading(ui, Kind::Start, &format!("Picked: key at {}", secs(time)));
         ui.label(format!("On {}", t.name));
 
         let mut new_time = time;
@@ -286,7 +315,7 @@ impl EditorApp {
     }
 
     fn strip_section(&mut self, ui: &mut egui::Ui, track: u32, index: usize, s: Strip) {
-        ui.label(RichText::new(format!("Picked: {} strip", s.clip)).strong());
+        ui_kit::heading(ui, Kind::Start, &format!("Picked: {} strip", s.clip));
         let clip_len = self
             .chars
             .doc
@@ -423,7 +452,11 @@ impl EditorApp {
             .track(cut.camera)
             .map(|t| t.name.clone())
             .unwrap_or_default();
-        ui.label(RichText::new(format!("Picked: cut to {name} at {}", secs(cut.time))).strong());
+        ui_kit::heading(
+            ui,
+            Kind::Start,
+            &format!("Picked: cut to {name} at {}", secs(cut.time)),
+        );
         let cams: Vec<(u32, String)> = self
             .tl
             .seq
@@ -455,9 +488,9 @@ impl EditorApp {
         };
         let name = track.name.clone();
         if !matches!(self.tl.picked, Some(Picked::Item { .. })) {
-            ui.label(RichText::new(format!("Picked: {name}")).strong());
+            ui_kit::heading(ui, Kind::Start, &format!("Picked: {name}"));
         } else {
-            ui.label(RichText::new(name.clone()).strong());
+            ui_kit::heading(ui, Kind::Parts, &name);
         }
         let t = self.tl.seq.snap(self.tl.play.time);
         ui.label(
@@ -791,7 +824,6 @@ impl EditorApp {
     // ---- Adding tracks and the shot ------------------------------------
 
     fn add_tracks_section(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Add a track").strong());
         if ui
             .button("Camera from this view")
             .note("A new camera with one key at the play head, where the 3D view looks now.")
@@ -851,7 +883,6 @@ impl EditorApp {
     }
 
     fn shot_section(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Shot").strong());
         let current = self.tl.seq.name.clone();
         if let Some(name) = name_field(ui, "shot_name", &current) {
             self.timeline_change(format!("Renamed the shot to {name}"), |seq| {
