@@ -3,9 +3,6 @@
 //! drawing, and knows nothing about models or bones: callers pass a pivot,
 //! an orientation and which handles they allow, and get back a `Change`.
 
-// Model mode starts using the gizmo in the next build step; the allow can go then.
-#![allow(dead_code)]
-
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke};
 use tf_core::FlyCamera;
 use tf_core::glam::{Mat4, Quat, Vec2, Vec3};

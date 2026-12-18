@@ -285,6 +285,8 @@ pub struct EditorApp {
     pub water: crate::water_ui::WaterState,
     /// Model mode: models, edit tools and their previews.
     pub models: crate::modeling::ModelState,
+    /// The move, turn and resize handles: World or Local, and the hovered handle. Not saved.
+    pub gizmo: crate::gizmo::GizmoState,
     /// Texture painting on models: layers, brushes and finished pictures.
     pub texpaint: crate::texture_paint::PaintState,
     /// The Render images tool: icons, sprite sheets and stills.
@@ -398,6 +400,7 @@ impl EditorApp {
             fx: EffectsState::default(),
             water: Default::default(),
             models: Default::default(),
+            gizmo: Default::default(),
             texpaint: Default::default(),
             art: Default::default(),
             project: crate::project::ProjectState::new(work_dir),

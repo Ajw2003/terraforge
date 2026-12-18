@@ -3,7 +3,7 @@
 
 use super::{Axis, Drag};
 use crate::app::{EditorApp, Tool};
-use crate::gizmo::Screen;
+use crate::gizmo::{self, Allowed, DragStart, Handle, Kind, Screen, Space};
 use crate::history::Snapshot;
 use crate::layout::Mode;
 use eframe::egui::{self, Color32, PointerButton, Pos2, Rect, Stroke};
@@ -390,37 +390,159 @@ impl EditorApp {
     }
 
     fn model_drag_input(&mut self, response: &egui::Response, aspect: f32) {
-        let rect = response.rect;
-        if response.drag_started_by(PointerButton::Primary) {
-            let Some(pivot) = self.model_pivot() else {
-                self.message = if self.models.doc.editing {
-                    "Pick points, edges or faces first (Select tool).".into()
-                } else {
-                    "Pick a model first (Select tool, or click it in the Models list).".into()
-                };
-                return;
-            };
-            self.models.drag = Some(Drag {
-                before: self.models.doc.clone(),
-                pivot,
-                total: Vec2::ZERO,
-            });
+        let screen = self.model_screen(response.rect, aspect);
+        if self.models.drag.is_none() {
+            let hovered = response
+                .hover_pos()
+                .and_then(|at| self.model_gizmo_hit(&screen, aspect, at));
+            if hovered != self.gizmo.hovered
+                && let Some(h) = hovered
+            {
+                self.message = format!("{}: drag the handle. Ctrl snaps.", h.name());
+            }
+            self.gizmo.hovered = hovered;
         }
-        let Some(drag) = &mut self.models.drag else {
+        if response.drag_started_by(PointerButton::Primary)
+            && let Some(at) = response
+                .ctx
+                .input(|i| i.pointer.press_origin())
+                .or_else(|| response.interact_pointer_pos())
+        {
+            self.model_drag_begin(at, &screen, aspect);
+        }
+        if self.models.drag.is_none() {
             return;
-        };
-        if response.dragged_by(PointerButton::Primary) {
+        }
+        if response.dragged_by(PointerButton::Primary)
+            && let Some(at) = response.interact_pointer_pos()
+        {
             let d = response.drag_delta();
-            drag.total += Vec2::new(d.x, d.y);
-            let (before, pivot, total) = (drag.before.clone(), drag.pivot, drag.total);
-            let screen = self.model_screen(rect, aspect);
-            let (op, turn, size) = self.drag_change(&screen, pivot, total);
-            self.transform_picked(&before, op, turn, size);
-            self.message = self.drag_words(pivot, total, &screen);
+            let ctrl = response.ctx.input(|i| i.modifiers.command);
+            self.model_drag_update(at, Vec2::new(d.x, d.y), ctrl, &screen, aspect);
         }
         if response.drag_stopped_by(PointerButton::Primary) {
             self.finish_model_drag();
         }
+    }
+
+    /// Which handles the tool in use shows, or None for a tool without them.
+    fn model_gizmo_allowed(&self) -> Option<Allowed> {
+        match self.tool {
+            Tool::Move => Some(Allowed {
+                move_axes: true,
+                move_free: true,
+                ..Default::default()
+            }),
+            Tool::Turn => Some(Allowed {
+                turn_axes: [true; 3],
+                turn_view: true,
+                ..Default::default()
+            }),
+            Tool::Resize => Some(Allowed {
+                resize_axes: true,
+                resize_all: true,
+                ..Default::default()
+            }),
+            _ => None,
+        }
+    }
+
+    /// The gizmo's turn: none in World, the active model's own turn in Local.
+    fn model_gizmo_orientation(&self) -> Quat {
+        match self.gizmo.space {
+            Space::World => Quat::IDENTITY,
+            Space::Local => self
+                .models
+                .doc
+                .active_model()
+                .map_or(Quat::IDENTITY, |m| m.transform.rotation),
+        }
+    }
+
+    /// The handle under `at`, when the tool shows handles and something is picked.
+    fn model_gizmo_hit(&mut self, screen: &Screen, aspect: f32, at: Pos2) -> Option<Handle> {
+        let allowed = self.model_gizmo_allowed()?;
+        let pivot = self.model_pivot()?;
+        let view = gizmo::View {
+            screen,
+            camera: &self.camera,
+            aspect,
+            pivot,
+            orientation: self.model_gizmo_orientation(),
+            allowed,
+        };
+        gizmo::hit(&view, at)
+    }
+
+    /// Start a Move, Turn or Resize drag pressed at `at`: on a handle when
+    /// one is there, else today's drag anywhere.
+    pub(crate) fn model_drag_begin(&mut self, at: Pos2, screen: &Screen, aspect: f32) {
+        let Some(pivot) = self.model_pivot() else {
+            self.message = if self.models.doc.editing {
+                "Pick points, edges or faces first (Select tool).".into()
+            } else {
+                "Pick a model first (Select tool, or click it in the Models list).".into()
+            };
+            return;
+        };
+        let start = self
+            .model_gizmo_hit(screen, aspect, at)
+            .map(|handle| DragStart {
+                handle,
+                pivot,
+                orientation: self.model_gizmo_orientation(),
+                at,
+            });
+        self.models.drag = Some(Drag {
+            before: self.models.doc.clone(),
+            pivot,
+            total: Vec2::ZERO,
+            start,
+        });
+    }
+
+    /// Carry on the running drag with the mouse at `at`, `delta` points
+    /// since the last frame. `ctrl` snaps.
+    pub(crate) fn model_drag_update(
+        &mut self,
+        at: Pos2,
+        delta: Vec2,
+        ctrl: bool,
+        screen: &Screen,
+        aspect: f32,
+    ) {
+        let Some(drag) = &mut self.models.drag else {
+            return;
+        };
+        drag.total += delta;
+        let (before, pivot, total, start) =
+            (drag.before.clone(), drag.pivot, drag.total, drag.start);
+        let change = match start {
+            Some(start) => {
+                let view = gizmo::View {
+                    screen,
+                    camera: &self.camera,
+                    aspect,
+                    pivot,
+                    orientation: start.orientation,
+                    allowed: self.model_gizmo_allowed().unwrap_or_default(),
+                };
+                gizmo::drag(&view, &start, at, ctrl)
+            }
+            None => {
+                let kind = match self.tool {
+                    Tool::Move => Kind::Move,
+                    Tool::Turn => Kind::Turn,
+                    _ => Kind::Resize,
+                };
+                let axis = self.models.axis.vector();
+                let change = gizmo::anywhere(kind, axis, total, &self.camera, screen, pivot);
+                if ctrl { change.snapped() } else { change }
+            }
+        };
+        let (op, turn, size) = change.to_parts(pivot);
+        self.transform_picked(&before, op, turn, size);
+        self.message = change.readout();
     }
 
     /// End a Move, Turn or Resize drag, keeping what it did as one undo step.
@@ -446,60 +568,6 @@ impl EditorApp {
             .push(label.clone(), Snapshot::models(drag.before));
         self.models.committed = self.models.doc.clone();
         self.message = format!("{label}. Ctrl+Z undoes it.");
-    }
-
-    /// The world change for a drag of `total` screen points.
-    fn drag_change(&self, screen: &Screen, pivot: Vec3, total: Vec2) -> (Mat4, Quat, Vec3) {
-        let axis = self.models.axis.vector();
-        let around = |m: Mat4| Mat4::from_translation(pivot) * m * Mat4::from_translation(-pivot);
-        match self.tool {
-            Tool::Move => {
-                let mpp = screen.metres_per_point(pivot, self.camera.fov_y);
-                let mut d = (self.camera.right() * total.x - self.camera.up() * total.y) * mpp;
-                if let Some(a) = axis {
-                    // Follow the mouse along the axis as seen on screen.
-                    let on_screen = Vec2::new(a.dot(self.camera.right()), -a.dot(self.camera.up()));
-                    let len = on_screen.length();
-                    d = if len > 1e-3 {
-                        a * (total.dot(on_screen) / len) * mpp / len
-                    } else {
-                        Vec3::ZERO
-                    };
-                }
-                (Mat4::from_translation(d), Quat::IDENTITY, Vec3::ONE)
-            }
-            Tool::Turn => {
-                let a = axis.unwrap_or(-self.camera.forward());
-                let q = Quat::from_axis_angle(a, total.x * 0.01);
-                (around(Mat4::from_quat(q)), q, Vec3::ONE)
-            }
-            _ => {
-                let f = (total.x * 0.005).exp();
-                let s = match axis {
-                    Some(a) => Vec3::ONE + a * (f - 1.0),
-                    None => Vec3::splat(f),
-                };
-                (around(Mat4::from_scale(s)), Quat::IDENTITY, s)
-            }
-        }
-    }
-
-    fn drag_words(&self, pivot: Vec3, total: Vec2, screen: &Screen) -> String {
-        match self.tool {
-            Tool::Move => {
-                let (op, _, _) = self.drag_change(screen, pivot, total);
-                let d = op.transform_point3(Vec3::ZERO);
-                format!(
-                    "Moving by {:.2} m (x {:.2}, y {:.2}, z {:.2}).",
-                    d.length(),
-                    d.x,
-                    d.y,
-                    d.z
-                )
-            }
-            Tool::Turn => format!("Turning by {:.0}°.", (total.x * 0.01).to_degrees()),
-            _ => format!("Resizing to {:.0}%.", (total.x * 0.005).exp() * 100.0),
-        }
     }
 
     fn knife_input(&mut self, response: &egui::Response, aspect: f32) {
@@ -740,6 +808,22 @@ impl EditorApp {
                 ElementMode::Edge => {}
             }
         }
+        // Move, turn and resize handles.
+        if let Some(allowed) = self.model_gizmo_allowed()
+            && let Some(pivot) = self.model_pivot()
+        {
+            let start = self.models.drag.as_ref().and_then(|d| d.start);
+            let view = gizmo::View {
+                screen: &screen,
+                camera: &self.camera,
+                aspect,
+                pivot,
+                orientation: start
+                    .map_or_else(|| self.model_gizmo_orientation(), |s| s.orientation),
+                allowed,
+            };
+            gizmo::draw(&painter, &view, self.gizmo.hovered, start.map(|s| s.handle));
+        }
         // Knife path.
         let knife: Vec<Pos2> = self
             .models
@@ -763,8 +847,10 @@ impl EditorApp {
             let r = Rect::from_two_pos(from, now);
             painter.rect_stroke(r, 0.0, Stroke::new(1.0, ORANGE), egui::StrokeKind::Inside);
         }
-        // Axis line while a locked drag runs.
-        if let (Some(drag), Some(a)) = (&self.models.drag, self.models.axis.vector()) {
+        // Axis line while a drag anywhere kept to an axis runs.
+        if let (Some(drag), Some(a)) = (&self.models.drag, self.models.axis.vector())
+            && drag.start.is_none()
+        {
             let c = match self.models.axis {
                 Axis::X => Color32::from_rgb(230, 80, 80),
                 Axis::Y => Color32::from_rgb(120, 220, 120),
@@ -784,6 +870,157 @@ impl EditorApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layout::LayoutState;
+    use crate::left_off::LeftOff;
+    use crate::settings::Settings;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    const ASPECT: f32 = 800.0 / 600.0;
+
+    /// An editor in a folder of its own, as project/tests.rs makes one.
+    fn editor(name: &str) -> EditorApp {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "tf_model_view_{}_{}_{}",
+            name,
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        EditorApp::start(
+            dir,
+            Settings::default(),
+            LeftOff::default(),
+            LayoutState::default(),
+            None,
+        )
+    }
+
+    /// An editor in Model mode with one picked cube and the Move tool, the
+    /// camera 10 m from the cube, turned by `yaw` (0 looks along -Z).
+    fn cube_editor(name: &str, yaw: f32) -> (EditorApp, u64, Screen) {
+        let mut a = editor(name);
+        a.set_mode(Mode::Model);
+        a.add_shape("Cube", tf_model::Primitive::Cube { size: 2.0 });
+        a.tool = Tool::Move;
+        let id = a.models.doc.active.unwrap();
+        let at = a.models.doc.list.get(id).unwrap().transform.translation;
+        a.camera.yaw = yaw;
+        a.camera.pitch = 0.0;
+        a.camera.position = at - a.camera.forward() * 10.0;
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let screen = a.model_screen(rect, ASPECT);
+        (a, id, screen)
+    }
+
+    fn translation(a: &EditorApp, id: u64) -> Vec3 {
+        a.models.doc.list.get(id).unwrap().transform.translation
+    }
+
+    /// A point on screen halfway along a handle arrow.
+    fn on_arrow(a: &EditorApp, id: u64, screen: &Screen, dir: Vec3) -> Pos2 {
+        let at = translation(a, id);
+        let len = gizmo::SIZE * screen.metres_per_point(at, a.camera.fov_y);
+        screen.project(at + dir * len * 0.5).unwrap()
+    }
+
+    #[test]
+    fn gizmo_drag_is_one_history_step() {
+        let (mut a, id, screen) = cube_editor("gizmo_drag", 0.0);
+        let before = translation(&a, id);
+        let steps = a.history.recent().count();
+        let from = on_arrow(&a, id, &screen, Vec3::X);
+        a.model_drag_begin(from, &screen, ASPECT);
+        let start = a.models.drag.as_ref().and_then(|d| d.start);
+        assert_eq!(
+            start.map(|s| s.handle),
+            Some(Handle::MoveAxis(gizmo::Axis3::X))
+        );
+        a.model_drag_update(
+            from + egui::vec2(30.0, 0.0),
+            Vec2::new(30.0, 0.0),
+            false,
+            &screen,
+            ASPECT,
+        );
+        a.model_drag_update(
+            from + egui::vec2(60.0, -10.0),
+            Vec2::new(30.0, -10.0),
+            false,
+            &screen,
+            ASPECT,
+        );
+        a.finish_model_drag();
+        let moved = translation(&a, id) - before;
+        assert!(moved.x > 0.5, "the cube should move along X: {moved:?}");
+        assert!(
+            moved.y.abs() < 1e-4 && moved.z.abs() < 1e-4,
+            "only along X: {moved:?}"
+        );
+        assert_eq!(
+            a.history.recent().count(),
+            steps + 1,
+            "one History line per drag"
+        );
+        a.undo();
+        assert!(
+            translation(&a, id).abs_diff_eq(before, 1e-6),
+            "Ctrl+Z puts it back"
+        );
+    }
+
+    #[test]
+    fn drag_anywhere_is_unchanged() {
+        let (mut a, id, screen) = cube_editor("drag_anywhere", 0.0);
+        let before = translation(&a, id);
+        let from = Pos2::new(100.0, 100.0);
+        a.model_drag_begin(from, &screen, ASPECT);
+        assert_eq!(a.models.drag.as_ref().map(|d| d.start), Some(None));
+        a.model_drag_update(
+            from + egui::vec2(30.0, -20.0),
+            Vec2::new(30.0, -20.0),
+            false,
+            &screen,
+            ASPECT,
+        );
+        a.finish_model_drag();
+        // The old drag_change: (right * 30 - up * -20) times 0.019245 m per
+        // point, 10 m away with a 60 degree view.
+        let moved = translation(&a, id) - before;
+        assert!(
+            moved.abs_diff_eq(Vec3::new(0.57735, 0.38490, 0.0), 1e-4),
+            "{moved:?}"
+        );
+    }
+
+    #[test]
+    fn local_space_uses_the_active_model_turn() {
+        // Looking along -X, so world -Z points right on screen.
+        let (mut a, id, screen) = cube_editor("local_space", std::f32::consts::FRAC_PI_2);
+        a.models.doc.list.get_mut(id).unwrap().transform.rotation =
+            Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        a.gizmo.space = Space::Local;
+        let before = translation(&a, id);
+        let from = on_arrow(&a, id, &screen, Vec3::NEG_Z);
+        a.model_drag_begin(from, &screen, ASPECT);
+        let start = a.models.drag.as_ref().and_then(|d| d.start);
+        assert_eq!(
+            start.map(|s| s.handle),
+            Some(Handle::MoveAxis(gizmo::Axis3::X))
+        );
+        a.model_drag_update(
+            from + egui::vec2(40.0, 0.0),
+            Vec2::new(40.0, 0.0),
+            false,
+            &screen,
+            ASPECT,
+        );
+        a.finish_model_drag();
+        let moved = translation(&a, id) - before;
+        assert!(moved.z < -0.5, "local X is world -Z: {moved:?}");
+        assert!(moved.x.abs() < 1e-4 && moved.y.abs() < 1e-4, "{moved:?}");
+    }
 
     #[test]
     fn ray_hits_the_near_side_of_a_cube() {

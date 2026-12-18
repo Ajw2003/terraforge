@@ -2,6 +2,7 @@
 
 use super::{Axis, ExportFormat, OpKind};
 use crate::app::{EditorApp, Tool};
+use crate::gizmo::Space;
 use crate::settings::Detail;
 use eframe::egui::{self, Color32, RichText};
 use tf_core::glam::{EulerRot, Quat, Vec3};
@@ -79,6 +80,12 @@ impl EditorApp {
                 for a in Axis::ALL {
                     ui.selectable_value(&mut self.models.axis, a, a.label());
                 }
+                ui.separator();
+                ui.label("Space");
+                ui.selectable_value(&mut self.gizmo.space, Space::World, Space::World.label())
+                    .on_hover_text("The handles point along the world's X, Y and Z.");
+                ui.selectable_value(&mut self.gizmo.space, Space::Local, Space::Local.label())
+                    .on_hover_text("Local uses the picked thing's own turn.");
             }
             Tool::Knife => {
                 ui.label("Click points on edges or corners, then press Enter to cut.");

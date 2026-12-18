@@ -183,6 +183,8 @@ pub struct Drag {
     /// World point everything moves, turns and sizes around.
     pub pivot: Vec3,
     pub total: Vec2,
+    /// The gizmo handle the drag started on; None for a drag anywhere.
+    pub start: Option<crate::gizmo::DragStart>,
 }
 
 /// Model mode's own state that is not part of undo.

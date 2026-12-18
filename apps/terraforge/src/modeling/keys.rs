@@ -238,7 +238,7 @@ impl EditorApp {
                 "Click or drag: pick   Shift: add   Ctrl: take away   A: all   E: extrude   Tab: whole models"
             }
             (Tool::Move | Tool::Turn | Tool::Resize, _) => {
-                "Left drag: change what is picked   Inspector: keep to X, Y or Z   G / R / S: move, turn, resize"
+                "Drag a handle, or drag anywhere   Ctrl: snap   Inspector: keep to X, Y or Z   G / R / S: move, turn, resize"
             }
             (Tool::Knife, _) => "Click: add a cut point   Enter: cut   Esc: drop the cut",
             _ => "Right mouse + W A S D: fly",
