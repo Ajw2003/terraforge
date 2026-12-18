@@ -472,12 +472,16 @@ namespace TerraForge.EditorTools
             pageScroll.scrollOffset = Vector2.zero;
         }
 
-        /// <summary>The page itself: rebuilt in UI Toolkit, or the older controls inside the frame.</summary>
+        /// <summary>The page itself, built in UI Toolkit.</summary>
         VisualElement BuildPage()
         {
             switch (page)
             {
                 case Page.Start: return StartPage();
+                case Page.Scene: return ScenePageNative();
+                case Page.Library: return LibraryPageNative();
+                case Page.Water: return WaterPageNative();
+                case Page.Pictures: return PicturesPageNative();
                 case Page.Ground: return GroundPage();
                 case Page.Model: return ModelPage();
                 case Page.Materials: return MaterialsPage();
@@ -493,22 +497,7 @@ namespace TerraForge.EditorTools
                 case Page.Keys: return KeysPage();
                 case Page.Settings: return SettingsPage();
             }
-            var card = TfUi.Card();
-            TfUi.Pad(card, 10, 12);
-            card.Add(TfUi.Imgui(() =>
-            {
-                TerraForgeScene scene = CurrentScene();
-                Brushes.Scene = scene;
-                EditorGUIUtility.labelWidth = Mathf.Max(170f, EditorGUIUtility.currentViewWidth * 0.3f);
-                switch (page)
-                {
-                    case Page.Scene: SceneTab(scene); break;
-                    case Page.Water: WaterPage(); break;
-                    case Page.Pictures: PicturesPage(); break;
-                    case Page.Library: LibraryTab(); break;
-                }
-            }));
-            return card;
+            return TfUi.Notice("This page is not ready yet.", TfNotice.Info);
         }
 
         void FillSteps(string heading)
@@ -545,6 +534,10 @@ namespace TerraForge.EditorTools
             switch (page)
             {
                 case Page.Start: return StartSignature();
+                case Page.Scene: return SceneSignature();
+                case Page.Library: return LibrarySignature();
+                case Page.Water: return WaterSignature();
+                case Page.Pictures: return PicturesSignature();
                 case Page.Ground: return GroundSignature();
                 case Page.Model: return ModelSignature();
                 case Page.Materials: return MaterialsSignature();

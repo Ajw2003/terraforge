@@ -62,7 +62,7 @@ page instead of the steps below.
 2. Open the scene you want it in, or make a new one with **File > New Scene**.
 3. Open the **Import and save** page.
 4. Drag the export folder from the Project window onto **Export folder**. For a folder outside
-   the project, press **Choose a folder outside the project…** instead.
+   the project, press **Choose a folder** instead.
 5. Press **Check what this export will make** and read the list. Nothing changes yet.
 6. Press **Import into this scene**. If the scene already has a TerraForge scene, the button
    says **Replace with this export** instead.
@@ -83,7 +83,7 @@ page instead of the steps below.
 2. Import the scene first (above), because the timeline moves objects in it.
 3. On **Import and save**, under **Bring a TerraForge timeline into Unity**, drag the timeline
    folder onto **Timeline folder**.
-4. Press **Check what this timeline will make**, then **Import timeline**.
+4. Press **Check what this timeline will make**, then **Import the timeline**.
 5. Open **Window > Sequencing > Timeline**, select **TerraForge timeline:** and its name in the
    Hierarchy, and drag the playhead or press Play.
 

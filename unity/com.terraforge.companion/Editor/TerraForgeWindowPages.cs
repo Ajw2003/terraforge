@@ -10,9 +10,8 @@ using UnityEngine.Rendering;
 namespace TerraForge.EditorTools
 {
     /// <summary>
-    /// The sample scene, project setup helpers, and the older (IMGUI) pages that are not about the
-    /// TerraForge scene's ground: Lakes and rivers, Particle effects and Pictures, plus the tutorials
-    /// read from Documentation~/Tutorials.md.
+    /// The sample scene and project setup helpers, plus the tutorials read from
+    /// Documentation~/Tutorials.md.
     /// </summary>
     public partial class TerraForgeWindow
     {
@@ -135,79 +134,6 @@ namespace TerraForge.EditorTools
             return false;
         }
 
-        // ---------- Water ----------
-
-        void WaterPage()
-        {
-            string depth = GraphicsSettings.currentRenderPipeline != null ? TerraForgeWater.DepthProblem() : "the project does not use URP.";
-            if (depth != null)
-            {
-                Warning("The water can't see the ground under it yet: " + depth + " It will look flat.");
-                if (GUILayout.Button(new GUIContent("Set up URP for water", "Turns on Depth Texture and Opaque Texture in the URP settings. Edit > Undo takes it back.")))
-                    RunSetup();
-            }
-
-            var waters = TerraForgeFind.All<TerraForgeWater>();
-            Header(waters.Length == 0 ? "Add water to this scene" : "Add more water");
-            waterFile = (TextAsset)EditorGUILayout.ObjectField(new GUIContent("water.json",
-                "The water.json from TerraForge's File > Export water for Unity. Copy it into Assets first, then drag it here."),
-                waterFile, typeof(TextAsset), false);
-            using (new EditorGUI.DisabledScope(waterFile == null))
-            {
-                if (GUILayout.Button(new GUIContent("Add this water to the scene", "Makes a TerraForge Water object with one child for each lake and river. Edit > Undo takes it back."), GUILayout.Height(26)))
-                {
-                    var go = new GameObject("TerraForge Water");
-                    Undo.RegisterCreatedObjectUndo(go, "Add TerraForge water");
-                    var water = go.AddComponent<TerraForgeWater>();
-                    water.waterJson = waterFile;
-                    water.Build();
-                    Selection.activeGameObject = go;
-                    status = $"Added {go.GetComponentsInChildren<TerraForgeWaterBody>().Length} lakes and rivers from {waterFile.name}.";
-                }
-            }
-            if (waterFile == null)
-                EditorGUILayout.LabelField("A TerraForge scene import adds its water by itself when the export has water.json.", EditorStyles.wordWrappedMiniLabel);
-
-            foreach (var water in waters)
-            {
-                Header(water.name);
-                using (new EditorGUILayout.HorizontalScope())
-                {
-                    EditorGUILayout.LabelField("From " + (water.waterJson != null ? water.waterJson.name : "no file"), EditorStyles.miniLabel);
-                    if (GUILayout.Button(new GUIContent("Select", "Selects it in the Hierarchy."), EditorStyles.miniButtonLeft, GUILayout.Width(60)))
-                        Selection.activeGameObject = water.gameObject;
-                    using (new EditorGUI.DisabledScope(water.waterJson == null))
-                        if (GUILayout.Button(new GUIContent("Build again", "Reads water.json again and remakes every lake and river. Changes you made to them here are lost."), EditorStyles.miniButtonRight, GUILayout.Width(80)))
-                        {
-                            water.Build();
-                            status = $"Built {water.name} again from {water.waterJson.name}.";
-                        }
-                }
-                foreach (var body in water.GetComponentsInChildren<TerraForgeWaterBody>(true))
-                {
-                    using (new EditorGUILayout.HorizontalScope())
-                    {
-                        EditorGUILayout.LabelField((body.isRiver ? "River: " : "Lake: ") + body.name, GUILayout.MinWidth(120));
-                        int style = body.look.IsInk ? 1 : 0;
-                        int picked = EditorGUILayout.Popup(style, new[] { "Realistic", "Ink" }, GUILayout.Width(90));
-                        if (picked != style)
-                        {
-                            Undo.RecordObject(body, "Water style");
-                            body.look.style = picked == 1 ? "ink" : "realistic";
-                            body.Apply();
-                            EditorUtility.SetDirty(body);
-                        }
-                        if (GUILayout.Button(new GUIContent("Edit", "Selects it so the Inspector shows its colours, waves and foam."), EditorStyles.miniButton, GUILayout.Width(50)))
-                            Selection.activeGameObject = body.gameObject;
-                    }
-                }
-            }
-
-            Header("Ripples and stones in your game");
-            EditorGUILayout.LabelField("Game code can drop and skip stones with TerraForgeRipples, for example "
-                + "TerraForgeRipples.AddImpact(point, 0.6f). The step-by-step guide shows a full example.", EditorStyles.wordWrappedMiniLabel);
-        }
-
         static string CurrentLookName(TerraForgeLook look)
         {
             if (look.settings == null) return "none";
@@ -215,37 +141,6 @@ namespace TerraForge.EditorTools
             foreach (LookPreset p in Enum.GetValues(typeof(LookPreset)))
                 if (LookPresets.Settings(p).ToJson() == json) return LookPresets.Label(p);
             return "your own settings";
-        }
-
-        // ---------- Particle effects ----------
-
-        // ---------- Pictures ----------
-
-        void PicturesPage()
-        {
-            var lists = AssetDatabase.FindAssets("terraforge-images").Select(AssetDatabase.GUIDToAssetPath)
-                .Where(p => p.EndsWith("terraforge-images.json", StringComparison.OrdinalIgnoreCase)).ToList();
-            Header(lists.Count == 0 ? "No TerraForge pictures in this project yet" : "TerraForge picture folders in this project");
-            foreach (var list in lists)
-            {
-                using (new EditorGUILayout.HorizontalScope())
-                {
-                    string folder = Path.GetDirectoryName(list).Replace('\\', '/');
-                    EditorGUILayout.LabelField(folder, EditorStyles.wordWrappedLabel);
-                    if (GUILayout.Button(new GUIContent("Show", "Shows the folder in the Project window."), EditorStyles.miniButtonLeft, GUILayout.Width(50)))
-                        EditorGUIUtility.PingObject(AssetDatabase.LoadAssetAtPath<DefaultAsset>(folder));
-                    if (GUILayout.Button(new GUIContent("Set up again", "Imports the folder again, so every picture gets TerraForge's settings back."), EditorStyles.miniButtonRight, GUILayout.Width(90)))
-                    {
-                        AssetDatabase.ImportAsset(folder, ImportAssetOptions.ImportRecursive | ImportAssetOptions.ForceUpdate);
-                        status = $"Imported {folder} again.";
-                    }
-                }
-            }
-            if (!HasType("UnityEditor.U2D.Sprites.SpriteDataProviderFactories"))
-            {
-                EditorGUILayout.LabelField("Sprite sheets need the 2D Sprite package to be cut into frames.", EditorStyles.wordWrappedMiniLabel);
-                if (GUILayout.Button("Install 2D Sprite")) AddPackage("com.unity.2d.sprite");
-            }
         }
     }
 
