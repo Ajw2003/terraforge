@@ -115,6 +115,8 @@ namespace TerraForge.EditorTools
                 + "the ground, objects, plants, sky and weather, water, painted looks, particle effects, pictures and models. "
                 + "Each job has a page on the left, with its steps at the top.", EditorStyles.wordWrappedLabel);
 
+            SampleBox(scene);
+
             Header("Is this project ready?");
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
@@ -176,6 +178,110 @@ namespace TerraForge.EditorTools
             Job("Build a particle effect", "Splashes, smoke and sparks from TerraForge's Effects tab.", Page.Effects);
             Job("Bring in pictures and sprite sheets", "From TerraForge's Render images tool.", Page.Pictures);
             Job("Bring in models from the Library", "Prefabs with detail levels, from Send to Unity.", Page.Library);
+        }
+
+        void SampleBox(TerraForgeScene scene)
+        {
+            Header("Try it with the sample scene");
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                EditorGUILayout.LabelField(scene == null
+                    ? "No TerraForge export yet? This package comes with a small sample scene: a hill, rocks, bushes, "
+                      + "grass, flowers, a tall red post and morning weather. One press copies it into Assets and puts it in the open scene."
+                    : "The sample scene is a small TerraForge export to practise on. Importing it replaces the TerraForge scene that is in the open Unity scene now.",
+                    EditorStyles.wordWrappedLabel);
+                if (GUILayout.Button(new GUIContent(scene == null ? "Import the sample scene" : "Import the sample scene again",
+                        "Copies the sample into Assets/Samples/TerraForge Companion and imports it into the open Unity scene. Edit > Undo takes the import back."),
+                        GUILayout.Height(30)))
+                    status = ImportSampleScene();
+            }
+        }
+
+        /// <summary>Copies the package's Test scene sample into Assets (if it isn't there yet) and imports it into the open scene.</summary>
+        internal static string ImportSampleScene()
+        {
+            var existing = TerraForgeFind.All<TerraForgeScene>();
+            if (existing.Length > 0 && !EditorUtility.DisplayDialog("Import the sample scene",
+                    $"This replaces \"{existing[0].name}\" in the open Unity scene. Unsaved Unity changes to it are lost. Edit > Undo takes it back.",
+                    "Replace it", "Cancel"))
+                return "Nothing changed.";
+
+            string folder = SampleFolder(out string error);
+            if (folder == null) return error;
+
+            var plan = SceneImporter.Plan(folder);
+            if (!plan.CanImport)
+                return "The sample scene could not be imported: " + string.Join(" ", plan.problems);
+            var made = SceneImporter.Import(plan);
+            Selection.activeGameObject = made.gameObject;
+            if (SceneView.lastActiveSceneView != null) SceneView.lastActiveSceneView.FrameSelected();
+            return $"Imported the sample scene from {folder}. Edit > Undo takes it back.";
+        }
+
+        [MenuItem("TerraForge/Import the sample scene", false, -18)]
+        static void ImportSampleFromMenu()
+        {
+            Open();
+            var w = GetWindow<TerraForgeWindow>();
+            w.GoTo(Page.Start);
+            w.status = ImportSampleScene();
+        }
+
+        const string PackageName = "com.terraforge.companion";
+        const string SampleName = "Test scene";
+
+        /// <summary>The project path of the imported sample, importing it first if needed. Null and a reason when it can't.</summary>
+        static string SampleFolder(out string error)
+        {
+            error = null;
+            try
+            {
+                foreach (var sample in UnityEditor.PackageManager.UI.Sample.FindByPackage(PackageName, null))
+                {
+                    if (sample.displayName != SampleName) continue;
+                    if (!sample.isImported || !File.Exists(Path.Combine(sample.importPath, "scene.json")))
+                        sample.Import(UnityEditor.PackageManager.UI.Sample.ImportOptions.OverridePreviousImports
+                                      | UnityEditor.PackageManager.UI.Sample.ImportOptions.HideImportWindow);
+                    AssetDatabase.Refresh();
+                    if (File.Exists(Path.Combine(sample.importPath, "scene.json")))
+                        return SceneImporter.StoredPath(sample.importPath);
+                }
+            }
+            catch (Exception)
+            {
+                // Fall back to copying it by hand below.
+            }
+
+            // The package copied straight into Assets, or the Package Manager couldn't list the sample: copy it ourselves.
+            string source = PackageRoot() is string root ? Path.Combine(root, "Samples~", "TestScene") : null;
+            if (source == null || !Directory.Exists(source))
+            {
+                error = "The sample scene was not found in the TerraForge Companion package (Samples~/TestScene).";
+                return null;
+            }
+            string target = "Assets/Samples/TerraForge Companion/" + SampleName;
+            if (!File.Exists(Path.Combine(target, "scene.json")))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                FileUtil.CopyFileOrDirectory(source, target);
+                AssetDatabase.Refresh();
+            }
+            return target;
+        }
+
+        /// <summary>Full path of this package's folder, or null.</summary>
+        internal static string PackageRoot()
+        {
+            var info = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(TerraForgeWindow).Assembly);
+            if (info != null) return info.resolvedPath;
+            // The package copied straight into Assets: find it from its editor assembly file.
+            foreach (string guid in AssetDatabase.FindAssets("TerraForge.Companion.Editor"))
+            {
+                string asmdef = AssetDatabase.GUIDToAssetPath(guid);
+                if (asmdef.EndsWith(".asmdef"))
+                    return Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(asmdef)));
+            }
+            return null;
         }
 
         void CheckRow(bool ok, string label, string detail, string fixLabel, string fixTip, Action fix, bool optional = false)
@@ -476,23 +582,8 @@ namespace TerraForge.EditorTools
         static Dictionary<string, List<string>> sections;
         static DateTime readTime;
 
-        public static string FilePath
-        {
-            get
-            {
-                var info = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(Tutorials).Assembly);
-                if (info != null) return Path.Combine(info.resolvedPath, "Documentation~", "Tutorials.md");
-                // The package copied straight into Assets: find it from its editor assembly file.
-                foreach (string guid in AssetDatabase.FindAssets("TerraForge.Companion.Editor"))
-                {
-                    string asmdef = AssetDatabase.GUIDToAssetPath(guid);
-                    if (!asmdef.EndsWith(".asmdef")) continue;
-                    string root = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(asmdef)));
-                    return Path.Combine(root, "Documentation~", "Tutorials.md");
-                }
-                return null;
-            }
-        }
+        public static string FilePath =>
+            TerraForgeWindow.PackageRoot() is string root ? Path.Combine(root, "Documentation~", "Tutorials.md") : null;
 
         public static void OpenFile()
         {

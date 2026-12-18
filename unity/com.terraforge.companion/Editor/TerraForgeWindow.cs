@@ -255,6 +255,13 @@ namespace TerraForge.EditorTools
 
         void SceneTab(TerraForgeScene scene)
         {
+            using (new EditorGUILayout.HorizontalScope(EditorStyles.helpBox))
+            {
+                EditorGUILayout.LabelField("No TerraForge export yet? Practise with the sample scene that comes with this package.", EditorStyles.wordWrappedLabel);
+                if (GUILayout.Button(new GUIContent("Import the sample scene", "Copies the sample into Assets/Samples/TerraForge Companion and imports it into the open Unity scene. Edit > Undo takes the import back."), GUILayout.Width(170), GUILayout.Height(24)))
+                    status = ImportSampleScene();
+            }
+
             Header("Bring a TerraForge export into Unity");
             EditorGUI.BeginChangeCheck();
             folderAsset = (DefaultAsset)EditorGUILayout.ObjectField(

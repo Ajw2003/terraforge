@@ -36,12 +36,16 @@ already in the open scene, and has a button for each job.
 
 ### Try it with the sample scene
 
-If you have no TerraForge export yet, use the small sample that comes with the package:
+If you have no TerraForge export yet, practise on the small sample scene that comes with the
+package: a hill, rocks, bushes, grass, flowers, a tall red post and morning weather.
 
-1. Open **Window > Package Manager** and select **TerraForge Companion**.
-2. Open **Samples** and press **Import** next to **Test scene**.
-3. Follow **Bring a TerraForge scene into Unity** below with the folder
-   `Assets/Samples/TerraForge Companion/0.1.0/Test scene`.
+1. On **Start here**, press **Import the sample scene** (under **Try it with the sample scene**).
+   It is also on the **Import and save** page, and in the menu as
+   **TerraForge > Import the sample scene**.
+2. The sample is copied into `Assets/Samples/TerraForge Companion` and put in the open scene,
+   and the Scene view moves to it.
+3. Now try the other pages on it: **Sky and weather**, **Objects**, **Plants** and **Ground paint**.
+4. Edit > Undo takes the import back.
 
 ## Bring a TerraForge scene into Unity
 
@@ -49,6 +53,9 @@ This makes the TerraForge ground, objects, plants and weather in the open Unity 
 then change them in Unity and save the changes back into the same TerraForge folder.
 
 ### Import a scene
+
+To practise without an export of your own, press **Import the sample scene** at the top of the
+page instead of the steps below.
 
 1. Copy the TerraForge export folder (the one that holds `scene.json`) into your project's
    `Assets` folder. Real meshes from glTFast only work for folders inside `Assets`.

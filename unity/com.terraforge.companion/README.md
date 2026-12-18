@@ -27,13 +27,16 @@ window on its **Start here** page.
 ## Try it (about five minutes)
 
 1. In Unity, open **Window > Package Manager**, press **+**, choose **Add package from disk**,
-   and pick `unity/com.terraforge.companion/package.json` from this repository.
-2. In the Package Manager, select **TerraForge Companion**, open **Samples** and press
-   **Import** next to **Test scene**.
-3. Open **TerraForge > Open TerraForge window**. On **Start here**, press the button next to any
-   red cross. Then on the **Import and save** page, set **Export folder** to
-   `Assets/Samples/TerraForge Companion/0.1.0/Test scene`.
-4. Press **Check what this export will make**, read the list, then press **Import into this scene**.
+   and pick `unity/com.terraforge.companion/package.json` from this repository. (The test project
+   in `unity/TestProject` already has it.)
+2. Open **TerraForge > Open TerraForge window**. On **Start here**, press the button next to any
+   red cross.
+3. Still on **Start here**, press **Import the sample scene**. It copies the sample into
+   `Assets/Samples/TerraForge Companion` and imports it into the open scene. (The same sample is
+   under **Samples** for TerraForge Companion in the Package Manager.)
+4. To import it by hand instead: on the **Import and save** page, set **Export folder** to the
+   sample folder, press **Check what this export will make**, read the list, then press
+   **Import into this scene**.
 5. Check nothing is mirrored. Click the **Y** cone on the Scene view gizmo to look straight down
    (the gizmo's Z arrow then points to the top of the screen). You should see:
    - the tall red post in the **top left** corner;

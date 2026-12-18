@@ -4,6 +4,7 @@ Newest first. One line per change.
 
 ## 2026-12-18
 
+- Added: Unity: Import the sample scene button on Start here and Import and save, and TerraForge > Import the sample scene; one press copies the sample into Assets and imports it, unity/com.terraforge.companion/Editor/TerraForgeWindowPages.cs
 - Added: Unity TerraForge window rebuilt as pages (Start here, Import and save, Sky and weather, Water, Look, Objects, Plants, Ground paint, Particle effects, Pictures, Library models, Settings), with a project checklist that fixes URP, Linear colour, water depth and the look feature, and a step-by-step guide at the top of each page; menu TerraForge > Open TerraForge window, unity/com.terraforge.companion/Editor/TerraForgeWindowPages.cs
 - Added: Unity tutorials for every job, unity/com.terraforge.companion/Documentation~/Tutorials.md
 - Fixed: Unity water and look check: the test ground came out darker than TerraForge's (colour set without the linear conversion), and ink water and the river colour were missing from the pictures (water settings now applied before rendering), unity/TestProject/Assets/Editor/WaterLookCheck.cs, unity/com.terraforge.companion/Runtime/Water/TerraForgeWaterBody.cs
