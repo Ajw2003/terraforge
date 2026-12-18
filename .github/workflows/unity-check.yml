@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        unity: ["6000.3.31f1"]
+        unity: ["6000.6.12f1"]
     steps:
       - uses: actions/checkout@v4
 
@@ -81,7 +81,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        unity: ["6000.3.31f1"]
+        unity: ["6000.6.12f1"]
     steps:
       - uses: actions/checkout@v4
 
