@@ -153,16 +153,51 @@ pub const SHORTCUTS: &[Shortcut] = &[
         Only(&[Model]),
     ),
     k(
-        "G / R / S",
-        "Move, Turn or Resize what is picked",
-        Only(&[Model]),
+        "Q / W / E / R",
+        "Select, Move, Turn or Resize tool, as in Unity",
+        Only(&[Model, Animate]),
+    ),
+    k(
+        "T",
+        "Move, turn and resize tool: every handle at once",
+        Only(&[Model, Animate]),
+    ),
+    k(
+        "X",
+        "Handles point along the world, or the picked thing's own turn",
+        Only(&[Model, Animate, Characters]),
+    ),
+    k(
+        "Z",
+        "Handles sit in the middle of what is picked, or on the origin of the thing picked last",
+        Only(&[Model, Animate]),
+    ),
+    k(
+        "Shift + drag",
+        "Move, Turn, Resize or a Pose handle: a tenth as far, for fine control",
+        Only(&[Model, Animate, Characters]),
+    ),
+    k(
+        "X / Y / Z while dragging",
+        "Keep to that axis; the same key again goes back",
+        Only(&[Model, Animate, Characters]),
+    ),
+    k(
+        "Shift+X / Y / Z while dragging",
+        "Keep to the flat plane across that axis",
+        Only(&[Model, Animate, Characters]),
+    ),
+    k(
+        "Esc or right click while dragging",
+        "Put it back as it was",
+        Only(&[Model, Animate, Characters]),
     ),
     k("K", "Knife: cut across faces", Only(&[Model])),
     k("A", "Pick everything", Only(&[Model])),
     k("Alt+A", "Pick nothing", Only(&[Model])),
-    k("X or Delete", "Delete what is picked", Only(&[Model])),
+    k("Delete", "Delete what is picked", Only(&[Model])),
     k(
-        "E",
+        "Ctrl+E",
         "Extrude the picked faces, edges or points",
         Only(&[Model]),
     ),
@@ -200,7 +235,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     ),
     k(
         "Ctrl + drag",
-        "Move, Turn or Resize: snap; Paint texture: move the stencil or the projected picture",
+        "Move, Turn or Resize: go in steps; Paint texture: move the stencil or the projected picture",
         Only(&[Model]),
     ),
     k(
@@ -240,7 +275,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     k("3", "Pose bones tool", Only(&[Characters])),
     k(
         "Ctrl + drag",
-        "Pose bones: snap while dragging a handle",
+        "Pose bones: go in steps while dragging a handle",
         Only(&[Characters]),
     ),
     k("Space", "Play or pause the clip", Only(&[Characters])),
@@ -252,18 +287,13 @@ pub const SHORTCUTS: &[Shortcut] = &[
     k("4", "Turn tool", Only(&[Animate])),
     k("5", "Resize tool", Only(&[Animate])),
     k(
-        "G / R / S",
-        "Move, Turn or Resize what is picked",
-        Only(&[Animate]),
-    ),
-    k(
         "Shift / Ctrl + click",
         "Add to / take away from what is picked",
         Only(&[Animate]),
     ),
     k(
         "Ctrl + drag",
-        "Move, Turn or Resize: snap",
+        "Move, Turn or Resize: go in steps",
         Only(&[Animate]),
     ),
     k("Space", "Play or pause", Only(&[Animate])),
@@ -380,6 +410,24 @@ mod tests {
         for key in ["F1", "F11", "Ctrl+/"] {
             assert!(every_mode().any(|s| s.keys == key), "{key} is missing");
         }
+    }
+
+    #[test]
+    fn handle_keys_are_listed_where_they_work() {
+        for mode in [Mode::Model, Mode::Animate, Mode::Characters] {
+            for key in [
+                "X",
+                "Esc or right click while dragging",
+                "X / Y / Z while dragging",
+            ] {
+                assert!(
+                    for_mode(mode).any(|s| s.keys == key),
+                    "{} mode: {key} is missing",
+                    mode.label()
+                );
+            }
+        }
+        assert!(!for_mode(Mode::Model).any(|s| s.keys.contains("G /")));
     }
 
     #[test]

@@ -510,7 +510,10 @@ impl EditorApp {
             if hovered != self.gizmo.hovered
                 && let Some(h) = hovered
             {
-                self.message = format!("{}: drag the handle. Ctrl snaps.", h.name());
+                self.message = format!(
+                    "{}: drag it. Ctrl: steps, Shift: fine, Esc: put back.",
+                    h.name()
+                );
             }
             self.gizmo.hovered = hovered;
         }
@@ -525,6 +528,17 @@ impl EditorApp {
             self.pose_click(at, nearest, &screen, view.aspect);
         }
 
+        // egui drops a drag on Esc without saying it stopped, so look
+        // for Esc and a right click whenever a drag runs.
+        let keys = if self.chars.drag.is_some() {
+            gizmo::drag_keys(ui.ctx())
+        } else {
+            gizmo::DragKeys::default()
+        };
+        if keys.cancel {
+            self.cancel_pose_drag();
+            return;
+        }
         let Some(pointer) = response.interact_pointer_pos() else {
             return;
         };
@@ -533,8 +547,11 @@ impl EditorApp {
         }
         if self.chars.pose_gizmo.is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-            let ctrl = ui.input(|i| i.modifiers.command);
-            self.pose_gizmo_update(pointer, ctrl, &screen, view.aspect);
+            if let Some((axis, plane)) = keys.axis {
+                self.pose_gizmo_switch(axis, plane);
+            }
+            let point = self.gizmo.steer(pointer, keys.fine);
+            self.pose_gizmo_update(point, keys.snap, &screen, view.aspect);
             return;
         }
         if let Some(DragWhat::Handle(h)) = self.chars.drag.as_ref().map(|d| d.what) {
@@ -692,8 +709,10 @@ impl EditorApp {
                     orientation,
                     at,
                 },
+                first: handle,
                 placement: self.character_placement(),
             });
+            self.gizmo.begin_steer(at);
             return;
         }
         let Some(b) = nearest else { return };
@@ -721,7 +740,39 @@ impl EditorApp {
         }
     }
 
-    /// Carry on a gizmo drag with the mouse at `at`. `ctrl` snaps.
+    /// Esc or a right click during a Pose drag: the pose goes back as it was.
+    pub(crate) fn cancel_pose_drag(&mut self) {
+        self.chars.pose_gizmo = None;
+        self.gizmo.steer = None;
+        if let Some(drag) = self.chars.drag.take() {
+            self.chars.doc = drag.before;
+            self.message = "Put it back as it was. Nothing changed.".into();
+        }
+    }
+
+    /// X, Y or Z during a Pose handle drag: keep to that axis, from the press.
+    fn pose_gizmo_switch(&mut self, axis: gizmo::Axis3, plane: bool) {
+        let Some(DragWhat::Bone(b)) = self.chars.drag.as_ref().map(|d| d.what) else {
+            return;
+        };
+        let allowed = self.pose_gizmo_allowed(b).unwrap_or_default();
+        let Some(g) = &mut self.chars.pose_gizmo else {
+            return;
+        };
+        let now = g.start.handle;
+        match gizmo::switch_handle(now.kind(), Some(now), Some(g.first), axis, plane, &allowed) {
+            Some(to) => {
+                g.start.handle = to.unwrap_or(g.first);
+                self.gizmo.hovered = None;
+            }
+            None if g.first != now => {}
+            None => {
+                self.message = format!("This bone can't do that along {}.", axis.label());
+            }
+        }
+    }
+
+    /// Carry on a gizmo drag with the drag point at `at`. `ctrl` snaps.
     pub(crate) fn pose_gizmo_update(&mut self, at: Pos2, ctrl: bool, screen: &Screen, aspect: f32) {
         let Some(g) = self.chars.pose_gizmo else {
             return;
@@ -768,7 +819,7 @@ impl EditorApp {
         if let Some(drag) = &mut self.chars.drag {
             drag.moved = moved;
         }
-        self.message = change.readout();
+        self.message = change.readout_on(Some(g.start.handle));
     }
 
     /// Today's bone-line drag: the dragged bone follows the mouse at
@@ -1017,6 +1068,7 @@ impl EditorApp {
     /// End a drag: one History line for the whole drag.
     pub fn finish_drag(&mut self) {
         self.chars.pose_gizmo = None;
+        self.gizmo.steer = None;
         let Some(drag) = self.chars.drag.take() else {
             return;
         };

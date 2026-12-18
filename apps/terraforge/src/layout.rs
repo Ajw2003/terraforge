@@ -107,6 +107,7 @@ impl Mode {
                 Tool::Move,
                 Tool::Turn,
                 Tool::Resize,
+                Tool::Transform,
                 Tool::Knife,
                 Tool::PaintTexture,
                 Tool::Sculpt,
@@ -125,6 +126,7 @@ impl Mode {
                 Tool::Move,
                 Tool::Turn,
                 Tool::Resize,
+                Tool::Transform,
             ],
             _ => &[Tool::Look],
         }
@@ -841,7 +843,9 @@ impl EditorApp {
                     ui.label("Click a model in the Library to prepare it. Ctrl+click picks more to send to Unity.");
                 }
                 Tool::Lake | Tool::River | Tool::Ripple => self.water_tool_options(ui),
-                Tool::Move | Tool::Turn | Tool::Resize | Tool::Knife => self.model_tool_options(ui),
+                Tool::Move | Tool::Turn | Tool::Resize | Tool::Transform | Tool::Knife => {
+                    self.model_tool_options(ui)
+                }
                 Tool::PaintTexture => self.paint_tool_options(ui),
                 Tool::RenderImages => {
                     ui.label("Pick what to make in the Inspector. Preview it there, then save.");

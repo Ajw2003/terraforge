@@ -59,13 +59,18 @@ a whole prop step by step.
   middle of its base sits at 0 0 0; several models keep their places
   relative to each other. Untick it to keep scene positions.
 
-Blender keys that work: Tab (edit shape), G / R / S / K (move, turn, resize,
-knife), A and Alt+A (all, none), Ctrl+I (invert), Ctrl+L (linked), E, I,
-Ctrl+B, Ctrl+R (extrude, inset, bevel, loop cut), M (merge), J (connect),
-X or Delete, Shift+D (duplicate), Ctrl+J (join), Ctrl+T (triangulate),
-Shift+N (point faces outside), F (show picked). Hold Ctrl while dragging a
-handle to snap. A, X, Delete, Shift+D, Ctrl+C, Ctrl+V, Ctrl+J and F work on
-models only. In whole models, Esc and Alt+A pick nothing, of any kind, as
+Keys that work: Q / W / E / R / T (select, move, turn, resize, or all three
+handles at once, as in Unity), X (handles follow the world or the picked
+thing's turn), Z (handles in the middle or on the origin of the thing picked
+last), Tab (edit shape), K (knife), A and Alt+A (all, none), Ctrl+I
+(invert), Ctrl+L (linked), Ctrl+E, I, Ctrl+B, Ctrl+R (extrude, inset, bevel,
+loop cut), M (merge), J (connect), Delete, Shift+D (duplicate), Ctrl+J
+(join), Ctrl+T (triangulate), Shift+N (point faces outside), F (show
+picked). G says where Move went. While dragging: Ctrl goes in steps, Shift
+gives fine control, X / Y / Z keep to an axis (Shift+X / Y / Z to the flat
+plane across it) and Esc or a right click puts it back. See
+[GIZMOS.md](GIZMOS.md). A, Delete, Shift+D, Ctrl+C, Ctrl+V, Ctrl+J and F
+work on models only. In whole models, Esc and Alt+A pick nothing, of any kind, as
 one History line. Tab with no model picked, but a placed object, the
 character or a bone picked, says "Edit shape works on models. Use Make an
 editable copy first." and stays in whole models.

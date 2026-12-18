@@ -63,6 +63,8 @@ pub enum Tool {
     Turn,
     /// Model mode: resize picked models or parts.
     Resize,
+    /// Move, turn and resize handles together, as Unity's T.
+    Transform,
     /// Model mode: cut new edges across faces.
     Knife,
     /// Model mode: paint colour, roughness, metal, height and glow on a model.
@@ -90,6 +92,7 @@ impl Tool {
             Self::Move => "Move",
             Self::Turn => "Turn",
             Self::Resize => "Resize",
+            Self::Transform => "Move, turn and resize",
             Self::Knife => "Knife",
             Self::PaintTexture => "Paint texture",
             Self::RenderImages => "Render images",
@@ -123,9 +126,16 @@ impl Tool {
             Self::Ripple => {
                 "Click water to see ripples. Shift+click throws a skipping stone. Nothing is saved."
             }
-            Self::Move => "Drag in the view to move what is picked. Key: G",
-            Self::Turn => "Drag in the view to turn what is picked around its middle. Key: R",
-            Self::Resize => "Drag in the view to make what is picked bigger or smaller. Key: S",
+            Self::Move => {
+                "Drag an arrow, a square or the middle to move what is picked, or drag anywhere. Key: W"
+            }
+            Self::Turn => {
+                "Drag a ring to turn what is picked, or inside the rings to turn it freely. Key: E"
+            }
+            Self::Resize => {
+                "Drag a box to make what is picked bigger or smaller, or drag anywhere. Key: R"
+            }
+            Self::Transform => "Move, turn and resize handles all at once. Key: T",
             Self::Knife => "Click points on edges to draw a cut, then press Enter. Key: K",
             Self::PaintTexture => {
                 "Paint colour, roughness, metal, height and glow straight onto the picked model, in layers. Key: 7"
@@ -144,6 +154,7 @@ impl Tool {
             Self::Scatter | Self::River | Self::Turn | Self::RenderImages => "4",
             Self::Erase | Self::Ripple | Self::Resize => "5",
             Self::Plants | Self::Knife => "6",
+            Self::Transform => "T",
             Self::PaintTexture => "7",
         }
     }
@@ -1037,6 +1048,13 @@ impl EditorApp {
                 self.frame_terrain();
             }
         }
+        if self.mode == Mode::Characters
+            && self.tool == Tool::Pose
+            && self.chars.drag.is_none()
+            && ctx.input(|i| i.key_pressed(Key::X) && i.modifiers.is_none())
+        {
+            self.toggle_handle_space();
+        }
         if ctx.input(|i| i.key_pressed(Key::Space)) {
             match self.mode {
                 Mode::Characters => self.toggle_playing(),
@@ -1050,20 +1068,35 @@ impl EditorApp {
     }
 
     /// Animate mode keys: Space plays, arrows step a frame, Home and End
-    /// jump, K keys the camera, Delete removes what is picked, G, R and S
-    /// pick Move, Turn and Resize.
+    /// jump, K keys the camera, Delete removes what is picked, Q W E R T
+    /// pick the tools as in Unity, X and Z swap where the handles point
+    /// and sit.
     fn timeline_keys(&mut self, ctx: &egui::Context) {
         use egui::Key;
         let pressed = |k| ctx.input(|i| i.key_pressed(k));
         let plain = |k| ctx.input(|i| i.key_pressed(k) && i.modifiers.is_none());
-        if plain(Key::G) {
-            self.tool = Tool::Move;
-        }
-        if plain(Key::R) {
-            self.tool = Tool::Turn;
-        }
-        if plain(Key::S) {
-            self.tool = Tool::Resize;
+        // Esc, X, Y and Z belong to a running drag.
+        if self.models.drag.is_none() {
+            for (key, tool) in [
+                (Key::Q, Tool::Select),
+                (Key::W, Tool::Move),
+                (Key::E, Tool::Turn),
+                (Key::R, Tool::Resize),
+                (Key::T, Tool::Transform),
+            ] {
+                if plain(key) {
+                    self.tool = tool;
+                }
+            }
+            if plain(Key::G) {
+                self.message = crate::things::OLD_MOVE_KEY.into();
+            }
+            if plain(Key::X) {
+                self.toggle_handle_space();
+            }
+            if plain(Key::Z) {
+                self.toggle_handle_place();
+            }
         }
         if pressed(Key::Space) {
             self.toggle_play();

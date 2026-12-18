@@ -424,7 +424,10 @@ impl EditorApp {
             if hovered != self.gizmo.hovered
                 && let Some(h) = hovered
             {
-                self.message = format!("{}: drag the handle. Ctrl snaps.", h.name());
+                self.message = format!(
+                    "{}: drag it. Ctrl: steps, Shift: fine, Esc: put back.",
+                    h.name()
+                );
             }
             self.gizmo.hovered = hovered;
         }
@@ -439,14 +442,14 @@ impl EditorApp {
         if self.models.drag.is_none() {
             return;
         }
-        if response.dragged_by(PointerButton::Primary)
-            && let Some(at) = response.interact_pointer_pos()
-        {
-            let d = response.drag_delta();
-            let ctrl = response.ctx.input(|i| i.modifiers.command);
-            self.model_drag_update(at, Vec2::new(d.x, d.y), ctrl, &screen, aspect);
+        let keys = gizmo::drag_keys(&response.ctx);
+        if response.dragged_by(PointerButton::Primary) || keys.cancel {
+            let at = response.interact_pointer_pos();
+            self.model_drag_keys(keys, at, &screen, aspect);
+            return;
         }
-        if response.drag_stopped_by(PointerButton::Primary) {
+        // Let go: the drag is over.
+        if !response.ctx.input(|i| i.pointer.primary_down()) {
             self.finish_model_drag();
         }
     }
@@ -457,23 +460,41 @@ impl EditorApp {
         if !self.editing_shape() {
             return self.things_allowed(self.tool);
         }
+        let moves = Allowed {
+            move_axes: true,
+            move_planes: true,
+            move_free: true,
+            ..Default::default()
+        };
+        let turns = Allowed {
+            turn_axes: [true; 3],
+            turn_view: true,
+            ..Default::default()
+        };
+        let resizes = Allowed {
+            resize_axes: true,
+            resize_all: true,
+            ..Default::default()
+        };
         match self.tool {
-            Tool::Move => Some(Allowed {
-                move_axes: true,
-                move_free: true,
-                ..Default::default()
-            }),
+            Tool::Move => Some(moves),
             Tool::Turn => Some(Allowed {
-                turn_axes: [true; 3],
-                turn_view: true,
-                ..Default::default()
+                turn_free: true,
+                ..turns
             }),
-            Tool::Resize => Some(Allowed {
-                resize_axes: true,
-                resize_all: true,
-                ..Default::default()
-            }),
+            Tool::Resize => Some(resizes),
+            Tool::Transform => Some(moves.with(turns).with(resizes)),
             _ => None,
+        }
+    }
+
+    /// What a drag of the tool in use does away from the handles: the
+    /// Move, turn and resize tool moves.
+    fn model_drag_kind(&self) -> Kind {
+        match self.tool {
+            Tool::Turn => Kind::Turn,
+            Tool::Resize => Kind::Resize,
+            _ => Kind::Move,
         }
     }
 
@@ -553,29 +574,101 @@ impl EditorApp {
                 at,
             });
         let things = (!editing).then(|| self.things_drag_start());
+        self.gizmo.begin_steer(at);
         self.models.drag = Some(Drag {
             before: self.models.doc.clone(),
             pivot,
             total: Vec2::ZERO,
+            pressed: at,
             start,
+            first: start.map(|s| s.handle),
             things,
         });
     }
 
-    /// Carry on the running drag with the mouse at `at`, `delta` points
-    /// since the last frame. `ctrl` snaps.
-    pub(crate) fn model_drag_update(
+    /// Keys during a running drag: Esc or a right click puts it back, X, Y
+    /// or Z keep to an axis (Shift: the plane across it), Shift is fine
+    /// control and Ctrl snaps. Then carry the drag on to the mouse at `at`.
+    pub(crate) fn model_drag_keys(
         &mut self,
-        at: Pos2,
-        delta: Vec2,
-        ctrl: bool,
+        keys: gizmo::DragKeys,
+        at: Option<Pos2>,
         screen: &Screen,
         aspect: f32,
     ) {
+        if keys.cancel {
+            self.cancel_model_drag();
+            return;
+        }
+        if let Some((axis, plane)) = keys.axis {
+            self.model_drag_switch(axis, plane);
+        }
+        let point = match at {
+            Some(at) => self.gizmo.steer(at, keys.fine),
+            None => match self.gizmo.steered() {
+                Some(p) => p,
+                None => return,
+            },
+        };
+        self.model_drag_update(point, keys.snap, screen, aspect);
+    }
+
+    /// Swap the running drag onto the X, Y or Z handle, as from the press.
+    fn model_drag_switch(&mut self, axis: gizmo::Axis3, plane: bool) {
+        let allowed = self.model_gizmo_allowed().unwrap_or_default();
+        let kind = self.model_drag_kind();
+        let orientation = self.model_gizmo_orientation();
         let Some(drag) = &mut self.models.drag else {
             return;
         };
-        drag.total += delta;
+        let now = drag.start.map(|s| s.handle);
+        let kind = now.map_or(kind, |h| h.kind());
+        match gizmo::switch_handle(kind, now, drag.first, axis, plane, &allowed) {
+            Some(to) => {
+                drag.start = to.map(|handle| DragStart {
+                    handle,
+                    pivot: drag.pivot,
+                    orientation: drag.start.map_or(orientation, |s| s.orientation),
+                    at: drag.pressed,
+                });
+                self.gizmo.hovered = None;
+            }
+            None if now.is_none() || drag.first != now => {
+                self.message = format!(
+                    "What is picked can't {} along {}.",
+                    match kind {
+                        Kind::Move => "move",
+                        Kind::Turn => "turn",
+                        Kind::Resize => "resize",
+                    },
+                    axis.label()
+                );
+            }
+            None => {}
+        }
+    }
+
+    /// Put everything the running drag changed back as it was.
+    pub fn cancel_model_drag(&mut self) {
+        let Some(drag) = self.models.drag.take() else {
+            return;
+        };
+        self.gizmo.steer = None;
+        match drag.things {
+            Some(things) => self.cancel_things_drag(drag.before, things),
+            None => self.models.doc = drag.before,
+        }
+        self.message = "Put it back as it was. Nothing changed.".into();
+    }
+
+    /// Carry on the running drag with the drag point at `at` (the mouse,
+    /// or less far while Shift is held). `ctrl` snaps.
+    pub(crate) fn model_drag_update(&mut self, at: Pos2, ctrl: bool, screen: &Screen, aspect: f32) {
+        let kind = self.model_drag_kind();
+        let Some(drag) = &mut self.models.drag else {
+            return;
+        };
+        drag.total = Vec2::new(at.x - drag.pressed.x, at.y - drag.pressed.y);
         let (pivot, total, start) = (drag.pivot, drag.total, drag.start);
         let whole = drag.things.is_some();
         let yaw_only = whole && self.things_yaw_only();
@@ -592,11 +685,6 @@ impl EditorApp {
                 gizmo::drag(&view, &start, at, ctrl)
             }
             None => {
-                let kind = match self.tool {
-                    Tool::Move => Kind::Move,
-                    Tool::Turn => Kind::Turn,
-                    _ => Kind::Resize,
-                };
                 // Objects and the character turn around up and resize evenly (P3).
                 let axis = match kind {
                     Kind::Turn if yaw_only => Some(Vec3::Y),
@@ -624,8 +712,9 @@ impl EditorApp {
                 String::new()
             }
         };
+        let readout = change.readout_on(drag.start.map(|s| s.handle));
         self.models.drag = Some(drag);
-        self.message = format!("{note}{}", change.readout());
+        self.message = format!("{note}{readout}");
     }
 
     /// End a Move, Turn or Resize drag, keeping what it did as one undo step.
@@ -633,10 +722,14 @@ impl EditorApp {
         let Some(drag) = self.models.drag.take() else {
             return;
         };
-        let label = match self.tool {
-            Tool::Move => "Moved",
-            Tool::Turn => "Turned",
-            _ => "Resized",
+        self.gizmo.steer = None;
+        let kind = drag
+            .start
+            .map_or(self.model_drag_kind(), |s| s.handle.kind());
+        let label = match kind {
+            Kind::Move => "Moved",
+            Kind::Turn => "Turned",
+            Kind::Resize => "Resized",
         };
         if let Some(things) = drag.things {
             self.finish_things_drag(drag.before, things, label);
@@ -1082,20 +1175,8 @@ mod tests {
             start.map(|s| s.handle),
             Some(Handle::MoveAxis(gizmo::Axis3::X))
         );
-        a.model_drag_update(
-            from + egui::vec2(30.0, 0.0),
-            Vec2::new(30.0, 0.0),
-            false,
-            &screen,
-            ASPECT,
-        );
-        a.model_drag_update(
-            from + egui::vec2(60.0, -10.0),
-            Vec2::new(30.0, -10.0),
-            false,
-            &screen,
-            ASPECT,
-        );
+        a.model_drag_update(from + egui::vec2(30.0, 0.0), false, &screen, ASPECT);
+        a.model_drag_update(from + egui::vec2(60.0, -10.0), false, &screen, ASPECT);
         a.finish_model_drag();
         let moved = translation(&a, id) - before;
         assert!(moved.x > 0.5, "the cube should move along X: {moved:?}");
@@ -1122,13 +1203,7 @@ mod tests {
         let from = Pos2::new(100.0, 100.0);
         a.model_drag_begin(from, &screen, ASPECT);
         assert_eq!(a.models.drag.as_ref().map(|d| d.start), Some(None));
-        a.model_drag_update(
-            from + egui::vec2(30.0, -20.0),
-            Vec2::new(30.0, -20.0),
-            false,
-            &screen,
-            ASPECT,
-        );
+        a.model_drag_update(from + egui::vec2(30.0, -20.0), false, &screen, ASPECT);
         a.finish_model_drag();
         // The old drag_change: (right * 30 - up * -20) times 0.019245 m per
         // point, 10 m away with a 60 degree view.
@@ -1154,13 +1229,7 @@ mod tests {
             start.map(|s| s.handle),
             Some(Handle::MoveAxis(gizmo::Axis3::X))
         );
-        a.model_drag_update(
-            from + egui::vec2(40.0, 0.0),
-            Vec2::new(40.0, 0.0),
-            false,
-            &screen,
-            ASPECT,
-        );
+        a.model_drag_update(from + egui::vec2(40.0, 0.0), false, &screen, ASPECT);
         a.finish_model_drag();
         let moved = translation(&a, id) - before;
         assert!(moved.z < -0.5, "local X is world -Z: {moved:?}");
@@ -1181,5 +1250,156 @@ mod tests {
         let v = visible(&cube, Mat4::IDENTITY, Vec3::new(0.0, 0.0, 10.0), false);
         assert_eq!(v.faces.iter().filter(|x| **x).count(), 1);
         assert_eq!(v.verts.iter().filter(|x| **x).count(), 4);
+    }
+
+    fn keys(f: impl FnOnce(&mut gizmo::DragKeys)) -> gizmo::DragKeys {
+        let mut k = gizmo::DragKeys::default();
+        f(&mut k);
+        k
+    }
+
+    #[test]
+    fn esc_during_a_drag_puts_it_back_with_no_history_line() {
+        let (mut a, id, screen) = cube_editor("drag_cancel", 0.0);
+        let before = translation(&a, id);
+        let steps = a.history.recent().count();
+        let from = on_arrow(&a, id, &screen, Vec3::X);
+        a.model_drag_begin(from, &screen, ASPECT);
+        a.model_drag_keys(
+            keys(|_| {}),
+            Some(from + egui::vec2(60.0, 0.0)),
+            &screen,
+            ASPECT,
+        );
+        assert!(translation(&a, id).x > before.x + 0.5);
+        a.model_drag_keys(keys(|k| k.cancel = true), None, &screen, ASPECT);
+        assert!(a.models.drag.is_none());
+        assert!(translation(&a, id).abs_diff_eq(before, 1e-6));
+        a.finish_model_drag();
+        assert_eq!(a.history.recent().count(), steps, "nothing to undo");
+        assert_eq!(a.message, "Put it back as it was. Nothing changed.");
+    }
+
+    #[test]
+    fn y_during_an_x_drag_keeps_to_y_and_y_again_goes_back() {
+        let (mut a, id, screen) = cube_editor("drag_switch", 0.0);
+        let before = translation(&a, id);
+        let from = on_arrow(&a, id, &screen, Vec3::X);
+        a.model_drag_begin(from, &screen, ASPECT);
+        let to = Some(from + egui::vec2(40.0, -40.0));
+        a.model_drag_keys(keys(|_| {}), to, &screen, ASPECT);
+        let along_x = translation(&a, id) - before;
+        assert!(along_x.x > 0.5 && along_x.y.abs() < 1e-4, "{along_x:?}");
+        a.model_drag_keys(
+            keys(|k| k.axis = Some((gizmo::Axis3::Y, false))),
+            to,
+            &screen,
+            ASPECT,
+        );
+        let along_y = translation(&a, id) - before;
+        assert!(along_y.y > 0.5 && along_y.x.abs() < 1e-4, "{along_y:?}");
+        a.model_drag_keys(
+            keys(|k| k.axis = Some((gizmo::Axis3::Y, false))),
+            to,
+            &screen,
+            ASPECT,
+        );
+        assert_eq!(
+            a.models
+                .drag
+                .as_ref()
+                .and_then(|d| d.start)
+                .map(|s| s.handle),
+            Some(Handle::MoveAxis(gizmo::Axis3::X)),
+            "back on the arrow the drag began on"
+        );
+        a.finish_model_drag();
+        assert!(a.message.starts_with("Moved"), "{}", a.message);
+    }
+
+    #[test]
+    fn shift_y_on_a_drag_anywhere_moves_flat_on_x_and_z() {
+        let (mut a, id, screen) = cube_editor("drag_plane", 0.0);
+        a.camera.pitch = -0.5;
+        let at = translation(&a, id);
+        a.camera.position = at - a.camera.forward() * 10.0;
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let screen2 = a.model_screen(rect, ASPECT);
+        let _ = screen;
+        let from = Pos2::new(120.0, 100.0);
+        a.model_drag_begin(from, &screen2, ASPECT);
+        a.model_drag_keys(
+            keys(|k| k.axis = Some((gizmo::Axis3::Y, true))),
+            Some(from + egui::vec2(50.0, 30.0)),
+            &screen2,
+            ASPECT,
+        );
+        let moved = translation(&a, id) - at;
+        assert!(moved.y.abs() < 1e-4, "stays at its height: {moved:?}");
+        assert!(moved.x > 0.1 && moved.z > 0.1, "{moved:?}");
+    }
+
+    #[test]
+    fn shift_moves_a_tenth_as_far() {
+        let (mut a, id, screen) = cube_editor("drag_fine", 0.0);
+        let before = translation(&a, id);
+        let from = Pos2::new(100.0, 100.0);
+        a.model_drag_begin(from, &screen, ASPECT);
+        a.model_drag_keys(
+            keys(|k| k.fine = true),
+            Some(from + egui::vec2(100.0, 0.0)),
+            &screen,
+            ASPECT,
+        );
+        let fine = translation(&a, id) - before;
+        // 10 points at 0.019245 m per point.
+        assert!((fine.x - 0.19245).abs() < 1e-3, "{fine:?}");
+    }
+
+    #[test]
+    fn transform_tool_shows_all_handles_and_drags_anywhere_as_a_move() {
+        let (mut a, id, screen) = cube_editor("transform_tool", 0.0);
+        a.tool = Tool::Transform;
+        let allowed = a.model_gizmo_allowed().unwrap();
+        assert!(allowed.move_axes && allowed.move_planes && allowed.turn_axes[0]);
+        assert!(allowed.resize_all && !allowed.turn_free);
+        let before = translation(&a, id);
+        let from = Pos2::new(100.0, 100.0);
+        a.model_drag_begin(from, &screen, ASPECT);
+        a.model_drag_keys(
+            keys(|_| {}),
+            Some(from + egui::vec2(30.0, 0.0)),
+            &screen,
+            ASPECT,
+        );
+        a.finish_model_drag();
+        assert!(translation(&a, id).x > before.x + 0.3);
+        a.tool = Tool::Turn;
+        assert!(
+            a.model_gizmo_allowed().unwrap().turn_free,
+            "Turn turns freely inside the rings"
+        );
+    }
+
+    #[test]
+    fn z_puts_the_handles_on_the_origin_of_the_thing_picked_last() {
+        let (mut a, first, _) = cube_editor("handle_place", 0.0);
+        a.add_shape("Cube", tf_model::Primitive::Cube { size: 2.0 });
+        let second = a.models.doc.active.unwrap();
+        a.models
+            .doc
+            .list
+            .get_mut(second)
+            .unwrap()
+            .transform
+            .translation += Vec3::new(4.0, 0.0, 0.0);
+        a.models.doc.picked = [first, second].into_iter().collect();
+        let middle = a.model_pivot().unwrap();
+        a.toggle_handle_place();
+        let origin = a.model_pivot().unwrap();
+        assert!((origin - translation(&a, second)).length() < 1e-5);
+        assert!((middle - origin).length() > 1.0);
+        a.toggle_handle_space();
+        assert_eq!(a.gizmo.space, Space::Local);
     }
 }

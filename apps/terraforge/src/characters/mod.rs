@@ -255,7 +255,10 @@ pub struct Drag {
 /// the character was placed then.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PoseGizmoDrag {
+    /// The handle the drag is on now; X, Y or Z during the drag swap it.
     pub start: crate::gizmo::DragStart,
+    /// The handle the drag began on, to go back to.
+    pub first: crate::gizmo::Handle,
     pub placement: Mat4,
 }
 

@@ -33,6 +33,15 @@ const CENTRE_DOT_RADIUS: f32 = 4.0;
 const SQUARE_SIZE: f32 = 8.0;
 const ARROW_HEAD_LENGTH: f32 = 10.0;
 const ARROW_HEAD_WIDTH: f32 = 4.0;
+/// The plane squares sit between these shares of the arrow length.
+const PLANE_NEAR: f32 = 0.2;
+const PLANE_FAR: f32 = 0.4;
+/// Inside this share of the ring size, the Turn tool turns freely.
+const FREE_TURN_SHARE: f32 = 0.85;
+/// A handle under the mouse or in use: yellow, as in Unity.
+pub const HOT: Color32 = Color32::from_rgb(255, 214, 10);
+/// While Shift is held a drag goes this share as far as the mouse.
+pub const FINE: f32 = 0.1;
 
 /// Turns world points into screen points for one frame.
 pub struct Screen {
@@ -90,6 +99,15 @@ impl Axis3 {
         }
     }
 
+    /// The other two axes, in order.
+    pub fn others(self) -> [Axis3; 2] {
+        match self {
+            Axis3::X => [Axis3::Y, Axis3::Z],
+            Axis3::Y => [Axis3::X, Axis3::Z],
+            Axis3::Z => [Axis3::X, Axis3::Y],
+        }
+    }
+
     fn index(self) -> usize {
         match self {
             Axis3::X => 0,
@@ -102,10 +120,17 @@ impl Axis3 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Handle {
     MoveAxis(Axis3),
+    /// The small square that moves on the flat plane across this axis.
+    MovePlane(Axis3),
     MoveFree,
     TurnAxis(Axis3),
     TurnView,
+    /// Inside the rings: turn freely, like rolling a ball.
+    TurnFree,
     ResizeAxis(Axis3),
+    /// Resize along the two axes other than this one. Only from Shift+X,
+    /// Shift+Y or Shift+Z during a resize; it has no handle of its own.
+    ResizePlane(Axis3),
     ResizeAll,
 }
 
@@ -113,18 +138,46 @@ impl Handle {
     pub fn name(self) -> String {
         match self {
             Handle::MoveAxis(a) => format!("Move along {}", a.label()),
+            Handle::MovePlane(a) => {
+                let [u, v] = a.others();
+                format!("Move flat on {} and {}", u.label(), v.label())
+            }
             Handle::MoveFree => "Move on the view plane".into(),
             Handle::TurnAxis(a) => format!("Turn around {}", a.label()),
             Handle::TurnView => "Turn around the view".into(),
+            Handle::TurnFree => "Turn freely".into(),
             Handle::ResizeAxis(a) => format!("Resize along {}", a.label()),
+            Handle::ResizePlane(a) => {
+                let [u, v] = a.others();
+                format!("Resize along {} and {}", u.label(), v.label())
+            }
             Handle::ResizeAll => "Resize evenly".into(),
         }
     }
 
+    /// Whether this handle moves, turns or resizes.
+    pub fn kind(self) -> Kind {
+        match self {
+            Handle::MoveAxis(_) | Handle::MovePlane(_) | Handle::MoveFree => Kind::Move,
+            Handle::TurnAxis(_) | Handle::TurnView | Handle::TurnFree => Kind::Turn,
+            Handle::ResizeAxis(_) | Handle::ResizePlane(_) | Handle::ResizeAll => Kind::Resize,
+        }
+    }
+
+    /// The axis the handle works along or around, for the guide line.
     fn axis(self) -> Option<Axis3> {
         match self {
             Handle::MoveAxis(a) | Handle::TurnAxis(a) | Handle::ResizeAxis(a) => Some(a),
             _ => None,
+        }
+    }
+
+    /// The axis whose colour the handle wears: a plane square takes the
+    /// colour of the axis it stands across, as in Blender and Unity.
+    fn colour_axis(self) -> Option<Axis3> {
+        match self {
+            Handle::MovePlane(a) | Handle::ResizePlane(a) => Some(a),
+            h => h.axis(),
         }
     }
 
@@ -133,7 +186,9 @@ impl Handle {
         match self {
             Handle::MoveFree | Handle::ResizeAll => 0,
             Handle::MoveAxis(_) | Handle::ResizeAxis(_) => 1,
-            Handle::TurnAxis(_) | Handle::TurnView => 2,
+            Handle::MovePlane(_) | Handle::ResizePlane(_) => 2,
+            Handle::TurnAxis(_) | Handle::TurnView => 3,
+            Handle::TurnFree => 4,
         }
     }
 }
@@ -152,20 +207,73 @@ impl Space {
             Space::Local => "Local",
         }
     }
+
+    /// X swaps them, as in Eden's plugin.
+    pub fn other(self) -> Space {
+        match self {
+            Space::World => Space::Local,
+            Space::Local => Space::World,
+        }
+    }
+}
+
+/// Where the handles sit when more than one thing is picked: Z swaps them,
+/// as Unity's Pivot / Center button does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HandlePlace {
+    /// The middle of everything picked.
+    #[default]
+    Middle,
+    /// The origin of the thing picked last.
+    Origin,
+}
+
+impl HandlePlace {
+    pub fn label(self) -> &'static str {
+        match self {
+            HandlePlace::Middle => "Middle",
+            HandlePlace::Origin => "Origin",
+        }
+    }
+
+    pub fn other(self) -> HandlePlace {
+        match self {
+            HandlePlace::Middle => HandlePlace::Origin,
+            HandlePlace::Origin => HandlePlace::Middle,
+        }
+    }
 }
 
 /// Which handles to draw and hit. Built by the caller from the tool and the picked things.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Allowed {
     pub move_axes: bool,
+    /// The small squares between two arrows.
+    pub move_planes: bool,
     pub move_free: bool,
     pub turn_axes: [bool; 3],
     pub turn_view: bool,
+    /// Inside the rings turns freely. Only the Turn tool shows it.
+    pub turn_free: bool,
     pub resize_axes: bool,
     pub resize_all: bool,
 }
 
 impl Allowed {
+    /// Every handle of both, for the Move, turn and resize tool.
+    pub fn with(self, other: Allowed) -> Allowed {
+        Allowed {
+            move_axes: self.move_axes || other.move_axes,
+            move_planes: self.move_planes || other.move_planes,
+            move_free: self.move_free || other.move_free,
+            turn_axes: [0, 1, 2].map(|i| self.turn_axes[i] || other.turn_axes[i]),
+            turn_view: self.turn_view || other.turn_view,
+            turn_free: self.turn_free || other.turn_free,
+            resize_axes: self.resize_axes || other.resize_axes,
+            resize_all: self.resize_all || other.resize_all,
+        }
+    }
+
     fn handles(&self) -> Vec<Handle> {
         let mut out = Vec::new();
         if self.move_free {
@@ -178,6 +286,9 @@ impl Allowed {
             if self.move_axes {
                 out.push(Handle::MoveAxis(a));
             }
+            if self.move_planes {
+                out.push(Handle::MovePlane(a));
+            }
             if self.resize_axes {
                 out.push(Handle::ResizeAxis(a));
             }
@@ -187,6 +298,9 @@ impl Allowed {
         }
         if self.turn_view {
             out.push(Handle::TurnView);
+        }
+        if self.turn_free {
+            out.push(Handle::TurnFree);
         }
         out
     }
@@ -247,6 +361,15 @@ impl View<'_> {
                 Shape::Ring(points)
             }
             Handle::TurnView => Shape::Circle(c, VIEW_RING_RADIUS),
+            Handle::TurnFree => Shape::Disc(c, SIZE * FREE_TURN_SHARE),
+            Handle::MovePlane(a) => {
+                let [u, v] = a.others().map(|o| self.world_axis(o) * len);
+                let corner = |s: f32, t: f32| self.screen.project(self.pivot + u * s + v * t);
+                let (n, f) = (PLANE_NEAR, PLANE_FAR);
+                Shape::Quad([corner(n, n)?, corner(f, n)?, corner(f, f)?, corner(n, f)?])
+            }
+            // No handle of its own: only Shift+X, Y or Z picks it.
+            Handle::ResizePlane(_) => return None,
         };
         Some(shape)
     }
@@ -259,6 +382,10 @@ enum Shape {
     /// A closed polyline; a point behind the camera is None.
     Ring(Vec<Option<Pos2>>),
     Circle(Pos2, f32),
+    /// A filled circle: anywhere inside it hits.
+    Disc(Pos2, f32),
+    /// A filled four-sided square, as seen on screen.
+    Quad([Pos2; 4]),
 }
 
 impl Shape {
@@ -270,8 +397,29 @@ impl Shape {
                 .map(|(a, b)| seg_dist(at, a, b))
                 .fold(f32::INFINITY, f32::min),
             Shape::Circle(c, r) => (c.distance(at) - r).abs(),
+            Shape::Disc(c, r) => (c.distance(at) - r).max(0.0),
+            Shape::Quad(q) => {
+                if inside(q, at) {
+                    0.0
+                } else {
+                    (0..4)
+                        .map(|i| seg_dist(at, q[i], q[(i + 1) % 4]))
+                        .fold(f32::INFINITY, f32::min)
+                }
+            }
         }
     }
+}
+
+/// Whether `p` is inside the convex four-sided `q`, either way round.
+fn inside(q: &[Pos2; 4], p: Pos2) -> bool {
+    let sides: Vec<f32> = (0..4)
+        .map(|i| {
+            let (a, b) = (q[i], q[(i + 1) % 4]);
+            (b - a).x * (p - a).y - (b - a).y * (p - a).x
+        })
+        .collect();
+    sides.iter().all(|&s| s >= 0.0) || sides.iter().all(|&s| s <= 0.0)
 }
 
 fn ring_segments(points: &[Option<Pos2>]) -> impl Iterator<Item = (Pos2, Pos2)> + '_ {
@@ -350,7 +498,106 @@ pub enum Kind {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GizmoState {
     pub space: Space,
+    pub place: HandlePlace,
     pub hovered: Option<Handle>,
+    /// While a drag runs: the point the drag maths follows, and where the
+    /// mouse really was last frame. They part while Shift is held.
+    pub steer: Option<(Pos2, Pos2)>,
+}
+
+impl GizmoState {
+    /// Start following a drag pressed at `at`.
+    pub fn begin_steer(&mut self, at: Pos2) {
+        self.steer = Some((at, at));
+    }
+
+    /// The point the drag maths should use with the mouse at `mouse`: it
+    /// goes a tenth as far as the mouse while `fine` (Shift) is held.
+    pub fn steer(&mut self, mouse: Pos2, fine: bool) -> Pos2 {
+        let (point, last) = self.steer.unwrap_or((mouse, mouse));
+        let step = (mouse - last) * if fine { FINE } else { 1.0 };
+        let point = point + step;
+        self.steer = Some((point, mouse));
+        point
+    }
+
+    /// Where the drag maths last was, without moving it.
+    pub fn steered(&self) -> Option<Pos2> {
+        self.steer.map(|(p, _)| p)
+    }
+}
+
+/// Keys that act on a running handle drag this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DragKeys {
+    /// Ctrl: go in steps.
+    pub snap: bool,
+    /// Shift: fine control.
+    pub fine: bool,
+    /// Esc or a right click: put everything back.
+    pub cancel: bool,
+    /// X, Y or Z: keep to that axis; with Shift, to the flat plane across it.
+    pub axis: Option<(Axis3, bool)>,
+}
+
+/// Read, and take out of the input, the keys for a running drag.
+pub fn drag_keys(ctx: &egui::Context) -> DragKeys {
+    use egui::{Key, Modifiers, PointerButton};
+    ctx.input_mut(|i| {
+        let mut keys = DragKeys {
+            snap: i.modifiers.command,
+            fine: i.modifiers.shift,
+            cancel: i.pointer.button_pressed(PointerButton::Secondary),
+            axis: None,
+        };
+        keys.cancel |= i.consume_key(Modifiers::NONE, Key::Escape);
+        for (key, a) in [(Key::X, Axis3::X), (Key::Y, Axis3::Y), (Key::Z, Axis3::Z)] {
+            // Shift first: a plain key would also match it.
+            if i.consume_key(Modifiers::SHIFT, key) {
+                keys.axis = Some((a, true));
+            } else if i.consume_key(Modifiers::NONE, key) {
+                keys.axis = Some((a, false));
+            }
+        }
+        keys
+    })
+}
+
+/// The handle a drag swaps to when X, Y or Z (`plane`: with Shift) is
+/// pressed during a `kind` drag now on `now`. Pressing the key of the
+/// handle in use goes back to `first`, the handle the drag began on (None
+/// for a drag anywhere). Outer None: nothing to change, or that handle is
+/// not allowed for what is picked.
+pub fn switch_handle(
+    kind: Kind,
+    now: Option<Handle>,
+    first: Option<Handle>,
+    axis: Axis3,
+    plane: bool,
+    allowed: &Allowed,
+) -> Option<Option<Handle>> {
+    let to = match kind {
+        Kind::Move if allowed.move_axes => {
+            if plane {
+                Handle::MovePlane(axis)
+            } else {
+                Handle::MoveAxis(axis)
+            }
+        }
+        Kind::Turn if allowed.turn_axes[axis.index()] => Handle::TurnAxis(axis),
+        Kind::Resize if allowed.resize_axes => {
+            if plane {
+                Handle::ResizePlane(axis)
+            } else {
+                Handle::ResizeAxis(axis)
+            }
+        }
+        _ => return None,
+    };
+    if now == Some(to) {
+        return (first != now).then_some(first);
+    }
+    Some(Some(to))
 }
 
 /// The handle under `at`, if any: centre first, then arrows and squares,
@@ -389,7 +636,10 @@ const GREY_COLOUR: [Color32; 2] = [
 ];
 
 fn colour(handle: Handle, bright: bool) -> Color32 {
-    let pair = match handle.axis() {
+    if bright {
+        return HOT;
+    }
+    let pair = match handle.colour_axis() {
         Some(Axis3::X) => X_COLOUR,
         Some(Axis3::Y) => Y_COLOUR,
         Some(Axis3::Z) => Z_COLOUR,
@@ -453,6 +703,20 @@ pub fn draw(painter: &egui::Painter, view: &View, hovered: Option<Handle>, activ
             (_, Shape::Circle(centre, r)) => {
                 painter.circle_stroke(centre, r, Stroke::new(RING_WIDTH + extra, c));
             }
+            (_, Shape::Disc(centre, r)) => {
+                // Only shown faintly while it is under the mouse or in use.
+                if bright {
+                    painter.circle_filled(centre, r, c.gamma_multiply(0.12));
+                }
+            }
+            (_, Shape::Quad(q)) => {
+                let fill = if bright { c } else { c.gamma_multiply(0.55) };
+                painter.add(egui::Shape::convex_polygon(
+                    q.to_vec(),
+                    fill,
+                    Stroke::new(1.0, c),
+                ));
+            }
             _ => {}
         }
     }
@@ -494,6 +758,42 @@ pub fn drag(view: &View, start: &DragStart, at: Pos2, snap: bool) -> Change {
                 distance
             };
             return Change::Move(w * distance);
+        }
+        Handle::MovePlane(a) => {
+            let normal = world_axis(a);
+            let (o_now, d_now) = view.ray(at);
+            let (o_start, d_start) = view.ray(start.at);
+            match (
+                ray_plane(o_now, d_now, pivot, normal),
+                ray_plane(o_start, d_start, pivot, normal),
+            ) {
+                (Some(now), Some(then)) => {
+                    let d = now - then;
+                    // Far off when the plane is seen edge on: stay put.
+                    if d.length() < 1e3 {
+                        Change::Move(d)
+                    } else {
+                        Change::Move(Vec3::ZERO)
+                    }
+                }
+                _ => Change::Move(Vec3::ZERO),
+            }
+        }
+        Handle::TurnFree => {
+            let t = Vec2::new(at.x - start.at.x, at.y - start.at.y);
+            let across = camera.right() * t.x - camera.up() * t.y;
+            let axis = (-camera.forward()).cross(across).normalize_or_zero();
+            if axis == Vec3::ZERO {
+                Change::Turn {
+                    axis: camera.up(),
+                    angle: 0.0,
+                }
+            } else {
+                Change::Turn {
+                    axis,
+                    angle: t.length() * 0.01,
+                }
+            }
         }
         Handle::MoveFree => {
             let normal = camera.forward();
@@ -550,6 +850,13 @@ pub fn drag(view: &View, start: &DragStart, at: Pos2, snap: bool) -> Change {
             Change::Resize {
                 orientation: start.orientation,
                 factor: Vec3::ONE + a.unit() * (f - 1.0),
+            }
+        }
+        Handle::ResizePlane(a) => {
+            let f = ((at.x - start.at.x) * 0.005).exp();
+            Change::Resize {
+                orientation: start.orientation,
+                factor: Vec3::splat(f) - a.unit() * (f - 1.0),
             }
         }
         Handle::ResizeAll => Change::Resize {
@@ -661,6 +968,16 @@ impl Change {
         }
     }
 
+    /// The status bar words while dragging on `handle` (None: a drag anywhere).
+    pub fn readout_on(&self, handle: Option<Handle>) -> String {
+        match (handle, *self) {
+            (Some(Handle::TurnFree), Change::Turn { angle, .. }) => {
+                format!("Turning freely by {:.0}°.", angle.to_degrees())
+            }
+            _ => self.readout(),
+        }
+    }
+
     /// The status bar words while dragging.
     pub fn readout(&self) -> String {
         match *self {
@@ -684,6 +1001,19 @@ impl Change {
                     .into_iter()
                     .find(|a| factor[a.index()] != 1.0)
                     .filter(|_| !even);
+                let flat = Axis3::ALL
+                    .into_iter()
+                    .find(|a| factor[a.index()] == 1.0)
+                    .filter(|a| a.others().iter().all(|o| factor[o.index()] != 1.0));
+                if let Some(a) = flat {
+                    let [u, v] = a.others();
+                    return format!(
+                        "Resizing to {:.0}% along {} and {}.",
+                        factor[u.index()] * 100.0,
+                        u.label(),
+                        v.label()
+                    );
+                }
                 match along {
                     Some(a) => format!(
                         "Resizing to {:.0}% along {}.",
@@ -743,9 +1073,11 @@ mod tests {
 
     const MOVE: Allowed = Allowed {
         move_axes: true,
+        move_planes: false,
         move_free: true,
         turn_axes: [false; 3],
         turn_view: false,
+        turn_free: false,
         resize_axes: false,
         resize_all: false,
     };
@@ -1065,5 +1397,182 @@ mod tests {
             angle: 30f32.to_radians(),
         };
         assert_eq!(turn.readout(), "Turning by 30° around Y.");
+    }
+
+    #[test]
+    fn plane_square_moves_only_on_its_plane() {
+        let cam = FlyCamera {
+            position: Vec3::new(0.0, 6.0, 8.0),
+            yaw: 0.0,
+            pitch: -0.6,
+            ..Default::default()
+        };
+        let s = screen(&cam);
+        let allowed = Allowed {
+            move_planes: true,
+            ..Default::default()
+        };
+        let v = view(&s, &cam, allowed);
+        let from = s.project(Vec3::new(0.6, 0.0, 0.6)).unwrap();
+        let to = s.project(Vec3::new(1.6, 0.0, -0.4)).unwrap();
+        let Change::Move(d) = drag(&v, &start(Handle::MovePlane(Axis3::Y), from), to, false) else {
+            panic!("a plane square moves")
+        };
+        assert!(d.abs_diff_eq(Vec3::new(1.0, 0.0, -1.0), 1e-3), "{d}");
+    }
+
+    #[test]
+    fn plane_square_is_hit_inside_and_wears_its_axis_colour() {
+        let cam = camera_at(10.0);
+        let s = screen(&cam);
+        let v = view(
+            &s,
+            &cam,
+            Allowed {
+                move_planes: true,
+                ..Default::default()
+            },
+        );
+        let len = SIZE * s.metres_per_point(Vec3::ZERO, cam.fov_y);
+        // Facing -Z, the square across Z sits up and to the right.
+        let inside = s.project(Vec3::new(len * 0.3, len * 0.3, 0.0)).unwrap();
+        assert_eq!(hit(&v, inside), Some(Handle::MovePlane(Axis3::Z)));
+        assert_eq!(colour(Handle::MovePlane(Axis3::Z), false), Z_COLOUR[0]);
+        assert_eq!(colour(Handle::MovePlane(Axis3::Z), true), HOT);
+    }
+
+    #[test]
+    fn inside_the_rings_turns_freely_like_a_ball() {
+        let cam = camera_at(10.0);
+        let s = screen(&cam);
+        let allowed = Allowed {
+            turn_axes: [true; 3],
+            turn_free: true,
+            ..Default::default()
+        };
+        let v = view(&s, &cam, allowed);
+        let c = s.project(Vec3::ZERO).unwrap();
+        let inside = Pos2::new(c.x + 30.0, c.y + 20.0);
+        assert_eq!(hit(&v, inside), Some(Handle::TurnFree));
+        // Dragging right rolls the front to the right: around up.
+        let change = drag(
+            &v,
+            &start(Handle::TurnFree, inside),
+            Pos2::new(inside.x + 50.0, inside.y),
+            false,
+        );
+        let Change::Turn { axis, angle } = change else {
+            panic!("a free turn turns")
+        };
+        assert!(axis.abs_diff_eq(Vec3::Y, 1e-4), "{axis}");
+        assert!((angle - 0.5).abs() < 1e-4);
+        assert_eq!(
+            change.readout_on(Some(Handle::TurnFree)),
+            "Turning freely by 29°."
+        );
+        // Without the free turn, inside the rings hits nothing.
+        let v = view(
+            &s,
+            &cam,
+            Allowed {
+                turn_axes: [true; 3],
+                ..Default::default()
+            },
+        );
+        assert_eq!(hit(&v, inside), None);
+    }
+
+    #[test]
+    fn x_y_z_during_a_drag_swaps_the_handle_and_back() {
+        let all = Allowed {
+            move_axes: true,
+            move_free: true,
+            turn_axes: [false, true, false],
+            resize_axes: true,
+            ..Default::default()
+        };
+        let x = Handle::MoveAxis(Axis3::X);
+        // A drag anywhere: X keeps to X, Shift+Y to the flat ground.
+        assert_eq!(
+            switch_handle(Kind::Move, None, None, Axis3::X, false, &all),
+            Some(Some(x))
+        );
+        assert_eq!(
+            switch_handle(Kind::Move, Some(x), None, Axis3::Y, true, &all),
+            Some(Some(Handle::MovePlane(Axis3::Y)))
+        );
+        // The same key again goes back to how the drag began.
+        assert_eq!(
+            switch_handle(Kind::Move, Some(x), None, Axis3::X, false, &all),
+            Some(None)
+        );
+        assert_eq!(
+            switch_handle(Kind::Move, Some(x), Some(x), Axis3::X, false, &all),
+            None
+        );
+        // A thing that only turns around up can't turn around X.
+        assert_eq!(
+            switch_handle(Kind::Turn, None, None, Axis3::X, false, &all),
+            None
+        );
+        assert_eq!(
+            switch_handle(Kind::Resize, None, None, Axis3::Z, true, &all),
+            Some(Some(Handle::ResizePlane(Axis3::Z)))
+        );
+    }
+
+    #[test]
+    fn resize_plane_grows_the_other_two() {
+        let cam = camera_at(10.0);
+        let s = screen(&cam);
+        let v = view(&s, &cam, Allowed::default());
+        let from = Pos2::new(400.0, 300.0);
+        let change = drag(
+            &v,
+            &start(Handle::ResizePlane(Axis3::Y), from),
+            Pos2::new(from.x + 100.0, from.y),
+            false,
+        );
+        let Change::Resize { factor, .. } = change else {
+            panic!("resizes")
+        };
+        assert_eq!(factor.y, 1.0);
+        assert!((factor.x - factor.z).abs() < 1e-6 && factor.x > 1.5);
+        assert_eq!(change.readout(), "Resizing to 165% along X and Z.");
+    }
+
+    #[test]
+    fn shift_makes_the_drag_go_a_tenth_as_far() {
+        let mut g = GizmoState::default();
+        g.begin_steer(Pos2::new(100.0, 100.0));
+        assert_eq!(
+            g.steer(Pos2::new(150.0, 100.0), false),
+            Pos2::new(150.0, 100.0)
+        );
+        assert_eq!(
+            g.steer(Pos2::new(250.0, 100.0), true),
+            Pos2::new(160.0, 100.0)
+        );
+        // Letting go of Shift carries on from there, without a jump.
+        assert_eq!(
+            g.steer(Pos2::new(260.0, 110.0), false),
+            Pos2::new(170.0, 110.0)
+        );
+    }
+
+    #[test]
+    fn transform_tool_shows_everything_of_both() {
+        let a = Allowed {
+            move_axes: true,
+            ..Default::default()
+        };
+        let b = Allowed {
+            turn_axes: [false, true, false],
+            resize_all: true,
+            ..Default::default()
+        };
+        let both = a.with(b);
+        assert!(both.move_axes && both.turn_axes[1] && both.resize_all);
+        assert!(!both.turn_axes[0] && !both.move_free);
     }
 }

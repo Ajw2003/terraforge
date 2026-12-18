@@ -567,6 +567,7 @@ impl EditorApp {
                     | Tool::Move
                     | Tool::Turn
                     | Tool::Resize
+                    | Tool::Transform
                     | Tool::Knife
                     | Tool::PaintTexture
                     | Tool::Prepare

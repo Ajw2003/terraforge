@@ -2,7 +2,7 @@
 
 use super::{Axis, ExportFormat, OpKind};
 use crate::app::{EditorApp, Tool};
-use crate::gizmo::Space;
+use crate::gizmo::{HandlePlace, Space};
 use crate::help::Note;
 use crate::history::Snapshot;
 use crate::settings::Detail;
@@ -139,18 +139,32 @@ impl EditorApp {
 
     pub fn model_tool_options(&mut self, ui: &mut egui::Ui) {
         match self.tool {
-            Tool::Move | Tool::Turn | Tool::Resize => {
-                ui.label("Drag in the view.");
-                ui.label("Keep to");
+            Tool::Move | Tool::Turn | Tool::Resize | Tool::Transform => {
+                ui.label("Free drag keeps to");
                 for a in Axis::ALL {
                     ui.selectable_value(&mut self.models.axis, a, a.label());
                 }
                 ui.separator();
-                ui.label("Space");
+                ui.label("Point");
                 ui.selectable_value(&mut self.gizmo.space, Space::World, Space::World.label())
-                    .note("The handles point along the world's X, Y and Z.");
+                    .note("The handles point along the world's X, Y and Z. X swaps.");
                 ui.selectable_value(&mut self.gizmo.space, Space::Local, Space::Local.label())
-                    .note("Local uses the picked thing's own turn.");
+                    .note("Local uses the picked thing's own turn. X swaps.");
+                if !self.editing_shape() {
+                    ui.separator();
+                    ui.label("Sit");
+                    for place in [HandlePlace::Middle, HandlePlace::Origin] {
+                        ui.selectable_value(&mut self.gizmo.place, place, place.label())
+                            .note(match place {
+                                HandlePlace::Middle => {
+                                    "The handles sit in the middle of everything picked. Z swaps."
+                                }
+                                HandlePlace::Origin => {
+                                    "The handles sit on the origin of the thing picked last. Z swaps."
+                                }
+                            });
+                    }
+                }
             }
             Tool::Knife => {
                 ui.label("Click points on edges or corners, then press Enter to cut.");
