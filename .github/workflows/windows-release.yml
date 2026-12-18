@@ -6,6 +6,7 @@ name: Windows release
 on:
   push:
     tags: ["v*"]
+    branches: [updater-test]
   workflow_dispatch:
 
 permissions:
