@@ -168,7 +168,8 @@ namespace TerraForge.TestProject
         static string LookPath()
         {
 #if UNITY_6000_0_OR_NEWER
-            return TerraForge.Look.TerraForgeLookFeature.CompatibilityMode
+            var settings = GraphicsSettings.GetRenderPipelineSettings<RenderGraphSettings>();
+            return settings != null && settings.enableRenderCompatibilityMode
                 ? "Compatibility Mode (render graph off)"
                 : "render graph";
 #else
