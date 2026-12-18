@@ -200,7 +200,13 @@ fn rotation_of(m: Mat4) -> Quat {
 
 /// Turn or move one bone of `pose` by a world change, for a character
 /// drawn with `placement`. Only roots, hands and feet move.
-fn change_bone(skel: &Skeleton, pose: &mut Pose, b: usize, placement: Mat4, change: Change) {
+pub(crate) fn change_bone(
+    skel: &Skeleton,
+    pose: &mut Pose,
+    b: usize,
+    placement: Mat4,
+    change: Change,
+) {
     let (scale, rot, _) = placement.to_scale_rotation_translation();
     match change {
         Change::Turn { axis, angle } => {
@@ -281,7 +287,7 @@ impl EditorApp {
     }
 
     /// The pose bones are changed from: the edited pose, else the rest pose.
-    fn base_pose(doc: &CharacterDoc, skel: &Skeleton) -> Pose {
+    pub(crate) fn base_pose(doc: &CharacterDoc, skel: &Skeleton) -> Pose {
         doc.pose
             .clone()
             .filter(|p| p.local.len() == skel.len())

@@ -2,6 +2,7 @@
 
 use super::{Drag, DragWhat, RigStep};
 use crate::app::{EditorApp, Tool};
+use crate::gizmo::Space;
 use crate::guide::StepState;
 use crate::history::Snapshot;
 use crate::settings::{Detail, GuidePacing};
@@ -118,7 +119,13 @@ impl EditorApp {
                 ui.label("Drag a dot to move that joint.");
             }
             Tool::Pose => {
-                ui.label("Drag a hand or foot and the arm or leg follows. Drag any other bone to point it.");
+                ui.label("Drag a hand or foot and the arm or leg follows. Drag any other bone to point it. Click a bone for handles: rings turn it.");
+                ui.separator();
+                ui.label("Space");
+                ui.selectable_value(&mut self.gizmo.space, Space::World, Space::World.label())
+                    .on_hover_text("The handles point along the world's X, Y and Z.");
+                ui.selectable_value(&mut self.gizmo.space, Space::Local, Space::Local.label())
+                    .on_hover_text("Local uses the picked bone's own turn.");
             }
             _ => {}
         }

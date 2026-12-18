@@ -224,6 +224,14 @@ pub struct Drag {
     pub moved: bool,
 }
 
+/// A Pose-tool drag that began on a gizmo handle: where it began and how
+/// the character was placed then.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PoseGizmoDrag {
+    pub start: crate::gizmo::DragStart,
+    pub placement: Mat4,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DragWhat {
     Marker(MarkerId),
@@ -252,6 +260,8 @@ pub struct CharacterState {
     pub time: f32,
     pub speed: f32,
     pub drag: Option<Drag>,
+    /// Some while the Pose tool's drag runs on a gizmo handle.
+    pub pose_gizmo: Option<PoseGizmoDrag>,
     pub new_pose_name: String,
     /// Notes from the last import, such as "Textures are not shown yet."
     pub notes: Vec<String>,
@@ -295,6 +305,7 @@ impl Default for CharacterState {
             time: 0.0,
             speed: 1.0,
             drag: None,
+            pose_gizmo: None,
             new_pose_name: String::new(),
             notes: Vec::new(),
             uploaded: None,
@@ -395,6 +406,7 @@ impl EditorApp {
     pub fn restore_characters(&mut self, doc: CharacterDoc) -> CharacterDoc {
         self.chars.preview = None;
         self.chars.drag = None;
+        self.chars.pose_gizmo = None;
         let old = std::mem::replace(&mut self.chars.doc, doc);
         self.chars.touched();
         old

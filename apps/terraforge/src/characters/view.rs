@@ -1,18 +1,24 @@
 //! The character in the 3D view: sending the model to the GPU, drawing the
 //! joint markers and bones over it, and dragging them with the mouse.
 
-use super::{CharacterState, Drag, DragWhat, Preview, RigStep};
+use super::{CharacterState, Drag, DragWhat, PoseGizmoDrag, Preview, RigStep};
 use crate::app::{EditorApp, Tool};
+use crate::gizmo::{self, Allowed, Change, DragStart, Handle, Screen, Space};
 use crate::history::Snapshot;
 use crate::layout::Mode;
+use crate::things::{Thing, change_bone};
 use eframe::egui::{self, Align2, Color32, FontId, PointerButton, Pos2, Rect, Stroke};
 use tf_anim::{Character, Pose, Skeleton, ik};
 use tf_core::FlyCamera;
-use tf_core::glam::{Mat4, Vec2, Vec3};
+use tf_core::glam::{Mat4, Quat, Vec2, Vec3};
 use tf_render::{MaterialMeshVertex, ModelVertex, SceneMaterial, ViewportRenderer, wgpu};
 
 /// How close, in screen points, the mouse must be to pick a dot or bone.
 const PICK_RADIUS: f32 = 12.0;
+
+/// Said when a bone is dragged while a clip is showing.
+const CLIP_SHOWING: &str =
+    "A clip is showing. Press Use this frame as the pose, or pick No clip, to pose by hand.";
 
 /// Where to look for a handle: where the press began on the frame a drag
 /// starts (the pointer has moved a few pixels by then), else the pointer.
@@ -357,6 +363,7 @@ impl EditorApp {
                 .is_some_and(|d| d.what != DragWhat::Slider)
             {
                 self.chars.drag = None;
+                self.chars.pose_gizmo = None;
             }
             return;
         }
@@ -442,8 +449,6 @@ impl EditorApp {
         view: &ViewMath,
         placement: Mat4,
     ) {
-        let to_world = |p: Vec3| placement.transform_point3(p);
-        let to_model = |p: Vec3| placement.inverse().transform_point3(p);
         let Some(ch) = self.chars.doc.character.clone() else {
             return;
         };
@@ -454,55 +459,230 @@ impl EditorApp {
             }
             return;
         };
-        let Some(shown) = self.chars.view_pose() else {
-            return;
-        };
-        let segments = shown.bone_segments(skel);
-        let nearest = pick_point(ui, response).and_then(|p| {
-            segments
-                .iter()
-                .enumerate()
-                .filter_map(|(i, (a, b))| {
-                    let (sa, sb) = (view.to_screen(to_world(*a))?, view.to_screen(to_world(*b))?);
-                    let d = distance_to_segment(p, sa, sb);
-                    (d <= PICK_RADIUS).then_some((d, i))
-                })
-                .min_by(|a, b| a.0.total_cmp(&b.0))
-                .map(|(_, i)| i)
-        });
+        let screen = self.model_screen(view.rect, view.aspect);
+        let at = pick_point(ui, response);
+        let nearest = at.and_then(|p| self.bone_line_near(view, placement, p));
         if let Some(b) = nearest {
             self.chars.hovered = Some(skel.bones[b].label.clone());
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
         }
+        if self.chars.drag.is_none() {
+            let hovered = at.and_then(|p| self.pose_gizmo_hit(&screen, view.aspect, p));
+            if hovered != self.gizmo.hovered
+                && let Some(h) = hovered
+            {
+                self.message = format!("{}: drag the handle. Ctrl snaps.", h.name());
+            }
+            self.gizmo.hovered = hovered;
+        }
 
         if response.drag_started_by(PointerButton::Primary) {
-            let Some(b) = nearest else { return };
-            self.chars.selected_bone = Some(b);
-            if self.chars.active_clip().is_some() {
-                self.message = "A clip is showing. Press Use this frame as the pose, or pick No clip, to pose by hand.".into();
-                return;
+            if let Some(at) = at {
+                self.pose_drag_begin(at, nearest, &screen, view.aspect);
             }
-            self.chars.drag = Some(Drag {
-                before: self.chars.doc.clone(),
-                label: format!("Posed the {}", skel.bones[b].label.to_lowercase()),
-                what: DragWhat::Bone(b),
-                moved: false,
-            });
         } else if response.clicked_by(PointerButton::Primary) {
             self.chars.selected_bone = nearest;
         }
 
+        let Some(pointer) = response.interact_pointer_pos() else {
+            return;
+        };
+        if !response.dragged_by(PointerButton::Primary) || self.chars.drag.is_none() {
+            return;
+        }
+        if self.chars.pose_gizmo.is_some() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            let ctrl = ui.input(|i| i.modifiers.command);
+            self.pose_gizmo_update(pointer, ctrl, &screen, view.aspect);
+            return;
+        }
+        if self.bone_line_drag(pointer, view, placement) {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
+    }
+
+    /// The bone line within `PICK_RADIUS` of `p`, nearest first.
+    fn bone_line_near(&self, view: &ViewMath, placement: Mat4, p: Pos2) -> Option<usize> {
+        let skel = self.chars.doc.skeleton()?;
+        let shown = self.chars.view_pose()?;
+        shown
+            .bone_segments(skel)
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (a, b))| {
+                let sa = view.to_screen(placement.transform_point3(*a))?;
+                let sb = view.to_screen(placement.transform_point3(*b))?;
+                let d = distance_to_segment(p, sa, sb);
+                (d <= PICK_RADIUS).then_some((d, i))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, i)| i)
+    }
+
+    /// The handles the Pose tool shows on bone `b`: rings on any bone, and
+    /// arrows and the centre dot too on the root, hands and feet.
+    pub(crate) fn pose_gizmo_allowed(&self, b: usize) -> Option<Allowed> {
+        let skel = self
+            .chars
+            .doc
+            .skeleton()
+            .filter(|s| b < s.len() && self.chars.doc.is_rigged())?;
+        let moves = matches!(reach_of(skel, b), Reach::Shift | Reach::Limb);
+        Some(Allowed {
+            move_axes: moves,
+            move_free: moves,
+            turn_axes: [true; 3],
+            turn_view: true,
+            ..Default::default()
+        })
+    }
+
+    /// The Pose tool's gizmo on the picked bone: the bone, its joint in the
+    /// world, the gizmo's turn and its handles. None when it is not shown.
+    fn pose_gizmo(&self) -> Option<(usize, Vec3, Quat, Allowed)> {
+        if self.mode != Mode::Characters || self.tool != Tool::Pose || self.chars.preview.is_some()
+        {
+            return None;
+        }
+        let b = self.chars.selected_bone?;
+        let allowed = self.pose_gizmo_allowed(b)?;
+        let place = self.thing_place(Thing::Bone(b))?;
+        let orientation = match self.gizmo.space {
+            Space::World => Quat::IDENTITY,
+            Space::Local => place.turn,
+        };
+        Some((b, place.position, orientation, allowed))
+    }
+
+    /// The Pose tool's handle under `at`, if its gizmo shows.
+    fn pose_gizmo_hit(&self, screen: &Screen, aspect: f32, at: Pos2) -> Option<Handle> {
+        let (_, pivot, orientation, allowed) = self.pose_gizmo()?;
+        let view = gizmo::View {
+            screen,
+            camera: &self.camera,
+            aspect,
+            pivot,
+            orientation,
+            allowed,
+        };
+        gizmo::hit(&view, at)
+    }
+
+    /// A Pose-tool drag pressed at `at`: on a gizmo handle when one is
+    /// there, else today's drag of the bone line `nearest`.
+    pub(crate) fn pose_drag_begin(
+        &mut self,
+        at: Pos2,
+        nearest: Option<usize>,
+        screen: &Screen,
+        aspect: f32,
+    ) {
+        let Some(skel) = self.chars.doc.skeleton() else {
+            return;
+        };
+        if let Some(handle) = self.pose_gizmo_hit(screen, aspect, at)
+            && let Some((b, pivot, orientation, _)) = self.pose_gizmo()
+        {
+            if self.chars.active_clip().is_some() {
+                self.message = CLIP_SHOWING.into();
+                return;
+            }
+            let verb = match handle {
+                Handle::MoveAxis(_) | Handle::MoveFree => "Moved",
+                _ => "Turned",
+            };
+            self.chars.drag = Some(Drag {
+                before: self.chars.doc.clone(),
+                label: format!("{verb} the {}", skel.bones[b].label.to_lowercase()),
+                what: DragWhat::Bone(b),
+                moved: false,
+            });
+            self.chars.pose_gizmo = Some(PoseGizmoDrag {
+                start: DragStart {
+                    handle,
+                    pivot,
+                    orientation,
+                    at,
+                },
+                placement: self.character_placement(),
+            });
+            return;
+        }
+        let Some(b) = nearest else { return };
+        self.chars.selected_bone = Some(b);
+        if self.chars.active_clip().is_some() {
+            self.message = CLIP_SHOWING.into();
+            return;
+        }
+        self.chars.drag = Some(Drag {
+            before: self.chars.doc.clone(),
+            label: format!("Posed the {}", skel.bones[b].label.to_lowercase()),
+            what: DragWhat::Bone(b),
+            moved: false,
+        });
+    }
+
+    /// Carry on a gizmo drag with the mouse at `at`. `ctrl` snaps.
+    pub(crate) fn pose_gizmo_update(&mut self, at: Pos2, ctrl: bool, screen: &Screen, aspect: f32) {
+        let Some(g) = self.chars.pose_gizmo else {
+            return;
+        };
+        let Some(DragWhat::Bone(b)) = self.chars.drag.as_ref().map(|d| d.what) else {
+            return;
+        };
+        let view = gizmo::View {
+            screen,
+            camera: &self.camera,
+            aspect,
+            pivot: g.start.pivot,
+            orientation: g.start.orientation,
+            allowed: self.pose_gizmo_allowed(b).unwrap_or_default(),
+        };
+        let change = gizmo::drag(&view, &g.start, at, ctrl);
+        self.pose_gizmo_apply(change);
+    }
+
+    /// Put `change` onto the dragged bone, from the pose at the drag's
+    /// start, as Model mode does for bones, and say it in the status bar.
+    pub(crate) fn pose_gizmo_apply(&mut self, change: Change) {
+        let Some(g) = self.chars.pose_gizmo else {
+            return;
+        };
         let Some(drag) = &mut self.chars.drag else {
             return;
         };
         let DragWhat::Bone(b) = drag.what else { return };
-        let Some(pointer) = response.interact_pointer_pos() else {
+        let Some(skel) = drag.before.skeleton().filter(|s| b < s.len()) else {
             return;
         };
-        if !response.dragged_by(PointerButton::Primary) {
-            return;
-        }
-        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        let mut pose = Self::base_pose(&drag.before, skel);
+        change_bone(skel, &mut pose, b, g.placement, change);
+        drag.moved = drag.before.pose.as_ref() != Some(&pose);
+        self.chars.doc.pose = Some(pose);
+        self.message = change.readout();
+    }
+
+    /// Today's bone-line drag: the dragged bone follows the mouse at
+    /// `pointer`. Returns whether it ran.
+    fn bone_line_drag(&mut self, pointer: Pos2, view: &ViewMath, placement: Mat4) -> bool {
+        let to_world = |p: Vec3| placement.transform_point3(p);
+        let to_model = |p: Vec3| placement.inverse().transform_point3(p);
+        let Some(ch) = self.chars.doc.character.clone() else {
+            return false;
+        };
+        let Some(skel) = ch.skeleton.as_ref() else {
+            return false;
+        };
+        let Some(shown) = self.chars.view_pose() else {
+            return false;
+        };
+        let Some(drag) = &mut self.chars.drag else {
+            return false;
+        };
+        let DragWhat::Bone(b) = drag.what else {
+            return false;
+        };
+        let segments = shown.bone_segments(skel);
         let mut pose = shown;
         let (joint, tip) = segments[b];
         match reach_of(skel, b) {
@@ -529,10 +709,12 @@ impl EditorApp {
         }
         self.chars.doc.pose = Some(pose);
         drag.moved = true;
+        true
     }
 
     /// End a drag: one History line for the whole drag.
     pub fn finish_drag(&mut self) {
+        self.chars.pose_gizmo = None;
         let Some(drag) = self.chars.drag.take() else {
             return;
         };
@@ -630,6 +812,25 @@ impl EditorApp {
                         }
                     }
                 }
+                // Handles on the picked bone.
+                if let Some((_, pivot, orientation, allowed)) = self.pose_gizmo() {
+                    let start = self.chars.pose_gizmo.map(|g| g.start);
+                    let gizmo_screen = self.model_screen(rect, view.aspect);
+                    let gizmo_view = gizmo::View {
+                        screen: &gizmo_screen,
+                        camera: &self.camera,
+                        aspect: view.aspect,
+                        pivot,
+                        orientation: start.map_or(orientation, |s| s.orientation),
+                        allowed,
+                    };
+                    gizmo::draw(
+                        &painter,
+                        &gizmo_view,
+                        self.gizmo.hovered,
+                        start.map(|s| s.handle),
+                    );
+                }
             }
         }
 
@@ -653,5 +854,189 @@ impl EditorApp {
                 Color32::from_rgb(230, 232, 235),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::characters::CharacterDoc;
+    use crate::layout::LayoutState;
+    use crate::left_off::LeftOff;
+    use crate::settings::Settings;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use tf_terrain::Heightmap;
+
+    const RECT: Rect = Rect {
+        min: Pos2::ZERO,
+        max: Pos2::new(800.0, 600.0),
+    };
+
+    /// An editor in Characters mode with the practice person, rigged, the
+    /// Pose tool picked, in a folder of its own as project/tests.rs makes one.
+    fn posing_editor(name: &str) -> EditorApp {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "tf_pose_view_{}_{}_{}",
+            name,
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut a = EditorApp::start(
+            dir,
+            Settings::default(),
+            LeftOff::default(),
+            LayoutState::default(),
+            None,
+        );
+        a.terrain = Heightmap::flat(65, 65, 1.0);
+        let mut ch = tf_anim::samples::Sample::Person.build();
+        let markers = tf_anim::rig::fit_markers(
+            &ch.mesh,
+            tf_anim::BodyType::TwoLegs,
+            tf_anim::rig::FitOptions::default(),
+        );
+        ch.rig(&markers, tf_anim::weights::WeightOptions::default());
+        let pose = ch.rest_pose();
+        a.restore_characters(CharacterDoc {
+            character: Some(Arc::new(ch)),
+            pose,
+            step: RigStep::Pose,
+            ..Default::default()
+        });
+        a.set_mode(Mode::Characters);
+        a.tool = Tool::Pose;
+        a
+    }
+
+    /// Put the camera 4 m in front of `at`, looking at it along -Z.
+    fn look_at(a: &mut EditorApp, at: Vec3) {
+        a.camera.yaw = 0.0;
+        a.camera.pitch = 0.0;
+        a.camera.position = at - a.camera.forward() * 4.0;
+    }
+
+    fn aspect() -> f32 {
+        RECT.width() / RECT.height()
+    }
+
+    fn bone(a: &EditorApp, unity: &str) -> usize {
+        let skel = a.chars.doc.skeleton().unwrap();
+        (0..skel.len())
+            .find(|&b| skel.bones[b].unity.as_deref() == Some(unity))
+            .unwrap_or_else(|| panic!("no {unity}"))
+    }
+
+    fn joint_world(a: &EditorApp, b: usize) -> Vec3 {
+        a.thing_place(Thing::Bone(b)).unwrap().position
+    }
+
+    #[test]
+    fn pose_gizmo_handles_follow_reach() {
+        let a = posing_editor("reach");
+        let skel = a.chars.doc.skeleton().unwrap();
+        let root = (0..skel.len())
+            .find(|&b| skel.bones[b].parent.is_none())
+            .unwrap();
+        let arrows_and_rings = Allowed {
+            move_axes: true,
+            move_free: true,
+            turn_axes: [true; 3],
+            turn_view: true,
+            ..Default::default()
+        };
+        let rings_only = Allowed {
+            turn_axes: [true; 3],
+            turn_view: true,
+            ..Default::default()
+        };
+        assert_eq!(a.pose_gizmo_allowed(root), Some(arrows_and_rings));
+        assert_eq!(
+            a.pose_gizmo_allowed(bone(&a, "LeftHand")),
+            Some(arrows_and_rings)
+        );
+        assert_eq!(
+            a.pose_gizmo_allowed(bone(&a, "LeftUpperArm")),
+            Some(rings_only)
+        );
+    }
+
+    #[test]
+    fn gizmo_turn_is_one_step() {
+        let mut a = posing_editor("turn");
+        let b = bone(&a, "LeftUpperArm");
+        a.chars.selected_bone = Some(b);
+        let pivot = joint_world(&a, b);
+        look_at(&mut a, pivot);
+        let screen = a.model_screen(RECT, aspect());
+        // A point on the X ring, halfway between up and toward the camera.
+        let len = gizmo::SIZE * screen.metres_per_point(pivot, a.camera.fov_y);
+        let on_ring = pivot + (Vec3::Y + Vec3::Z).normalize() * len;
+        let at = screen.project(on_ring).unwrap();
+        let before = a.chars.doc.pose.clone().unwrap().local[b].rotation;
+        let steps = a.history.recent().count();
+        a.pose_drag_begin(at, None, &screen, aspect());
+        assert_eq!(
+            a.chars.pose_gizmo.map(|g| g.start.handle),
+            Some(Handle::TurnAxis(gizmo::Axis3::X))
+        );
+        a.pose_gizmo_apply(Change::Turn {
+            axis: Vec3::X,
+            angle: 30f32.to_radians(),
+        });
+        a.finish_drag();
+        let after = a.chars.doc.pose.clone().unwrap().local[b].rotation;
+        assert!(
+            (after.angle_between(before).to_degrees() - 30.0).abs() < 1e-2,
+            "{}",
+            after.angle_between(before).to_degrees()
+        );
+        assert_eq!(a.history.recent().count(), steps + 1);
+        a.undo();
+        let back = a.chars.doc.pose.clone().unwrap().local[b].rotation;
+        assert!(back.abs_diff_eq(before, 1e-6));
+    }
+
+    #[test]
+    fn ik_drag_is_unchanged() {
+        let mut a = posing_editor("ik");
+        assert_eq!(a.chars.doc.place, None);
+        let hand = bone(&a, "LeftHand");
+        let placement = a.character_placement();
+        let (joint, tip) = a
+            .chars
+            .view_pose()
+            .unwrap()
+            .bone_segments(a.chars.doc.skeleton().unwrap())[hand];
+        let (joint_w, tip_w) = (
+            placement.transform_point3(joint),
+            placement.transform_point3(tip),
+        );
+        look_at(&mut a, joint_w);
+        let view = ViewMath::new(&a.camera, RECT);
+        let screen = a.model_screen(RECT, aspect());
+        let at = view.to_screen(joint_w.lerp(tip_w, 0.5)).unwrap();
+        let nearest = a.bone_line_near(&view, placement, at);
+        assert_eq!(nearest, Some(hand));
+        a.pose_drag_begin(at, nearest, &screen, aspect());
+        assert!(a.chars.pose_gizmo.is_none(), "no gizmo: a bone-line drag");
+        let start = a.chars.view_pose().unwrap();
+        let to = at + egui::vec2(20.0, 30.0);
+        assert!(a.bone_line_drag(to, &view, placement));
+        let skel = a.chars.doc.skeleton().unwrap().clone();
+        let hit = view.on_facing_plane(to, joint_w).unwrap();
+        let mut expected = start;
+        ik::reach_two_bone(
+            &mut expected,
+            &skel,
+            hand,
+            placement.inverse().transform_point3(hit),
+            None,
+        );
+        assert_eq!(a.chars.doc.pose, Some(expected));
+        a.finish_drag();
     }
 }

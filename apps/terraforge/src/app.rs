@@ -104,7 +104,9 @@ impl Tool {
                 "Paint grass, dirt, rock or sand onto the terrain with the left mouse button."
             }
             Self::Markers => "Drag the dots that mark where the character's joints are.",
-            Self::Pose => "Click a bone to pick it. Drag a hand or foot to make it reach.",
+            Self::Pose => {
+                "Click a bone to pick it and show its handles. Drag a hand or foot to make it reach."
+            }
             Self::Scatter => "Paint Library objects onto the ground with the left mouse button.",
             Self::Erase => "Remove placed objects under the circle with the left mouse button.",
             Self::Plants => {
