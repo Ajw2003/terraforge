@@ -435,7 +435,13 @@ impl EditorApp {
     pub fn set_mode(&mut self, mode: Mode) {
         self.mode = mode;
         if !mode.tools().contains(&self.tool) {
-            self.tool = Tool::Look;
+            // Paint and Scatter opens ready to paint, since its Inspector
+            // shows the paint brush; other modes start by looking around.
+            self.tool = if mode == Mode::PaintScatter {
+                Tool::Paint
+            } else {
+                Tool::Look
+            };
         }
     }
 

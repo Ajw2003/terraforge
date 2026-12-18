@@ -4,12 +4,13 @@
 use crate::app::{EditorApp, Tool, labeled};
 use crate::help::Note;
 use crate::history::Snapshot;
+use crate::material_uses::{ground_key, material_key};
 use crate::settings::Detail;
 use eframe::egui::{self, RichText};
 use std::path::{Path, PathBuf};
 use tf_terrain::{
     BrushMode, ByteOrder, ErosionSettings, Falloff, Heightmap, ImportSettings, MAX_LAYERS,
-    PaintLayer, PaintLayers,
+    PaintKind, PaintLayer, PaintLayers,
 };
 
 /// A grid area, `(x0, z0, x1, z1)` inclusive.
@@ -39,6 +40,12 @@ pub struct TerrainToolState {
     pub import: ImportSettings,
     /// A new layer's name being typed in.
     pub new_layer_name: String,
+    /// A new layer's colour.
+    pub new_layer_color: Option<[u8; 3]>,
+    /// The chosen layer's name while it is being edited.
+    pub rename: Option<(usize, String)>,
+    /// Which layer takes over when the chosen one is removed.
+    pub remove_into: usize,
 }
 
 impl EditorApp {
@@ -315,94 +322,442 @@ impl EditorApp {
     }
 
     /// Paint tool settings.
-    pub fn paint_panel(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Layers").strong()).note(
+    /// The layer list and what can be done to the chosen layer.
+    fn layers_section(&mut self, ui: &mut egui::Ui, picked: &mut bool) {
+        section_heading(
+            ui,
+            "Layers",
             "A layer is one ground material, like grass or rock. Each spot can mix several layers.",
         );
-        let mut remove = None;
+        let uses_layer = self.paint_brush.kind.uses_layer();
         for i in 0..self.paint.layers().len() {
             let layer = self.paint.layers()[i].clone();
-            let [r, g, b] = layer.color;
+            let material = self.layer_material_name(&layer.name);
             ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
-                ui.painter()
-                    .rect_filled(rect, 3.0, egui::Color32::from_rgb(r, g, b));
-                let name = layer.name.clone();
+                let mut c = layer.color;
+                if ui
+                    .color_edit_button_srgb(&mut c)
+                    .note(format!(
+                        "Colour of {} in the 3D view and in the Unity export.",
+                        layer.name
+                    ))
+                    .changed()
+                {
+                    self.set_layer_colour(i, c);
+                }
                 let selected = self.paint_brush.layer == i;
-                let width = if self.settings.detail == Detail::Full { 104.0 } else { 150.0 };
-                let button = egui::Button::selectable(selected, &name).min_size(egui::vec2(width, 26.0));
+                let button = egui::Button::selectable(selected && uses_layer, &layer.name)
+                    .min_size(egui::vec2(110.0, 24.0));
                 if ui
                     .add(button)
-                    .note(format!("Paint with {name}. Shift + left mouse removes it."))
+                    .note(format!("Paint with {}.", layer.name))
                     .clicked()
                 {
                     self.paint_brush.layer = i;
-                }
-                if self.settings.detail == Detail::Full {
-                    let mut c = self.paint.layers()[i].color;
-                    if ui
-                        .color_edit_button_srgb(&mut c)
-                        .note("Colour of this layer in the 3D view. It does not export.")
-                        .changed()
-                    {
-                        self.paint.layer_mut(i).color = c;
-                        self.terrain_changed_shape();
+                    if !uses_layer {
+                        self.paint_brush.kind = PaintKind::Paint;
                     }
-                    if self.paint.layers().len() > 1
-                        && ui
-                            .small_button("Remove")
-                            .note(format!(
-                                "Removes {name}. The first layer covers where it was. You can undo this."
-                            ))
-                            .clicked()
-                    {
-                        remove = Some(i);
-                    }
+                    *picked = true;
                 }
+                let cover = self.paint.coverage(i) * 100.0;
+                let note = match &material {
+                    Some(m) => format!("{cover:.0}% · {m}"),
+                    None => format!("{cover:.0}%"),
+                };
+                ui.label(RichText::new(note).small()).note(
+                    "How much of the terrain this layer covers, and its material if it has one.",
+                );
             });
         }
-        if let Some(i) = remove {
-            let before = self.paint.clone();
-            let name = self.paint.layers()[i].name.clone();
-            if self.paint.remove_layer(i) {
-                self.history
-                    .push(format!("Removed layer {name}"), Snapshot::paint(before));
-                self.paint_brush.layer = self.paint_brush.layer.min(self.paint.layers().len() - 1);
-                self.terrain_changed_shape();
-                self.message = format!("Removed layer {name}. Ctrl+Z undoes it.");
+
+        // The chosen layer.
+        let i = self.paint_brush.layer;
+        let name = self.paint.layers()[i].name.clone();
+        ui.add_space(4.0);
+        section_heading(
+            ui,
+            &format!("Chosen layer: {name}"),
+            "Change the layer picked above: its name, colour, material and place in the list.",
+        );
+
+        // Name.
+        ui.horizontal(|ui| {
+            ui.label("Name");
+            let text = match &mut self.tool_state.rename {
+                Some((j, t)) if *j == i => t,
+                _ => {
+                    self.tool_state.rename = Some((i, name.clone()));
+                    &mut self.tool_state.rename.as_mut().unwrap().1
+                }
+            };
+            let r = ui
+                .add(egui::TextEdit::singleline(text).desired_width(130.0))
+                .note("The layer's name. Unity export file names use it. Press Enter to keep it.");
+            if r.lost_focus() {
+                let new = text.trim().to_string();
+                self.rename_layer(i, new);
             }
-        }
-        if self.settings.detail == Detail::Full && self.paint.layers().len() < MAX_LAYERS {
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.tool_state.new_layer_name)
-                        .hint_text("New layer name")
-                        .desired_width(130.0),
+        });
+
+        // Look: flat colour or a material from Materials mode.
+        ui.horizontal(|ui| {
+            ui.label("Looks like");
+            let key = ground_key(&name);
+            let current = self.materials.uses.map.get(&key).cloned();
+            let shown = self
+                .layer_material_name(&name)
+                .unwrap_or_else(|| "Its colour".to_string());
+            let mut choice: Option<Option<String>> = None;
+            egui::ComboBox::from_id_salt("layer_material")
+                .selected_text(shown)
+                .width(150.0)
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(current.is_none(), "Its colour")
+                        .note("Draws the layer in its flat colour.")
+                        .clicked()
+                    {
+                        choice = Some(None);
+                    }
+                    for entry in &self.materials.library {
+                        let k = material_key(entry);
+                        if ui
+                            .selectable_label(
+                                current.as_deref() == Some(k.as_str()),
+                                &entry.material.name,
+                            )
+                            .note("A material made in Materials mode. It repeats every 2 metres.")
+                            .clicked()
+                        {
+                            choice = Some(Some(k));
+                        }
+                    }
+                })
+                .response
+                .note(
+                    "Draw this layer in its flat colour, or with a material from Materials mode. \
+                     The Unity export carries the choice.",
                 );
-                let name = self.tool_state.new_layer_name.trim().to_string();
+            if let Some(choice) = choice
+                && choice != current
+            {
+                let before = self.materials.uses.map.clone();
+                let label = match &choice {
+                    Some(m) => {
+                        let m_name = self
+                            .materials
+                            .library
+                            .iter()
+                            .find(|e| material_key(e) == *m)
+                            .map(|e| e.material.name.clone())
+                            .unwrap_or_else(|| m.clone());
+                        format!("Used {m_name} on {name}")
+                    }
+                    None => format!("Gave {name} its flat colour"),
+                };
+                if let Err(e) = self.materials.uses.set_use(key, choice) {
+                    self.notices.push(e);
+                }
+                self.history.push(&label, Snapshot::material_uses(before));
+                self.message = format!("{label}. Ctrl+Z undoes it.");
+            }
+        });
+        if self.materials.library.is_empty() {
+            ui.label(
+                RichText::new("Materials made in Materials mode show in this list.")
+                    .small()
+                    .weak(),
+            );
+        }
+
+        // Order, copy, remove.
+        let count = self.paint.layers().len();
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(i > 0, egui::Button::new("Move up"))
+                .note("Moves the layer up the list. Its paint stays where it is.")
+                .clicked()
+            {
+                self.move_layer(i, i - 1);
+            }
+            if ui
+                .add_enabled(i + 1 < count, egui::Button::new("Move down"))
+                .note("Moves the layer down the list. Its paint stays where it is.")
+                .clicked()
+            {
+                self.move_layer(i, i + 1);
+            }
+            if ui
+                .add_enabled(count < MAX_LAYERS, egui::Button::new("Copy layer"))
+                .note(format!(
+                    "Adds a copy of {name} below it, with the same colour and material and half of its paint, so the ground looks the same. Up to {MAX_LAYERS} layers."
+                ))
+                .clicked()
+            {
+                self.copy_layer(i);
+            }
+        });
+        if count > 1 {
+            let into = if self.tool_state.remove_into == i || self.tool_state.remove_into >= count {
+                if i == 0 { 1 } else { 0 }
+            } else {
+                self.tool_state.remove_into
+            };
+            self.tool_state.remove_into = into;
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Remove it; its ground goes to");
+                egui::ComboBox::from_id_salt("remove_into")
+                    .selected_text(self.paint.layers()[into].name.clone())
+                    .show_ui(ui, |ui| {
+                        for (j, l) in self.paint.layers().iter().enumerate() {
+                            if j != i {
+                                ui.selectable_value(&mut self.tool_state.remove_into, j, &l.name);
+                            }
+                        }
+                    })
+                    .response
+                    .note("Where the removed layer was painted, this layer takes its place.");
                 if ui
-                    .add_enabled(!name.is_empty(), egui::Button::new("Add layer"))
-                    .note(format!("Adds an empty layer. Up to {MAX_LAYERS} layers."))
+                    .button("Remove…")
+                    .note(format!(
+                        "Shows a preview of removing {name} first. You can undo this."
+                    ))
                     .clicked()
                 {
-                    let before = self.paint.clone();
-                    let n = self.paint.layers().len() as u8;
-                    let color = [110 + n * 12, 120, 100 + n * 8];
-                    if let Some(i) = self.paint.add_layer(PaintLayer::new(&name, color)) {
-                        self.history
-                            .push(format!("Added layer {name}"), Snapshot::paint(before));
-                        self.paint_brush.layer = i;
-                        self.tool_state.new_layer_name.clear();
-                        self.message = format!("Added layer {name}. Ctrl+Z undoes it.");
+                    let into = self.tool_state.remove_into;
+                    let into_name = self.paint.layers()[into].name.clone();
+                    let mut paint = self.paint.clone();
+                    if paint.remove_layer_into(i, into) {
+                        self.set_preview(Preview {
+                            label: format!("Removed layer {name}"),
+                            summary: format!(
+                                "Removes {name}. {into_name} covers the {:.0}% of the ground it had.",
+                                self.paint.coverage(i) * 100.0
+                            ),
+                            heights: None,
+                            paint: Some(paint),
+                            area: None,
+                            from_ramp: false,
+                        });
                     }
                 }
             });
         }
 
-        ui.add_space(4.0);
+        // Add a new layer.
+        if count < MAX_LAYERS {
+            ui.add_space(4.0);
+            section_heading(
+                ui,
+                "New layer",
+                &format!("Adds an empty layer below the chosen one. Up to {MAX_LAYERS} layers."),
+            );
+            let mut colour = self
+                .tool_state
+                .new_layer_color
+                .unwrap_or(NEW_LAYER_COLOURS[count % NEW_LAYER_COLOURS.len()]);
+            ui.horizontal(|ui| {
+                ui.color_edit_button_srgb(&mut colour)
+                    .note("Colour of the new layer.");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.tool_state.new_layer_name)
+                        .hint_text("Name, like Moss")
+                        .desired_width(110.0),
+                );
+                let new_name = self.tool_state.new_layer_name.trim().to_string();
+                let taken = self.paint.layers().iter().any(|l| l.name == new_name);
+                let hover = if taken {
+                    format!("There is already a layer called {new_name}.")
+                } else {
+                    format!("Adds an empty layer below {name}. Paint it in with the brush.")
+                };
+                if ui
+                    .add_enabled(
+                        !new_name.is_empty() && !taken,
+                        egui::Button::new("Add layer"),
+                    )
+                    .note(hover)
+                    .clicked()
+                {
+                    let before = self.paint.clone();
+                    if let Some(at) = self
+                        .paint
+                        .insert_layer(i + 1, PaintLayer::new(&new_name, colour))
+                    {
+                        self.history
+                            .push(format!("Added layer {new_name}"), Snapshot::paint(before));
+                        self.paint_brush.layer = at;
+                        self.paint_brush.kind = PaintKind::Paint;
+                        self.tool_state.new_layer_name.clear();
+                        self.tool_state.new_layer_color = None;
+                        *picked = true;
+                        self.terrain_changed_shape();
+                        self.message = format!("Added layer {new_name}. Ctrl+Z undoes it.");
+                        return;
+                    }
+                }
+                self.tool_state.new_layer_color = Some(colour);
+            });
+        }
+    }
+
+    /// The material a ground layer is drawn with, by its shown name.
+    fn layer_material_name(&self, layer: &str) -> Option<String> {
+        let stem = self.materials.uses.map.get(&ground_key(layer))?;
+        Some(
+            self.materials
+                .library
+                .iter()
+                .find(|e| material_key(e) == *stem)
+                .map(|e| e.material.name.clone())
+                .unwrap_or_else(|| format!("{stem} (missing)")),
+        )
+    }
+
+    fn set_layer_colour(&mut self, i: usize, c: [u8; 3]) {
+        // One History line per colour drag: merge with the last step if it
+        // was this same layer's colour.
+        let name = self.paint.layers()[i].name.clone();
+        let label = format!("Changed the colour of {name}");
+        if self.history.recent().next() != Some(label.as_str()) {
+            self.history
+                .push(&label, Snapshot::paint(self.paint.clone()));
+        }
+        self.paint.layer_mut(i).color = c;
+        self.terrain_changed_shape();
+    }
+
+    fn rename_layer(&mut self, i: usize, new: String) {
+        self.tool_state.rename = None;
+        let old = self.paint.layers()[i].name.clone();
+        if new.is_empty() || new == old {
+            return;
+        }
+        if self.paint.layers().iter().any(|l| l.name == new) {
+            self.message = format!("There is already a layer called {new}.");
+            return;
+        }
+        let before = Snapshot {
+            paint: Some(self.paint.clone()),
+            material_uses: Some(self.materials.uses.map.clone()),
+            ..Default::default()
+        };
+        self.paint.layer_mut(i).name = new.clone();
+        if let Err(e) = self
+            .materials
+            .uses
+            .copy_use(&ground_key(&old), &ground_key(&new), false)
+        {
+            self.notices.push(e);
+        }
+        self.history
+            .push(format!("Renamed layer {old} to {new}"), before);
+        self.message = format!("Renamed layer {old} to {new}. Ctrl+Z undoes it.");
+    }
+
+    fn move_layer(&mut self, from: usize, to: usize) {
+        let before = self.paint.clone();
+        let name = self.paint.layers()[from].name.clone();
+        if self.paint.move_layer(from, to) {
+            let dir = if to < from { "up" } else { "down" };
+            self.history
+                .push(format!("Moved layer {name} {dir}"), Snapshot::paint(before));
+            self.paint_brush.layer = to;
+            self.tool_state.rename = None;
+            self.terrain_changed_shape();
+        }
+    }
+
+    fn copy_layer(&mut self, i: usize) {
+        let name = self.paint.layers()[i].name.clone();
+        let mut n = 2;
+        let new = loop {
+            let candidate = format!("{name} {n}");
+            if !self.paint.layers().iter().any(|l| l.name == candidate) {
+                break candidate;
+            }
+            n += 1;
+        };
+        let before = Snapshot {
+            paint: Some(self.paint.clone()),
+            material_uses: Some(self.materials.uses.map.clone()),
+            ..Default::default()
+        };
+        if let Some(at) = self.paint.duplicate_layer(i, &new, true) {
+            if let Err(e) =
+                self.materials
+                    .uses
+                    .copy_use(&ground_key(&name), &ground_key(&new), true)
+            {
+                self.notices.push(e);
+            }
+            self.history.push(format!("Copied layer {name}"), before);
+            self.paint_brush.layer = at;
+            self.tool_state.rename = None;
+            self.terrain_changed_shape();
+            self.message = format!("Copied {name} as {new}. Ctrl+Z undoes it.");
+        }
+    }
+
+    pub fn paint_panel(&mut self, ui: &mut egui::Ui) {
+        // Undo can take layers away; keep the chosen one in range.
+        let count = self.paint.layers().len();
+        self.paint_brush.layer = self.paint_brush.layer.min(count - 1);
+        if self.tool != Tool::Paint {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Pick Paint ground in the Tool shelf to paint.").small());
+                if ui
+                    .small_button("Paint ground")
+                    .note("Switches to the Paint ground tool. Key 3 does too.")
+                    .clicked()
+                {
+                    self.tool = Tool::Paint;
+                }
+            });
+            ui.add_space(2.0);
+        }
+
+        section_heading(
+            ui,
+            "Brush",
+            "How the circle paints. Left mouse paints, Shift does the opposite.",
+        );
+        let mut picked = false;
+        ui.horizontal_wrapped(|ui| {
+            for kind in PaintKind::ALL {
+                let r = ui
+                    .selectable_value(&mut self.paint_brush.kind, kind, kind.label())
+                    .note(format!("{}\n{}", kind.label(), kind.help()));
+                picked |= r.clicked();
+            }
+        });
         let layer_name = self.paint.layers()[self.paint_brush.layer].name.clone();
-        ui.label(RichText::new(format!("Paints {layer_name} under the circle.")).italics());
-        ui.label(RichText::new(format!("Hold Shift to remove {layer_name}.")).small());
+        let (does, shift) = match self.paint_brush.kind {
+            PaintKind::Paint => (
+                format!("Paints {layer_name} under the circle."),
+                format!("Shift removes {layer_name}."),
+            ),
+            PaintKind::Remove => (
+                format!("Removes {layer_name} under the circle."),
+                format!("Shift paints {layer_name}."),
+            ),
+            PaintKind::Blend => (
+                "Blends all layers under the circle.".to_string(),
+                String::new(),
+            ),
+            PaintKind::Patches => (
+                format!("Paints {layer_name} in patches."),
+                format!("Shift removes {layer_name} in patches."),
+            ),
+            PaintKind::Speckles => (
+                format!("Paints {layer_name} in small spots."),
+                format!("Shift removes {layer_name} in spots."),
+            ),
+        };
+        ui.label(RichText::new(does).italics());
+        if !shift.is_empty() {
+            ui.label(RichText::new(shift).small());
+        }
         labeled(
             ui,
             "Size (m)",
@@ -415,10 +770,79 @@ impl EditorApp {
             egui::Slider::new(&mut self.paint_brush.strength, 0.1..=10.0).logarithmic(true),
         )
         .note("1 covers the centre fully in about one second. Lower values build up slowly.");
+        falloff_row(ui, &mut self.paint_brush.falloff);
+        // One row that is always there, so the layer list below never moves.
+        if self.paint_brush.kind == PaintKind::Speckles {
+            labeled(
+                ui,
+                "Spots (%)",
+                egui::Slider::new(&mut self.paint_brush.density, 0.02..=0.8)
+                    .custom_formatter(|v, _| format!("{:.0}", v * 100.0))
+                    .custom_parser(|t| t.trim().parse::<f64>().ok().map(|v| v / 100.0)),
+            )
+            .note("Share of points under the circle that get a spot, in percent.");
+        } else {
+            let on = self.paint_brush.kind == PaintKind::Patches;
+            ui.add_enabled_ui(on, |ui| {
+                labeled(
+                    ui,
+                    "Patch size (m)",
+                    egui::Slider::new(&mut self.paint_brush.pattern_size, 1.0..=64.0)
+                        .logarithmic(true),
+                )
+            })
+            .inner
+            .note("About how wide each patch is, in metres. Used by the Patches brush.")
+            .disabled_note("Used by the Patches brush. Pick Patches above to change it.");
+        }
         if self.settings.detail == Detail::Full {
-            falloff_row(ui, &mut self.paint_brush.falloff);
+            ui.add_space(4.0);
+            section_heading(
+                ui,
+                "Only paint on",
+                "Limits where the brush paints, so you can paint rock only on steep ground, or snow only up high.",
+            );
+            let (lo_h, hi_h) = self.terrain.range();
+            let limits = &mut self.paint_brush.limits;
+            let mut on = limits.slope.is_some();
+            if ui
+                .checkbox(&mut on, "Slopes between (°)")
+                .note("Only paints where the ground is this steep. 0° is flat, 90° is a wall.")
+                .changed()
+            {
+                limits.slope = on.then_some((30.0, 90.0));
+            }
+            if let Some((a, b)) = &mut limits.slope {
+                ui.horizontal(|ui| {
+                    ui.add(egui::DragValue::new(a).range(0.0..=90.0).suffix(" °"));
+                    ui.label("to");
+                    ui.add(egui::DragValue::new(b).range(0.0..=90.0).suffix(" °"));
+                });
+            }
+            let mut on = limits.height.is_some();
+            if ui
+                .checkbox(&mut on, "Heights between (m)")
+                .note(format!(
+                    "Only paints where the ground is this high. This terrain goes from {lo_h:.1} m to {hi_h:.1} m."
+                ))
+                .changed()
+            {
+                limits.height = on.then_some((lo_h + (hi_h - lo_h) * 0.5, hi_h));
+            }
+            if let Some((a, b)) = &mut limits.height {
+                ui.horizontal(|ui| {
+                    ui.add(egui::DragValue::new(a).speed(0.1).suffix(" m"));
+                    ui.label("to");
+                    ui.add(egui::DragValue::new(b).speed(0.1).suffix(" m"));
+                });
+            }
         }
 
+        ui.add_space(4.0);
+        self.layers_section(ui, &mut picked);
+        if picked {
+            self.tool = Tool::Paint;
+        }
         ui.add_space(4.0);
         ui.label(RichText::new("Whole terrain").strong());
         ui.horizontal_wrapped(|ui| {
@@ -1100,6 +1524,23 @@ fn json_str(s: &str) -> String {
     out.push('"');
     out
 }
+
+/// A labelled heading for one part of a panel.
+fn section_heading(ui: &mut egui::Ui, title: &str, hover: &str) {
+    ui.label(RichText::new(title).strong()).note(hover);
+}
+
+/// Colours offered for new layers, in turn.
+const NEW_LAYER_COLOURS: [[u8; 3]; 8] = [
+    [72, 110, 60],
+    [150, 120, 84],
+    [92, 92, 96],
+    [210, 200, 160],
+    [64, 92, 120],
+    [170, 90, 70],
+    [230, 232, 236],
+    [120, 140, 70],
+];
 
 fn falloff_row(ui: &mut egui::Ui, falloff: &mut Falloff) {
     ui.horizontal(|ui| {

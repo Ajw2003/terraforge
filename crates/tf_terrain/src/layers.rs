@@ -44,6 +44,95 @@ pub fn default_layers() -> Vec<PaintLayer> {
     ]
 }
 
+/// What a paint stroke does with the chosen layer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PaintKind {
+    /// Covers the ground with the layer.
+    #[default]
+    Paint,
+    /// Takes the layer away; the other layers fill in.
+    Remove,
+    /// Mixes all layers with their neighbours, so hard edges fade.
+    Blend,
+    /// Paints the layer in natural-looking patches, not an even circle.
+    Patches,
+    /// Paints the layer in small scattered spots.
+    Speckles,
+}
+
+impl PaintKind {
+    pub const ALL: [PaintKind; 5] = [
+        Self::Paint,
+        Self::Remove,
+        Self::Blend,
+        Self::Patches,
+        Self::Speckles,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Paint => "Paint",
+            Self::Remove => "Remove",
+            Self::Blend => "Blend",
+            Self::Patches => "Patches",
+            Self::Speckles => "Speckles",
+        }
+    }
+
+    /// One sentence for the hover card.
+    pub fn help(self) -> &'static str {
+        match self {
+            Self::Paint => "Covers the ground under the circle with the chosen layer.",
+            Self::Remove => "Takes the chosen layer away; the other layers fill in.",
+            Self::Blend => "Mixes every layer with its neighbours, so hard edges fade.",
+            Self::Patches => "Paints the chosen layer in uneven patches, like real ground.",
+            Self::Speckles => "Paints the chosen layer in small scattered spots.",
+        }
+    }
+
+    /// Whether the stroke uses the chosen layer (Blend works on all of them).
+    pub fn uses_layer(self) -> bool {
+        self != Self::Blend
+    }
+}
+
+/// Where a stroke may paint. A limit that is `None` is off. Each limit
+/// fades over a small margin (2 degrees, or 2% of the range in metres), so
+/// the edge of the paint is soft.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PaintLimits {
+    /// Only on slopes from .. to, in degrees (0 = flat, 90 = wall).
+    pub slope: Option<(f32, f32)>,
+    /// Only at heights from .. to, in metres.
+    pub height: Option<(f32, f32)>,
+}
+
+impl PaintLimits {
+    /// 0..1: how much a stroke may paint at a grid point.
+    pub fn factor(&self, hm: &Heightmap, x: usize, z: usize) -> f32 {
+        let mut f = 1.0;
+        if let Some((lo, hi)) = self.slope {
+            let slope = hm.normal(x, z).y.clamp(-1.0, 1.0).acos().to_degrees();
+            f *= band(slope, lo.min(hi), lo.max(hi), 2.0);
+        }
+        if let Some((lo, hi)) = self.height {
+            let (a, b) = (lo.min(hi), lo.max(hi));
+            let margin = ((b - a) * 0.02).max(0.05);
+            f *= band(hm.get(x, z), a, b, margin);
+        }
+        f
+    }
+
+    pub fn is_on(&self) -> bool {
+        self.slope.is_some() || self.height.is_some()
+    }
+}
+
+/// 1 inside `lo..=hi`, fading to 0 over `margin` outside it.
+fn band(v: f32, lo: f32, hi: f32, margin: f32) -> f32 {
+    smoothstep(lo - margin, lo, v) * (1.0 - smoothstep(hi, hi + margin, v))
+}
+
 /// How a paint stroke changes the layers.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PaintBrush {
@@ -55,8 +144,15 @@ pub struct PaintBrush {
     /// a second at the centre.
     pub strength: f32,
     pub falloff: Falloff,
-    /// Take the layer away instead of adding it.
+    /// Do the opposite: Paint removes, Remove paints (the Shift key).
     pub erase: bool,
+    pub kind: PaintKind,
+    /// Patches and Speckles: size of a patch in metres.
+    pub pattern_size: f32,
+    /// Speckles: share of points that get a spot, 0..1.
+    pub density: f32,
+    /// Only paint on some slopes or heights.
+    pub limits: PaintLimits,
 }
 
 impl Default for PaintBrush {
@@ -67,7 +163,18 @@ impl Default for PaintBrush {
             strength: 2.0,
             falloff: Falloff::Smooth,
             erase: false,
+            kind: PaintKind::Paint,
+            pattern_size: 6.0,
+            density: 0.2,
+            limits: PaintLimits::default(),
         }
+    }
+}
+
+impl PaintBrush {
+    /// Whether this stroke takes the layer away (Remove, or Paint with Shift).
+    pub fn removes(&self) -> bool {
+        self.erase != (self.kind == PaintKind::Remove)
     }
 }
 
@@ -133,17 +240,58 @@ impl PaintLayers {
         Some(self.layers.len() - 1)
     }
 
+    /// Add an empty layer at position `at` (0 = first). Returns its index,
+    /// or `None` when there are already [`MAX_LAYERS`].
+    pub fn insert_layer(&mut self, at: usize, layer: PaintLayer) -> Option<usize> {
+        if self.layers.len() >= MAX_LAYERS {
+            return None;
+        }
+        let at = at.min(self.layers.len());
+        self.layers.insert(at, layer);
+        self.weights.insert(at, vec![0; self.width * self.depth]);
+        Some(at)
+    }
+
+    /// Add a copy of layer `i` (same colour, same painted places) right after
+    /// it, named `name`. The copy starts empty when `with_paint` is false.
+    pub fn duplicate_layer(&mut self, i: usize, name: &str, with_paint: bool) -> Option<usize> {
+        if i >= self.layers.len() || self.layers.len() >= MAX_LAYERS {
+            return None;
+        }
+        let mut copy = self.layers[i].clone();
+        copy.name = name.to_owned();
+        let at = self.insert_layer(i + 1, copy)?;
+        if with_paint {
+            // Share each point half and half, so the ground looks the same.
+            for p in 0..self.width * self.depth {
+                let w = self.weights[i][p];
+                self.weights[i][p] = w - w / 2;
+                self.weights[at][p] = w / 2;
+            }
+        }
+        Some(at)
+    }
+
     /// Remove a layer. Where it was painted, the first remaining layer takes
     /// its place. The last layer cannot be removed.
     pub fn remove_layer(&mut self, i: usize) -> bool {
-        if self.layers.len() <= 1 || i >= self.layers.len() {
+        let into = if i == 0 { 1 } else { 0 };
+        self.remove_layer_into(i, into)
+    }
+
+    /// Remove layer `i`; layer `into` (an index before the removal) takes
+    /// over where it was painted. The last layer cannot be removed.
+    pub fn remove_layer_into(&mut self, i: usize, into: usize) -> bool {
+        let n = self.layers.len();
+        if n <= 1 || i >= n || into >= n || into == i {
             return false;
         }
-        self.layers.remove(i);
-        let gone = self.weights.remove(i);
-        for (w, g) in self.weights[0].iter_mut().zip(gone) {
+        let gone = std::mem::take(&mut self.weights[i]);
+        for (w, g) in self.weights[into].iter_mut().zip(gone) {
             *w = w.saturating_add(g);
         }
+        self.layers.remove(i);
+        self.weights.remove(i);
         true
     }
 
@@ -196,6 +344,28 @@ impl PaintLayers {
             }
         }
         Some(p)
+    }
+
+    /// Move layer `from` to position `to`. Painted places move with it.
+    pub fn move_layer(&mut self, from: usize, to: usize) -> bool {
+        let n = self.layers.len();
+        if from >= n || to >= n || from == to {
+            return false;
+        }
+        let layer = self.layers.remove(from);
+        self.layers.insert(to, layer);
+        let w = self.weights.remove(from);
+        self.weights.insert(to, w);
+        true
+    }
+
+    /// Share of the terrain a layer covers, 0..1.
+    pub fn coverage(&self, layer: usize) -> f32 {
+        let Some(w) = self.weights.get(layer) else {
+            return 0.0;
+        };
+        let total: f64 = w.iter().map(|&v| v as f64).sum();
+        (total / (FULL as f64 * w.len().max(1) as f64)) as f32
     }
 
     /// Weight of `layer` at a grid point, 0..=1.
@@ -272,8 +442,9 @@ impl PaintLayers {
         changed
     }
 
-    /// Paint for one frame of a stroke. `spacing` is the heightmap's spacing.
-    /// Returns the changed grid area `(x0, z0, x1, z1)`, or `None` if nothing changed.
+    /// Paint for one frame of a stroke, with no slope or height limits.
+    /// `spacing` is the heightmap's spacing. Returns the changed grid area
+    /// `(x0, z0, x1, z1)`, or `None` if nothing changed.
     pub fn paint(
         &mut self,
         brush: &PaintBrush,
@@ -281,9 +452,25 @@ impl PaintLayers {
         dt: f32,
         spacing: f32,
     ) -> Option<(usize, usize, usize, usize)> {
+        let mut b = *brush;
+        b.limits = PaintLimits::default();
+        self.paint_on(&b, None, center, dt, spacing)
+    }
+
+    /// Paint for one frame of a stroke. `hm` is needed for the brush's
+    /// slope and height limits; without it the limits are ignored.
+    pub fn paint_on(
+        &mut self,
+        brush: &PaintBrush,
+        hm: Option<&Heightmap>,
+        center: Vec2,
+        dt: f32,
+        spacing: f32,
+    ) -> Option<(usize, usize, usize, usize)> {
         if brush.layer >= self.layers.len() || brush.radius <= 0.0 || dt <= 0.0 {
             return None;
         }
+        let hm = hm.filter(|h| self.fits(h));
         let x0 = ((center.x - brush.radius) / spacing).floor().max(0.0);
         let z0 = ((center.y - brush.radius) / spacing).floor().max(0.0);
         let x1 = ((center.x + brush.radius) / spacing)
@@ -296,19 +483,67 @@ impl PaintLayers {
             return None;
         }
         let (x0, z0, x1, z1) = (x0 as usize, z0 as usize, x1 as usize, z1 as usize);
+        // Blend reads the weights as they were before this frame.
+        let before = (brush.kind == PaintKind::Blend).then(|| self.weights.clone());
+        // Speckles change place as the brush moves.
+        let speckle_seed = center.x.to_bits() ^ center.y.to_bits().rotate_left(16);
+        let size = brush.pattern_size.max(0.5);
         let mut changed = false;
         for z in z0..=z1 {
             for x in x0..=x1 {
                 let p = Vec2::new(x as f32, z as f32) * spacing;
-                let w = brush.falloff.weight(p.distance(center) / brush.radius);
+                let mut w = brush.falloff.weight(p.distance(center) / brush.radius);
+                if w > 0.0
+                    && let Some(hm) = hm
+                {
+                    w *= brush.limits.factor(hm, x, z);
+                }
+                match brush.kind {
+                    PaintKind::Patches => {
+                        w *= smoothstep(0.42, 0.58, value_noise(p / size, 7));
+                    }
+                    PaintKind::Speckles => {
+                        let spot = noise_hash(x as i32, z as i32, speckle_seed);
+                        if spot > brush.density.clamp(0.0, 1.0) {
+                            w = 0.0;
+                        }
+                    }
+                    _ => {}
+                }
                 if w <= 0.0 {
                     continue;
                 }
                 let amount = (brush.strength * w * dt).min(1.0);
-                changed |= self.blend_point(z * self.width + x, brush.layer, amount, brush.erase);
+                let i = z * self.width + x;
+                changed |= match &before {
+                    Some(old) => self.blend_with_neighbours(old, x, z, amount),
+                    None => self.blend_point(i, brush.layer, amount, brush.removes()),
+                };
             }
         }
         changed.then_some((x0, z0, x1, z1))
+    }
+
+    /// Move point (x, z) toward the average of itself and its 8 neighbours,
+    /// read from `old`.
+    fn blend_with_neighbours(&mut self, old: &[Vec<u16>], x: usize, z: usize, amount: f32) -> bool {
+        let mut avg = vec![0.0f32; old.len()];
+        let mut n = 0.0;
+        for dz in -1i32..=1 {
+            for dx in -1i32..=1 {
+                let (nx, nz) = (x as i32 + dx, z as i32 + dz);
+                if nx < 0 || nz < 0 || nx >= self.width as i32 || nz >= self.depth as i32 {
+                    continue;
+                }
+                let j = nz as usize * self.width + nx as usize;
+                for (a, w) in avg.iter_mut().zip(old) {
+                    *a += w[j] as f32;
+                }
+                n += 1.0;
+            }
+        }
+        let target: Vec<u16> = avg.iter().map(|a| (a / n).round() as u16).collect();
+        self.blend_point_toward(x, z, &target, amount)
     }
 
     /// Cover the whole terrain with one layer.
@@ -550,6 +785,35 @@ fn to_u8(w: u16) -> u8 {
     ((w as u32 * 255 + 32767) / 65535) as u8
 }
 
+/// 0..1 hash of a grid cell.
+fn noise_hash(x: i32, z: i32, seed: u32) -> f32 {
+    let mut h = (x as u32).wrapping_mul(0x27d4_eb2d) ^ (z as u32).wrapping_mul(0x1656_67b1) ^ seed;
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x85eb_ca6b);
+    h ^= h >> 13;
+    h = h.wrapping_mul(0xc2b2_ae35);
+    h ^= h >> 16;
+    (h & 0x00ff_ffff) as f32 / 0x00ff_ffff as f32
+}
+
+/// Smooth 0..1 noise, two octaves, one cell per unit of `p`.
+fn value_noise(p: Vec2, seed: u32) -> f32 {
+    let one = |p: Vec2, seed: u32| {
+        let (fx, fz) = (p.x.floor(), p.y.floor());
+        let (tx, tz) = (p.x - fx, p.y - fz);
+        let (ix, iz) = (fx as i32, fz as i32);
+        let (sx, sz) = (tx * tx * (3.0 - 2.0 * tx), tz * tz * (3.0 - 2.0 * tz));
+        let a = noise_hash(ix, iz, seed);
+        let b = noise_hash(ix + 1, iz, seed);
+        let c = noise_hash(ix, iz + 1, seed);
+        let d = noise_hash(ix + 1, iz + 1, seed);
+        let top = a + (b - a) * sx;
+        let bottom = c + (d - c) * sx;
+        top + (bottom - top) * sz
+    };
+    (one(p, seed) * 2.0 + one(p * 2.3, seed ^ 0x9e37)) / 3.0
+}
+
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -634,6 +898,7 @@ mod tests {
             strength: 1.0,
             falloff: Falloff::Hard,
             erase: false,
+            ..Default::default()
         };
         assert!(p.paint(&brush, Vec2::new(10.0, 10.0), 0.5, 1.0).is_some());
         assert!((p.weight(2, 10, 10) - 0.5).abs() < 1e-3);
@@ -657,6 +922,7 @@ mod tests {
             strength: 1.0,
             falloff: Falloff::Hard,
             erase: true,
+            ..Default::default()
         };
         p.paint(&brush, Vec2::new(2.0, 2.0), 1.0, 1.0);
         assert_eq!(p.weight(0, 2, 2), 0.0);
@@ -679,6 +945,7 @@ mod tests {
             strength: 0.05,
             falloff: Falloff::Hard,
             erase: false,
+            ..Default::default()
         };
         for _ in 0..100 {
             p.paint(&brush, Vec2::new(2.0, 2.0), 1.0 / 60.0, 1.0);
@@ -740,6 +1007,7 @@ mod tests {
             strength: 1.0,
             falloff: Falloff::Hard,
             erase: false,
+            ..Default::default()
         };
         p.paint(&brush, Vec2::new(1.0, 1.0), 1.0, 1.0);
         let rgba = p.splat_rgba(0);
@@ -772,6 +1040,7 @@ mod tests {
             strength: 1.0,
             falloff: Falloff::Hard,
             erase: false,
+            ..Default::default()
         };
         paint.paint(&brush, Vec2::new(16.0, 16.0), 0.5, 1.0);
         let maps = paint.alphamaps(32);
@@ -827,5 +1096,205 @@ mod tests {
         )
         .unwrap();
         assert_eq!(fixed.point_weights(1, 1), vec![u16::MAX - 100, 100]);
+    }
+
+    #[test]
+    fn every_brush_type_keeps_weights_whole() {
+        let hm = Heightmap::flat(41, 41, 1.0);
+        for kind in PaintKind::ALL {
+            let mut p = PaintLayers::for_heightmap(&hm);
+            let brush = PaintBrush {
+                layer: 2,
+                kind,
+                radius: 10.0,
+                strength: 5.0,
+                ..Default::default()
+            };
+            // Paint rock first so Remove and Blend have something to work on.
+            let rock = PaintBrush {
+                kind: PaintKind::Paint,
+                falloff: Falloff::Hard,
+                ..brush
+            };
+            p.paint(&rock, Vec2::new(20.0, 20.0), 1.0, 1.0);
+            for step in 0..10 {
+                p.paint_on(
+                    &brush,
+                    Some(&hm),
+                    Vec2::new(15.0 + step as f32, 20.0),
+                    0.1,
+                    1.0,
+                );
+            }
+            assert!(sums_are_full(&p), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn remove_and_shift_are_opposites() {
+        let hm = Heightmap::flat(21, 21, 1.0);
+        let mut p = PaintLayers::for_heightmap(&hm);
+        let paint = PaintBrush {
+            layer: 1,
+            falloff: Falloff::Hard,
+            ..Default::default()
+        };
+        p.paint(&paint, Vec2::new(10.0, 10.0), 1.0, 1.0);
+        let covered = p.weight(1, 10, 10);
+        assert!(covered > 0.8);
+        let remove = PaintBrush {
+            kind: PaintKind::Remove,
+            ..paint
+        };
+        assert!(remove.removes());
+        assert!(
+            !PaintBrush {
+                erase: true,
+                ..remove
+            }
+            .removes()
+        );
+        p.paint(&remove, Vec2::new(10.0, 10.0), 1.0, 1.0);
+        assert!(p.weight(1, 10, 10) < covered * 0.5);
+    }
+
+    #[test]
+    fn blend_softens_a_hard_edge() {
+        let hm = Heightmap::flat(21, 21, 1.0);
+        let mut p = PaintLayers::for_heightmap(&hm);
+        let hard = PaintBrush {
+            layer: 1,
+            falloff: Falloff::Hard,
+            radius: 4.0,
+            strength: 50.0,
+            ..Default::default()
+        };
+        p.paint(&hard, Vec2::new(10.0, 10.0), 1.0, 1.0);
+        let edge = |p: &PaintLayers| {
+            (0..20)
+                .map(|x| (p.weight(1, x, 10) - p.weight(1, x + 1, 10)).abs())
+                .fold(0.0f32, f32::max)
+        };
+        let before = edge(&p);
+        let blend = PaintBrush {
+            kind: PaintKind::Blend,
+            radius: 8.0,
+            strength: 5.0,
+            ..hard
+        };
+        p.paint(&blend, Vec2::new(10.0, 10.0), 0.2, 1.0);
+        assert!(edge(&p) < before, "edge {} -> {}", before, edge(&p));
+        assert!(sums_are_full(&p));
+    }
+
+    #[test]
+    fn patches_and_speckles_leave_gaps() {
+        let hm = Heightmap::flat(65, 65, 1.0);
+        for kind in [PaintKind::Patches, PaintKind::Speckles] {
+            let mut p = PaintLayers::for_heightmap(&hm);
+            let brush = PaintBrush {
+                layer: 1,
+                kind,
+                radius: 30.0,
+                strength: 50.0,
+                falloff: Falloff::Hard,
+                ..Default::default()
+            };
+            p.paint(&brush, Vec2::new(32.0, 32.0), 1.0, 1.0);
+            let (mut on, mut off) = (0, 0);
+            for z in 10..55 {
+                for x in 10..55 {
+                    if p.weight(1, x, z) > 0.5 {
+                        on += 1
+                    } else {
+                        off += 1
+                    }
+                }
+            }
+            assert!(on > 50 && off > 50, "{kind:?}: {on} painted, {off} not");
+        }
+    }
+
+    #[test]
+    fn slope_and_height_limits_hold() {
+        // A ramp: flat for x < 20, then 45 degrees up.
+        let mut hm = Heightmap::flat(41, 11, 1.0);
+        for z in 0..11 {
+            for x in 20..41 {
+                hm.set(x, z, (x - 20) as f32);
+            }
+        }
+        let mut p = PaintLayers::for_heightmap(&hm);
+        let brush = PaintBrush {
+            layer: 2,
+            radius: 40.0,
+            strength: 50.0,
+            falloff: Falloff::Hard,
+            limits: PaintLimits {
+                slope: Some((30.0, 60.0)),
+                height: None,
+            },
+            ..Default::default()
+        };
+        p.paint_on(&brush, Some(&hm), Vec2::new(20.0, 5.0), 1.0, 1.0);
+        assert!(p.weight(2, 30, 5) > 0.9, "steep part painted");
+        assert!(p.weight(2, 5, 5) < 0.01, "flat part left alone");
+        // Plain paint() ignores limits.
+        let mut q = PaintLayers::for_heightmap(&hm);
+        q.paint(&brush, Vec2::new(20.0, 5.0), 1.0, 1.0);
+        assert!(q.weight(2, 5, 5) > 0.9);
+        // Height limit: only above 10 m.
+        let mut r = PaintLayers::for_heightmap(&hm);
+        let high = PaintBrush {
+            limits: PaintLimits {
+                slope: None,
+                height: Some((10.0, 100.0)),
+            },
+            ..brush
+        };
+        r.paint_on(&high, Some(&hm), Vec2::new(20.0, 5.0), 1.0, 1.0);
+        assert!(r.weight(2, 35, 5) > 0.9);
+        assert!(r.weight(2, 25, 5) < 0.01);
+    }
+
+    #[test]
+    fn layers_can_be_inserted_moved_copied_and_removed_into_another() {
+        let hm = Heightmap::flat(11, 11, 1.0);
+        let mut p = PaintLayers::for_heightmap(&hm);
+        p.fill(2); // all rock
+        assert_eq!(
+            p.insert_layer(1, PaintLayer::new("Moss", [1, 2, 3])),
+            Some(1)
+        );
+        assert_eq!(p.layers()[1].name, "Moss");
+        assert_eq!(p.layers()[3].name, "Rock");
+        assert!((p.coverage(3) - 1.0).abs() < 1e-4);
+        assert!(p.move_layer(3, 0));
+        assert_eq!(p.layers()[0].name, "Rock");
+        assert!(
+            (p.coverage(0) - 1.0).abs() < 1e-4,
+            "paint moves with the layer"
+        );
+        let copy = p.duplicate_layer(0, "Rock 2", true).unwrap();
+        assert_eq!(copy, 1);
+        assert!((p.coverage(0) - 0.5).abs() < 0.01 && (p.coverage(1) - 0.5).abs() < 0.01);
+        assert_eq!(
+            p.color(5, 5),
+            PaintLayers::for_heightmap(&hm).layers()[2]
+                .color
+                .map(srgb_to_linear)
+        );
+        // Remove "Rock 2" into "Sand": Sand gets its half.
+        let sand = p.layers().iter().position(|l| l.name == "Sand").unwrap();
+        assert!(p.remove_layer_into(1, sand));
+        let sand = p.layers().iter().position(|l| l.name == "Sand").unwrap();
+        assert!((p.coverage(sand) - 0.5).abs() < 0.01);
+        assert!(sums_are_full(&p));
+        assert!(!p.remove_layer_into(0, 0), "cannot remove into itself");
+        while p.layers().len() < MAX_LAYERS {
+            p.insert_layer(0, PaintLayer::new("x", [0, 0, 0])).unwrap();
+        }
+        assert!(p.insert_layer(0, PaintLayer::new("y", [0, 0, 0])).is_none());
+        assert!(p.duplicate_layer(0, "z", false).is_none());
     }
 }
