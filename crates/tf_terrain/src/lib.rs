@@ -29,7 +29,9 @@ pub use export::{RawExport, encode_png8, file_to_grid, to_png16, to_raw16};
 pub use generate::add_hills;
 pub use heightmap::Heightmap;
 pub use import::{ByteOrder, ImportError, ImportSettings, from_raw16, import_heightmap};
-pub use layers::{MAX_LAYERS, PaintBrush, PaintLayer, PaintLayers, default_layers};
+pub use layers::{
+    MAX_LAYERS, PaintBrush, PaintKind, PaintLayer, PaintLayers, PaintLimits, default_layers,
+};
 pub use mesh::{TerrainMesh, TerrainVertex, build_mesh, update_vertices, update_vertices_in};
 pub use patch::TerrainPatch;
 /// Error from writing a PNG file.

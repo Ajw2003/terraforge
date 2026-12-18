@@ -135,6 +135,29 @@ impl UsesState {
             .map_err(|e| format!("Could not save {}: {e}", self.file.display()))
     }
 
+    /// Set or clear (`None`) the material for one key, and save. The caller
+    /// records the undo step with the map as it was before.
+    pub fn set_use(&mut self, key: String, material: Option<String>) -> Result<(), String> {
+        match material {
+            Some(m) => self.map.insert(key, m),
+            None => self.map.remove(&key),
+        };
+        self.committed = self.map.clone();
+        self.save()
+    }
+
+    /// A ground layer was renamed or copied: give `to` the material `from`
+    /// uses, if any, and save. With `keep_old` false, `from` loses it.
+    pub fn copy_use(&mut self, from: &str, to: &str, keep_old: bool) -> Result<(), String> {
+        let Some(m) = self.map.get(from).cloned() else {
+            return Ok(());
+        };
+        if !keep_old {
+            self.map.remove(from);
+        }
+        self.set_use(to.to_owned(), Some(m))
+    }
+
     /// After undo or redo replaced `map`.
     pub fn after_undo(&mut self) -> Result<(), String> {
         self.committed = self.map.clone();
