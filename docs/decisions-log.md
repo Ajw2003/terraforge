@@ -2,6 +2,19 @@
 
 Choices made while building Terra Forge, newest first. Each entry says who decided and why, so later work can follow or undo it on purpose.
 
+## 2026-12-18 - Fixes after the final review
+
+- Mode: unattended
+- Decided by: the Manager
+- Decision: the final review passed with non-blocking notes. Fix them before merging:
+  - World-space Resize on a turned model: show only the even-resize square, so a drag never stretches along an axis the user did not drag.
+  - A Pose-tool bone pick in Characters mode also sets Model mode's bone pick, so undo keeps them in step. Clicking a handle without dragging keeps the bone picked.
+  - While a clip is showing, bone drags in Model mode are blocked with the same message Characters mode uses.
+  - Typing in an Inspector number box makes one History line per edit, not one per keystroke.
+  - Undo after bringing in a character also restores the body-type choice and the character view state.
+  - The bottom-bar hint reads "Strip above the view: keep to X, Y or Z".
+- Why: each is small and would surprise someone using the editor.
+
 ## 2026-12-18 - Builder choices in Steps 3 to 7
 
 - Mode: unattended
