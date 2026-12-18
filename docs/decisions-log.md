@@ -317,3 +317,28 @@ window. Design calls made without asking:
    shows a short note instead.
 3. **Timeline import points to the Animate page**, which plays and changes an imported timeline
    the same as one made in Unity.
+
+## 2026-12-18: Unity window parity, paint textures on models
+
+1. **A Paint on models page does the app's Paint texture tool in Unity**, in C# in the editor:
+   base colour, roughness, metal, height and glow in paint and fill layers, with opacity and
+   Normal, Multiply, Screen and Overlay blends. Polybrush was not used, because it paints vertex
+   colours and the app paints textures.
+2. **Strokes are measured in metres on the model.** Each texel's place on the model is worked
+   out once when painting starts, so a stroke crosses UV seams the way it does in the app.
+   Models without a UV layout, or whose faces share places on the picture, are laid out with
+   Unity's unwrapper on a copy of the mesh. TerraForge shapes are saved as a mesh asset first,
+   since they make their mesh again from their settings.
+3. **Smart masks follow the app's five kinds** (worn edges, dirt in gaps, shadowed, facing up,
+   from the bottom) with amount, softness, breakup and seed, and the app's six smart materials
+   and seven brushes. Edges and shade are worked out from nearby points of the surface, which is
+   close to the app's bake but not the same, so smart masks can look a little different.
+4. **The model shows the painting live through a material property block**, so nothing in the
+   scene changes until Save, which writes _BaseColor, _MetallicSmoothness, _Normal and, when
+   used, _Emission (the app's names) for URP Lit or Standard. Layers are kept in a Layers~
+   folder that Unity does not import, so a painting can be opened again.
+5. **Ctrl+Z works through Unity's undo** by keeping a hidden step counter in the undo list and
+   swapping the changed tiles of the pictures back and forth.
+6. Left out for now: the Clone tool, stencils, picture sizes over 2048 and blend modes beyond
+   the four above. Project a picture lands on every face that looks towards the Scene view,
+   without checking whether another part of the model is in front.
