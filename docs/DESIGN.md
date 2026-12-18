@@ -172,6 +172,13 @@ Each milestone ends with something you can use. Order can change.
   docs/TERRAIN.md.
 - **M2 Scene and object drawer:** objects with move/rotate/scale handles,
   glTF import, a drawer of placeable objects with thumbnails.
+  *Built (handles):* one set of move, turn and resize handles (`gizmo.rs`)
+  for Model-mode models, placed objects, the character and its bones, in
+  Model, Characters and Animate mode. Model mode is the one place to adjust
+  the scene: an In the scene list, Inspector rows for objects, the character
+  and bones, Sculpt ground, and File > Bring in a model (.glb, .gltf, .fbx,
+  .obj; a file with a skeleton becomes the character). The character keeps
+  a place in the scene. See docs/GIZMOS.md and docs/MODELING.md.
 - **M3 Scatter and foliage:** paint objects from the drawer with fixed size,
   random size, clamped random size, a random object from a pool, random
   rotation, align to slope, spacing and density; an erase brush; GPU
@@ -198,8 +205,21 @@ Each milestone ends with something you can use. Order can change.
   bendy chains and stiff objects; automatic skin weights; drag a hand or foot
   and the limb follows; ready-made and saved poses; clip playback; export as
   .glb for Unity. See docs/CHARACTERS.md.
+  *Built (bone handles):* click a bone in the Pose tool for rings that turn
+  it, and arrows on the root, hands and feet. See docs/GIZMOS.md.
 - **M6 Timeline:** tracks for camera, objects, characters, weather and time
   of day; keyframes with easing curves; camera cuts; scrubbing and playback.
+  *Built (posing on the Timeline):* Animate mode has Look, Select, Move, Turn
+  and Resize; moving the character or a placed object keys its position
+  track at the play head, and turning a bone keys a new Pose track (bone
+  turns by name, blended between keys, clips win for the bones they move).
+  Pose tracks are baked into the whole-scene glTF, not yet sent to Unity.
+  See docs/TIMELINE.md.
+- **Later work** (left out of the shared gizmos work on purpose, design
+  2026-12-18): more than one character per scene; textures and UVs from
+  imported glTF shown in the view; editing the shape of a rigged character
+  in place; moving Model-mode models over time on the Timeline; move and
+  turn handles in Scene mode's Select tool; patrol paths or AI.
 - **M7 Export and render:** glTF export of whole scenes and animations;
   terrain plus layer export; render the timeline to an image sequence.
   *Built (whole-scene glTF):* File > Export whole scene (.glb) writes the

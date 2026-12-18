@@ -12,19 +12,33 @@ Units and axes match the rest of TerraForge: metres, right-handed, Y up.
 Pick **Model** at the top. Help > Guides > **Make a game prop** walks through
 a whole prop step by step.
 
-- **Models list (left):** every model. Click to pick, Shift+click to add,
-  Shown/Hidden to hide one.
+- **In the scene list (left):** everything you can change here, in four
+  groups: **Models** (Shown/Hidden hides one), **Objects** (trees, rocks and
+  buildings placed in Scene mode), **Character** (its bones show under it
+  once it is picked) and **Ground**. Click a row to pick it, Shift+click to
+  add.
 - **Tools (left):** Look around (left drag turns around the models), Select,
-  Move, Turn, Resize and Knife. Move, Turn and Resize can keep to X, Y or Z
-  in the strip above the view.
-- **Inspector (right):** Add a shape, then **Whole models** (name, place,
-  turn and size, shading, modifiers, material slots, copy, export, checks) or
-  **Edit shape** (pick points, edges or faces; shape tools; UV map).
+  Move, Turn, Resize, Knife, Paint texture and Sculpt ground. Move, Turn and
+  Resize show handles on what is picked (see [GIZMOS.md](GIZMOS.md)), and
+  dragging anywhere else still works and can keep to X, Y or Z in the strip
+  above the view. Sculpt ground works as in Terrain mode; it has no number
+  key here.
+- **Inspector (right):** Add a shape, then what is picked:
+  - a model: **Whole models** (name, place, turn and size, shading,
+    modifiers, material slots, copy, export, checks) or **Edit shape** (pick
+    points, edges or faces; shape tools; UV map);
+  - a placed object: name, place, turn, size, **Stand on ground** and
+    **Make an editable copy** (a new model with the same shape, picked, so
+    you can edit it);
+  - the character: name, place, turn, size, **Stand on ground** and **Go to
+    Characters mode** (rigging and clips stay there);
+  - a bone: its three angle sliders;
+  - the ground: a note and a **Sculpt ground** button.
 - **Previews:** Extrude, Inset, Bevel, Loop cut, Subdivide and Merge touching
   show the result first. Change the amounts, then **Apply** (Enter) or
   **Cancel** (Esc).
 - **Undo:** every step, including picking, is in the one History with the
-  rest of the scene (Ctrl+Z, Ctrl+Y).
+  rest of the scene (Ctrl+Z, Ctrl+Y). One drag is one step.
 - **Copy and paste:** Ctrl+C / Ctrl+V copy whole models, or picked parts in
   Edit shape (they land where they were, also in another model). **Copy
   settings** takes the ticked modifiers, materials, shading, place, turn or
@@ -40,10 +54,52 @@ Blender keys that work: Tab (edit shape), G / R / S / K (move, turn, resize,
 knife), A and Alt+A (all, none), Ctrl+I (invert), Ctrl+L (linked), E, I,
 Ctrl+B, Ctrl+R (extrude, inset, bevel, loop cut), M (merge), J (connect),
 X or Delete, Shift+D (duplicate), Ctrl+J (join), Ctrl+T (triangulate),
-Shift+N (point faces outside), F (show picked).
+Shift+N (point faces outside), F (show picked). Hold Ctrl while dragging a
+handle to snap. A, X, Delete, Shift+D, Ctrl+C, Ctrl+V, Ctrl+J and F work on
+models only. Esc and Alt+A pick nothing, of any kind. Tab on a placed
+object, the character or a bone says "Edit shape works on models. Use Make
+an editable copy first."
+
+### Picking in the view
+
+Click a model, a placed object or the character to pick it (Shift adds); a
+box picks by their middles. When the character is picked its bones show,
+and a click near a bone picks that bone. A bone is always picked on its
+own. Esc, or a click on empty space, picks nothing. Picks are shared with
+Scene mode's Select tool for placed objects.
+
+Moving a placed object up or down changes how far it sits above or into the
+ground. Placed objects and the character turn only around up and resize
+only evenly. Turning a bone here changes the character's pose, the same pose
+Characters mode shows.
+
+### Bringing models in
+
+**File > Bring in a model...**, or drop a file on the window while in Model
+mode (.glb, .gltf, .fbx or .obj; several files come in one by one, each its
+own step).
+
+- **A file with a skeleton** becomes the character. It takes the old
+  character's place, or stands on the ground in front of the camera if
+  there was none, and is picked. Its timeline tracks stay. The status bar
+  says, for example, "Palace Levy is now the character. Ctrl+Z brings back
+  the old one." and passes on any notes from reading the file.
+- **A file without a skeleton** becomes a model you can edit: points closer
+  than 0.1 mm are joined, faces are smooth, and each colour in the file
+  becomes a material slot named "Colour 1", "Colour 2" and so on. It stands
+  on the ground in front of the camera and is picked.
+- **File > Bring in as a shape only...** always makes a model, even from a
+  file with a skeleton, and leaves the character as it is.
+
+Each bring-in is one step in History.
 
 The shaded view draws every shown model with its modifiers in all modes;
 lines, points and picked parts are drawn only in Model mode.
+
+Code for bringing in: `crates/tf_model/src/import.rs` (`from_triangles`
+turns triangles into an editable mesh; `tf_model` does not use `tf_anim`).
+Code for picking across kinds and the handles: `apps/terraforge/src/things.rs`
+and `apps/terraforge/src/gizmo.rs`.
 
 ## Shapes
 

@@ -9,7 +9,10 @@ The file written for Unity is described in "The .glb file for Unity" below.
 
 Metres, Y up, the character faces +Z, its left side is +X (same as glTF, Blender export, Mixamo).
 Right-handed, like the rest of TerraForge. A character's own origin is at its feet (base at y = 0).
-The editor stands it on the terrain centre only for viewing; it has no world position yet.
+In the scene the character has a place: position (where its origin goes), turn (degrees around
+up) and size, set in Model mode and saved in character.json as `place`. A character with no saved
+place (every file saved before this) stands on the terrain centre, as before. In Animate mode and
+in the movie its position track wins over this place.
 
 ## The pieces (`tf_anim`)
 
@@ -68,13 +71,35 @@ skeleton and every clip (`extras.loop`, `extras.length`), plus a clip named `exp
   (`character: Option<Arc<Character>>`, `markers`, `pose`, `step`). Undo uses one shared history:
   `History<Snapshot>` with `Snapshot::Terrain(..)` and `Snapshot::Characters(Box<CharacterDoc>)`.
   Other modes can add their own `Snapshot` variant the same way.
-- One character at a time for now. Several characters in a scene, and saving them with the scene, are
-  for the scene save and timeline work.
+- `CharacterDoc.place: Option<CharacterPlace { position, turn, size }>` is the character's place
+  in the scene. `character_placement()` is the matrix every mode draws and picks with; with no
+  place it is the old move to the terrain centre (`character_offset()`).
+- One character at a time for now. Several characters in a scene are later work.
+
+### Posing with handles
+
+In Characters mode's **Pose** tool, click a bone to pick it. Handles show on it
+([GIZMOS.md](GIZMOS.md)): rings turn any bone; arrows also show on the root (moves the whole
+skeleton) and on hands and feet (the arm or leg follows, using `ik::reach_two_bone`). Dragging a
+bone line still works as before: a hand or foot reaches, any other bone points. Each drag is one
+History line, and only the pose changes; the rig's rest pose never does. While a clip is showing,
+posing waits, as before.
+
+The same bones can be picked and turned in Model mode (the character must be picked first) and in
+Animate mode, where turning a bone keys the character's Pose track (docs/TIMELINE.md).
+
+### Bringing a character in from Model mode
+
+**File > Bring in a model...** in Model mode, or dropping a file there, makes a file with a skeleton
+the character, without leaving Model mode. It takes the old character's place, keeps the timeline
+tracks, and is one History step. **File > Open a model...** still works in every mode as before. See
+docs/MODELING.md.
 
 ## Not done yet
 
 - FBX skeletons and animations; textures.
-- Several characters in one scene; character position in the world.
+- Several characters in one scene.
+- Editing the points and faces of a rigged character in place.
 - Root motion (walk clips walk in place).
 - GPU skinning (CPU is fine for low to medium poly).
 
@@ -148,8 +173,8 @@ and checks every bone position of every clip.
 
 ### Where the character stands in the scene
 
-The .glb has no world position: the editor stands the character on the ground in the middle of the
-terrain for viewing only. When characters join the scene bundle or the timeline, the
+The .glb has no world position: the character's place in the scene (set in Model mode) is kept in
+character.json, not in the .glb. When characters join the scene bundle, the
 suggestion is an entry like
 `"characters": [ { "id": 1, "file": "characters/person.glb", "position": [x, y, z], "yaw": 0.0,
 "clip": "Walk in place", "time": 0.0 } ]` in TerraForge space. That is for the Unity companion task
