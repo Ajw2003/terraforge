@@ -7,6 +7,7 @@ use crate::help::Note;
 use crate::history::Snapshot;
 use crate::settings::Detail;
 use crate::things::{Thing, ThingPlace, UndoPart};
+use crate::ui_kit::{self, Kind, Sections};
 use eframe::egui::{self, Color32, RichText};
 use tf_core::glam::{EulerRot, Quat, Vec3};
 use tf_model::check::{self, FindingKind};
@@ -212,7 +213,7 @@ impl EditorApp {
             _ => {}
         }
         if self.models.doc.picked_ground {
-            ui.label(RichText::new("Ground").strong());
+            ui_kit::heading(ui, Kind::Start, "Ground");
             ui.label(RichText::new("The ground is shaped with Sculpt ground.").weak());
             if ui
                 .button("Sculpt ground")
@@ -321,7 +322,7 @@ impl EditorApp {
             return;
         };
         let name = self.thing_name(thing);
-        ui.label(RichText::new(&name).strong());
+        ui_kit::heading(ui, Kind::Start, &name);
         let mut position = place.position;
         let mut turn = inst.yaw.to_degrees();
         let mut size = inst.scale;
@@ -374,7 +375,7 @@ impl EditorApp {
         };
         let home = self.character_home();
         let name = self.character_name();
-        ui.label(RichText::new(&name).strong());
+        ui_kit::heading(ui, Kind::Start, &name);
         let mut position = place.position;
         let mut turn = home.turn;
         let mut size = home.size;
@@ -450,7 +451,7 @@ impl EditorApp {
         let Some(p) = self.models.pending.clone() else {
             return;
         };
-        ui.label(RichText::new(format!("Preview: {}", p.kind.label())).heading());
+        ui_kit::heading(ui, Kind::Start, &format!("Preview: {}", p.kind.label()));
         let mut changed = false;
         let mut amount = p.amount;
         let mut count = p.count;
@@ -509,7 +510,7 @@ impl EditorApp {
     }
 
     fn add_shape_section(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Add a shape").strong());
+        ui_kit::heading(ui, Kind::Parts, "Add a shape");
         let presets = Primitive::presets();
         let choice = self.models.shape_choice.min(presets.len() - 1);
         ui.horizontal(|ui| {
@@ -571,10 +572,12 @@ impl EditorApp {
             .map(|m| (m.id, m.name.clone()))
             .collect();
         let stats = self.models.world_mesh(id).map(check::stats);
-        {
+        // What you need right now: the picked model and what to do with it.
+        let (n_mods, n_mats) = {
             let Some(m) = self.models.doc.list.get_mut(id) else {
                 return;
             };
+            ui_kit::heading(ui, Kind::Start, &m.name.clone());
             ui.label("Name");
             ui.text_edit_singleline(&mut m.name);
             if let Some(s) = stats {
@@ -593,100 +596,8 @@ impl EditorApp {
                     .weak(),
                 );
             }
-            // Place, turn and size as numbers.
-            egui::CollapsingHeader::new("Place, turn and size")
-                .default_open(full)
-                .show(ui, |ui| {
-                    let t = &mut m.transform;
-                    ui.label("Place (m)");
-                    ui.horizontal(|ui| {
-                        for (c, v) in ["x", "y", "z"].iter().zip(t.translation.as_mut()) {
-                            ui.label(*c);
-                            ui.add(egui::DragValue::new(v).speed(0.05).max_decimals(3));
-                        }
-                    });
-                    ui.label("Turn (degrees)");
-                    let (ex, ey, ez) = t.rotation.to_euler(EulerRot::YXZ);
-                    let mut deg = Vec3::new(ey.to_degrees(), ex.to_degrees(), ez.to_degrees());
-                    let mut turned = false;
-                    ui.horizontal(|ui| {
-                        for (c, v) in ["x", "y", "z"].iter().zip(deg.as_mut()) {
-                            ui.label(*c);
-                            turned |= ui
-                                .add(egui::DragValue::new(v).speed(1.0).max_decimals(1))
-                                .changed();
-                        }
-                    });
-                    if turned {
-                        t.rotation = Quat::from_euler(
-                            EulerRot::YXZ,
-                            deg.y.to_radians(),
-                            deg.x.to_radians(),
-                            deg.z.to_radians(),
-                        );
-                    }
-                    ui.label("Size");
-                    ui.horizontal(|ui| {
-                        for (c, v) in ["x", "y", "z"].iter().zip(t.scale.as_mut()) {
-                            ui.label(*c);
-                            ui.add(
-                                egui::DragValue::new(v)
-                                    .speed(0.01)
-                                    .range(0.001..=1000.0)
-                                    .max_decimals(3),
-                            );
-                        }
-                    });
-                });
-            ui.horizontal_wrapped(|ui| {
-                if ui
-                    .button("Smooth")
-                    .note("Shades every face smoothly.")
-                    .clicked()
-                {
-                    for f in &mut m.mesh.faces {
-                        f.smooth = true;
-                    }
-                }
-                if ui
-                    .button("Flat")
-                    .note("Shades every face flat, like cut stone.")
-                    .clicked()
-                {
-                    for f in &mut m.mesh.faces {
-                        f.smooth = false;
-                    }
-                }
-            });
-        }
-        ui.horizontal(|ui| {
-            ui.add(
-                egui::DragValue::new(&mut self.models.auto_smooth_angle)
-                    .range(1.0..=180.0)
-                    .suffix("°"),
-            );
-            if ui
-                .button("Auto smooth")
-                .note("Smooth shading, with hard edges where faces meet at more than this angle.")
-                .clicked()
-            {
-                let a = self.models.auto_smooth_angle;
-                self.model_step("Auto smooth", |doc| {
-                    let m = doc
-                        .active
-                        .and_then(|i| doc.list.get_mut(i))
-                        .ok_or("Pick a model first.")?;
-                    ops::auto_smooth(&mut m.mesh, a);
-                    Ok(())
-                });
-            }
-        });
-        ui.separator();
-        self.modifier_section(ui, id, &others);
-        ui.separator();
-        self.material_section(ui, id);
-        ui.separator();
-        ui.label(RichText::new("Models").strong());
+            (m.modifiers.len(), m.mesh.materials.len().max(1))
+        };
         ui.columns(2, |cols| {
             if tool_button(
                 &mut cols[0],
@@ -718,9 +629,132 @@ impl EditorApp {
             }
         });
         self.copy_paste_row(ui);
-        egui::CollapsingHeader::new("Copy settings to other models")
-            .default_open(false)
-            .show(ui, |ui| {
+        ui.add_space(6.0);
+
+        let sections = Sections::new("whole_model").first_open("modifiers");
+        let summary = self
+            .models
+            .doc
+            .list
+            .get_mut(id)
+            .map(|m| {
+                let t = m.transform.translation;
+                format!("At {:.1}, {:.1}, {:.1} m", t.x, t.y, t.z)
+            })
+            .unwrap_or_default();
+        sections.show(
+            ui,
+            "place",
+            Kind::Motion,
+            "Place, turn and size",
+            summary,
+            |ui| {
+                let Some(m) = self.models.doc.list.get_mut(id) else {
+                    return;
+                };
+                let t = &mut m.transform;
+                ui.label("Place (m)");
+                ui.horizontal(|ui| {
+                    for (c, v) in ["x", "y", "z"].iter().zip(t.translation.as_mut()) {
+                        ui.label(*c);
+                        ui.add(egui::DragValue::new(v).speed(0.05).max_decimals(3));
+                    }
+                });
+                ui.label("Turn (degrees)");
+                let (ex, ey, ez) = t.rotation.to_euler(EulerRot::YXZ);
+                let mut deg = Vec3::new(ey.to_degrees(), ex.to_degrees(), ez.to_degrees());
+                let mut turned = false;
+                ui.horizontal(|ui| {
+                    for (c, v) in ["x", "y", "z"].iter().zip(deg.as_mut()) {
+                        ui.label(*c);
+                        turned |= ui
+                            .add(egui::DragValue::new(v).speed(1.0).max_decimals(1))
+                            .changed();
+                    }
+                });
+                if turned {
+                    t.rotation = Quat::from_euler(
+                        EulerRot::YXZ,
+                        deg.y.to_radians(),
+                        deg.x.to_radians(),
+                        deg.z.to_radians(),
+                    );
+                }
+                ui.label("Size");
+                ui.horizontal(|ui| {
+                    for (c, v) in ["x", "y", "z"].iter().zip(t.scale.as_mut()) {
+                        ui.label(*c);
+                        ui.add(
+                            egui::DragValue::new(v)
+                                .speed(0.01)
+                                .range(0.001..=1000.0)
+                                .max_decimals(3),
+                        );
+                    }
+                });
+            },
+        );
+        sections.show(ui, "shading", Kind::Look, "Shading", "Smooth, flat or auto smooth", |ui| {
+            if let Some(m) = self.models.doc.list.get_mut(id) {
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .button("Smooth")
+                        .note("Shades every face smoothly.")
+                        .clicked()
+                    {
+                        for f in &mut m.mesh.faces {
+                            f.smooth = true;
+                        }
+                    }
+                    if ui
+                        .button("Flat")
+                        .note("Shades every face flat, like cut stone.")
+                        .clicked()
+                    {
+                        for f in &mut m.mesh.faces {
+                            f.smooth = false;
+                        }
+                    }
+                });
+            }
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::DragValue::new(&mut self.models.auto_smooth_angle)
+                        .range(1.0..=180.0)
+                        .suffix("°"),
+                );
+                if ui
+                    .button("Auto smooth")
+                    .note("Smooth shading, with hard edges where faces meet at more than this angle.")
+                    .clicked()
+                {
+                    let a = self.models.auto_smooth_angle;
+                    self.model_step("Auto smooth", |doc| {
+                        let m = doc
+                            .active
+                            .and_then(|i| doc.list.get_mut(i))
+                            .ok_or("Pick a model first.")?;
+                        ops::auto_smooth(&mut m.mesh, a);
+                        Ok(())
+                    });
+                }
+            });
+        });
+        let summary = super::plural(n_mods, "modifier");
+        sections.show(ui, "modifiers", Kind::Parts, "Modifiers", summary, |ui| {
+            self.modifier_section(ui, id, &others)
+        });
+        let summary = super::plural(n_mats, "material slot");
+        sections.show(ui, "materials", Kind::Look, "Materials", summary, |ui| {
+            self.material_section(ui, id)
+        });
+        sections.show(
+            ui,
+            "copy_settings",
+            Kind::More,
+            "Copy settings to other models",
+            "Modifiers, materials, place and more",
+            |ui| {
                 let p = &mut self.models.pick;
                 ui.horizontal_wrapped(|ui| {
                     ui.checkbox(&mut p.modifiers, "Modifiers");
@@ -750,37 +784,43 @@ impl EditorApp {
                         self.paste_settings();
                     }
                 });
+            },
+        );
+        sections.show(ui, "export", Kind::Files, "Export", "For Unity (.fbx) or .glb", |ui| {
+            ui.checkbox(&mut self.models.export_to_origin, "Put it at 0 0 0 in the file")
+                .note("Moves the export so the middle of its base sits at 0 0 0, so a prop arrives in Unity ready to place. Your scene is not changed.");
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .button("Export for Unity (.fbx)")
+                    .note("Saves the picked models (or all) with modifiers applied to the exports folder. Unity opens .fbx on its own.")
+                    .clicked()
+                {
+                    self.export_models(ExportFormat::Fbx);
+                }
+                if ui
+                    .button("Export .glb")
+                    .note("glTF: for Unity with the glTFast package, Godot, Blender and the web.")
+                    .clicked()
+                {
+                    self.export_models(ExportFormat::Glb);
+                }
+                if full && ui.button("Export .obj").note("Plain shapes, UVs and colours for other tools.").clicked() {
+                    self.export_models(ExportFormat::Obj);
+                }
             });
-        ui.separator();
-        ui.label(RichText::new("Export").strong());
-        ui.checkbox(&mut self.models.export_to_origin, "Put it at 0 0 0 in the file")
-            .note("Moves the export so the middle of its base sits at 0 0 0, so a prop arrives in Unity ready to place. Your scene is not changed.");
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .button("Export for Unity (.fbx)")
-                .note("Saves the picked models (or all) with modifiers applied to the exports folder. Unity opens .fbx on its own.")
-                .clicked()
-            {
-                self.export_models(ExportFormat::Fbx);
-            }
-            if ui
-                .button("Export .glb")
-                .note("glTF: for Unity with the glTFast package, Godot, Blender and the web.")
-                .clicked()
-            {
-                self.export_models(ExportFormat::Glb);
-            }
-            if full && ui.button("Export .obj").note("Plain shapes, UVs and colours for other tools.").clicked() {
-                self.export_models(ExportFormat::Obj);
-            }
         });
-        ui.separator();
-        self.check_section(ui);
+        sections.show(
+            ui,
+            "check",
+            Kind::More,
+            "Check for problems",
+            "Holes, flipped faces, doubled points",
+            |ui| self.check_section(ui),
+        );
     }
 
     fn modifier_section(&mut self, ui: &mut egui::Ui, id: u64, others: &[(u64, String)]) {
-        ui.label(RichText::new("Modifiers").strong())
-            .note("Changes that run on a copy of the shape, top to bottom. The shape itself stays as you built it until you apply them.");
+        ui.label(RichText::new("Changes that run on a copy of the shape, top to bottom. The shape itself stays as you built it until you apply them.").weak());
         let mut add: Option<Modifier> = None;
         egui::ComboBox::from_id_salt("add_modifier")
             .selected_text("Add a modifier...")
@@ -889,8 +929,7 @@ impl EditorApp {
     }
 
     fn material_section(&mut self, ui: &mut egui::Ui, id: u64) {
-        ui.label(RichText::new("Materials").strong())
-            .note("Each slot becomes one material in Unity, in this order.");
+        ui.label(RichText::new("Each slot becomes one material in Unity, in this order.").weak());
         let Some(m) = self.models.doc.list.get_mut(id) else {
             return;
         };
@@ -935,8 +974,9 @@ impl EditorApp {
     }
 
     fn check_section(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Check for problems").strong()).note(
-            "Finds things that look wrong in game engines: holes, flipped faces, doubled points.",
+        ui.label(
+            RichText::new("Finds things that look wrong in game engines: holes, flipped faces, doubled points.")
+                .weak(),
         );
         if ui.button("Check this model").clicked() {
             let found = self
@@ -1064,7 +1104,8 @@ impl EditorApp {
 
     fn edit_shape_sections(&mut self, ui: &mut egui::Ui) {
         let full = self.settings.detail == Detail::Full;
-        ui.label(RichText::new("Pick").strong());
+        // What you need right now: what to pick and what is picked.
+        ui_kit::heading(ui, Kind::Start, "Pick");
         ui.horizontal(|ui| {
             for mode in [ElementMode::Vertex, ElementMode::Edge, ElementMode::Face] {
                 if ui
@@ -1117,218 +1158,247 @@ impl EditorApp {
                 });
             }
         });
-        ui.separator();
-        ui.label(RichText::new("Shape tools").strong());
-        ui.label(RichText::new("Tools with amounts show a preview first.").weak());
-        ui.columns(2, |c| {
-            if tool_button(
-                &mut c[0],
-                "Extrude",
-                "Pulls the picked faces, edges or points out, making new sides. Key: E",
-            ) {
-                self.start_model_op(OpKind::Extrude);
-            }
-            if tool_button(
-                &mut c[1],
-                "Inset",
-                "Makes a smaller face inside the picked faces. Key: I",
-            ) {
-                self.start_model_op(OpKind::Inset);
-            }
-            if tool_button(
-                &mut c[0],
-                "Bevel",
-                "Rounds or cuts off the picked edges. Ctrl+B",
-            ) {
-                self.start_model_op(OpKind::Bevel);
-            }
-            if tool_button(
-                &mut c[1],
-                "Loop cut",
-                "Cuts a ring around the model across the picked edge. Ctrl+R",
-            ) {
-                self.start_model_op(OpKind::LoopCut);
-            }
-            if tool_button(
-                &mut c[0],
-                "Subdivide",
-                "Cuts the picked faces or edges into smaller ones.",
-            ) {
-                self.start_model_op(OpKind::Subdivide);
-            }
-            if tool_button(
-                &mut c[1],
-                "Merge",
-                "Joins the picked points into one, in their middle. Key: M",
-            ) {
-                self.model_edit("Merged points", |m, s| {
-                    ops::merge(m, &s.vert_list(), MergeAt::Centre)
+        self.copy_paste_row(ui);
+        ui.add_space(6.0);
+
+        let sections = Sections::new("edit_shape").first_open("tools");
+        sections.show(
+            ui,
+            "tools",
+            Kind::Shape,
+            "Shape tools",
+            "Extrude, cut, bevel and more",
+            |ui| {
+                ui.label(RichText::new("Tools with amounts show a preview first.").weak());
+                ui.columns(2, |c| {
+                    if tool_button(
+                        &mut c[0],
+                        "Extrude",
+                        "Pulls the picked faces, edges or points out, making new sides. Key: E",
+                    ) {
+                        self.start_model_op(OpKind::Extrude);
+                    }
+                    if tool_button(
+                        &mut c[1],
+                        "Inset",
+                        "Makes a smaller face inside the picked faces. Key: I",
+                    ) {
+                        self.start_model_op(OpKind::Inset);
+                    }
+                    if tool_button(
+                        &mut c[0],
+                        "Bevel",
+                        "Rounds or cuts off the picked edges. Ctrl+B",
+                    ) {
+                        self.start_model_op(OpKind::Bevel);
+                    }
+                    if tool_button(
+                        &mut c[1],
+                        "Loop cut",
+                        "Cuts a ring around the model across the picked edge. Ctrl+R",
+                    ) {
+                        self.start_model_op(OpKind::LoopCut);
+                    }
+                    if tool_button(
+                        &mut c[0],
+                        "Subdivide",
+                        "Cuts the picked faces or edges into smaller ones.",
+                    ) {
+                        self.start_model_op(OpKind::Subdivide);
+                    }
+                    if tool_button(
+                        &mut c[1],
+                        "Merge",
+                        "Joins the picked points into one, in their middle. Key: M",
+                    ) {
+                        self.model_edit("Merged points", |m, s| {
+                            ops::merge(m, &s.vert_list(), MergeAt::Centre)
+                        });
+                    }
+                    if tool_button(
+                        &mut c[0],
+                        "Bridge",
+                        "Joins two picked edge loops (or two faces) with a tube.",
+                    ) {
+                        self.model_edit("Bridged edge loops", ops::bridge);
+                    }
+                    if tool_button(
+                        &mut c[1],
+                        "Fill",
+                        "Makes a face from the picked edges or points.",
+                    ) {
+                        self.model_edit("Filled a face", ops::fill);
+                    }
+                    if tool_button(
+                        &mut c[0],
+                        "Connect",
+                        "Joins two picked points on the same face with a new edge. Key: J",
+                    ) {
+                        self.model_edit("Connected points", |m, s| ops::connect(m, &s.vert_list()));
+                    }
+                    if tool_button(
+                        &mut c[1],
+                        "Duplicate",
+                        "Copies the picked parts in the same place, then Move. Shift+D",
+                    ) {
+                        self.model_edit("Duplicated parts", ops::duplicate);
+                        self.tool = Tool::Move;
+                    }
+                    if tool_button(
+                        &mut c[0],
+                        "Delete",
+                        "Deletes what is picked (points, edges or faces). Key: X or Delete",
+                    ) {
+                        self.delete_parts();
+                    }
+                    if tool_button(
+                        &mut c[1],
+                        "Dissolve edges",
+                        "Removes the picked edges and joins the faces on each side.",
+                    ) {
+                        self.model_edit("Dissolved edges", |m, s| ops::dissolve_edges(m, &s.edges));
+                    }
                 });
-            }
-            if tool_button(
-                &mut c[0],
-                "Bridge",
-                "Joins two picked edge loops (or two faces) with a tube.",
-            ) {
-                self.model_edit("Bridged edge loops", ops::bridge);
-            }
-            if tool_button(
-                &mut c[1],
-                "Fill",
-                "Makes a face from the picked edges or points.",
-            ) {
-                self.model_edit("Filled a face", ops::fill);
-            }
-            if tool_button(
-                &mut c[0],
-                "Connect",
-                "Joins two picked points on the same face with a new edge. Key: J",
-            ) {
-                self.model_edit("Connected points", |m, s| ops::connect(m, &s.vert_list()));
-            }
-            if tool_button(
-                &mut c[1],
-                "Duplicate",
-                "Copies the picked parts in the same place, then Move. Shift+D",
-            ) {
-                self.model_edit("Duplicated parts", ops::duplicate);
-                self.tool = Tool::Move;
-            }
-            if tool_button(
-                &mut c[0],
-                "Delete",
-                "Deletes what is picked (points, edges or faces). Key: X or Delete",
-            ) {
-                self.delete_parts();
-            }
-            if tool_button(
-                &mut c[1],
-                "Dissolve edges",
-                "Removes the picked edges and joins the faces on each side.",
-            ) {
-                self.model_edit("Dissolved edges", |m, s| ops::dissolve_edges(m, &s.edges));
-            }
-        });
-        if full {
-            ui.columns(2, |c| {
-                if tool_button(
-                    &mut c[0],
-                    "Extrude each face",
-                    "Pulls each picked face out on its own.",
-                ) {
-                    self.start_model_op(OpKind::ExtrudeEach);
-                }
-                if tool_button(
-                    &mut c[1],
-                    "Merge touching",
-                    "Joins points closer than a distance (Merge by distance).",
-                ) {
-                    self.start_model_op(OpKind::MergeByDistance);
-                }
-                if tool_button(
-                    &mut c[0],
-                    "Delete only faces",
-                    "Removes the faces but keeps their edges.",
-                ) {
-                    self.model_edit("Deleted faces only", |m, s| {
-                        ops::delete(m, s, DeleteWhat::OnlyFaces)
-                    });
-                }
-                if tool_button(
-                    &mut c[1],
-                    "Triangulate",
-                    "Cuts the picked faces into triangles. Ctrl+T",
-                ) {
-                    self.model_edit("Cut into triangles", |m, s| {
-                        ops::triangulate(m, Some(&s.faces))
-                    });
-                }
-            });
-        }
-        ui.separator();
-        ui.label(RichText::new("Faces and edges").strong());
-        ui.columns(2, |c| {
-            if tool_button(&mut c[0], "Flip", "Turns the picked faces round.") {
-                self.model_edit("Flipped faces", |m, s| {
-                    ops::flip_faces(m, &s.faces);
-                    Ok(s.clone())
-                });
-            }
-            if tool_button(
-                &mut c[1],
-                "Point outside",
-                "Makes all faces point outwards (Recalculate normals). Shift+N",
-            ) {
-                self.model_edit("Made faces point outside", |m, s| {
-                    let only = (!s.faces.is_empty()).then_some(&s.faces);
-                    ops::recalculate_outside(m, only);
-                    Ok(s.clone())
-                });
-            }
-            if tool_button(&mut c[0], "Smooth", "Smooth shading on the picked faces.") {
-                self.model_edit("Smooth shading", |m, s| {
-                    ops::set_smooth(m, &s.faces, true);
-                    Ok(s.clone())
-                });
-            }
-            if tool_button(&mut c[1], "Flat", "Flat shading on the picked faces.") {
-                self.model_edit("Flat shading", |m, s| {
-                    ops::set_smooth(m, &s.faces, false);
-                    Ok(s.clone())
-                });
-            }
-            if tool_button(
-                &mut c[0],
-                "Mark hard edge",
-                "Smooth shading stops at the picked edges.",
-            ) {
-                self.model_edit("Marked hard edges", |m, s| {
-                    ops::set_sharp(m, &s.edges, true);
-                    Ok(s.clone())
-                });
-            }
-            if tool_button(
-                &mut c[1],
-                "Clear hard edge",
-                "The picked edges shade smoothly again.",
-            ) {
-                self.model_edit("Cleared hard edges", |m, s| {
-                    ops::set_sharp(m, &s.edges, false);
-                    Ok(s.clone())
-                });
-            }
-        });
-        // Material slot for picked faces.
-        let slots: Vec<String> = self
-            .models
-            .doc
-            .active_model()
-            .map(|m| m.mesh.materials.iter().map(|s| s.name.clone()).collect())
-            .unwrap_or_default();
-        if slots.len() > 1 {
-            ui.horizontal(|ui| {
-                let choice = (self.models.slot_choice as usize).min(slots.len() - 1);
-                egui::ComboBox::from_id_salt("slot_choice")
-                    .selected_text(&slots[choice])
-                    .show_ui(ui, |ui| {
-                        for (i, s) in slots.iter().enumerate() {
-                            ui.selectable_value(&mut self.models.slot_choice, i as u16, s);
+                if full {
+                    ui.columns(2, |c| {
+                        if tool_button(
+                            &mut c[0],
+                            "Extrude each face",
+                            "Pulls each picked face out on its own.",
+                        ) {
+                            self.start_model_op(OpKind::ExtrudeEach);
+                        }
+                        if tool_button(
+                            &mut c[1],
+                            "Merge touching",
+                            "Joins points closer than a distance (Merge by distance).",
+                        ) {
+                            self.start_model_op(OpKind::MergeByDistance);
+                        }
+                        if tool_button(
+                            &mut c[0],
+                            "Delete only faces",
+                            "Removes the faces but keeps their edges.",
+                        ) {
+                            self.model_edit("Deleted faces only", |m, s| {
+                                ops::delete(m, s, DeleteWhat::OnlyFaces)
+                            });
+                        }
+                        if tool_button(
+                            &mut c[1],
+                            "Triangulate",
+                            "Cuts the picked faces into triangles. Ctrl+T",
+                        ) {
+                            self.model_edit("Cut into triangles", |m, s| {
+                                ops::triangulate(m, Some(&s.faces))
+                            });
                         }
                     });
-                if ui.button("Give picked faces this material").clicked() {
-                    let slot = self.models.slot_choice;
-                    self.model_edit("Set the material of faces", |m, s| {
-                        ops::set_material(m, &s.faces, slot);
-                        Ok(s.clone())
+                }
+            },
+        );
+        sections.show(
+            ui,
+            "faces",
+            Kind::Parts,
+            "Faces and edges",
+            "Flip, shading, hard edges, materials",
+            |ui| {
+                ui.columns(2, |c| {
+                    if tool_button(&mut c[0], "Flip", "Turns the picked faces round.") {
+                        self.model_edit("Flipped faces", |m, s| {
+                            ops::flip_faces(m, &s.faces);
+                            Ok(s.clone())
+                        });
+                    }
+                    if tool_button(
+                        &mut c[1],
+                        "Point outside",
+                        "Makes all faces point outwards (Recalculate normals). Shift+N",
+                    ) {
+                        self.model_edit("Made faces point outside", |m, s| {
+                            let only = (!s.faces.is_empty()).then_some(&s.faces);
+                            ops::recalculate_outside(m, only);
+                            Ok(s.clone())
+                        });
+                    }
+                    if tool_button(&mut c[0], "Smooth", "Smooth shading on the picked faces.") {
+                        self.model_edit("Smooth shading", |m, s| {
+                            ops::set_smooth(m, &s.faces, true);
+                            Ok(s.clone())
+                        });
+                    }
+                    if tool_button(&mut c[1], "Flat", "Flat shading on the picked faces.") {
+                        self.model_edit("Flat shading", |m, s| {
+                            ops::set_smooth(m, &s.faces, false);
+                            Ok(s.clone())
+                        });
+                    }
+                    if tool_button(
+                        &mut c[0],
+                        "Mark hard edge",
+                        "Smooth shading stops at the picked edges.",
+                    ) {
+                        self.model_edit("Marked hard edges", |m, s| {
+                            ops::set_sharp(m, &s.edges, true);
+                            Ok(s.clone())
+                        });
+                    }
+                    if tool_button(
+                        &mut c[1],
+                        "Clear hard edge",
+                        "The picked edges shade smoothly again.",
+                    ) {
+                        self.model_edit("Cleared hard edges", |m, s| {
+                            ops::set_sharp(m, &s.edges, false);
+                            Ok(s.clone())
+                        });
+                    }
+                });
+                // Material slot for picked faces.
+                let slots: Vec<String> = self
+                    .models
+                    .doc
+                    .active_model()
+                    .map(|m| m.mesh.materials.iter().map(|s| s.name.clone()).collect())
+                    .unwrap_or_default();
+                if slots.len() > 1 {
+                    ui.horizontal(|ui| {
+                        let choice = (self.models.slot_choice as usize).min(slots.len() - 1);
+                        egui::ComboBox::from_id_salt("slot_choice")
+                            .selected_text(&slots[choice])
+                            .show_ui(ui, |ui| {
+                                for (i, s) in slots.iter().enumerate() {
+                                    ui.selectable_value(&mut self.models.slot_choice, i as u16, s);
+                                }
+                            });
+                        if ui.button("Give picked faces this material").clicked() {
+                            let slot = self.models.slot_choice;
+                            self.model_edit("Set the material of faces", |m, s| {
+                                ops::set_material(m, &s.faces, slot);
+                                Ok(s.clone())
+                            });
+                        }
                     });
                 }
-            });
-        }
-        ui.separator();
-        self.uv_section(ui);
-        ui.separator();
-        self.copy_paste_row(ui);
-        self.check_section(ui);
+            },
+        );
+        sections.show(
+            ui,
+            "uv",
+            Kind::Look,
+            "UV map",
+            "Seams and unwrapping",
+            |ui| self.uv_section(ui),
+        );
+        sections.show(
+            ui,
+            "check",
+            Kind::More,
+            "Check for problems",
+            "Holes, flipped faces, doubled points",
+            |ui| self.check_section(ui),
+        );
     }
 
     pub(super) fn delete_parts(&mut self) {
@@ -1342,8 +1412,7 @@ impl EditorApp {
     }
 
     fn uv_section(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("UV map").strong())
-            .note("How a flat picture (texture) wraps onto the model.");
+        ui.label(RichText::new("How a flat picture (texture) wraps onto the model.").weak());
         ui.columns(2, |c| {
             if tool_button(&mut c[0], "Mark seam", "UV unwrapping cuts the map open along the picked edges. Shown red.") {
                 self.model_edit("Marked seams", |m, s| {
