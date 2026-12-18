@@ -320,6 +320,7 @@ pub fn parse(
                 });
                 track.interpolation = match sampler.interpolation() {
                     gltf::animation::Interpolation::Step => Interpolation::Step,
+                    gltf::animation::Interpolation::CubicSpline => Interpolation::Smooth,
                     _ => Interpolation::Linear,
                 };
                 match outputs {
@@ -365,6 +366,7 @@ pub fn parse(
                     .and_then(|v| v.get("loop")?.as_bool())
                     .unwrap_or(true),
                 tracks: tracks.into_iter().map(|(_, t)| t).collect(),
+                layers: Vec::new(),
             });
         }
     }
@@ -401,7 +403,7 @@ fn keys<T>(times: &[f32], value: impl Fn(usize) -> Option<T>) -> Vec<Key<T>> {
     times
         .iter()
         .enumerate()
-        .filter_map(|(i, &time)| value(i).map(|value| Key { time, value }))
+        .filter_map(|(i, &time)| value(i).map(|value| Key::new(time, value)))
         .collect()
 }
 

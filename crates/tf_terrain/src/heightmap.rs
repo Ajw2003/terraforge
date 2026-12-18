@@ -207,6 +207,34 @@ impl Heightmap {
     }
 }
 
+impl Heightmap {
+    /// Heights in the grid rectangle `(x0, z0, x1, z1)` (inclusive), row by
+    /// row (+X first). Used by undo records that hold only part of the terrain.
+    pub fn copy_rect(&self, (x0, z0, x1, z1): (usize, usize, usize, usize)) -> Vec<f32> {
+        let mut out = Vec::with_capacity((x1 + 1 - x0) * (z1 + 1 - z0));
+        for z in z0..=z1 {
+            let row = z * self.width;
+            out.extend_from_slice(&self.heights[row + x0..=row + x1]);
+        }
+        out
+    }
+
+    /// Write heights taken with [`Heightmap::copy_rect`] back into the same
+    /// rectangle. Panics if `data` does not hold the rectangle's point count.
+    pub fn paste_rect(&mut self, (x0, z0, x1, z1): (usize, usize, usize, usize), data: &[f32]) {
+        let w = x1 + 1 - x0;
+        assert_eq!(
+            data.len(),
+            w * (z1 + 1 - z0),
+            "heights do not fit the rectangle"
+        );
+        for (z, row) in (z0..=z1).zip(data.chunks_exact(w)) {
+            let start = z * self.width + x0;
+            self.heights[start..start + w].copy_from_slice(row);
+        }
+    }
+}
+
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
@@ -299,5 +327,33 @@ mod tests {
             (hit - Vec3::new(10.0, 0.0, 10.0)).length() < 1e-2,
             "{hit:?}"
         );
+    }
+
+    #[test]
+    fn copy_and_paste_rect_round_trip() {
+        let mut hm = Heightmap::flat(7, 5, 1.0);
+        for z in 0..5 {
+            for x in 0..7 {
+                hm.set(x, z, (x * 10 + z) as f32);
+            }
+        }
+        let original = hm.clone();
+        let rect = (2, 1, 4, 3);
+        let saved = hm.copy_rect(rect);
+        assert_eq!(saved.len(), 9);
+        assert_eq!(saved[0], hm.get(2, 1));
+        assert_eq!(saved[8], hm.get(4, 3));
+        for z in 1..=3 {
+            for x in 2..=4 {
+                hm.set(x, z, -1.0);
+            }
+        }
+        hm.paste_rect(rect, &saved);
+        assert_eq!(hm, original);
+        let wrong = std::panic::catch_unwind(move || {
+            let mut hm = original;
+            hm.paste_rect(rect, &[0.0; 4]);
+        });
+        assert!(wrong.is_err(), "a wrong length must panic");
     }
 }

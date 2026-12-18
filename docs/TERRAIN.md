@@ -58,12 +58,14 @@ terrain (Full panels).
 | `tf_terrain::Heightmap` | Heights, lookup, raycast |
 | `tf_terrain::Brush`, `BrushMode` | Raise, Lower, Smooth, Flatten, Erode (Ramp is `tf_terrain::Ramp`) |
 | `tf_terrain::erosion`, `ErosionSettings`, `erode_terrain` | Slope crumbling, water erosion over a channel width, and the spike clean-up (`spike_fix`, `SPIKE_LIMIT`), seeded so results repeat |
-| `tf_terrain::build_mesh`, `TerrainVertex` | Terrain mesh: position, normal, colour and grid UVs (48 bytes, UV at shader location 3). UVs come from the grid only, so sculpting never stretches them. |
+| `tf_terrain::build_mesh`, `TerrainVertex` | One mesh for a whole terrain: position, normal, colour and grid UVs (48 bytes, UV at shader location 3). UVs come from the grid only, so sculpting never stretches them. The editor draws chunks instead (see Big terrains and chunks); examples and tests still use this. |
+| `tf_terrain::ChunkGrid`, `build_chunk_mesh`, `choose_step`, `TerrainPatch` | Chunks: the grid of 64 x 64 cell pieces, one mesh per chunk at a detail step, the detail rule, and undo records that hold only some chunks |
+| `apps/terraforge/src/terrain_view.rs` | Which chunks the graphics card holds and which must be sent again |
 | `tf_terrain::PaintLayers`, `PaintBrush`, `PaintKind`, `PaintLimits` | Layer weights (`u16` per layer per point), painting (`paint_on` with brush types and slope or height limits), layer insert, copy, move, remove into another layer, coverage, auto paint, splat and mask images |
 | `tf_terrain::import_heightmap` | RAW (16-bit, Windows or Mac byte order) and PNG (8 or 16-bit) |
 | `tf_terrain::to_raw16`, `to_png16` | Heightmap export |
 | `apps/terraforge/src/terrain_tools.rs` | Sculpt and Paint panels, previews, import and export actions |
-| `apps/terraforge/src/history.rs` | Undo. Each step stores only the part that changed (heights, paint, or both). |
+| `apps/terraforge/src/history.rs` | Undo. Each step stores only the part that changed (heights, paint, or both). Strokes and pastes store only the chunks they changed. History keeps at most 50 steps and at most 1 GiB of terrain data. |
 
 Every heightmap or paint file TerraForge reads or writes follows the Unity
 rule `Unity = (-x, y, z)`: file row `r` is TerraForge's z index `r` (row 0 =
@@ -74,8 +76,9 @@ mapping.
 ## Lookup for tools that place things on the ground
 
 Scatter, foliage and anything else that sits on the terrain should use these
-and nothing deeper, so the terrain can later be split into chunks without
-breaking them. World units are metres; the terrain's corner is at world
+and nothing deeper. The terrain is drawn in chunks (see Big terrains and
+chunks), but these lookups read the whole heightmap and paint, so chunks
+never change what they return. World units are metres; the terrain's corner is at world
 (0, 0) and it grows along +X and +Z.
 
 ```rust
@@ -96,6 +99,50 @@ paint.layers()[i].name                    // "Grass", "Rock", ...
 
 Outside the terrain, `sample`, `sample_normal` and `paint.sample` use the
 nearest edge, so check `contains` first when that matters.
+
+## Big terrains and chunks
+
+**In short:** the terrain is drawn in square pieces called chunks, so big
+terrains (2049 and 4097 points a side) stay quick to sculpt, paint, undo and
+look at. Terrains of 1025 points or fewer look exactly as before.
+
+- **Chunk:** a piece of up to 64 x 64 cells (65 x 65 points). Neighbouring
+  chunks share their edge points. On sizes that are not 64 x n + 1, the
+  last row and column of chunks are smaller.
+- **Detail step:** a chunk is drawn with every 1st, 2nd, 4th, 8th or 16th
+  point.
+- **Skirt:** a strip hanging straight down from a chunk's inner edge, so no
+  gap shows where two chunks with different detail meet. The outer edges of
+  the terrain have none.
+
+What happens:
+
+| Thing | Terrains of 1025 points or fewer | Bigger terrains (up to 4097) |
+|---|---|---|
+| Chunks the camera can't see | Not drawn | Not drawn |
+| Detail | Every point, always | The coarsest step whose cells still look 3 pixels or smaller from the camera. With 1 m spacing, a 60° view and a 1080-pixel picture: every point out to about 620 m, then every 2nd, 4th, 8th and 16th point further out. A 4K picture or a narrow lens keeps more detail |
+| Skirts | None | Under every inner edge, as deep as the chunk's height range plus one cell |
+| Brush stroke | Re-sends only the chunks under the brush | Same |
+| Undo of a stroke or paste | Stores only the chunks it changed | Same |
+
+Detail is worked out for whichever camera draws: the 3D view, each movie
+frame, and Render images. A chunk gets finer at once and gets coarser only
+once the coarser step fits in 2.4 pixels, so it does not flicker at the
+boundary.
+
+History keeps at most 50 steps, and drops its oldest steps once it holds
+more than 1 GiB of terrain data. A whole-terrain step on a 4097 terrain
+with four layers holds about 192 MiB, so about five fit.
+
+Sizes: New flat or hilly terrain offers 129, 257, 513, 1025, 2049 and 4097
+points (Full panels). Heightmap import and scene files take any size. Unity
+reads up to 4097, so 4097 still exports as one Unity terrain.
+
+Not yet: Erode whole terrain, Auto paint, new hilly terrain, Unity export
+and saving run in one go and can pause for a few seconds at 4097. The
+Smooth and Erode brushes copy the whole heightmap every frame. Exporting a
+big terrain as several Unity terrains, and loading chunks from disk, are not
+built.
 
 ## Unity export folder
 

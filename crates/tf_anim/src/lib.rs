@@ -18,15 +18,20 @@
 //! Directions: Y is up, the character faces +Z, and its left side is +X.
 //! That matches glTF, so files from Blender, Unity and Mixamo line up.
 
+pub mod bake;
 pub mod character;
 pub mod clip;
 pub mod export;
 pub mod ik;
 pub mod import;
+pub mod keys;
 pub mod library;
 pub mod mesh;
+pub mod motion;
 pub mod names;
 pub mod pose;
+pub mod posing;
+pub mod retarget;
 pub mod rig;
 pub mod samples;
 pub mod skeleton;
@@ -34,7 +39,7 @@ pub mod transform;
 pub mod weights;
 
 pub use character::Character;
-pub use clip::{Clip, Interpolation, Key, Track};
+pub use clip::{Clip, Interpolation, Key, Layer, LayerBlend, Track};
 pub use mesh::{Mesh, Skin};
 pub use pose::Pose;
 pub use rig::{BodyType, Markers};

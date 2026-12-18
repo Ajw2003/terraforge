@@ -21,8 +21,10 @@ The editor stands it on the terrain centre only for viewing; it has no world pos
 | `Skin` | per point: 4 bone indices + 4 weights, plus `inverse_bind` matrices |
 | `Transform` | local translation, rotation (Quat), scale, relative to the parent bone |
 | `Pose` | `local: Vec<Transform>`, one per bone, same order as the skeleton |
-| `Clip` | `name`, `length` (s), `looping`, `tracks: Vec<Track>` |
-| `Track` | `bone` (bone NAME, not index), keyed `translation`, `rotation`, `scale` (`Key { time, value }`), `interpolation: Linear | Step` |
+| `Clip` | `name`, `length` (s), `looping`, `tracks: Vec<Track>`, `layers: Vec<Layer>` (on top, bottom first) |
+| `Track` | `bone` (bone NAME, not index), keyed `translation`, `rotation`, `scale` (`Key { time, value, shape }`), `interpolation` (the shape for keys with `shape: None`) |
+| `Interpolation` | `Smooth` (Catmull-Rom), `Linear` (shown as "Steady (straight)"), `Ease` (slow in and out), `Step` ("Hold, then jump"). Per key or per track |
+| `Layer` | `name`, `blend: LayerBlend` (`Add` = additive, `Replace`), `weight` 0 to 1, `bones` (empty = all), `muted`, `tracks` |
 
 Tracks address bones by name, so a clip can move between characters whose bones share names
 (every auto-rigged person has the same 21 names). A track with an empty list leaves that part alone.
@@ -71,11 +73,68 @@ skeleton and every clip (`extras.loop`, `extras.length`), plus a clip named `exp
 - One character at a time for now. Several characters in a scene, and saving them with the scene, are
   for the scene save and timeline work.
 
+## Animation editing
+
+Written 2026-12-17 by the animation editing work (branch `animation-editing`). Source of truth:
+`crates/tf_anim/src/{keys,posing,motion,retarget,bake}.rs` with tests in
+`crates/tf_anim/tests/animating.rs`, and the editor in `apps/terraforge/src/characters/clip_edit.rs`
+(panel), `clip_sheet.rs` (dope sheet and curves) and `view.rs` (ghosts, pins, overlays).
+
+In the Play step, once a clip is picked for editing:
+
+- **Keys (dope sheet):** one row per bone with keys, a row for the whole clip on top. Click, Shift-click,
+  box select; drag keys to move them in time (snapped to frames); copy and paste, mirrored paste.
+  Key shapes as presets: Smooth, Steady (straight), Ease in and out, Hold then jump. Smooth keys
+  (a strength slider, preview first).
+- **Curves:** the same keys as lines per channel (move x/y/z, turn around x/y/z, size); drag a key's
+  value up and down. Colour is never the only sign: each line is named.
+- **Posing:** drag a bone in the view to turn it (keyed at the play head while a clip is edited);
+  IK when dragging a hand or foot; pins (foot lock) keep a hand or foot still while the body moves;
+  mirror pose, mirror the whole clip, left side onto right. `posing::lock_in_clip` (a foot locked in
+  every frame of a clip) is in the library and tested, with no button yet.
+- **Ghosts (onion skin):** 1 to 5 poses each side, default 2, before red and after green, fading out,
+  hidden while playing.
+- **Layers** (Detail: Full): add, mute, strength, Add on top (additive) or Replace, bones it touches,
+  merge into the clip with a preview.
+- **Loop and travel:** how far the end is from the start, "Close the loop" (blend), "Start the loop
+  at" the play head, Trim; root motion: "Make it stay in place" (takes the travel out) or "Add travel" at a speed, both as previews with Keep and
+  Cancel. `motion::RootMotion::of` says which a clip is.
+- **Copy a clip from another character (retarget):** pick a character file (.glb/.gltf) or one of this
+  character's clips; bones match by name, Humanoid slot or Mixamo name (`retarget::auto_map`), rest
+  differences are taken out and travel scales with hip height. Unmatched bones are listed.
+- Every change is one undo step, with a plain-words label. Reduce motion turns off fades and slides.
+
+Keyboard keys follow Eden's Blender plugin (Industry Compatible base with Unity and Animate keys);
+the panel lists them under "Keyboard keys (your Blender keys)":
+
+| key | does |
+|---|---|
+| F6 or S | key the picked bones (all bones when none is picked) at the play head |
+| Shift+W / E / R | key only the position / turn / size |
+| Alt+S | delete the keys at the play head |
+| F5 / Shift+F5 | add a frame after the play head / take the frame out (later keys move) |
+| Ctrl+C, Ctrl+V, Ctrl+Shift+V | copy and paste the picked keys, or the pose when no keys are picked; Shift pastes mirrored |
+| Alt+W / E / R | put the position / turn / size back to rest |
+| Up / Down | pick the parent / first child bone |
+| Ctrl+A, Ctrl+Shift+A | pick all keys, pick none |
+| K, [, ] | pick the keys at, before, after the play head |
+| Delete | delete the picked keys |
+| Ctrl+D | copy the picked keys to one frame after the last picked key |
+| , . or Left Right | one frame back or on; Ctrl+Left/Right (or Home, End) to the start or end |
+| Space | play and stop |
+
+Library calls the editor uses: `keys::key_pose`, `key_part`, `keys_at`, `next_key_time`,
+`insert_time`, `remove_time`, `move_keys`, `copy_keys`/`paste_keys`, `set_shape`, `smooth_keys`,
+`curve_keys`/`set_curve_value`; `posing::Pin`, `hold_pins`, `lock_in_clip`, `mirror_clip`,
+`clear_part`, `copy_pose`/`paste_pose`; `motion::remove_travel`, `add_travel`, `loop_gap`,
+`close_loop`, `shift_start`, `trim`; `retarget::auto_map`, `retarget_clip`; `bake::merge_layers`.
+
 ## Not done yet
 
 - FBX skeletons and animations; textures.
 - Several characters in one scene; character position in the world.
-- Root motion (walk clips walk in place).
+- Posing with the shared move/turn/size gizmo (W/E/R) from the modeling work, once it lands; the
+  plugin's IK/FK switch per chain with square controls, diamond poles and a root ring.
 - GPU skinning (CPU is fine for low to medium poly).
 
 ## The .glb file for Unity
@@ -115,8 +174,11 @@ and checks every bone position of every clip.
 - Skin 0: `inverseBindMatrices` and `joints` (the bone nodes), `skeleton` = the first root bone.
 - Animations: one per clip, named as in the editor (built-in clips: `Breathe (standing still)`,
   `Walk in place`, `Wave hello`, `Look around` for people; animals get their own short list).
-  Channels: translation, rotation, scale per bone, as keyed. Samplers `LINEAR` or `STEP`.
-  `extras.loop` (bool) and `extras.length` (seconds) per animation. glTF has no loop flag, so the
+  Channels: translation, rotation, scale per bone, as keyed. Samplers `LINEAR` or `STEP`: Smooth and
+  Ease keys are written as straight lines at 30 keys a second (`bake::EXPORT_FPS`), and layers are
+  merged into the clip first, so Unity plays what the editor shows.
+  `extras.loop` (bool), `extras.length` (seconds) and `extras.rootMotion` (`"in_place"` or
+  `"travels"`; turn on Apply Root Motion in the Animator for `travels`) per animation. glTF has no loop flag, so the
   importer has to read `extras.loop` and set the clip's loop time itself.
 - With a node material (**Use this material on > Character** in Materials mode): the points are
   cut apart where the sides of the box projection meet (`tf_anim::export::with_points_cut`, skin

@@ -4,9 +4,16 @@
 //!
 //! - `panels.rs`: the Guide, the Inspector and the tool options strip.
 //! - `view.rs`: the character in the 3D view, markers, bones and dragging.
+//! - `clip_edit.rs`: editing clips: keys, shapes, layers, loop, travel,
+//!   foot lock, mirroring and copying clips from another character.
+//! - `clip_sheet.rs`: the keys and curves of a clip in the bottom panel.
 
+mod clip_edit;
+mod clip_sheet;
 mod panels;
 mod view;
+
+pub use clip_edit::AnimEdit;
 
 use crate::app::{EditorApp, Tool};
 use crate::history::Snapshot;
@@ -66,7 +73,7 @@ impl RigStep {
             Self::Markers => "Check the joint markers",
             Self::Skin => "Make the skeleton and skin",
             Self::Pose => "Try a pose",
-            Self::Play => "Play a clip",
+            Self::Play => "Play and edit clips",
         }
     }
 
@@ -90,7 +97,9 @@ impl RigStep {
             Self::Pose => {
                 "Try a ready-made pose, or pick Pose bones in the Tool shelf and drag a bone. Hands and feet reach where you drag them."
             }
-            Self::Play => "Pick a clip in the Inspector and press Play, or press Space.",
+            Self::Play => {
+                "Pick a clip in the Inspector and press Play, or press Space. Its keys show at the bottom. Pick Pose bones and drag a bone to key it at the play head, or press F6. The Keys section lists your Blender keys."
+            }
         }
     }
 
@@ -175,6 +184,13 @@ pub enum Preview {
     Skeleton(Skeleton),
     /// The model shown in a pose that is not applied yet.
     Pose { name: String, pose: Pose },
+    /// A changed or new clip, shown playing before it is kept. `index` is
+    /// the clip it replaces; None adds it as a new clip.
+    Clip {
+        label: String,
+        index: Option<usize>,
+        clip: tf_anim::Clip,
+    },
 }
 
 impl Preview {
@@ -190,6 +206,12 @@ impl Preview {
                 s.len()
             ),
             Self::Pose { name, .. } => format!("The pose \"{name}\", shown on the model."),
+            Self::Clip {
+                label, index: None, ..
+            } => format!("{label}. It shows on the model as a new clip."),
+            Self::Clip { label, .. } => {
+                format!("{label}. It shows on the model in place of the clip.")
+            }
         }
     }
 
@@ -198,6 +220,8 @@ impl Preview {
             Self::Markers(_) => "Place these markers",
             Self::Skeleton(_) => "Make this skeleton",
             Self::Pose { .. } => "Use this pose",
+            Self::Clip { index: None, .. } => "Add this clip",
+            Self::Clip { .. } => "Keep this change",
         }
     }
 }
@@ -249,6 +273,8 @@ pub struct CharacterState {
     /// Set by the Timeline in Animate mode (and while rendering): the pose
     /// and place it gives the character at the play head.
     pub timeline: Option<TimelineShow>,
+    /// Clip editing: picked keys, pins, ghosts and tool settings.
+    pub anim: AnimEdit,
 }
 
 /// How the Timeline shows the character at one moment.
@@ -286,6 +312,7 @@ impl Default for CharacterState {
             uploaded: None,
             box_unwrap: None,
             timeline: None,
+            anim: AnimEdit::default(),
         }
     }
 }
@@ -306,12 +333,17 @@ impl CharacterState {
         if self.doc.markers.is_none() {
             self.selected_marker = None;
         }
+        self.anim.pins.retain(|p| p.bone < bones);
     }
 
-    /// The clip picked in the Inspector, while on the "Play a clip" step.
+    /// The clip picked in the Inspector, while on the "Play and edit
+    /// clips" step. A clip preview shows in its place.
     pub fn active_clip(&self) -> Option<&tf_anim::Clip> {
         if self.doc.step != RigStep::Play {
             return None;
+        }
+        if let Some(Preview::Clip { clip, .. }) = &self.preview {
+            return Some(clip);
         }
         self.doc.character.as_ref()?.clips.get(self.clip?)
     }
@@ -381,6 +413,8 @@ impl EditorApp {
     pub fn restore_characters(&mut self, doc: CharacterDoc) -> CharacterDoc {
         self.chars.preview = None;
         self.chars.drag = None;
+        self.chars.anim.picked.clear();
+        self.chars.anim.key_drag = None;
         let old = std::mem::replace(&mut self.chars.doc, doc);
         self.chars.touched();
         old
@@ -522,6 +556,24 @@ impl EditorApp {
             }
             Preview::Pose { name, pose } => {
                 self.character_change(format!("Posed: {name}"), |d| d.pose = Some(pose));
+            }
+            Preview::Clip { label, index, clip } => {
+                let mut added = None;
+                self.character_change(label, |d| {
+                    if let Some(ch) = d.character_mut() {
+                        match index.filter(|i| *i < ch.clips.len()) {
+                            Some(i) => ch.clips[i] = clip,
+                            None => {
+                                ch.clips.push(clip);
+                                added = Some(ch.clips.len() - 1);
+                            }
+                        }
+                    }
+                });
+                if added.is_some() {
+                    self.chars.clip = added;
+                }
+                self.chars.anim.picked.clear();
             }
         }
     }

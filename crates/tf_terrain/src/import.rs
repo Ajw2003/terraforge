@@ -180,6 +180,14 @@ mod tests {
     }
 
     #[test]
+    fn big_square_raw_files_import() {
+        for side in [2049, 4097] {
+            let hm = from_raw16(&vec![0; side * side * 2], &ImportSettings::default()).unwrap();
+            assert_eq!((hm.width(), hm.depth()), (side, side));
+        }
+    }
+
+    #[test]
     fn mac_byte_order() {
         // 2 x 2, big-endian: 0xFFFF in the first value (z 0, highest x).
         let bytes = [0xFF, 0xFF, 0, 0, 0, 0, 0, 0];

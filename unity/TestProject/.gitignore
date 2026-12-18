@@ -1,0 +1,19 @@
+# Made by Unity when the project is opened.
+/Library/
+/Temp/
+/Logs/
+/obj/
+/UserSettings/
+/MemoryCaptures/
+/Packages/packages-lock.json
+*.csproj
+*.sln
+# Made by the check (TerraForge > Run water and look check) and the setup menu item.
+/CheckResults/
+/Assets/Settings/
+/Assets/Settings.meta
+/Assets/WaterLookCheck.unity
+/Assets/WaterLookCheck.unity.meta
+# Unity fills in the rest of ProjectSettings the first time; only the editor version is kept.
+/ProjectSettings/*
+!/ProjectSettings/ProjectVersion.txt
