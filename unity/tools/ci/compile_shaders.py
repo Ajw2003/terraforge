@@ -362,7 +362,8 @@ def main():
                             failures.append(what)
                             print(f"FAILED: {what}")
                             continue
-                    cmd = [fxc, "/nologo", "/T", f"{prefix}_{model}", "/E", entry, "/O3",
+                    # /Gec: backwards compatibility mode, as Unity compiles (URP declares half globals).
+                    cmd = [fxc, "/nologo", "/Gec", "/T", f"{prefix}_{model}", "/E", entry, "/O3",
                            "/I", root, "/Fo", os.path.join(out_dir, "x.cso")]
                     for d in defines:
                         cmd += ["/D", d if "=" in d else d + "=1"]
