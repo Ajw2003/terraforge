@@ -210,9 +210,10 @@ Each milestone ends with something you can use. Order can change.
 - **M6 Timeline:** tracks for camera, objects, characters, weather and time
   of day; keyframes with easing curves; camera cuts; scrubbing and playback.
   *Built (posing on the Timeline):* Animate mode has Look, Select, Move, Turn
-  and Resize; moving the character or a placed object keys its position
-  track at the play head, and turning a bone keys a new Pose track (bone
-  turns by name, blended between keys, clips win for the bones they move).
+  and Resize; moving, turning or resizing the character or a placed object
+  keys its position track at the play head, and turning or moving a bone
+  keys the character's Pose track, made if it has none (bone turns by name,
+  blended between keys, clips win for the bones they move).
   Pose tracks are baked into the whole-scene glTF, not yet sent to Unity.
   See docs/TIMELINE.md.
 - **Later work** (left out of the shared gizmos work on purpose, design
@@ -224,7 +225,7 @@ Each milestone ends with something you can use. Order can change.
   terrain plus layer export; render the timeline to an image sequence.
   *Built (whole-scene glTF):* File > Export whole scene (.glb) writes the
   ground, water, placed objects, plants (as GPU copies), the character with
-  its clips, the sun, every shot camera plus a shot camera that cuts between
+  its clips and Pose track, the sun, every shot camera plus a shot camera that cuts between
   them, and the timeline baked frame by frame, in one file. The `tf_export`
   crate keeps a format-neutral scene model so other formats can reuse it.
   See docs/EXPORT-SCENE.md.

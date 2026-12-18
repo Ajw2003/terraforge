@@ -4,6 +4,14 @@ Newest first. One line per change.
 
 ## 2026-12-18
 
+- Added: shared gizmos: arrows move, rings turn and squares resize models, placed objects, the character and its bones, in Model, Characters (Pose tool) and Animate mode, with World / Local and Ctrl snapping; dragging anywhere still works, apps/terraforge/src/gizmo.rs, apps/terraforge/src/things.rs
+- Added: Model mode's In the scene list (Models, Objects, Character with its bones, Ground), Inspector rows for placed objects, the character and bones, and Sculpt ground in Model mode's Tool shelf, docs/MODELING.md
+- Added: the character's saved place in the scene (`place` in character.json; older files load without one), docs/CHARACTERS.md
+- Added: File > Bring in a model... and Bring in as a shape only... in Model mode, drag and drop in Model mode, and Make an editable copy for placed objects, crates/tf_model/src/import.rs, docs/MODELING.md
+- Added: Animate mode Tool shelf (Look, Select, Move, Turn, Resize); dragging keys Place tracks at the play head, docs/TIMELINE.md
+- Added: Pose tracks (bone turns by name) keyed by turning or moving a bone in Animate mode, played over clips and baked into the whole-scene glTF; not sent to Unity yet, crates/tf_timeline/src/pose.rs, docs/TIMELINE.md, docs/EXPORT-SCENE.md
+- Changed: docs checked against the built code (step 8 of the shared gizmos spec), docs/GIZMOS.md, docs/MODELING.md, docs/TIMELINE.md, docs/CHARACTERS.md, docs/SELECTION.md, docs/UI-RULES.md, docs/EXPORT-SCENE.md, docs/TERRAIN.md, docs/DESIGN.md, docs/handoff.md
+- Added: builder choices in steps 3 to 7, docs/decisions-log.md
 - Added: build spec for shared gizmos, one-place scene editing, bringing models in and Pose tracks, docs/design/2026-12-18-shared-gizmos-spec.md (not built yet)
 - Added: feature doc for the move, turn and resize handles, docs/GIZMOS.md (describes the feature as it will be once built)
 - Changed: Model mode, Timeline, Characters and roadmap docs describe the planned handles, In the scene list, bringing in, character place and Pose tracks, docs/MODELING.md, docs/TIMELINE.md, docs/CHARACTERS.md, docs/DESIGN.md

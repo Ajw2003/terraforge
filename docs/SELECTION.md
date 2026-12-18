@@ -22,6 +22,11 @@ copies with the trees on it.
 | **Esc** (not pasting) | Selects nothing. |
 
 Every select, copy and paste is one line in History, and Ctrl+Z undoes it.
+
+Placed objects picked in Model mode or Animate mode are the same pick as
+here: picking an object there selects it here, and the other way round.
+Those modes change only the objects in the selection; the ground area stays
+as it is. See [GIZMOS.md](GIZMOS.md).
 The pasted copy becomes the selection, shown in blue. While something is
 selected, the status bar says what, for example "Selected: 12 objects and a ground area
 of 34 x 20 m".
@@ -74,4 +79,5 @@ impl SceneItems for MyThings {
 ## Not done yet
 
 - Delete, cut and duplicate.
-- Moving the selection with handles (milestone M2).
+- Moving the selection with handles in Scene mode. (Placed objects can be
+  moved with handles in Model mode, and keyed with handles in Animate mode.)

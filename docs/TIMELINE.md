@@ -20,35 +20,50 @@ It works in **Animate** mode. In other modes the panel only says how many tracks
 
 Keys (Animate mode, pointer over the editor): Space play or pause, Left and Right one frame,
 Home and End start and end, K key the picked camera from the current view, Delete remove the
-picked key, strip or track, G / R / S move, turn and resize, 1 to 5 the tools.
+picked key, strip or track, G / R / S move, turn and resize (only with no Ctrl, Shift or Alt held),
+1 to 5 the tools. With Select, Move, Turn or Resize, Esc picks nothing (one History line).
 
 ### Moving things in the view
 
 Animate mode has a Tool shelf: **Look**, **Select**, **Move**, **Turn** and **Resize**. Pick the
-character or a placed object with Select (click, or drag a box), then drag its handles (see
-[GIZMOS.md](GIZMOS.md)) or drag anywhere with Move, Turn or Resize. This writes a key at the play
-head on its position track, and makes the track if it has none; the status bar says, for example,
-"Added Palace Levy: position.". Resize keys size. Starting a drag pauses playback, and the key goes
-at the time the drag started. A second drag at the same time changes that key. Each drag is one
-History line. The scene's own place for the character or object does not change; in Animate mode
-and in the movie the track wins.
+character or a placed object with Select (click, or drag a box; Shift adds, Ctrl takes away).
+Move, Turn and Resize also pick with a click away from the handles. Clicks and boxes find things
+where the Timeline shows them at the play head. Then drag the handles (see [GIZMOS.md](GIZMOS.md))
+or drag anywhere with Move, Turn or Resize.
 
-When the character is picked its bones show. Click a bone to pick it, then turn it (any bone) or
-move it (the root, hands and feet). This keys the whole pose at the play head on the character's
-Pose track, made if needed ("Palace Levy: pose"). If a playing clip moves that bone at that time,
-the status says "A clip moves this bone here, so the clip wins while it plays."
+A drag writes a key at the play head on each picked thing's position track, and makes the track if
+it has none; the status bar says, for example, "Added Palace Levy: position.". What each tool keys:
 
-Models from Model mode cannot be picked here: "Models don't move on the Timeline yet."
+- **Move** changes only the position.
+- **Turn** changes only the turn (around up). With several things picked, each one turns where it
+  stands; they do not swing around their middle.
+- **Resize** changes only the size, kept between 0.05 and 20.
+
+Starting a drag pauses playback, and the key goes at the time the drag started. A second drag at the
+same time changes that key. Each drag is one History line. The scene's own place for the character
+or object does not change; in Animate mode and in the movie the track wins.
+
+With Select, Move, Turn or Resize, the picked character shows its bones. Click within 12 points of a
+bone line to pick that bone (on its own). Then turn it (any bone) or move it (the root, hands and
+feet). This keys the whole pose at the play head on the character's Pose track, made if needed
+("Palace Levy: pose"). The pose it starts from is the Pose track's value there over the character's
+own pose, never motion from clips. If a playing clip moves that bone at that time, the status bar
+says "A clip moves this bone here, so the clip wins while it plays." during the drag, and still says
+it after the drag ends.
+
+Models from Model mode cannot be picked here. Clicking one picks nothing (as a click on empty space
+does) and says "Models don't move on the Timeline yet." A box leaves them out, and models picked in Model mode are ignored here. Edit
+shape does not apply in Animate mode.
 
 ### Tracks
 
 | Track | What it keys | Notes |
 | --- | --- | --- |
 | Camera | position, turn, tilt, lens (field of view) | **Key camera from this view** keys where you are looking from. If you move the shot camera without keying, a "Not keyed" strip shows over the view with **Key camera** and **Back to the shot**. |
-| Character position | position, turn, size | **Stand on the ground here** puts the key on the terrain. Also made by moving the character in the view. Without keys the character stands at its place from Model mode. |
-| Picked object position | position, turn, size of one placed object | Pick one object with the Select tool, then **Picked object position**, or move it in the view. Only the view and the movie move it; the scene keeps it where it was placed. |
+| Character position | position, turn, size | **Stand on the ground here** puts the key on the terrain. Also made by moving, turning or resizing the character in the view. Without keys the character stands at its place from Model mode. |
+| Picked object position | position, turn, size of one placed object | Pick one object with the Select tool, then **Picked object position**, or move, turn or resize it in the view. Until one object is picked, the button is greyed out and its hover note says "Pick one placed object with the Select tool first." Only the view and the movie move it; the scene keeps it where it was placed. |
 | Character clips | clip strips (the clips made in Characters and Rigging) | Strips overlap to cross-fade. Each strip has start, length, speed, loop, fade in, fade out, and (Advanced) where in the clip it starts. |
-| Character pose ("Name: pose") | the turn of every bone, by bone name (and the root's position) | Made by turning a bone in the view. Keys blend smoothly. Clips playing at the same time win for the bones they move. Bone names the character does not have are skipped, so keys still work after bringing in a character with the same bone names. Not sent to Unity yet. |
+| Character pose ("Name: pose") | the turn of every bone, by bone name (and the position of bones with no parent, such as the root) | Made by turning or moving a bone in the view. The Inspector says how many bones are keyed at the play head ("No key at the play head." when none). Keys blend smoothly. Clips playing at the same time win for the bones they move. Bone names the character does not have are skipped, so keys still work after bringing in a character with the same bone names. Not sent to Unity yet. |
 | Weather | time of day, clouds, fog, rain, snow; Advanced: wind speed, wind from, gusts, fog height | Time and weather presets first, then sliders. Every change keys it at the play head. Sunrise, sunset and the sun's path stay as set in Sky and Weather mode. In Animate mode clouds and rain move with the play head, so the view shows what the movie will. |
 | Camera cuts | which camera the movie uses from when | **Cut to this camera here** on a camera track; the cut diamonds drag. |
 

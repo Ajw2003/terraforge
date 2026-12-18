@@ -23,7 +23,7 @@ can be undone. Big changes show a preview first.
 
 | Tool | Brush | What it does |
 |---|---|---|
-| Sculpt ground (2) | Raise / Lower | Builds up or digs down. Shift does the opposite. |
+| Sculpt ground (2; also last in Model mode's Tool shelf, with no number key there) | Raise / Lower | Builds up or digs down. Shift does the opposite. |
 | | Smooth | Evens out bumps. |
 | | Flatten | Levels to the height where the stroke started. |
 | | Ramp | Click the start, then the end: an even slope between them. Size sets the half-width. The ramp follows the mouse as a preview until the second click. |

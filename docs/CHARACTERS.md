@@ -68,9 +68,10 @@ skeleton and every clip (`extras.loop`, `extras.length`), plus a clip named `exp
 ## In the editor (`apps/terraforge`)
 
 - State: `EditorApp.chars: CharacterState`; the part that undo restores is `CharacterDoc`
-  (`character: Option<Arc<Character>>`, `markers`, `pose`, `step`). Undo uses one shared history:
-  `History<Snapshot>` with `Snapshot::Terrain(..)` and `Snapshot::Characters(Box<CharacterDoc>)`.
-  Other modes can add their own `Snapshot` variant the same way.
+  (`character: Option<Arc<Character>>`, `markers`, `pose`, `step`, `skeleton_from_file`, `place`).
+  Undo uses one shared history, `History<Snapshot>`. `Snapshot` is a struct with one optional
+  field per part of the scene; characters use `Snapshot::characters(doc)`, which fills
+  `characters: Option<Box<CharacterDoc>>`. Other modes add their own field the same way.
 - `CharacterDoc.place: Option<CharacterPlace { position, turn, size }>` is the character's place
   in the scene. `character_placement()` is the matrix every mode draws and picks with; with no
   place it is the old move to the terrain centre (`character_offset()`).
@@ -78,15 +79,21 @@ skeleton and every clip (`extras.loop`, `extras.length`), plus a clip named `exp
 
 ### Posing with handles
 
-In Characters mode's **Pose** tool, click a bone to pick it. Handles show on it
-([GIZMOS.md](GIZMOS.md)): rings turn any bone; arrows also show on the root (moves the whole
-skeleton) and on hands and feet (the arm or leg follows, using `ik::reach_two_bone`). Dragging a
-bone line still works as before: a hand or foot reaches, any other bone points. Each drag is one
-History line, and only the pose changes; the rig's rest pose never does. While a clip is showing,
-posing waits, as before.
+In Characters mode's **Pose** tool, click a bone to pick it (this is not a History line). Handles
+show on it ([GIZMOS.md](GIZMOS.md)): rings turn any bone; arrows and the centre dot also show on the
+root (moves the whole skeleton) and on hands and feet (the arm or leg follows, using
+`ik::reach_two_bone`). Pointing at a handle names it in the status bar. The handles follow the
+bone's joint while you drag. **Space: World / Local** in the strip above the view sets which way
+they point; Local uses the bone's own turn. Hold Ctrl to snap.
 
-The same bones can be picked and turned in Model mode (the character must be picked first) and in
-Animate mode, where turning a bone keys the character's Pose track (docs/TIMELINE.md).
+A drag that starts on a handle uses the handle. A drag that starts anywhere else works as before:
+drag a bone line and a hand or foot reaches, any other bone points. Each drag is one History line,
+and only the pose changes; the rig's rest pose never does. While a clip is showing, posing waits,
+as before: "A clip is showing. Press Use this frame as the pose, or pick No clip, to pose by hand."
+
+The same bones can be picked, turned and moved in Model mode (the character must be picked first;
+there the pick is a History line and changes the same pose) and in Animate mode, where turning or
+moving a bone keys the character's Pose track instead (docs/TIMELINE.md).
 
 ### Bringing a character in from Model mode
 

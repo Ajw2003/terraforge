@@ -2,6 +2,21 @@
 
 Choices made while building Terra Forge, newest first. Each entry says who decided and why, so later work can follow or undo it on purpose.
 
+## 2026-12-18 - Builder choices in Steps 3 to 7
+
+- Mode: unattended
+- Decided by: the implementation agent, accepted by the Manager
+- Decision: the shared gizmos build (docs/design/2026-12-18-shared-gizmos-spec.md, steps 3 to 7) chose these where the spec left it to the builder:
+  - Picking anything other than the Ground row clears the ground pick.
+  - Tool shelf hover says "No number key in this mode." whenever another tool in the mode has the same key (today only Sculpt ground in Model mode).
+  - Mode::tool_for_key helper added for the number-key test.
+  - Inspector turn rows don't jump at half a turn.
+  - In Edit shape, Move, Turn and Resize clicks still pick nothing.
+  - Pose tool: hovering a handle names it in the status bar; the gizmo follows the bone's joint during a drag.
+  - Animate: Move changes only position, Turn only turn, Resize only size, so a picked group turns each thing in place.
+  - Animate: clicks and box picks find objects where the Timeline shows them; Edit shape is ignored; picked models are left out; G, R and S switch tools only with no Ctrl, Shift or Alt.
+  - Pose tracks: the "a clip wins" note stays in the status line after the drag; bones show in Animate only with Select, Move, Turn or Resize; ignored names message: "N bone names in Pose keys are not on this character, so those keys are ignored."
+
 ## 2026-12-18 - Arrow moves follow the closest point on the axis
 
 - Mode: unattended

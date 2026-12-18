@@ -44,13 +44,13 @@ The rest is declared per mode in `Mode::panels` in `apps/terraforge/src/mode_pan
 |---|---|---|---|---|---|
 | Scene | yes | yes | yes | | |
 | Terrain | yes | yes (lakes and rivers) | | | |
-| Model | yes | yes (model list) | | | |
+| Model | yes | yes (In the scene list) | | | |
 | Paint and Scatter | yes | | yes | | |
 | Materials | yes (nodes) | | yes (materials, textures) | | |
 | Sky and Weather | | | | | |
 | Characters and Rigging | yes | | | yes (rigging steps) | |
 | Effects | | | | | |
-| Animate | | | | | yes |
+| Animate | yes | | | | yes |
 
 A guide started from Help > Guides shows in every mode until it is stopped.
 

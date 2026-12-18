@@ -16,20 +16,24 @@ docs/design/2026-12-18-shared-gizmos-design.md.
 | Pick something, then **Move** (key **G**) | Coloured arrows show: red X, green Y, blue Z. Drag an arrow to move along it. Drag the grey dot in the middle to move on the view's flat plane. |
 | **Turn** (key **R**) | Rings show. Drag a ring to turn around its axis. The grey outer ring turns around the view. |
 | **Resize** (key **S**) | Squares show at the arrow tips. Drag one to resize along that axis. Drag the middle square left or right to resize evenly. |
-| Hold **Ctrl** while dragging | Snaps: 0.1 m, 15° or 10 %. |
+| Hold **Ctrl** while dragging | Snaps: 0.1 m, 15° or 10 %. This works for handles and for dragging anywhere. |
 | Drag anywhere that is not a handle | Works as before: Move, Turn or Resize, kept to X, Y or Z if you chose one in **Keep to**. |
 | **Space: World / Local** in the strip above the view | World lines the handles up with the scene. Local lines them up with the picked thing's own turn. It starts at World each time you open the editor. |
-| Point at a handle | It gets brighter and thicker, and the status bar names it, for example "Move along X". |
+| Point at a handle | It gets brighter and thicker, and the status bar names it, for example "Move along X: drag the handle. Ctrl snaps." |
+| Click away from the handles with Move, Turn or Resize | Picks what you clicked, as the Select tool does (Model and Animate mode, not in Edit shape). |
 
 While you drag, only the handle you hold stays on screen, with a thin line
 along its axis. The status bar shows how far, for example "Moving by 1.20 m
-(x 1.20, y 0.00, z 0.00)." or "Turning by 30° around Y.".
+(x 1.20, y 0.00, z 0.00)." or "Turning by 30° around Y.". A turn around
+any axis that is not the world's X, Y or Z (for example a Local ring on a
+turned model) reads "around the view".
 
 Handles stay the same size on screen however far away the thing is. When
 handles overlap, the middle one wins, then arrows and squares, then rings.
 
-Every drag is one line in History, and Ctrl+Z undoes it. Picking is a line
-in History too.
+Every drag is one line in History, and Ctrl+Z undoes it. In Model and
+Animate mode, picking is a line in History too. In Characters mode,
+clicking a bone to pick it is not a History line.
 
 ## What each thing can do
 
@@ -41,10 +45,21 @@ in History too.
 | A bone | only the root (moves the whole skeleton) and hands and feet (the arm or leg follows) | around any axis | no |
 
 Placed objects and the character turn only around up and resize only evenly,
-because that is all they store. When you pick several things, they move,
-turn and resize together around their middle, and only the handles that all
-of them can use show. For example a model and a tree together show only the
-up ring and the middle square.
+because that is all they store. While one of them is picked:
+
+- the Turn ring is world up, even in Local space;
+- dragging anywhere with Turn turns around up, and with Resize resizes
+  evenly, whatever **Keep to** says.
+
+When you pick several things, only the handles that all of them can use
+show. For example, with a model and a tree picked, Turn shows only the up
+ring and Resize shows only the middle square. In Model mode they move, turn
+and resize together around their middle. In Animate mode a turn or a resize
+changes each thing where it stands (see [TIMELINE.md](TIMELINE.md)).
+
+A bone that can only be turned shows no handles with Move, and no bone
+shows handles with Resize. Dragging then says "This bone can only be turned.
+Pick the root, a hand or a foot to move it."
 
 ## Where it works
 
@@ -53,13 +68,15 @@ up ring and the middle square.
   is called **In the scene**: Models, Objects, Character (with its bones
   under it once it is picked) and Ground. See [MODELING.md](MODELING.md).
 - **Characters mode**, Pose tool: click a bone to pick it and show its
-  handles. Dragging a bone line still makes an arm or leg reach, as before.
-  See [CHARACTERS.md](CHARACTERS.md).
+  handles. The handles follow the bone's joint while you drag. Dragging a
+  bone line still makes an arm or leg reach, as before. See
+  [CHARACTERS.md](CHARACTERS.md).
 - **Animate mode** has a Tool shelf now: Look, Select, Move, Turn and Resize
-  (keys 1 to 5, and G, R, S). Moving the character or a placed object there
-  writes a key at the play head on its position track, and makes the track
-  if it has none. Turning a bone keys the character's pose. Models do not
-  move on the Timeline yet. See [TIMELINE.md](TIMELINE.md).
+  (keys 1 to 5, and G, R, S with no Ctrl, Shift or Alt). Moving, turning or
+  resizing the character or a placed object there writes a key at the play
+  head on its position track, and makes the track if it has none. Turning or
+  moving a bone keys the character's pose. Models do not move on the
+  Timeline yet. See [TIMELINE.md](TIMELINE.md).
 
 ## Code
 
@@ -68,10 +85,12 @@ apps/terraforge/src/gizmo.rs     the handles: hit test, drawing, drag maths, sna
                                  readout (pure maths plus egui drawing, tested)
 apps/terraforge/src/things.rs    one way to read and change any pickable thing:
                                  Thing { Model, Object, Character, Bone }, its place,
-                                 what it can do, its name, and its part of the undo snapshot
-apps/terraforge/src/modeling/    Model mode: picking across kinds, In the scene list, Inspector
+                                 what it can do, its name, its part of the undo snapshot,
+                                 picking, drags, and Animate keys on Place and Pose tracks
+apps/terraforge/src/modeling/    Model mode (and Animate's Select, Move, Turn, Resize):
+                                 mouse input, drawing, In the scene list, Inspector
 apps/terraforge/src/characters/  the character's stored place, the Pose tool's handles
-apps/terraforge/src/timeline/    Animate: keys on Place and Pose tracks
+apps/terraforge/src/timeline/    playing Pose tracks, the Pose track's Inspector section
 crates/tf_timeline/src/pose.rs   PoseKey (bone turns by name) and its blending
 crates/tf_model/src/import.rs    from_triangles: a brought-in file becomes an editable model
 ```
@@ -99,12 +118,17 @@ Then fill in its arm in each of these:
 - `thing_moves(thing) -> Moves`: what it can do (moves, turns, turns around
   any axis, resizes, resizes along one axis). The handles shown follow this.
 - `thing_name(thing)`: the name used in History and the status bar.
+- `thing_exists(thing)`: whether it is still there.
 - `thing_undo_part(thing)`: which `history::Snapshot` field holds it, so a
   drag saves that part once at the start and pushes one History line at the
-  end.
-- Picking: give it a ray test in the click pick and a base point for the box
-  pick, store its pick in `ModelDoc` (so Ctrl+Z restores it), and add a row
-  to the In the scene list.
+  end. A new part also needs a field in `ThingsDrag`, filled in
+  `things_drag_start` and pushed in `finish_things_drag`.
+- `apply_things_change(...)`: how a drag's `Change` applies to it, starting
+  from the copy saved when the drag started.
+- Picking: `is_picked` and `set_picked`; give it a ray test in the click
+  pick (`click_pick`) and a point for the box pick (`box_pick`, both in
+  `modeling/view.rs`), store its pick in `ModelDoc` (so Ctrl+Z restores
+  it), and add a row to the In the scene list.
 - If it should move on the Timeline, give it a `tf_timeline::Target` and key
   its Place track the way the character and objects do.
 

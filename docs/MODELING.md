@@ -14,26 +14,33 @@ a whole prop step by step.
 
 - **In the scene list (left):** everything you can change here, in four
   groups: **Models** (Shown/Hidden hides one), **Objects** (trees, rocks and
-  buildings placed in Scene mode), **Character** (its bones show under it
-  once it is picked) and **Ground**. Click a row to pick it, Shift+click to
-  add.
+  buildings placed from the Library or by scattering), **Character** (a
+  rigged character's bones show under it while it or a bone is picked) and
+  **Ground**. Click a row to pick it, Shift+click to add. A bone row and the
+  Ground row are always picked on their own. Picking anything other than the
+  Ground row drops the ground pick.
 - **Tools (left):** Look around (left drag turns around the models), Select,
   Move, Turn, Resize, Knife, Paint texture and Sculpt ground. Move, Turn and
   Resize show handles on what is picked (see [GIZMOS.md](GIZMOS.md)), and
   dragging anywhere else still works and can keep to X, Y or Z in the strip
   above the view. Sculpt ground works as in Terrain mode; it has no number
-  key here.
-- **Inspector (right):** Add a shape, then what is picked:
+  key here (its hover card says "No number key in this mode.").
+- **Inspector (right):** Add a shape, then the active thing (the one you
+  clicked last; after a box pick, the first in the list):
   - a model: **Whole models** (name, place, turn and size, shading,
     modifiers, material slots, copy, export, checks) or **Edit shape** (pick
     points, edges or faces; shape tools; UV map);
   - a placed object: name, place, turn, size, **Stand on ground** and
-    **Make an editable copy** (a new model with the same shape, picked, so
-    you can edit it);
-  - the character: name, place, turn, size, **Stand on ground** and **Go to
-    Characters mode** (rigging and clips stay there);
+    **Make an editable copy** (a new model with the same shape, at the
+    object's place, slope lean included, picked, so you can edit it);
+  - the character: name, position, turn, size, **Stand on ground** and **Go
+    to Characters mode** (rigging and clips stay there);
   - a bone: its three angle sliders;
   - the ground: a note and a **Sculpt ground** button.
+
+  For a placed object or the character, each drag of a number, or each
+  typed number, is one History line. Size goes from 0.01 to 1000. Turn has
+  no limit and does not jump back when it passes half a turn.
 - **Previews:** Extrude, Inset, Bevel, Loop cut, Subdivide and Merge touching
   show the result first. Change the amounts, then **Apply** (Enter) or
   **Cancel** (Esc).
@@ -56,17 +63,26 @@ Ctrl+B, Ctrl+R (extrude, inset, bevel, loop cut), M (merge), J (connect),
 X or Delete, Shift+D (duplicate), Ctrl+J (join), Ctrl+T (triangulate),
 Shift+N (point faces outside), F (show picked). Hold Ctrl while dragging a
 handle to snap. A, X, Delete, Shift+D, Ctrl+C, Ctrl+V, Ctrl+J and F work on
-models only. Esc and Alt+A pick nothing, of any kind. Tab on a placed
-object, the character or a bone says "Edit shape works on models. Use Make
-an editable copy first."
+models only. In whole models, Esc and Alt+A pick nothing, of any kind, as
+one History line. Tab with no model picked, but a placed object, the
+character or a bone picked, says "Edit shape works on models. Use Make an
+editable copy first." and stays in whole models.
 
 ### Picking in the view
 
-Click a model, a placed object or the character to pick it (Shift adds); a
-box picks by their middles. When the character is picked its bones show,
-and a click near a bone picks that bone. A bone is always picked on its
-own. Esc, or a click on empty space, picks nothing. Picks are shared with
-Scene mode's Select tool for placed objects.
+Click a model, a placed object or the character to pick it (Shift adds).
+The Select tool picks this way, and so do Move, Turn and Resize when the
+click is not on a handle. In Edit shape, a click with Move, Turn or Resize
+picks nothing; use Select there.
+
+A box (Select tool) picks a model when the middle of its bounds is inside,
+a placed object when its base point is inside, and the character when the
+point its place is measured from is inside. Shift adds, Ctrl takes away.
+
+When the character is picked its bones show, and a click within 12 points
+of a bone line picks that bone. A bone is always picked on its own. Esc, or
+a click on empty space without Shift, picks nothing. Placed objects picked
+here are the same pick as in Scene mode's Select tool.
 
 Moving a placed object up or down changes how far it sits above or into the
 ground. Placed objects and the character turn only around up and resize
@@ -81,9 +97,14 @@ own step).
 
 - **A file with a skeleton** becomes the character. It takes the old
   character's place, or stands on the ground in front of the camera if
-  there was none, and is picked. Its timeline tracks stay. The status bar
-  says, for example, "Palace Levy is now the character. Ctrl+Z brings back
-  the old one." and passes on any notes from reading the file.
+  there was none, and is picked. You stay in Model mode and the camera does
+  not move. Its timeline tracks stay. The status bar says, for example,
+  "Palace Levy is now the character. Ctrl+Z brings back the old one." (or
+  "Brought in Palace Levy as the character. Ctrl+Z undoes it." when there
+  was no character), then any notes from reading the file. If the
+  character's Pose keys name bones the new skeleton does not have, it adds,
+  for example, "3 bone names in Pose keys are not on this character, so
+  those keys are ignored."
 - **A file without a skeleton** becomes a model you can edit: points closer
   than 0.1 mm are joined, faces are smooth, and each colour in the file
   becomes a material slot named "Colour 1", "Colour 2" and so on. It stands
@@ -91,7 +112,8 @@ own step).
 - **File > Bring in as a shape only...** always makes a model, even from a
   file with a skeleton, and leaves the character as it is.
 
-Each bring-in is one step in History.
+Each bring-in is one step in History. A file that cannot be read gives
+"Could not open {file}: {reason}." in the status bar and in Notices.
 
 The shaded view draws every shown model with its modifiers in all modes;
 lines, points and picked parts are drawn only in Model mode.

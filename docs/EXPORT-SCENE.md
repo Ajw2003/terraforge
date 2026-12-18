@@ -41,8 +41,10 @@ steady move keeps only its two ends. A part that never moves gets no channel.
   cut, and the new camera at the cut, so it jumps instead of sliding.
 - **Placed objects and the character** follow their Place tracks. Objects
   still lean with the slope, as in the 3D view.
-- **The character's clips** on the Timeline become bone rotations on every
-  frame, blends included.
+- **The character's bones** move when it has clip strips or a Pose track.
+  Its clips on the Timeline become bone rotations on every frame, blends
+  included. A Pose track's keys are the pose the clips are laid over, so a
+  playing clip wins for the bones it moves.
 - **Weather and time of day** cannot be animated in glTF. Their values per
   frame are in `extras.terraforge.settings` for an importer to replay.
 
