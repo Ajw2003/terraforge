@@ -97,6 +97,7 @@ crates/tf_foliage      plant painting (coverage per kind), plant placement, sway
 crates/tf_graph        node graphs: typed links, evaluation order, tidy layout (materials now, the texture maker next)
 crates/tf_material     material nodes, node previews, live GPU preview, WGSL and Unity URP shader code (docs/MATERIALS.md)
 crates/tf_fx           particle effects: emitters, forces, curves, presets, simulation, effect files, Unity Particle System export (docs/EFFECTS.md)
+crates/tf_engines      scene exports for Godot, Unreal and USD: ground, paint layers and placed objects (docs/ENGINE-EXPORTS.md)
 crates/tf_look         painted and stylised looks: look settings and presets, toon, hatching, paper and ink shader maths (docs/LOOKS.md)
 crates/tf_export       whole-scene glTF export: a neutral scene model, the .glb writer and timeline baking (docs/EXPORT-SCENE.md)
 ```
@@ -152,7 +153,9 @@ frames to disk for cinematics.
 | `terrain.json` + layer colour PNGs | out | Lets a Unity import script rebuild the terrain exactly (see docs/TERRAIN.md) | Built |
 | Image sequence (PNG) | out | Cinematics; turn into video with any editor | Planned (M7) |
 | FBX binary (`.fbx`) | out | Static models from Model mode: shape, normals, UVs, colours. No skeletons or animations. | Built (models) |
-| USD | in and out | Film pipelines | Later |
+| Godot scene (`.tscn` + `.glb`) | out | Godot 4: ground, collision, paint layers and placed objects (docs/ENGINE-EXPORTS.md) | Built |
+| Unreal landscape and objects (PNG + `.glb` + Python) | out | Unreal 5: Landscape heightmap and weight maps, placed objects by script (docs/ENGINE-EXPORTS.md) | Built |
+| USD (`.usda`) | out | Film pipelines and any USD tool: ground and instanced placed objects (docs/ENGINE-EXPORTS.md) | Built (out). In: later |
 
 ## 7. Roadmap
 
@@ -199,12 +202,16 @@ Each milestone ends with something you can use. Order can change.
   of day; keyframes with easing curves; camera cuts; scrubbing and playback.
 - **M7 Export and render:** glTF export of whole scenes and animations;
   terrain plus layer export; render the timeline to an image sequence.
-  Built so far: File > Export whole scene (.glb) writes the ground, water,
-  placed objects, plants (as GPU copies), the character with its clips, the
-  sun, every shot camera plus a shot camera that cuts between them, and the
-  timeline baked frame by frame, in one file. The `tf_export` crate keeps a
-  format-neutral scene model so other formats can reuse it. See
-  docs/EXPORT-SCENE.md.
+  *Built (whole-scene glTF):* File > Export whole scene (.glb) writes the
+  ground, water, placed objects, plants (as GPU copies), the character with
+  its clips, the sun, every shot camera plus a shot camera that cuts between
+  them, and the timeline baked frame by frame, in one file. The `tf_export`
+  crate keeps a format-neutral scene model so other formats can reuse it.
+  See docs/EXPORT-SCENE.md.
+  *Built (engine exports):* File > Export scene for Godot, for Unreal and as
+  USD, each with the ground, its paint layers and every placed object. Next:
+  plants, water and characters in these exports, reusing the glTF scene
+  export once it lands. See docs/ENGINE-EXPORTS.md.
 - **M8 Low-poly modelling:** make and edit simple meshes in the app
   (extrude, bevel, loop cut, vertex colours), with the same calm interface.
 

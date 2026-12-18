@@ -464,6 +464,18 @@ impl EditorApp {
                         self.export_plants();
                     }
                 }
+                if self.file_menu_shows(&[Mode::Terrain, Mode::Scene, Mode::PaintScatter]) {
+                    ui.separator();
+                    for engine in crate::engine_exports::Engine::ALL {
+                        if ui
+                            .button(engine.menu_label())
+                            .on_hover_text(engine.hover())
+                            .clicked()
+                        {
+                            self.export_for_engine(engine);
+                        }
+                    }
+                }
                 if self.file_menu_shows(&[Mode::Characters, Mode::Animate]) {
                     ui.separator();
                     if ui

@@ -1,0 +1,14 @@
+[package]
+name = "tf_engines"
+description = "Scene exports for Godot, Unreal and USD: terrain and placed objects as each one expects them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tf_core.workspace = true
+tf_terrain.workspace = true
+tf_assets.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+png = "0.18.1"

@@ -46,6 +46,33 @@ and roadmap are in [docs/DESIGN.md](docs/DESIGN.md).
    storage left.
 
 The installer script is `packaging/windows/terraforge.iss` (Inno Setup).
+Tagged builds attach the installer straight to the release, so they do not
+use your GitHub Actions artifact storage.
+
+### Build the installer on your own PC
+
+1. Install [Rust](https://rustup.rs) (let it install the Visual Studio C++
+   build tools when it asks), [Git](https://git-scm.com/download/win) and
+   Inno Setup 6:
+
+   ```
+   winget install JRSoftware.InnoSetup
+   ```
+
+   Open a new terminal afterwards so it finds them.
+2. Get the code and build:
+
+   ```
+   git clone https://github.com/Ajw2003/terraforge.git
+   cd terraforge
+   powershell -ExecutionPolicy Bypass -File packaging\windows\build-installer.ps1
+   ```
+
+   The first build takes a while. When it is done it prints where the
+   installer is: `target\installer\TerraForge-<version>-windows-x64-setup.exe`.
+3. Run that file to install, or upload it to a release by hand: on the
+   release's page, **Edit**, drag the file into the assets box, then
+   **Update release**.
 
 ## Build and run from source on Windows
 
@@ -135,6 +162,16 @@ first: the brightest value becomes that height.
    its `_color.png` texture, then use Unity's Terrain Toolbox (Terrain Tools
    package) **Import Splatmaps**. The colours then match TerraForge's view.
 
+## Export a scene to Godot, Unreal or USD
+
+The File menu has **Export scene for Godot**, **Export scene for Unreal** and
+**Export scene as USD (.usda)**. Each saves a folder in `exports/` with the
+ground, its paint layers and every placed object, plus a text file with the
+steps for that program. Godot opens `terraforge_scene.tscn` as it is; Unreal
+makes a Landscape from the heightmap and then runs `import_terraforge.py`;
+any USD tool opens `scene.usda`. Plants, water and characters are not in these
+yet. Details: `docs/ENGINE-EXPORTS.md`.
+
 ## Lakes and rivers
 
 In Terrain mode, **Add a lake** fills a hollow with water, **Draw a river** lays a river
@@ -219,7 +256,9 @@ cargo clippy --workspace   # lint
 | `crates/tf_terrain` | Heightmap, sculpt and paint brushes, erosion, ramps, paint layers, terrain mesh, hills, import and export |
 | `crates/tf_render` | wgpu renderer for the 3D view |
 | `crates/tf_anim` | Characters: model import, auto-rig, skin weights, poses, IK, clips, .glb export |
+| `crates/tf_engines` | Scene exports for Godot, Unreal and USD |
 | `docs/DESIGN.md` | Goals, accessibility rules, architecture, roadmap |
 | `docs/TERRAIN.md` | Terrain tools, file formats, and the height lookup other tools use |
 | `docs/CHARACTERS.md` | Characters: rig format, clips, the .glb file for Unity |
+| `docs/ENGINE-EXPORTS.md` | Scene exports for Godot, Unreal and USD: files and axis rules |
 | `docs/PROJECT-FILES.md` | Scene files, autosave, and how a feature adds itself to saves |
