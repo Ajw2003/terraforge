@@ -301,6 +301,24 @@ namespace TerraForge.EditorTools
             return s;
         }
 
+        /// <summary>A whole-number slider for a plain value (not a saved property).</summary>
+        public static SliderInt SliderInt(string label, string tip, int min, int max, int value, Action<int> changed)
+        {
+            var s = new SliderInt(label, min, max) { showInputField = true, value = value };
+            TintLabel(s, tip);
+            s.RegisterValueChangedCallback(e => changed(e.newValue));
+            return s;
+        }
+
+        /// <summary>A whole-number slider bound to a property.</summary>
+        public static SliderInt SliderInt(SerializedProperty prop, string label, string tip, int min, int max)
+        {
+            var s = new SliderInt(label, min, max) { showInputField = true };
+            s.BindProperty(prop);
+            TintLabel(s, tip);
+            return s;
+        }
+
         public static Toggle Toggle(SerializedProperty prop, string label, string tip, Action changed = null)
         {
             var t = new Toggle(label);

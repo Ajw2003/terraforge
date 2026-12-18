@@ -18,7 +18,7 @@ namespace TerraForge.EditorTools
     public partial class TerraForgeWindow
     {
         // The pages, in the order of the list on the left. Kept by name in EditorPrefs.
-        enum Page { Start, Scene, Library, Pictures, Water, Objects, Plants, GroundPaint, SkyAndWeather, Look, Effects, Glossary, Keys, Settings }
+        enum Page { Start, Scene, Library, Pictures, Ground, Water, Objects, Plants, GroundPaint, SkyAndWeather, Look, Effects, Glossary, Keys, Settings }
 
         struct PageInfo
         {
@@ -50,7 +50,11 @@ namespace TerraForge.EditorTools
                 tip = "Sprites from TerraForge's Render images tool.",
                 guide = "Copy the folder TerraForge saved into Assets. The sprites set themselves up.",
                 tutorial = "Bring in pictures and sprite sheets" },
-            new PageInfo { page = Page.Water, group = "Terrain", label = "Lakes and rivers", icon = TfIcon.World, kind = TfKind.World,
+            new PageInfo { page = Page.Ground, group = "Terrain", label = "Ground shape", icon = TfIcon.Terrain, kind = TfKind.Shape,
+                tip = "Raise, lower, smooth, flatten and erode the ground, build ramps, and make new ground.",
+                guide = "Pick a brush, then click or drag on the ground. Shift does the opposite. Esc stops the brush.",
+                tutorial = "Shape the ground" },
+            new PageInfo { page = Page.Water, label = "Lakes and rivers", icon = TfIcon.World, kind = TfKind.World,
                 tip = "Lakes and rivers from TerraForge's water.json.",
                 guide = "Pick the water.json TerraForge exported, add it, then change each lake or river.",
                 tutorial = "Add lakes and rivers" },
@@ -458,6 +462,7 @@ namespace TerraForge.EditorTools
             switch (page)
             {
                 case Page.Start: return StartPage();
+                case Page.Ground: return GroundPage();
                 case Page.SkyAndWeather: return WeatherPage();
                 case Page.Look: return LookPageNative();
                 case Page.Glossary: return GlossaryPage();
@@ -520,6 +525,7 @@ namespace TerraForge.EditorTools
             switch (page)
             {
                 case Page.Start: return StartSignature();
+                case Page.Ground: return GroundSignature();
                 case Page.SkyAndWeather: return WeatherSignature();
                 case Page.Look: return LookSignature();
                 default: return "";

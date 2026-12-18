@@ -420,13 +420,7 @@ namespace TerraForge.EditorTools
             if (enabledProp != null) light.Body.Add(TfUi.Toggle(enabledProp, "Look is on", "Off draws the scene as it is lit (Natural)."));
             var steps = P("light_steps");
             if (steps != null)
-            {
-                var si = new SliderInt("Light bands", 0, 6) { showInputField = true, tooltip = "0 = smooth light, 2 to 6 = flat bands like a cartoon." };
-                si.BindProperty(steps);
-                var l = si.Q<Label>(className: "unity-base-field__label");
-                if (l != null) { l.style.color = p.text; l.style.minWidth = 170f; }
-                light.Body.Add(si);
-            }
+                light.Body.Add(TfUi.SliderInt(steps, "Light bands", "0 = smooth light, 2 to 6 = flat bands like a cartoon.", 0, 6));
             AddSlider(light.Body, "step_softness", "Band edges", "0 = hard edge, 1 = very soft.", 0f, 1f);
             AddSlider(light.Body, "saturation", "Colour strength", "0 = grey, 1 = as is, up to 1.5 = stronger.", 0f, 1.5f);
             AddSlider(light.Body, "tint_amount", "Painted colour", "How strongly the shadow and light colours paint the scene.", 0f, 1f);

@@ -102,6 +102,40 @@ scene import adds them for you.
    snowy ground.
 6. Untick **Weather moves** to hold clouds, rain and wind still while you work.
 
+## Shape the ground
+
+The **Ground shape** page has TerraForge's sculpt brushes, working on the TerraForge scene's
+Unity terrain. **Save back** on the **Import and save** page takes the new shape to TerraForge.
+
+### Sculpt with a brush
+
+1. Open the **Ground shape** page (under **Terrain**).
+2. Press a brush: **Raise**, **Lower**, **Smooth**, **Flatten**, **Ramp** or **Erode**.
+   The line under the brushes says what it does. The brush turns on by itself.
+3. Set **Size** (how wide the circle is, in metres) and **Strength** (how fast the ground
+   changes). **Edge** sets how the brush fades: **Soft**, **Linear** or **Hard**.
+4. In the Scene view, hold the left mouse button and drag over the ground. With **Raise** or
+   **Lower**, hold **Shift** to do the opposite. **Flatten** levels to the height where you
+   first clicked.
+5. For **Ramp**, click where the slope starts, then where it ends. **Size** sets how wide it
+   is. **Esc** cancels the first click.
+6. Press **Shape the ground: on** again, or **Esc**, to stop. Each stroke is one step that
+   Edit > Undo takes back.
+
+### Erode, start again or bring in a heightmap
+
+1. **Erosion settings** set how the **Erode** brush and **Erode whole ground** wear the ground
+   down: more **Rain** cuts deeper channels, a wider **Channel width** looks softer.
+2. Under **Whole ground**, **New flat ground** and **New hilly ground** replace the shape,
+   and **Erode whole ground** runs rain over all of it. The ground keeps its size, so paint
+   layers and plants still line up.
+3. If the brush reaches the top or bottom of the terrain, press **Make room**.
+4. Press **Put objects on the ground** to move trees and rocks back onto the new shape.
+5. Under **Heightmap files**, set **Height of white** and press **Import heightmap** for a
+   16-bit RAW or PNG file. **Save heightmap** writes the ground as a 16-bit RAW file.
+6. **Select the ground** opens Unity's own terrain tools (Stamp, Set Height, Paint Holes) in
+   the Inspector.
+
 ## Add lakes and rivers
 
 Water comes from TerraForge's **File > Export water for Unity (water.json)**. A TerraForge scene

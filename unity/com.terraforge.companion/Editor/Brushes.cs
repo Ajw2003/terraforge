@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace TerraForge.EditorTools
 {
-    public enum BrushKind { None, Objects, Plants, GroundPaint }
+    public enum BrushKind { None, Objects, Plants, GroundPaint, Sculpt }
     public enum SizeMode { SameSize, RandomSize, MostlyUsualSize }
 
     /// <summary>Brush settings, kept between Unity sessions.</summary>
@@ -90,8 +90,8 @@ namespace TerraForge.EditorTools
 
         static void OnSceneGui(SceneView view)
         {
-            if (Settings.active == BrushKind.None || Scene == null || Scene.terrain == null)
-                return;
+            if (Settings.active == BrushKind.None || Settings.active == BrushKind.Sculpt || Scene == null || Scene.terrain == null)
+                return; // the ground shape brush has its own handler (SculptBrush)
             Event e = Event.current;
             int id = GUIUtility.GetControlID(FocusType.Passive);
             if (e.type == EventType.Layout)
