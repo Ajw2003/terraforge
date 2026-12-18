@@ -7,14 +7,15 @@ adds to it), sets the macros Unity sets, and compiles its vertex and fragment pr
 against URP's own ShaderLibrary. It catches wrong names, wrong types and URP header changes
 between URP versions. It runs on Windows, where FXC is.
 
-Usage:
+URP and Core are core packages: they ship inside the Unity editor
+(Editor/Data/Resources/PackageManager/BuiltInPackages) and are not on Unity's package registry.
+The CI workflow's Linux job takes their shader files out of a GameCI editor image with --collect
+and hands them to the Windows job through the Actions cache.
 
-    compile_shaders.py --unity 2022.3.76f1 --urp-version 14.0.12 [--fxc fxc.exe]
-                       [--package <dir>] [--work <dir>]
-
-downloads URP and Core at that version from Unity's package registry (or, if it is missing, the
-newest with the same major.minor, and says so). --urp <folder> --core <folder> use local copies
-instead, for example the ones inside a Unity editor's Data/Resources/PackageManager/BuiltInPackages.
+    compile_shaders.py --collect <dir> --urp <URP folder> --core <Core folder>
+    compile_shaders.py --library <dir> --unity 2022.3.76f1 [--fxc fxc.exe] [--package <dir>]
+                       [--work <dir>]
+    compile_shaders.py --urp <URP folder> --core <Core folder> --unity ... (local copies)
 
 Each pass is compiled with its default keywords, then with each keyword from its multi_compile
 and shader_feature lines on its own. Exits 1 if any compile fails, 2 on a setup problem.
@@ -22,17 +23,14 @@ and shader_feature lines on its own. Exits 1 if any compile fails, 2 on a setup 
 
 import argparse
 import glob
-import json
 import os
 import re
 import shutil
 import subprocess
 import sys
-import tarfile
-import urllib.request
 
-REGISTRY = "https://packages.unity.com"
-
+URP = "com.unity.render-pipelines.universal"
+CORE = "com.unity.render-pipelines.core"
 INCLUDE_EXTS = (".hlsl", ".hlslinc", ".cginc", ".h", ".cg", ".glslinc")
 
 # What Unity defines for a Direct3D 11 desktop compile (Unity manual, "Built-in shader macros"),
@@ -194,30 +192,6 @@ def copy_includes(src, dst):
     return count
 
 
-def fetch_package(name, version, dest):
-    """Download a package from Unity's registry and unpack it. Returns its folder."""
-    with urllib.request.urlopen(f"{REGISTRY}/{name}", timeout=60) as r:
-        doc = json.load(r)
-    versions = doc.get("versions", {})
-    chosen = version if version in versions else None
-    if chosen is None:
-        mm = ".".join(version.split(".")[:2]) + "."
-        same = [v for v in versions if v.startswith(mm) and re.match(r"^[\d.]+$", v)]
-        if not same:
-            fail_setup(f"{name}: no {version} and no other {mm}x in {REGISTRY}")
-        chosen = max(same, key=lambda v: [int(x) for x in v.split(".")])
-        print(f"::warning::{name} {version} is not in {REGISTRY}; using {chosen}")
-    url = versions[chosen]["dist"]["tarball"]
-    tgz = os.path.join(dest, f"{name}-{chosen}.tgz")
-    print(f"Downloading {name} {chosen}")
-    with urllib.request.urlopen(url, timeout=300) as r, open(tgz, "wb") as f:
-        shutil.copyfileobj(r, f)
-    folder = os.path.join(dest, name)
-    with tarfile.open(tgz) as t:
-        t.extractall(folder, filter="data")
-    return os.path.join(folder, "package")
-
-
 def find_fxc():
     found = sorted(glob.glob(r"C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\fxc.exe"))
     if found:
@@ -229,8 +203,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--urp", help="a local com.unity.render-pipelines.universal folder")
     ap.add_argument("--core", help="a local com.unity.render-pipelines.core folder")
-    ap.add_argument("--urp-version", help="download URP and Core at this version")
-    ap.add_argument("--unity", required=True, help="Unity version these packages belong to")
+    ap.add_argument("--collect", help="only copy URP's and Core's shader files to this folder")
+    ap.add_argument("--library", help="a folder made by --collect")
+    ap.add_argument("--unity", help="Unity version these packages belong to")
     ap.add_argument("--fxc", help="path to fxc.exe (found in the Windows SDK if left out)")
     here = os.path.dirname(os.path.abspath(__file__))
     ap.add_argument("--package", default=os.path.join(here, "..", "..", "com.terraforge.companion"))
@@ -239,22 +214,26 @@ def main():
 
     package = os.path.abspath(args.package)
     work = os.path.abspath(args.work)
-    if os.path.exists(work):
+    if os.path.exists(work) and not args.collect:
         shutil.rmtree(work)
+    if args.collect:
+        if not (args.urp and args.core):
+            fail_setup("--collect needs --urp and --core")
+        for src, name in ((args.urp, URP), (args.core, CORE)):
+            n = copy_includes(src, os.path.join(args.collect, name))
+            print(f"{name}: {n} shader files")
+        return
+    if args.library:
+        args.urp = os.path.join(args.library, URP)
+        args.core = os.path.join(args.library, CORE)
+    if not (args.urp and args.core and args.unity):
+        fail_setup("Pass --unity and either --library or --urp and --core")
     os.makedirs(work)
-    if not (args.urp and args.core):
-        if not args.urp_version:
-            fail_setup("Pass --urp-version, or --urp and --core")
-        downloads = os.path.join(work, "downloads")
-        os.makedirs(downloads)
-        args.urp = fetch_package("com.unity.render-pipelines.universal", args.urp_version, downloads)
-        args.core = fetch_package("com.unity.render-pipelines.core", args.urp_version, downloads)
     fxc = args.fxc or find_fxc()
     print(f"FXC: {fxc}")
     root = os.path.join(work, "root")
     pk = os.path.join(root, "Packages")
-    for src, name in ((args.urp, "com.unity.render-pipelines.universal"),
-                      (args.core, "com.unity.render-pipelines.core"),
+    for src, name in ((args.urp, URP), (args.core, CORE),
                       (package, "com.terraforge.companion")):
         if not os.path.isdir(os.path.join(src, "ShaderLibrary" if "unity." in name else "Runtime")):
             fail_setup(f"{src} does not look like {name}")

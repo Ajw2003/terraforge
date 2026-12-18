@@ -3,7 +3,9 @@ name: Unity check
 # Compiles the Unity companion package (unity/) against real Unity editors, with no Unity
 # licence: Unity's own C# compiler and assemblies come out of GameCI's editor images, and the
 # shaders go through Microsoft's FXC with URP's real shader library, as Unity does on Windows.
-# Nothing is uploaded as an artifact.
+# URP's shader library ships inside the editor, so the Linux job takes it out of the image and
+# passes it (a few MB) to the Windows job through the Actions cache. Nothing is uploaded as an
+# artifact.
 on:
   push:
     paths:
@@ -44,8 +46,24 @@ jobs:
           done
           docker cp "$id:$src/MonoBleedingEdge/lib/mono/4.7.1-api" "$RUNNER_TEMP/unity/Data/MonoBleedingEdge/lib/mono/4.7.1-api"
           docker cp "$id:$src/Resources/PackageManager/ProjectTemplates/libcache" "$RUNNER_TEMP/unity/Data/Resources/PackageManager/ProjectTemplates/libcache" || echo "No libcache in this image"
+          for p in core universal; do
+            docker cp "$id:$src/Resources/PackageManager/BuiltInPackages/com.unity.render-pipelines.$p" "$RUNNER_TEMP/rp-$p"
+          done
           docker rm "$id" > /dev/null
           docker image rm "$IMAGE" > /dev/null || true
+
+      - name: Keep URP's shader library for the shader job
+        run: |
+          python3 unity/tools/ci/compile_shaders.py --collect shader-library --urp "$RUNNER_TEMP/rp-universal" --core "$RUNNER_TEMP/rp-core"
+          grep '"version"' "$RUNNER_TEMP/rp-universal/package.json"
+
+      - name: Save URP's shader library
+        uses: actions/cache/save@v4
+        with:
+          # A path inside the workspace and enableCrossOsArchive, so the Windows job finds it.
+          path: shader-library
+          key: unity-shader-library-${{ matrix.unity }}-${{ github.run_id }}-${{ github.run_attempt }}
+          enableCrossOsArchive: true
 
       - name: Compile the package
         run: |
@@ -54,21 +72,26 @@ jobs:
           python3 unity/tools/ci/compile_csharp.py --data "$RUNNER_TEMP/unity/Data" --version "${{ matrix.unity }}" --out "$RUNNER_TEMP/out" "${args[@]}"
 
   shaders:
-    name: Shaders (URP ${{ matrix.urp }})
+    name: Shaders (Unity ${{ matrix.unity }})
+    needs: csharp
+    if: ${{ !cancelled() }}
     runs-on: windows-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # The URP versions that these editors ship (in Data/Resources/PackageManager/BuiltInPackages).
-          - unity: "2022.3.76f1"
-            urp: "14.0.12"
-          - unity: "6000.0.87f1"
-            urp: "17.0.4"
+        unity: ["2022.3.76f1", "6000.0.87f1"]
     steps:
       - uses: actions/checkout@v4
 
+      - name: Get URP's shader library from the C# job
+        uses: actions/cache/restore@v4
+        with:
+          path: shader-library
+          key: unity-shader-library-${{ matrix.unity }}-${{ github.run_id }}-${{ github.run_attempt }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+
       - name: Compile the shaders with FXC against URP's shader library
         shell: pwsh
-        run: python unity/tools/ci/compile_shaders.py --unity "${{ matrix.unity }}" --urp-version "${{ matrix.urp }}" --work "$env:RUNNER_TEMP\shaders"
+        run: python unity/tools/ci/compile_shaders.py --library shader-library --unity "${{ matrix.unity }}" --work "${{ runner.temp }}\shaders"
