@@ -292,3 +292,18 @@ window. Design calls made without asking:
    app's own renderer.
 8. Fixed on the way: the Characters page's Animation Rigging check passed an assembly-qualified
    name to Assembly.GetType, which throws. It now uses Type.GetType.
+
+## 2026-12-18: Unity window parity, piece 8 (Effects)
+
+1. **Ready-made effects ship inside the package** (EffectPresets~), written by TerraForge's own
+   Unity export, so Unity makes exactly the app's presets without porting their code. A tf_fx
+   test fails when a preset changes and the copies don't, and says how to write them again.
+2. **Making a preset copies it into Assets/TerraForge/Effects and builds it** with the same
+   builder as an exported effect, then puts it on the selected object or where the Scene view
+   looks.
+3. **Effects stay ordinary Particle Systems.** The page changes the selected effect part by
+   part with TerraForge's words (how many, life, speed, size, colour over life, gravity, wind,
+   air drag, wobble, swirl, shape, trails, bouncing); values Unity holds as curves are left to
+   Unity's particle editor, which the page opens. Visual Effect Graph is not used, because the
+   app's effects map onto Particle System modules one to one.
+4. **Saving goes to prefabs**: changes can be saved to the effect's prefab or as a new one.
