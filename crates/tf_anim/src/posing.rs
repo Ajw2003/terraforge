@@ -12,6 +12,7 @@ use crate::ik;
 use crate::keys::{self, flip_quat, flip_vec};
 use crate::pose::{Pose, rotation_of};
 use crate::skeleton::{Side, Skeleton};
+use crate::transform::Transform;
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
@@ -198,4 +199,72 @@ pub fn mirror_clip(clip: &Clip, skeleton: &Skeleton) -> Clip {
             .collect();
     }
     out
+}
+
+/// Put one part of the given bones back to how the skeleton was built:
+/// Blender's Alt+G (position), Alt+R (turn) and Alt+S (size).
+pub fn clear_part(pose: &mut Pose, skeleton: &Skeleton, bones: &[usize], part: keys::Part) {
+    for &b in bones {
+        let (Some(local), Some(bone)) = (pose.local.get_mut(b), skeleton.bones.get(b)) else {
+            continue;
+        };
+        match part {
+            keys::Part::Position => local.translation = bone.rest.translation,
+            keys::Part::Turn => local.rotation = bone.rest.rotation,
+            keys::Part::Size => local.scale = bone.rest.scale,
+        }
+    }
+}
+
+/// Bones' local transforms copied with Ctrl+C, by bone name, so they can be
+/// pasted onto the same bones (or, mirrored, onto the other side).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CopiedPose {
+    pub bones: Vec<(String, Transform)>,
+}
+
+/// Copy the given bones of `pose` (Ctrl+C in pose mode).
+pub fn copy_pose(pose: &Pose, skeleton: &Skeleton, bones: &[usize]) -> CopiedPose {
+    CopiedPose {
+        bones: bones
+            .iter()
+            .filter_map(|&b| Some((skeleton.bones.get(b)?.name.clone(), *pose.local.get(b)?)))
+            .collect(),
+    }
+}
+
+/// Paste copied bones onto the bones of the same name (Ctrl+V), or onto
+/// the bone on the other side, flipped (Ctrl+Shift+V), as Blender does.
+/// Returns the bones that changed.
+pub fn paste_pose(
+    pose: &mut Pose,
+    skeleton: &Skeleton,
+    copied: &CopiedPose,
+    mirrored: bool,
+) -> Vec<usize> {
+    let mut changed = Vec::new();
+    for (name, t) in &copied.bones {
+        let Some(i) = skeleton.find(name) else {
+            continue;
+        };
+        let j = if mirrored {
+            skeleton.mirror_of(i).unwrap_or(i)
+        } else {
+            i
+        };
+        let Some(slot) = pose.local.get_mut(j) else {
+            continue;
+        };
+        if mirrored {
+            slot.rotation = flip_quat(t.rotation);
+            slot.scale = t.scale;
+            if skeleton.bones[i].parent.is_none() {
+                slot.translation = flip_vec(t.translation);
+            }
+        } else {
+            *slot = *t;
+        }
+        changed.push(j);
+    }
+    changed
 }

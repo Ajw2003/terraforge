@@ -92,7 +92,7 @@ impl EditorApp {
         // The same height in every mode, so the panels never move.
         ui.set_min_height(TRACKS_HEIGHT);
         if self.mode == Mode::Characters {
-            self.clip_sheet(ui);
+            self.anim_clip_sheet(ui);
             return;
         }
         if self.mode != Mode::Animate {

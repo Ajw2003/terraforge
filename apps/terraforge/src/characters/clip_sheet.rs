@@ -91,6 +91,14 @@ fn key_mark(painter: &egui::Painter, at: Pos2, shape: Interpolation, fill: Color
     }
 }
 
+/// " m", "°" or " x" after a number.
+fn unit_text(part: Part) -> String {
+    match part.unit() {
+        "°" => "°".to_string(),
+        u => format!(" {u}"),
+    }
+}
+
 /// A rounded step for value lines: 1, 2 or 5 times a power of ten.
 fn nice_step(span: f32, lines: f32) -> f32 {
     let raw = (span / lines.max(1.0)).max(1e-6);
@@ -134,11 +142,19 @@ impl EditorApp {
         {
             self.toggle_playing();
         }
-        if ui.button("Previous frame").clicked() {
+        if ui
+            .button("Previous frame")
+            .on_hover_text("Moves the play head back one frame. Key: Left arrow or comma.")
+            .clicked()
+        {
             self.chars.playing = false;
             self.chars.time = keys::snap((self.key_time() - 1.0 / FPS).max(0.0), FPS);
         }
-        if ui.button("Next frame").clicked() {
+        if ui
+            .button("Next frame")
+            .on_hover_text("Moves the play head on one frame. Key: Right arrow or full stop.")
+            .clicked()
+        {
             self.chars.playing = false;
             self.chars.time = keys::snap((self.key_time() + 1.0 / FPS).min(clip.length), FPS);
         }
@@ -160,12 +176,13 @@ impl EditorApp {
             .on_hover_text("The picked bone's turns or position over time. Drag a dot up or down to change a key.");
         let n = a.picked.len();
         if n > 0 {
-            ui.label(RichText::new(format!("{n} keys picked")).weak());
+            let s = if n == 1 { "" } else { "s" };
+            ui.label(RichText::new(format!("{n} key{s} picked")).weak());
         }
     }
 
     /// The body of the bottom panel in Characters mode.
-    pub fn clip_sheet(&mut self, ui: &mut egui::Ui) {
+    pub fn anim_clip_sheet(&mut self, ui: &mut egui::Ui) {
         let (Some(clip), Some(skel)) = (
             self.edit_clip().cloned(),
             self.chars.doc.skeleton().cloned(),
@@ -249,7 +266,7 @@ impl EditorApp {
         top: f32,
         bottom: f32,
     ) {
-        let accent = ui.visuals().selection.stroke.color;
+        let accent = ui.visuals().selection.bg_fill;
         let x = lanes.x(self.chars.time);
         painter.line_segment(
             [Pos2::new(x, top), Pos2::new(x, bottom)],
@@ -290,7 +307,7 @@ impl EditorApp {
         let height = RULER + ROW * (rows.len() + 1) as f32 + 4.0;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
         let lanes = Lanes {
-            left: rect.left() + NAMES_WIDTH,
+            left: rect.left() + NAMES_WIDTH + 8.0,
             right: rect.right() - RIGHT_MARGIN,
             length: clip.length.max(1.0 / FPS),
         };
@@ -512,6 +529,7 @@ impl EditorApp {
             }
         }
 
+        self.play_head(ui, &painter, lanes, rect.top(), rect.bottom());
         // Keys. Read the clip again: a drag above may have moved them.
         let shown = self.edit_clip().cloned().unwrap_or_else(|| clip.clone());
         let tracks = keys::tracks(&shown, layer);
@@ -562,7 +580,6 @@ impl EditorApp {
                 StrokeKind::Middle,
             );
         }
-        self.play_head(ui, &painter, lanes, rect.top(), rect.bottom());
     }
 
     /// Follow a key drag: rebuild the clip from the one at the press.
@@ -592,7 +609,9 @@ impl EditorApp {
             return;
         }
         let label = match &drag.what {
-            KeyDragWhat::Move { keys, .. } => format!("Moved {} keys", keys.len()),
+            KeyDragWhat::Move { keys, .. } => {
+                format!("Moved {}", super::clip_edit::keys_word(keys.len()))
+            }
             KeyDragWhat::Value { channel, .. } => {
                 let bone = self
                     .chars
@@ -675,7 +694,7 @@ impl EditorApp {
         let rect = Rect::from_min_size(rect.min, Vec2::new(rect.width(), rect.height().max(120.0)));
         ui.allocate_rect(rect, Sense::hover());
         let lanes = Lanes {
-            left: rect.left() + NAMES_WIDTH,
+            left: rect.left() + NAMES_WIDTH + 8.0,
             right: rect.right() - RIGHT_MARGIN,
             length: clip.length.max(1.0 / FPS),
         };
@@ -694,20 +713,30 @@ impl EditorApp {
                 ui.selectable_value(&mut self.chars.anim.part, *p, p.label());
             }
         });
-        for ch in &channels {
-            let on = self.chars.anim.curve.as_ref() == Some(ch);
-            let text = RichText::new(format!("■ {}", ch.label())).color(AXIS[ch.axis.min(2)]);
-            if side_ui
-                .selectable_label(on, text)
-                .on_hover_text(
-                    "Pick this line to drag its keys. Click again to show all three the same.",
-                )
-                .clicked()
-            {
-                self.chars.anim.curve = if on { None } else { Some(ch.clone()) };
+        side_ui.horizontal_wrapped(|ui| {
+            ui.label("Lines:");
+            for ch in &channels {
+                let on = self.chars.anim.curve.as_ref() == Some(ch);
+                let axis = ["X", "Y", "Z"][ch.axis.min(2)];
+                // The picked line's letter is drawn plain on the highlight,
+                // which the axis colour would be hard to read on.
+                let text = if on {
+                    RichText::new(axis).strong()
+                } else {
+                    RichText::new(axis).strong().color(AXIS[ch.axis.min(2)])
+                };
+                if ui
+                    .selectable_label(on, text)
+                    .on_hover_text(format!(
+                        "{}. Pick it to drag only its keys; pick it again to show all three.",
+                        ch.label()
+                    ))
+                    .clicked()
+                {
+                    self.chars.anim.curve = if on { None } else { Some(ch.clone()) };
+                }
             }
-        }
-
+        });
         self.clip_ruler(ui, &painter, rect.top(), lanes);
         let plot = Rect::from_min_max(
             Pos2::new(lanes.left, rect.top() + RULER + 4.0),
@@ -760,7 +789,7 @@ impl EditorApp {
             painter.text(
                 Pos2::new(plot.left() - 4.0, y),
                 Align2::RIGHT_CENTER,
-                format!("{shown} {}", part.unit()),
+                format!("{shown}{}", unit_text(part)),
                 FontId::proportional(11.0),
                 weak,
             );

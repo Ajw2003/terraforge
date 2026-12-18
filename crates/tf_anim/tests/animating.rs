@@ -589,3 +589,142 @@ fn every_starter_clip_loops_without_a_hitch() {
         }
     }
 }
+
+// ------------------------------------------- Keys from Eden's Blender keymap
+
+#[test]
+fn keys_at_a_time_and_jumping_between_keys() {
+    let ch = person();
+    let clip = walk(&ch);
+    let rows = keys::rows(&clip, None);
+    let (bone, times) = &rows[0];
+    let t = times[1];
+
+    // Alt+I: every bone keyed at that time, or only the named ones.
+    let at = keys::keys_at(&clip, None, t, None);
+    assert!(at.len() > 1 && at.iter().all(|k| (k.time - t).abs() < keys::SAME_TIME));
+    let only = keys::keys_at(&clip, None, t, Some(std::slice::from_ref(bone)));
+    assert_eq!(only, vec![KeySel::new(bone, t)]);
+    assert!(keys::keys_at(&clip, None, t + 0.0123, None).is_empty());
+
+    // A: every diamond.
+    let all = keys::all_keys(&clip, None);
+    let count: usize = rows.iter().map(|(_, t)| t.len()).sum();
+    assert_eq!(all.len(), count);
+
+    // Jumping from key to key.
+    assert_eq!(keys::next_key_time(&clip, None, t, true), Some(times[2]));
+    assert_eq!(keys::next_key_time(&clip, None, t, false), Some(times[0]));
+    assert_eq!(keys::next_key_time(&clip, None, clip.length, true), None);
+    assert_eq!(keys::next_key_time(&clip, None, 0.0, false), None);
+}
+
+#[test]
+fn clearing_a_bone_puts_only_that_part_back_to_rest() {
+    let ch = person();
+    let sk = ch.skeleton.as_ref().unwrap();
+    let arm = sk.find("LeftUpperArm").unwrap();
+    let mut pose = Pose::rest(sk);
+    let rest = pose.local[arm];
+    pose.local[arm].rotation = Quat::from_rotation_z(0.8) * rest.rotation;
+    pose.local[arm].translation += Vec3::new(0.0, 0.1, 0.0);
+    pose.local[arm].scale = Vec3::splat(1.5);
+
+    // Alt+R puts the turn back and leaves the rest.
+    posing::clear_part(&mut pose, sk, &[arm], Part::Turn);
+    assert!(pose.local[arm].rotation.angle_between(rest.rotation) < 1e-5);
+    assert!((pose.local[arm].scale - Vec3::splat(1.5)).length() < 1e-6);
+
+    posing::clear_part(&mut pose, sk, &[arm], Part::Position);
+    posing::clear_part(&mut pose, sk, &[arm], Part::Size);
+    assert_eq!(pose.local[arm], rest);
+}
+
+#[test]
+fn f5_and_shift_f5_add_and_take_out_a_frame() {
+    let ch = person();
+    let mut clip = walk(&ch);
+    let mut slump = Layer::new("Slump", LayerBlend::Add);
+    slump.tracks = vec![one_track(&[(0.2, 0.0), (0.8, 1.0)], Interpolation::Linear)];
+    clip.layers.push(slump);
+    let frame = 1.0 / 30.0;
+    let length = clip.length;
+    let (bone, times) = keys::rows(&clip, None)[0].clone();
+    let at = times[1];
+
+    // F5 at a key: that key stays, later ones move one frame on.
+    let mut more = clip.clone();
+    keys::insert_time(&mut more, at, frame);
+    assert!((more.length - (length + frame)).abs() < 1e-5);
+    let moved = &keys::rows(&more, None)[0];
+    assert_eq!(moved.0, bone);
+    assert!((moved.1[1] - at).abs() < 1e-5);
+    assert!((moved.1[2] - (times[2] + frame)).abs() < 1e-5);
+    let layer_times = keys::rows(&more, Some(0))[0].1.clone();
+    assert!((layer_times[1] - (0.8 + frame)).abs() < 1e-5);
+
+    // Shift+F5 on the added (empty) frame takes it back out.
+    let gone = keys::remove_time(&mut more, at + frame, frame);
+    assert_eq!(gone, 0, "no key sits in the added frame");
+    for ((_, a), (_, b)) in keys::rows(&more, None)
+        .iter()
+        .zip(keys::rows(&clip, None).iter())
+    {
+        assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-4));
+    }
+
+    // Shift+F5 on a key's frame removes that column of keys.
+    let mut less = clip.clone();
+    assert!(keys::remove_time(&mut less, at, frame) > 0);
+    assert!(
+        keys::keys_at(&less, None, at, None).len() < keys::keys_at(&clip, None, at, None).len()
+            || times[2] - at <= frame + 1e-4
+    );
+    assert!((less.length - (length - frame)).abs() < 1e-5);
+}
+
+#[test]
+fn shift_w_e_r_key_one_part_only() {
+    let ch = person();
+    let sk = ch.skeleton.as_ref().unwrap();
+    let arm = sk.find("LeftUpperArm").unwrap();
+    let mut clip = Clip {
+        name: "Test".into(),
+        length: 1.0,
+        ..Default::default()
+    };
+    let pose = Pose::rest(sk);
+    keys::key_part(&mut clip, None, sk, &pose, 0.5, &[arm], Part::Size);
+    let track = &clip.tracks[0];
+    assert_eq!(track.scale.len(), 1);
+    assert!(track.rotation.is_empty() && track.translation.is_empty());
+}
+
+#[test]
+fn pose_copy_and_mirrored_paste_go_by_bone_name() {
+    let ch = person();
+    let sk = ch.skeleton.as_ref().unwrap();
+    let left = sk.find("LeftUpperArm").unwrap();
+    let right = sk.find("RightUpperArm").unwrap();
+    let mut pose = Pose::rest(sk);
+    pose.local[left].rotation = Quat::from_rotation_z(0.9) * pose.local[left].rotation;
+    let copied = posing::copy_pose(&pose, sk, &[left]);
+
+    // Ctrl+V onto a fresh pose puts the same turn on the same bone.
+    let mut other = Pose::rest(sk);
+    assert_eq!(
+        posing::paste_pose(&mut other, sk, &copied, false),
+        vec![left]
+    );
+    assert_eq!(other.local[left], pose.local[left]);
+
+    // Ctrl+Shift+V puts it on the right arm, flipped: the joints mirror.
+    let mut other = Pose::rest(sk);
+    assert_eq!(
+        posing::paste_pose(&mut other, sk, &copied, true),
+        vec![right]
+    );
+    let l = joint(sk, &pose, "LeftHand");
+    let r = joint(sk, &other, "RightHand");
+    assert!((Vec3::new(-l.x, l.y, l.z) - r).length() < 1e-3, "{l} {r}");
+}

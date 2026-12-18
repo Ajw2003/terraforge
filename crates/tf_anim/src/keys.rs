@@ -96,6 +96,101 @@ pub fn rows(clip: &Clip, layer: Option<usize>) -> Vec<(String, Vec<f32>)> {
         .collect()
 }
 
+/// F5 in Eden's keymap: make room for `dt` seconds after `at`. Every key
+/// later than `at`, in the clip and all its layers, moves `dt` later, and
+/// the clip grows by `dt`.
+pub fn insert_time(clip: &mut Clip, at: f32, dt: f32) {
+    let later = |t: &mut f32| {
+        if *t > at + SAME_TIME {
+            *t += dt;
+        }
+    };
+    for track in all_tracks_mut(clip) {
+        track
+            .translation
+            .iter_mut()
+            .for_each(|k| later(&mut k.time));
+        track.rotation.iter_mut().for_each(|k| later(&mut k.time));
+        track.scale.iter_mut().for_each(|k| later(&mut k.time));
+    }
+    clip.length += dt;
+}
+
+/// Shift+F5 in Eden's keymap: take out the `dt` seconds from `at`. Keys in
+/// that span go, later keys move `dt` earlier, and the clip shrinks by
+/// `dt` (never below one span). Returns how many keys went.
+pub fn remove_time(clip: &mut Clip, at: f32, dt: f32) -> usize {
+    let mut gone = 0;
+    for track in all_tracks_mut(clip) {
+        gone += cut_span(&mut track.translation, at, dt);
+        gone += cut_span(&mut track.rotation, at, dt);
+        gone += cut_span(&mut track.scale, at, dt);
+    }
+    clip.length = (clip.length - dt).max(dt);
+    gone
+}
+
+fn cut_span<T>(keys: &mut Vec<Key<T>>, at: f32, dt: f32) -> usize {
+    let before = keys.len();
+    keys.retain(|k| !(k.time > at - SAME_TIME && k.time < at + dt - SAME_TIME));
+    for k in keys.iter_mut() {
+        if k.time > at {
+            k.time = (k.time - dt).max(at);
+        }
+    }
+    before - keys.len()
+}
+
+/// The tracks of the clip and of every layer.
+fn all_tracks_mut(clip: &mut Clip) -> impl Iterator<Item = &mut Track> {
+    clip.tracks
+        .iter_mut()
+        .chain(clip.layers.iter_mut().flat_map(|l| l.tracks.iter_mut()))
+}
+
+/// The diamonds at `time` (one per bone keyed there). With `bones`, only
+/// those bones. What Alt+I removes in Blender.
+pub fn keys_at(
+    clip: &Clip,
+    layer: Option<usize>,
+    time: f32,
+    bones: Option<&[String]>,
+) -> Vec<KeySel> {
+    rows(clip, layer)
+        .into_iter()
+        .filter(|(bone, _)| bones.is_none_or(|b| b.contains(bone)))
+        .filter_map(|(bone, times)| {
+            times
+                .iter()
+                .find(|t| (**t - time).abs() < SAME_TIME)
+                .map(|t| KeySel::new(&bone, *t))
+        })
+        .collect()
+}
+
+/// Every diamond in the clip (or layer): what A picks in Blender.
+pub fn all_keys(clip: &Clip, layer: Option<usize>) -> Vec<KeySel> {
+    rows(clip, layer)
+        .into_iter()
+        .flat_map(|(bone, times)| times.into_iter().map(move |t| KeySel::new(&bone, t)))
+        .collect()
+}
+
+/// The nearest key time after `time` (or before it, when `forward` is
+/// false), on any bone. What the Up and Down arrows jump to in Blender.
+pub fn next_key_time(clip: &Clip, layer: Option<usize>, time: f32, forward: bool) -> Option<f32> {
+    let times = rows(clip, layer).into_iter().flat_map(|(_, t)| t);
+    if forward {
+        times
+            .filter(|t| *t > time + SAME_TIME)
+            .min_by(f32::total_cmp)
+    } else {
+        times
+            .filter(|t| *t < time - SAME_TIME)
+            .max_by(f32::total_cmp)
+    }
+}
+
 /// The diamonds whose time is between `from` and `to` on the given bones:
 /// what a box drawn in the dope sheet picks.
 pub fn select_range(
@@ -372,6 +467,32 @@ pub fn key_pose(
     time: f32,
     bones: &[usize],
 ) -> usize {
+    key_parts(clip, layer, skeleton, pose, time, bones, None)
+}
+
+/// Like [`key_pose`], but keys only one part of each bone, always:
+/// Shift+W (position), Shift+E (turn) and Shift+R (size) in Eden's keymap.
+pub fn key_part(
+    clip: &mut Clip,
+    layer: Option<usize>,
+    skeleton: &Skeleton,
+    pose: &Pose,
+    time: f32,
+    bones: &[usize],
+    part: Part,
+) -> usize {
+    key_parts(clip, layer, skeleton, pose, time, bones, Some(part))
+}
+
+fn key_parts(
+    clip: &mut Clip,
+    layer: Option<usize>,
+    skeleton: &Skeleton,
+    pose: &Pose,
+    time: f32,
+    bones: &[usize],
+    only: Option<Part>,
+) -> usize {
     if pose.local.len() != skeleton.len() {
         return 0;
     }
@@ -398,15 +519,24 @@ pub fn key_pose(
         };
         let rest = b.rest;
         let track = track_mut(tracks, &b.name);
-        if b.parent.is_none()
-            || !track.translation.is_empty()
-            || value.translation.distance(rest.translation) > 1e-5
-        {
-            insert(&mut track.translation, Key::new(time, value.translation));
-        }
-        insert(&mut track.rotation, Key::new(time, value.rotation));
-        if !track.scale.is_empty() || value.scale.distance(rest.scale) > 1e-5 {
-            insert(&mut track.scale, Key::new(time, value.scale));
+        match only {
+            Some(Part::Position) => {
+                insert(&mut track.translation, Key::new(time, value.translation))
+            }
+            Some(Part::Turn) => insert(&mut track.rotation, Key::new(time, value.rotation)),
+            Some(Part::Size) => insert(&mut track.scale, Key::new(time, value.scale)),
+            None => {
+                if b.parent.is_none()
+                    || !track.translation.is_empty()
+                    || value.translation.distance(rest.translation) > 1e-5
+                {
+                    insert(&mut track.translation, Key::new(time, value.translation));
+                }
+                insert(&mut track.rotation, Key::new(time, value.rotation));
+                if !track.scale.is_empty() || value.scale.distance(rest.scale) > 1e-5 {
+                    insert(&mut track.scale, Key::new(time, value.scale));
+                }
+            }
         }
         count += 1;
     }

@@ -87,7 +87,7 @@ impl RigStep {
                 "Try a ready-made pose, or pick Pose bones in the Tool shelf and drag a bone. Hands and feet reach where you drag them."
             }
             Self::Play => {
-                "Pick a clip in the Inspector and press Play, or press Space. Its keys show at the bottom. Pick Pose bones and drag a bone to key it at the play head."
+                "Pick a clip in the Inspector and press Play, or press Space. Its keys show at the bottom. Pick Pose bones and drag a bone to key it at the play head, or press F6. The Keys section lists your Blender keys."
             }
         }
     }
@@ -402,6 +402,8 @@ impl EditorApp {
     pub fn restore_characters(&mut self, doc: CharacterDoc) -> CharacterDoc {
         self.chars.preview = None;
         self.chars.drag = None;
+        self.chars.anim.picked.clear();
+        self.chars.anim.key_drag = None;
         let old = std::mem::replace(&mut self.chars.doc, doc);
         self.chars.touched();
         old

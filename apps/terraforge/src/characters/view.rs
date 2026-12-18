@@ -12,7 +12,7 @@ use tf_core::glam::{Mat4, Vec2, Vec3};
 use tf_render::{MaterialMeshVertex, ModelVertex, SceneMaterial, ViewportRenderer, wgpu};
 
 /// Ghost colours, always explained in words on screen.
-const GHOST_BEFORE: Color32 = Color32::from_rgb(110, 150, 230);
+const GHOST_BEFORE: Color32 = Color32::from_rgb(225, 110, 105);
 const GHOST_AFTER: Color32 = Color32::from_rgb(120, 200, 130);
 
 /// How close, in screen points, the mouse must be to pick a dot or bone.
@@ -676,7 +676,7 @@ impl EditorApp {
             painter.text(
                 rect.left_bottom() + egui::vec2(12.0, -12.0),
                 Align2::LEFT_BOTTOM,
-                "Ghosts: blue lines are before the play head, green lines after.",
+                "Ghosts: red lines are before the play head, green lines after.",
                 FontId::proportional(13.0),
                 weak,
             );
@@ -710,23 +710,22 @@ impl EditorApp {
             painter.galley(at, galley, strong);
         }
 
-        if matches!(self.chars.preview, Some(Preview::Clip { .. })) {
-            painter.text(
-                rect.left_top() + egui::vec2(12.0, 32.0),
-                Align2::LEFT_TOP,
-                "Preview: not kept yet",
-                FontId::proportional(14.0),
-                Color32::from_rgb(230, 232, 235),
-            );
-        }
+        // Short notes in the top left corner, on a dark box so they read over a bright sky.
+        let mut notes = Vec::new();
         if self.chars.playing {
-            painter.text(
-                rect.left_top() + egui::vec2(12.0, 12.0),
-                Align2::LEFT_TOP,
-                format!("Playing  {:.1} s", self.chars.time),
-                FontId::proportional(14.0),
-                Color32::from_rgb(230, 232, 235),
-            );
+            notes.push(format!("Playing  {:.1} s", self.chars.time));
+        }
+        if matches!(self.chars.preview, Some(Preview::Clip { .. })) {
+            notes.push("Preview: not kept yet".to_owned());
+        }
+        let mut at = rect.left_top() + egui::vec2(12.0, 12.0);
+        for note in notes {
+            let galley = painter.layout_no_wrap(note, FontId::proportional(14.0), strong);
+            let bg = Rect::from_min_size(at, galley.size()).expand(4.0);
+            painter.rect_filled(bg, 4.0, visuals.window_fill);
+            let height = galley.size().y;
+            painter.galley(at, galley, strong);
+            at.y += height + 10.0;
         }
     }
 }

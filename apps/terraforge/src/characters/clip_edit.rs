@@ -15,7 +15,7 @@ use tf_anim::bake::{self, EXPORT_FPS};
 use tf_anim::ik;
 use tf_anim::keys::{self, Channel, CopiedKeys, KeySel, Part};
 use tf_anim::motion::{self, RootMotion};
-use tf_anim::posing::{self, ClipPin, Pin};
+use tf_anim::posing::{self, ClipPin, CopiedPose, Pin};
 use tf_anim::retarget::{self, BoneMap, RetargetOptions};
 use tf_anim::skeleton::Side;
 use tf_anim::{Character, Clip, Interpolation, Layer, LayerBlend, Pose, Skeleton};
@@ -23,6 +23,68 @@ use tf_anim::{Character, Clip, Interpolation, Layer, LayerBlend, Pose, Skeleton}
 /// Keys snap to whole frames at this rate, the same as the Unity export.
 pub const FPS: f32 = EXPORT_FPS;
 
+/// "1 key", "3 keys".
+pub(super) fn keys_word(n: usize) -> String {
+    crate::modeling::plural(n, "key")
+}
+
+/// Characters mode keys, shown in the Keys section of the Inspector. They
+/// follow Eden's Blender keymap (Industry Compatible, with Adobe Animate's
+/// F5 and F6): see blender-plugin-controls.md in the project notes.
+const CLIP_KEYS: &[(&str, &str)] = &[
+    ("F6 or S", "Key the picked bone, or the whole pose"),
+    ("Shift+W / E / R", "Key only the position, turn or size"),
+    ("Alt+S", "Remove the keys at the play head"),
+    ("F5 / Shift+F5", "Add a frame here / take this frame out"),
+    (
+        "Ctrl+C / Ctrl+V",
+        "Copy and paste keys, or the pose if no keys are picked",
+    ),
+    ("Ctrl+Shift+V", "Paste mirrored, left onto right"),
+    (
+        "Alt+W / E / R",
+        "Put the position, turn or size back to rest",
+    ),
+    ("Up / Down", "Pick the bone above or below"),
+    ("Ctrl+A / Ctrl+Shift+A", "Pick every key / no keys"),
+    (
+        "K   [   ]",
+        "Pick the keys at, before or after the play head",
+    ),
+    ("Delete", "Remove the picked keys"),
+    ("Ctrl+D", "Copy the picked keys to just after the last one"),
+    (", .   Left / Right", "One frame back or on"),
+    (
+        "Ctrl+Left / Right",
+        "Jump to the start or end (also Home, End)",
+    ),
+    ("Space", "Play or pause"),
+];
+
+/// What a key press does in Characters mode. See `clip_shortcuts`.
+#[derive(Clone, Copy, Debug)]
+enum ClipKey {
+    Copy,
+    Duplicate,
+    /// True pastes mirrored.
+    Paste(bool),
+    Delete,
+    /// None keys every part; Some keys only that part.
+    Key(Option<Part>),
+    DeleteHere,
+    InsertFrame,
+    RemoveFrame,
+    PickAll,
+    PickNone,
+    /// Keys at (0), before (-1) or after (1) the play head.
+    PickColumn(i32),
+    Clear(Part),
+    /// True picks the bone above (the parent).
+    PickBone(bool),
+    Frame(i32),
+    Start,
+    End,
+}
 /// What the bottom panel shows for a clip.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SheetView {
@@ -80,6 +142,9 @@ pub struct AnimEdit {
     pub onion_count: u32,
     pub onion_gap: u32,
     pub copied: Option<CopiedKeys>,
+    /// Bones copied with Ctrl+C when no keys are picked. Only one of this
+    /// and `copied` is kept, so Ctrl+V pastes what was copied last.
+    pub copied_pose: Option<CopiedPose>,
     pub key_drag: Option<KeyDrag>,
     /// Where a box drawn in the keys panel began: (seconds, screen y).
     pub box_from: Option<(f32, f32)>,
@@ -109,6 +174,7 @@ impl Default for AnimEdit {
             onion_count: 2,
             onion_gap: 4,
             copied: None,
+            copied_pose: None,
             key_drag: None,
             box_from: None,
             part: Part::Turn,
@@ -259,44 +325,307 @@ impl EditorApp {
 
     // ---- Keyboard ---------------------------------------------------------------
 
-    /// Copy, paste and delete keys in Characters mode. Returns true when it
-    /// took the keys, so the scene's own copy and paste do not run too.
+    /// Keys in Characters mode once the character has a skeleton, in
+    /// Eden's Blender keymap (see `CLIP_KEYS`). Posing keys (copy and paste
+    /// a pose, put bones back to rest, pick the bone above or below) work
+    /// with or without a clip; the rest need a clip picked. Returns true
+    /// when it took the keys, so the scene's own keys do not run too.
     pub fn clip_shortcuts(&mut self, ctx: &egui::Context) -> bool {
-        if ctx.egui_wants_keyboard_input() || self.edit_clip_index().is_none() {
+        if ctx.egui_wants_keyboard_input() || self.chars.doc.skeleton().is_none() {
             return false;
         }
-        let (copy, paste, mirrored, delete) = ctx.input(|i| {
-            let copy = i.events.iter().any(|e| matches!(e, egui::Event::Copy));
-            let mut paste = false;
-            let mut mirrored = false;
+        if ctx.input(|i| i.pointer.secondary_down()) {
+            return true; // flying with W A S D
+        }
+        use egui::{Key, Modifiers};
+        let ctrl_shift = Modifiers::COMMAND | Modifiers::SHIFT;
+        let actions = ctx.input_mut(|i| {
+            let mut out = Vec::new();
+            if i.events.iter().any(|e| matches!(e, egui::Event::Copy)) {
+                out.push(ClipKey::Copy);
+            }
             for e in &i.events {
                 match e {
                     egui::Event::Key {
-                        key: egui::Key::V,
+                        key: Key::V,
                         pressed: true,
                         modifiers,
                         ..
-                    } if modifiers.command => {
-                        paste = true;
-                        mirrored |= modifiers.shift;
-                    }
-                    egui::Event::Paste(_) => paste = true,
+                    } if modifiers.command => out.push(ClipKey::Paste(modifiers.shift)),
+                    egui::Event::Paste(_) => out.push(ClipKey::Paste(false)),
                     _ => {}
                 }
             }
-            let delete = i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace);
-            (copy, paste, mirrored, delete)
+            // Keys with Ctrl, Alt or Shift first, so Alt+S is not also read as S.
+            let list = [
+                (ctrl_shift, Key::A, ClipKey::PickNone),
+                (Modifiers::COMMAND, Key::A, ClipKey::PickAll),
+                (Modifiers::COMMAND, Key::D, ClipKey::Duplicate),
+                (Modifiers::COMMAND, Key::ArrowLeft, ClipKey::Start),
+                (Modifiers::COMMAND, Key::ArrowRight, ClipKey::End),
+                (Modifiers::ALT, Key::S, ClipKey::DeleteHere),
+                (Modifiers::ALT, Key::W, ClipKey::Clear(Part::Position)),
+                (Modifiers::ALT, Key::E, ClipKey::Clear(Part::Turn)),
+                (Modifiers::ALT, Key::R, ClipKey::Clear(Part::Size)),
+                (Modifiers::SHIFT, Key::W, ClipKey::Key(Some(Part::Position))),
+                (Modifiers::SHIFT, Key::E, ClipKey::Key(Some(Part::Turn))),
+                (Modifiers::SHIFT, Key::R, ClipKey::Key(Some(Part::Size))),
+                (Modifiers::SHIFT, Key::F5, ClipKey::RemoveFrame),
+                (Modifiers::NONE, Key::F5, ClipKey::InsertFrame),
+                (Modifiers::NONE, Key::F6, ClipKey::Key(None)),
+                (Modifiers::NONE, Key::S, ClipKey::Key(None)),
+                (Modifiers::NONE, Key::K, ClipKey::PickColumn(0)),
+                (Modifiers::NONE, Key::OpenBracket, ClipKey::PickColumn(-1)),
+                (Modifiers::NONE, Key::CloseBracket, ClipKey::PickColumn(1)),
+                (Modifiers::NONE, Key::Delete, ClipKey::Delete),
+                (Modifiers::NONE, Key::Backspace, ClipKey::Delete),
+                (Modifiers::NONE, Key::ArrowUp, ClipKey::PickBone(true)),
+                (Modifiers::NONE, Key::ArrowDown, ClipKey::PickBone(false)),
+                (Modifiers::NONE, Key::ArrowLeft, ClipKey::Frame(-1)),
+                (Modifiers::NONE, Key::Comma, ClipKey::Frame(-1)),
+                (Modifiers::NONE, Key::ArrowRight, ClipKey::Frame(1)),
+                (Modifiers::NONE, Key::Period, ClipKey::Frame(1)),
+                (Modifiers::NONE, Key::Home, ClipKey::Start),
+                (Modifiers::NONE, Key::End, ClipKey::End),
+            ];
+            for (m, k, a) in list {
+                if i.consume_key(m, k) {
+                    out.push(a);
+                }
+            }
+            out
         });
-        if copy {
-            self.copy_keys();
-        }
-        if paste {
-            self.paste_keys(mirrored);
-        }
-        if delete && !self.chars.anim.picked.is_empty() {
-            self.delete_picked_keys();
+        for a in actions {
+            self.clip_key(a);
         }
         true
+    }
+
+    fn clip_key(&mut self, a: ClipKey) {
+        let Some(skel) = self.chars.doc.skeleton().cloned() else {
+            return;
+        };
+        let bone = self.chars.selected_bone;
+        let bone_name = |b: usize| skel.bones[b].label.to_lowercase();
+        // Keys that work on the pose, with or without a clip.
+        match a {
+            ClipKey::Copy if self.chars.anim.picked.is_empty() => {
+                let Some(pose) = self.chars.view_pose() else {
+                    return;
+                };
+                let bones: Vec<usize> = match bone {
+                    Some(b) => vec![b],
+                    None => (0..skel.len()).collect(),
+                };
+                self.chars.anim.copied_pose = Some(posing::copy_pose(&pose, &skel, &bones));
+                self.chars.anim.copied = None;
+                self.message = match bone {
+                    Some(b) => format!(
+                        "Copied the pose of the {}. Ctrl+V pastes it, Ctrl+Shift+V onto the other side.",
+                        bone_name(b)
+                    ),
+                    None => {
+                        "Copied the whole pose. Ctrl+V pastes it, Ctrl+Shift+V mirrored.".into()
+                    }
+                };
+                return;
+            }
+            ClipKey::Paste(mirrored) if self.chars.anim.copied_pose.is_some() => {
+                let (Some(copied), Some(mut pose)) =
+                    (self.chars.anim.copied_pose.clone(), self.chars.view_pose())
+                else {
+                    return;
+                };
+                let mut changed = posing::paste_pose(&mut pose, &skel, &copied, mirrored);
+                // A whole pose keys only the bones that are posed or already
+                // keyed, not every bone at rest.
+                if changed.len() > 1
+                    && let Some(clip) = self.edit_clip()
+                {
+                    let worth = keys::bones_to_key(clip, self.key_layer(), &skel, &pose);
+                    changed.retain(|b| worth.contains(b));
+                }
+                if changed.is_empty() {
+                    self.message = "None of the copied bones are in this skeleton.".into();
+                    return;
+                }
+                let what = if mirrored {
+                    "Pasted the pose mirrored"
+                } else {
+                    "Pasted the pose"
+                };
+                self.pose_change(what, pose, &changed);
+                return;
+            }
+            ClipKey::Clear(part) => {
+                let Some(mut pose) = self.chars.view_pose() else {
+                    return;
+                };
+                let bones: Vec<usize> = match bone {
+                    Some(b) => vec![b],
+                    None => (0..skel.len()).collect(),
+                };
+                posing::clear_part(&mut pose, &skel, &bones, part);
+                let what = match part {
+                    Part::Position => "position",
+                    Part::Turn => "turn",
+                    Part::Size => "size",
+                };
+                let whose = match bone {
+                    Some(b) => format!("the {}", bone_name(b)),
+                    None => "every bone".to_string(),
+                };
+                self.pose_change(format!("Put back the {what} of {whose}"), pose, &bones);
+                return;
+            }
+            ClipKey::PickBone(up) => {
+                let next = match (bone, up) {
+                    (Some(b), true) => skel.bones[b].parent,
+                    (Some(b), false) => skel.bones.iter().position(|x| x.parent == Some(b)),
+                    (None, _) => skel.bones.iter().position(|x| x.parent.is_none()),
+                };
+                match next {
+                    Some(n) => {
+                        self.chars.selected_bone = Some(n);
+                        self.message = format!("Picked the {}.", bone_name(n));
+                    }
+                    None => {
+                        self.message = if up {
+                            "That bone has nothing above it.".into()
+                        } else {
+                            "That bone has nothing below it.".into()
+                        }
+                    }
+                }
+                return;
+            }
+            _ => {}
+        }
+        // The rest need a clip.
+        let Some(clip) = self.edit_clip().cloned() else {
+            if !matches!(a, ClipKey::Frame(_) | ClipKey::Start | ClipKey::End) {
+                self.message = "Pick a clip in the Inspector first; keys go into a clip.".into();
+            }
+            return;
+        };
+        let layer = self.key_layer();
+        let time = self.key_time();
+        let frame = 1.0 / FPS;
+        match a {
+            ClipKey::Copy => self.copy_keys(),
+            ClipKey::Duplicate => self.duplicate_keys(),
+            ClipKey::Paste(mirrored) => self.paste_keys(mirrored),
+            ClipKey::Delete => {
+                if self.chars.anim.picked.is_empty() {
+                    self.message =
+                        "Pick some keys first: click a diamond, or press Ctrl+A for all.".into();
+                } else {
+                    self.delete_picked_keys();
+                }
+            }
+            ClipKey::Key(part) => {
+                let Some(pose) = self.chars.view_pose() else {
+                    return;
+                };
+                let bones = match bone {
+                    Some(b) => vec![b],
+                    None => keys::bones_to_key(&clip, layer, &skel, &pose),
+                };
+                let whose = match bone {
+                    Some(b) => format!("the {}", bone_name(b)),
+                    None => "the whole pose".to_string(),
+                };
+                match part {
+                    None => self.pose_change(format!("Keyed {whose}"), pose, &bones),
+                    Some(part) => {
+                        let what = part.label().to_lowercase();
+                        self.clip_change(
+                            format!("Keyed the {what} of {whose} at {}", secs(time)),
+                            |c, s| {
+                                keys::key_part(c, layer, s, &pose, time, &bones, part);
+                            },
+                        );
+                    }
+                }
+            }
+            ClipKey::DeleteHere => {
+                let names = bone.map(|b| vec![skel.bones[b].name.clone()]);
+                let here = keys::keys_at(&clip, layer, time, names.as_deref());
+                if here.is_empty() {
+                    self.message = format!("There are no keys at {} to remove.", secs(time));
+                    return;
+                }
+                let label = match bone {
+                    Some(b) => format!("Removed the {} key at {}", bone_name(b), secs(time)),
+                    None => format!("Removed {} at {}", keys_word(here.len()), secs(time)),
+                };
+                self.clip_change(label, |c, _| {
+                    keys::delete_keys(c, layer, &here);
+                });
+                self.chars.anim.picked.clear();
+            }
+            ClipKey::InsertFrame => {
+                self.clip_change(format!("Added a frame after {}", secs(time)), |c, _| {
+                    keys::insert_time(c, time, frame);
+                });
+            }
+            ClipKey::RemoveFrame => {
+                if clip.length <= frame + keys::SAME_TIME {
+                    self.message = "The clip is only one frame long.".into();
+                    return;
+                }
+                self.clip_change(format!("Took out the frame at {}", secs(time)), |c, _| {
+                    keys::remove_time(c, time, frame);
+                });
+                self.chars.anim.picked.clear();
+                if let Some(c) = self.edit_clip() {
+                    self.chars.time = self.chars.time.min(c.length);
+                }
+            }
+            ClipKey::PickAll => {
+                self.chars.anim.picked = keys::all_keys(&clip, layer);
+                self.message = format!(
+                    "Picked all {} keys. Ctrl+Shift+A picks none.",
+                    self.chars.anim.picked.len()
+                );
+            }
+            ClipKey::PickNone => {
+                self.chars.anim.picked.clear();
+                self.message = "Picked no keys.".into();
+            }
+            ClipKey::PickColumn(side) => {
+                let all = keys::all_keys(&clip, layer);
+                self.chars.anim.picked = all
+                    .into_iter()
+                    .filter(|k| match side {
+                        0 => (k.time - time).abs() < keys::SAME_TIME,
+                        s if s < 0 => k.time < time - keys::SAME_TIME,
+                        _ => k.time > time + keys::SAME_TIME,
+                    })
+                    .collect();
+                let n = self.chars.anim.picked.len();
+                let place = match side {
+                    0 => "at",
+                    s if s < 0 => "before",
+                    _ => "after",
+                };
+                self.message = format!("Picked {n} keys {place} the play head.");
+            }
+            ClipKey::Frame(step) => {
+                let t = time + step as f32 * frame;
+                self.chars.time = keys::snap(t.clamp(0.0, clip.length), FPS);
+                self.chars.playing = false;
+            }
+            ClipKey::Start => {
+                self.chars.time = 0.0;
+                self.chars.playing = false;
+            }
+            ClipKey::End => {
+                self.chars.time = clip.length;
+                self.chars.playing = false;
+            }
+            ClipKey::Clear(_) | ClipKey::PickBone(_) => {}
+        }
     }
 
     pub fn copy_keys(&mut self) {
@@ -308,10 +637,38 @@ impl EditorApp {
         }
         let copied = keys::copy_keys(clip, self.key_layer(), &self.chars.anim.picked);
         self.message = format!(
-            "Copied {} keys. Move the play head and press Ctrl+V to paste them there.",
-            copied.count()
+            "Copied {}. Move the play head and press Ctrl+V to paste them there.",
+            keys_word(copied.count())
         );
         self.chars.anim.copied = Some(copied);
+        self.chars.anim.copied_pose = None;
+    }
+
+    /// Ctrl+D: the picked keys copied to one frame after the last picked key.
+    pub fn duplicate_keys(&mut self) {
+        let Some(clip) = self.edit_clip() else { return };
+        if self.chars.anim.picked.is_empty() {
+            self.message = "Pick some keys first, then press Ctrl+D to copy them.".into();
+            return;
+        }
+        let layer = self.key_layer();
+        let copied = keys::copy_keys(clip, layer, &self.chars.anim.picked);
+        let last = self
+            .chars
+            .anim
+            .picked
+            .iter()
+            .map(|k| k.time)
+            .fold(0.0, f32::max);
+        let at = keys::snap(last + 1.0 / FPS, FPS);
+        let mut picked = Vec::new();
+        self.clip_change(
+            format!("Copied {} to {}", keys_word(copied.count()), secs(at)),
+            |clip, _| {
+                picked = keys::paste_keys(clip, layer, &copied, at, None);
+            },
+        );
+        self.chars.anim.picked = picked;
     }
 
     pub fn paste_keys(&mut self, mirrored: bool) {
@@ -336,7 +693,7 @@ impl EditorApp {
         let picked = std::mem::take(&mut self.chars.anim.picked);
         let layer = self.key_layer();
         let mut n = 0;
-        self.clip_change(format!("Deleted {} keys", picked.len()), |clip, _| {
+        self.clip_change(format!("Deleted {}", keys_word(picked.len())), |clip, _| {
             n = keys::delete_keys(clip, layer, &picked);
         });
         if n == 0 {
@@ -427,7 +784,7 @@ impl EditorApp {
             return;
         };
         let name = ch.clips[i].name.clone();
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Name");
             if self.chars.anim.rename.is_empty() {
                 self.chars.anim.rename = name.clone();
@@ -492,11 +849,21 @@ impl EditorApp {
             None => "Keys go into the clip.".to_string(),
         };
         ui.label(RichText::new(into).weak());
+        egui::CollapsingHeader::new("Keyboard keys (your Blender keys)")
+            .id_salt("clip keys help")
+            .show(ui, |ui| {
+                for (key, what) in CLIP_KEYS {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(*key).monospace().strong());
+                        ui.label(*what);
+                    });
+                }
+            });
         ui.horizontal_wrapped(|ui| {
             if ui
                 .button(format!("Key the whole pose at {}", secs(time)))
                 .on_hover_text(
-                    "Records every bone that is posed (or already keyed) at the play head.",
+                    "Records every bone that is posed (or already keyed) at the play head. Key: F6 or S with no bone picked.",
                 )
                 .clicked()
                 && let Some(pose) = self.chars.view_pose()
@@ -507,7 +874,7 @@ impl EditorApp {
             if let Some(b) = self.chars.selected_bone
                 && ui
                     .button(format!("Key the {}", skel.bones[b].label.to_lowercase()))
-                    .on_hover_text("Records only the picked bone at the play head.")
+                    .on_hover_text("Records only the picked bone at the play head. Key: F6 or S. Shift+W, E or R keys only its position, turn or size.")
                     .clicked()
                 && let Some(pose) = self.chars.view_pose()
             {
@@ -536,7 +903,7 @@ impl EditorApp {
                     let label = if sel.is_empty() {
                         format!("Made every key {}", name.to_lowercase())
                     } else {
-                        format!("Made {} keys {}", sel.len(), name.to_lowercase())
+                        format!("Made {} {}", keys_word(sel.len()), name.to_lowercase())
                     };
                     self.clip_change(label, |c, _| {
                         if sel.is_empty() {
@@ -549,7 +916,7 @@ impl EditorApp {
             }
         });
 
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Smoothing")
                 .on_hover_text("Calms shaky keys by pulling each toward its neighbours. The first and last keys stay.");
             ui.add(egui::Slider::new(&mut self.chars.anim.smooth, 0.1..=1.0).show_value(false));
@@ -570,7 +937,7 @@ impl EditorApp {
             let has_keys = picked > 0;
             if ui
                 .add_enabled(has_keys, egui::Button::new("Copy keys"))
-                .on_hover_text("Ctrl+C")
+                .on_hover_text("Copies the picked keys. Key: Ctrl+C")
                 .on_disabled_hover_text("Pick keys first: click a diamond at the bottom.")
                 .clicked()
             {
@@ -579,7 +946,7 @@ impl EditorApp {
             let has_copy = self.chars.anim.copied.is_some();
             if ui
                 .add_enabled(has_copy, egui::Button::new("Paste at the play head"))
-                .on_hover_text("Ctrl+V")
+                .on_hover_text("Pastes the copied keys at the play head. Key: Ctrl+V")
                 .on_disabled_hover_text("Copy some keys first.")
                 .clicked()
             {
@@ -597,7 +964,7 @@ impl EditorApp {
             }
             if ui
                 .add_enabled(has_keys, egui::Button::new("Delete keys"))
-                .on_hover_text("Delete key")
+                .on_hover_text("Removes the picked keys. Key: Delete. Alt+S removes the keys at the play head.")
                 .on_disabled_hover_text("Pick keys first.")
                 .clicked()
             {
@@ -608,7 +975,7 @@ impl EditorApp {
 
     fn posing_section(&mut self, ui: &mut egui::Ui, clip: &Clip, skel: &Skeleton) {
         ui.label("Dragging a hand or foot");
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut self.chars.anim.reach, true, "The arm or leg follows")
                 .on_hover_text("The hand or foot goes where you drag it, and the elbow or knee bends to match.");
             ui.selectable_value(&mut self.chars.anim.reach, false, "Turn one bone")
@@ -642,7 +1009,7 @@ impl EditorApp {
         }
         let mut unpin = None;
         for (n, pin) in self.chars.anim.pins.iter().enumerate() {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(format!("Pinned: {}", skel.bones[pin.bone].label));
                 if ui.small_button("Unpin").clicked() {
                     unpin = Some(n);
@@ -715,7 +1082,7 @@ impl EditorApp {
             )
         };
         ui.label(text);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Blend over");
             ui.add(
                 egui::DragValue::new(&mut self.chars.anim.close_blend)
@@ -747,7 +1114,7 @@ impl EditorApp {
             motion::shift_start(&mut c, t);
             self.preview_clip(format!("Started {} at {}", clip.name, secs(t)), Some(i), c);
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let (from, to) = &mut self.chars.anim.trim;
             ui.label("Keep from");
             ui.add(
@@ -843,7 +1210,7 @@ impl EditorApp {
             }
             Some(b) => {
                 let label = skel.bones[b].label.to_lowercase();
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label("Hold for");
                     ui.add(
                         egui::DragValue::new(&mut self.chars.anim.lock_length)
@@ -861,8 +1228,9 @@ impl EditorApp {
                 });
                 let from = self.key_time();
                 let to = (from + self.chars.anim.lock_length).min(clip.length);
+                ui.label(format!("From {} to {}:", secs(from), secs(to)));
                 if ui
-                    .button(format!("Hold the {label} still from {} to {}", secs(from), secs(to)))
+                    .button(format!("Hold the {label} still"))
                     .on_hover_text(
                         "Keeps it where it is at the play head, and bends the leg (or arm) to match. Shows the result first.",
                     )
@@ -885,16 +1253,13 @@ impl EditorApp {
     fn onion_section(&mut self, ui: &mut egui::Ui) {
         let a = &mut self.chars.anim;
         ui.checkbox(&mut a.onion, "Show ghosts")
-            .on_hover_text("Faint copies of the skeleton a little before (blue) and after (green) the play head, to judge spacing.");
+            .on_hover_text("Faint copies of the skeleton a little before (red) and after (green) the play head, to judge spacing. They fade further away and hide while playing.");
         ui.add_enabled_ui(a.onion, |ui| {
-            ui.horizontal(|ui| {
-                ui.label("How many each side");
-                ui.add(egui::Slider::new(&mut a.onion_count, 1..=4));
-            });
-            ui.horizontal(|ui| {
-                ui.label("Frames apart");
-                ui.add(egui::Slider::new(&mut a.onion_gap, 1..=10));
-            });
+            // Label above each slider so the row never widens the panel.
+            ui.label("How many each side");
+            ui.add(egui::Slider::new(&mut a.onion_count, 1..=5));
+            ui.label("Frames apart");
+            ui.add(egui::Slider::new(&mut a.onion_gap, 1..=10));
         });
     }
 
@@ -905,7 +1270,7 @@ impl EditorApp {
             )
             .weak(),
         );
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Keys go into");
             if ui
                 .selectable_label(self.chars.anim.layer.is_none(), "The clip")
@@ -917,7 +1282,7 @@ impl EditorApp {
         });
         for (n, layer) in clip.layers.iter().enumerate() {
             ui.push_id(("layer", n), |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui
                         .selectable_label(self.chars.anim.layer == Some(n), &layer.name)
                         .on_hover_text("Pick to key into this layer.")
@@ -950,7 +1315,7 @@ impl EditorApp {
                         self.chars.anim.layer = None;
                     }
                 });
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     for blend in LayerBlend::ALL {
                         if ui
                             .selectable_label(layer.blend == blend, blend.label())
@@ -970,21 +1335,20 @@ impl EditorApp {
                         }
                     }
                 });
-                ui.horizontal(|ui| {
-                    ui.label("Strength");
-                    let mut w = layer.weight * 100.0;
-                    let r = ui.add(egui::Slider::new(&mut w, 0.0..=100.0).suffix(" %"));
-                    let label = format!("Set the strength of {}", layer.name);
-                    if self.track_slider(&r, &label)
-                        && let Some(c) = self.edit_clip_mut()
-                        && let Some(l) = c.layers.get_mut(n)
-                    {
-                        l.weight = w / 100.0;
-                    }
-                });
+                // Label above the slider so the row never widens the panel.
+                ui.label("Strength");
+                let mut w = layer.weight * 100.0;
+                let r = ui.add(egui::Slider::new(&mut w, 0.0..=100.0).suffix(" %"));
+                let label = format!("Set the strength of {}", layer.name);
+                if self.track_slider(&r, &label)
+                    && let Some(c) = self.edit_clip_mut()
+                    && let Some(l) = c.layers.get_mut(n)
+                {
+                    l.weight = w / 100.0;
+                }
             });
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.chars.anim.new_layer)
                     .hint_text("Name, such as Tired")
