@@ -133,3 +133,15 @@ jobs:
             gh release create $tag $setup --title "TerraForge $tag" --generate-notes
           }
           if ($LASTEXITCODE -ne 0) { throw "Publishing the release failed" }
+
+      # A release whose build failed has no installer. Marking it as a
+      # pre-release stops GitHub from showing it as the latest release,
+      # so installed copies keep finding the last release that works.
+      - name: Keep a failed release from becoming the latest
+        if: failure() && github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view $env:GITHUB_REF_NAME 2>$null
+          if ($LASTEXITCODE -eq 0) { gh release edit $env:GITHUB_REF_NAME --prerelease }

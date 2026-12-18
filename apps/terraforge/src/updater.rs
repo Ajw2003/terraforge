@@ -16,7 +16,10 @@ use eframe::egui::{self, RichText};
 
 /// The version of this build, from Cargo.toml.
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
-const LATEST_RELEASE_API: &str = "https://api.github.com/repos/Ajw2003/terraforge/releases/latest";
+/// The newest releases. The whole list is read, not only GitHub's "latest"
+/// release, so a newer release whose build failed (and so has no installer)
+/// cannot hide an older one that has.
+const RELEASES_API: &str = "https://api.github.com/repos/Ajw2003/terraforge/releases?per_page=20";
 pub const RELEASES_PAGE: &str = "https://github.com/Ajw2003/terraforge/releases";
 /// The end of the installer's file name on every release.
 const INSTALLER_SUFFIX: &str = "-windows-x64-setup.exe";
@@ -36,6 +39,16 @@ pub struct Release {
     pub size: u64,
 }
 
+/// What a check found.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Found {
+    UpToDate,
+    Available(Release),
+    /// A newer release is published but has no installer: it is still
+    /// being built, or its build failed.
+    NoInstallerYet(String),
+}
+
 /// Where the update stands, shown in Settings > Updates.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub enum Status {
@@ -44,6 +57,7 @@ pub enum Status {
     Checking,
     UpToDate,
     Available(Release),
+    NoInstallerYet(String),
     Downloading {
         release: Release,
         done: u64,
@@ -54,7 +68,7 @@ pub enum Status {
 }
 
 enum Msg {
-    Checked(Result<Option<Release>, String>),
+    Checked(Result<Found, String>),
     Progress(u64),
     Downloaded(Result<PathBuf, String>),
 }
@@ -85,9 +99,9 @@ impl Updater {
         self.rx = Some(rx);
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let result = fetch_latest().and_then(|json| match json {
-                Some(json) => pick_release(&json, CURRENT_VERSION),
-                None => Ok(None),
+            let result = fetch_releases().and_then(|json| match json {
+                Some(json) => pick_from_list(&json, CURRENT_VERSION),
+                None => Ok(Found::UpToDate),
             });
             tx.send(Msg::Checked(result)).ok();
             ctx.request_repaint();
@@ -121,13 +135,16 @@ impl Updater {
         let Some(rx) = &self.rx else { return };
         while let Ok(msg) = rx.try_recv() {
             match msg {
-                Msg::Checked(Ok(Some(release))) => {
+                Msg::Checked(Ok(Found::Available(release))) => {
                     if self.started_at_launch {
                         self.found_at_start = Some(release.version.clone());
                     }
                     self.status = Status::Available(release);
                 }
-                Msg::Checked(Ok(None)) => self.status = Status::UpToDate,
+                Msg::Checked(Ok(Found::UpToDate)) => self.status = Status::UpToDate,
+                Msg::Checked(Ok(Found::NoInstallerYet(version))) => {
+                    self.status = Status::NoInstallerYet(version);
+                }
                 Msg::Checked(Err(e)) => {
                     // A failed check at launch (no internet, say) stays quiet.
                     self.status = if self.started_at_launch {
@@ -188,6 +205,19 @@ pub fn settings_section(ui: &mut egui::Ui, updater: &mut Updater, check_on_start
             if ui.button("Check again").clicked() {
                 updater.check(&ctx, false);
             }
+        }
+        Status::NoInstallerYet(version) => {
+            ui.label(format!(
+                "TerraForge {version} is on the releases page, but its installer is not there yet. It usually appears about 20 minutes after the release is published. If it does not, that release's build failed."
+            ));
+            ui.horizontal(|ui| {
+                if ui.button("Check again").clicked() {
+                    updater.check(&ctx, false);
+                }
+                if ui.button("Open the releases page").clicked() {
+                    ctx.open_url(egui::OpenUrl::new_tab(RELEASES_PAGE));
+                }
+            });
         }
         Status::Available(release) => {
             ui.label(
@@ -273,8 +303,57 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
     }
 }
 
-/// The newer release in the GitHub API's "latest release" answer, if it is
-/// newer than `current` and already has its Windows installer.
+/// The best update in the GitHub API's list of releases: the newest
+/// published release (not a draft or pre-release) that is newer than
+/// `current` and has its Windows installer.
+pub fn pick_from_list(json: &serde_json::Value, current: &str) -> Result<Found, String> {
+    let list = json
+        .as_array()
+        .ok_or("the releases page gave an answer TerraForge does not understand")?;
+    let mut best: Option<Release> = None;
+    let mut without_installer: Option<String> = None;
+    let mut problem = None;
+    for r in list {
+        if r["draft"].as_bool() == Some(true) || r["prerelease"].as_bool() == Some(true) {
+            continue;
+        }
+        let Some(tag) = r["tag_name"].as_str() else {
+            continue;
+        };
+        if !is_newer(tag, current) {
+            continue;
+        }
+        match pick_release(r, current) {
+            Ok(Some(release)) => {
+                if best
+                    .as_ref()
+                    .is_none_or(|b| is_newer(&release.version, &b.version))
+                {
+                    best = Some(release);
+                }
+            }
+            Ok(None) => {
+                let version = tag.trim_start_matches(['v', 'V']).to_string();
+                if without_installer
+                    .as_ref()
+                    .is_none_or(|w| is_newer(&version, w))
+                {
+                    without_installer = Some(version);
+                }
+            }
+            Err(e) => problem = Some(e),
+        }
+    }
+    match (best, without_installer, problem) {
+        (Some(release), _, _) => Ok(Found::Available(release)),
+        (None, _, Some(e)) => Err(e),
+        (None, Some(version), None) => Ok(Found::NoInstallerYet(version)),
+        (None, None, None) => Ok(Found::UpToDate),
+    }
+}
+
+/// One release from the GitHub API, if it is newer than `current` and
+/// already has its Windows installer.
 pub fn pick_release(json: &serde_json::Value, current: &str) -> Result<Option<Release>, String> {
     let tag = json["tag_name"]
         .as_str()
@@ -335,15 +414,14 @@ fn agent() -> ureq::Agent {
         .new_agent()
 }
 
-/// The latest release, or `None` when none has been published yet.
-fn fetch_latest() -> Result<Option<serde_json::Value>, String> {
+/// The newest releases, or `None` when GitHub does not know the repository.
+fn fetch_releases() -> Result<Option<serde_json::Value>, String> {
     let mut response = match agent()
-        .get(LATEST_RELEASE_API)
+        .get(RELEASES_API)
         .header("Accept", "application/vnd.github+json")
         .call()
     {
         Ok(r) => r,
-        // No release published yet.
         Err(ureq::Error::StatusCode(404)) => return Ok(None),
         Err(ureq::Error::StatusCode(403 | 429)) => {
             return Err("GitHub is limiting checks right now. Try again in an hour.".into());
@@ -511,6 +589,71 @@ mod tests {
         assert_eq!(pick_release(&json, "0.1.0"), Ok(None));
     }
 
+    fn listed(tag: &str, assets: serde_json::Value) -> serde_json::Value {
+        let mut r = release_json(tag, assets);
+        r["draft"] = json!(false);
+        r["prerelease"] = json!(false);
+        r
+    }
+
+    #[test]
+    fn a_newer_release_without_its_installer_does_not_hide_an_older_one() {
+        // What happened with v0.4.0: its build failed, so it had no
+        // installer, while v0.3.0 had one.
+        let list = json!([
+            listed("v0.4.0", json!([])),
+            listed(
+                "v0.3.0",
+                json!([installer("TerraForge-0.3.0-windows-x64-setup.exe")])
+            ),
+            listed(
+                "v0.2.0",
+                json!([installer("TerraForge-0.2.0-windows-x64-setup.exe")])
+            ),
+        ]);
+        match pick_from_list(&list, "0.2.0").unwrap() {
+            Found::Available(r) => assert_eq!(r.version, "0.3.0"),
+            other => panic!("expected 0.3.0, got {other:?}"),
+        }
+        assert_eq!(
+            pick_from_list(&list, "0.3.0"),
+            Ok(Found::NoInstallerYet("0.4.0".into()))
+        );
+        assert_eq!(pick_from_list(&list, "0.4.0"), Ok(Found::UpToDate));
+    }
+
+    #[test]
+    fn the_newest_installer_wins_and_drafts_and_pre_releases_are_skipped() {
+        let mut draft = listed(
+            "v0.9.0",
+            json!([installer("TerraForge-0.9.0-windows-x64-setup.exe")]),
+        );
+        draft["draft"] = json!(true);
+        let mut pre = listed(
+            "v0.8.0",
+            json!([installer("TerraForge-0.8.0-windows-x64-setup.exe")]),
+        );
+        pre["prerelease"] = json!(true);
+        let list = json!([
+            draft,
+            pre,
+            listed(
+                "v0.3.0",
+                json!([installer("TerraForge-0.3.0-windows-x64-setup.exe")])
+            ),
+            listed(
+                "v0.5.0",
+                json!([installer("TerraForge-0.5.0-windows-x64-setup.exe")])
+            ),
+        ]);
+        match pick_from_list(&list, "0.2.0").unwrap() {
+            Found::Available(r) => assert_eq!(r.version, "0.5.0"),
+            other => panic!("expected 0.5.0, got {other:?}"),
+        }
+        assert_eq!(pick_from_list(&json!([]), "0.2.0"), Ok(Found::UpToDate));
+        assert!(pick_from_list(&json!({"message": "Not Found"}), "0.2.0").is_err());
+    }
+
     #[test]
     fn odd_answers_fail() {
         assert!(pick_release(&serde_json::Value::Null, "0.1.0").is_err());
@@ -524,15 +667,14 @@ mod tests {
     #[test]
     #[ignore]
     fn live_check() {
-        let json = fetch_latest()
+        let json = fetch_releases()
             .expect("reach GitHub")
-            .expect("a release exists");
-        assert!(json["tag_name"].as_str().is_some());
-        // Pretending to be a very old version, the latest release is offered
-        // once its installer is attached. During a release build the newest
-        // release is the one being built, which has no installer yet.
-        if let Some(release) = pick_release(&json, "0.0.1").unwrap() {
-            assert!(release.size > 1_000_000);
+            .expect("the repository exists");
+        // Pretending to be a very old version, an earlier release with its
+        // installer is offered even while the newest one is being built.
+        match pick_from_list(&json, "0.0.1").unwrap() {
+            Found::Available(release) => assert!(release.size > 1_000_000),
+            other => panic!("expected an update, got {other:?}"),
         }
     }
 }
