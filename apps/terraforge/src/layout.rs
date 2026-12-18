@@ -354,6 +354,18 @@ impl EditorApp {
                 {
                     self.open_model_dialog();
                 }
+                if self.file_menu_shows(&[Mode::Scene, Mode::Animate]) {
+                    ui.separator();
+                    if ui
+                        .button("Export whole scene (.glb)")
+                        .on_hover_text(
+                            "The ground, water, objects, plants, character, cameras, sun and the timeline's animation in one glTF file, for Blender, Godot, Unreal or Unity.",
+                        )
+                        .clicked()
+                    {
+                        self.export_scene_gltf();
+                    }
+                }
                 // Each mode lists only its own exports (mode_panels.rs).
                 if self.file_menu_shows(&[Mode::Scene, Mode::Terrain, Mode::PaintScatter]) {
                     ui.separator();

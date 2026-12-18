@@ -99,6 +99,7 @@ crates/tf_material     material nodes, node previews, live GPU preview, WGSL and
 crates/tf_fx           particle effects: emitters, forces, curves, presets, simulation, effect files, Unity Particle System export (docs/EFFECTS.md)
 crates/tf_engines      scene exports for Godot, Unreal and USD: ground, paint layers and placed objects (docs/ENGINE-EXPORTS.md)
 crates/tf_look         painted and stylised looks: look settings and presets, toon, hatching, paper and ink shader maths (docs/LOOKS.md)
+crates/tf_export       whole-scene glTF export: a neutral scene model, the .glb writer and timeline baking (docs/EXPORT-SCENE.md)
 ```
 
 Planned crates, added when their milestone starts:
@@ -110,7 +111,6 @@ crates/tf_assets       importing glTF models and textures, thumbnails for the dr
 crates/tf_scatter      object brushes, object pools, instancing data (plants are in tf_foliage)
 crates/tf_anim         skeletons, auto-rigging, IK, poses, animation clips
 crates/tf_timeline     tracks, keyframes, curves, camera cuts, playback
-crates/tf_export       glTF scene and animation export, image sequence render
 ```
 
 How the pieces talk:
@@ -146,7 +146,7 @@ frames to disk for cinematics.
 | 16-bit `.raw` heightmap | in and out | Unity Terrain "Import Raw" / "Export Raw" | Built |
 | 16-bit PNG heightmap | in and out (8-bit in too) | Any engine, image editors | Built |
 | Plants JSON (`plants.json`) | out | Every plant, its mesh and the sway and weather numbers, for a Unity reader (docs/FOLIAGE.md) | Built |
-| glTF 2.0 (`.glb`, `.gltf`) | in and out | Models, scenes, skinned characters, animation. Unity reads it with the glTFast package. | Characters: built (M5). Scenes: planned (M2, M7) |
+| glTF 2.0 (`.glb`, `.gltf`) | in and out | Models, scenes, skinned characters, animation. Unity reads it with the glTFast package. | Characters: built (M5). Whole scenes with the timeline: built (M7, docs/EXPORT-SCENE.md) |
 | FBX binary (`.fbx`) | in | Model shape only; skeletons and animations from FBX are not read yet (auto-rig instead) | Built (shape) |
 | OBJ (`.obj`) | in | Model shape | Built |
 | Splat / layer masks (PNG) | out | Terrain paint layers for Unity and others | Built |
@@ -202,6 +202,12 @@ Each milestone ends with something you can use. Order can change.
   of day; keyframes with easing curves; camera cuts; scrubbing and playback.
 - **M7 Export and render:** glTF export of whole scenes and animations;
   terrain plus layer export; render the timeline to an image sequence.
+  *Built (whole-scene glTF):* File > Export whole scene (.glb) writes the
+  ground, water, placed objects, plants (as GPU copies), the character with
+  its clips, the sun, every shot camera plus a shot camera that cuts between
+  them, and the timeline baked frame by frame, in one file. The `tf_export`
+  crate keeps a format-neutral scene model so other formats can reuse it.
+  See docs/EXPORT-SCENE.md.
   *Built (engine exports):* File > Export scene for Godot, for Unreal and as
   USD, each with the ground, its paint layers and every placed object. Next:
   plants, water and characters in these exports, reusing the glTF scene
