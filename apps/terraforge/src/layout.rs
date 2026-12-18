@@ -644,6 +644,7 @@ impl EditorApp {
                     }
                 }
                 ui.separator();
+                ui.menu_button("What the section colours mean", crate::ui_kit::legend);
                 if ui
                     .button("Glossary   F1")
                     .note("Key words in plain language, at the top of the right column.")
