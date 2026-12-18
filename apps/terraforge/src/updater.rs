@@ -528,8 +528,11 @@ mod tests {
             .expect("reach GitHub")
             .expect("a release exists");
         assert!(json["tag_name"].as_str().is_some());
-        // Pretending to be a very old version, the latest release is offered.
-        let release = pick_release(&json, "0.0.1").unwrap().expect("an installer");
-        assert!(release.size > 1_000_000);
+        // Pretending to be a very old version, the latest release is offered
+        // once its installer is attached. During a release build the newest
+        // release is the one being built, which has no installer yet.
+        if let Some(release) = pick_release(&json, "0.0.1").unwrap() {
+            assert!(release.size > 1_000_000);
+        }
     }
 }
