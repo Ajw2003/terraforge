@@ -46,18 +46,16 @@ impl EditorApp {
         shown(&self.terrain, &self.paint, &self.preview).0
     }
 
-    /// The paint the 3D view shows: the preview's, if there is one.
-    pub fn shown_paint(&self) -> &PaintLayers {
-        shown(&self.terrain, &self.paint, &self.preview).1
-    }
-
     /// Show a change in the 3D view without applying it yet.
     pub fn set_preview(&mut self, preview: Preview) {
         debug_assert!(
             preview.paint.is_some() || preview.heights.as_ref().is_none_or(|h| self.paint.fits(h)),
             "a preview that changes the terrain size must bring its own paint"
         );
-        let old = self.preview.replace(preview).map(|p| p.area);
+        let old = self
+            .preview
+            .replace(preview)
+            .map(|p| (p.area, p.paint.is_some()));
         if !self.preview.as_ref().is_some_and(|p| p.from_ramp) {
             let p = self.preview.as_ref().unwrap();
             let blue = if p.heights.is_some() || p.paint.is_some() {
@@ -67,7 +65,8 @@ impl EditorApp {
             };
             self.message = format!("Preview: {}{blue} Enter applies, Esc cancels.", p.summary);
         }
-        self.refresh_mesh_after_preview(old);
+        let (old_area, old_had_paint) = old.map_or((None, false), |(a, p)| (Some(a), p));
+        self.refresh_mesh_after_preview(old_area, old_had_paint);
     }
 
     /// Drop the preview. Nothing changes.
@@ -75,7 +74,7 @@ impl EditorApp {
         if let Some(p) = self.preview.take() {
             self.message = "Cancelled the preview. Nothing changed.".to_string();
             self.drop_water_preview();
-            self.refresh_mesh_after_preview(Some(p.area));
+            self.refresh_mesh_after_preview(Some(p.area), p.paint.is_some());
         }
     }
 
@@ -103,12 +102,11 @@ impl EditorApp {
         self.message = format!("{}. Ctrl+Z undoes it.", p.label);
     }
 
-    /// Bring the mesh in line with what is shown after the preview changed.
-    /// `old_area` is the previous preview's area (`None` = there was none).
-    fn refresh_mesh_after_preview(&mut self, old_area: Option<Option<Area>>) {
+    /// Bring the terrain chunks in line with what is shown after the preview
+    /// changed. `old_area` is the previous preview's area (`None` = there
+    /// was none); `old_had_paint` says whether it changed paint.
+    fn refresh_mesh_after_preview(&mut self, old_area: Option<Option<Area>>, old_had_paint: bool) {
         let new_area = self.preview.as_ref().map(|p| p.area);
-        let (h, p) = shown(&self.terrain, &self.paint, &self.preview);
-        let same_count = self.mesh.vertices.len() == h.width() * h.depth();
         let area = match (old_area, new_area) {
             (Some(None), _) | (_, Some(None)) => None,
             (Some(Some(a)), Some(Some(b))) => Some(union(a, b)),
@@ -125,36 +123,15 @@ impl EditorApp {
             }
             None => self.foliage_cache.mark_all(),
         }
+        let (h, _) = shown(&self.terrain, &self.paint, &self.preview);
+        let same_size = self.terrain_view.grid() == tf_terrain::ChunkGrid::for_heightmap(h);
+        let new_has_paint = self.preview.as_ref().is_some_and(|p| p.paint.is_some());
+        let (w, d) = (h.width(), h.depth());
         match area {
-            Some(a) if same_count => {
-                tf_terrain::update_vertices_in(h, p, &mut self.mesh.vertices, a);
-                self.vertices_dirty = true;
-            }
-            _ => {
-                self.mesh = tf_terrain::build_mesh(h, p);
-                self.mesh_rebuild = true;
-            }
-        }
-        self.highlight_preview(area);
-    }
-
-    /// Tint the points the preview would change.
-    fn highlight_preview(&mut self, area: Option<Area>) {
-        let Some(preview) = &self.preview else { return };
-        let (h, p) = shown(&self.terrain, &self.paint, &self.preview);
-        if h.width() != self.terrain.width() || h.depth() != self.terrain.depth() {
-            return; // a whole new terrain: everything changes, so no tint
-        }
-        let w = h.width();
-        let (x0, z0, x1, z1) = area.unwrap_or((0, 0, w - 1, h.depth() - 1));
-        for z in z0..=z1.min(h.depth() - 1) {
-            for x in x0..=x1.min(w - 1) {
-                let height_moved = preview.heights.is_some()
-                    && (h.get(x, z) - self.terrain.get(x, z)).abs() > 0.01;
-                let repainted = preview.paint.is_some() && p.color(x, z) != self.paint.color(x, z);
-                self.mesh.vertices[z * w + x].color[3] =
-                    if height_moved || repainted { 1.0 } else { 0.0 };
-            }
+            Some(a) if same_size => self
+                .terrain_view
+                .mark_area(a, old_had_paint || new_has_paint),
+            _ => self.terrain_view.mark_all(w, d),
         }
     }
 
@@ -1132,6 +1109,29 @@ fn mode_hover(mode: BrushMode) -> String {
     format!("{}\n{} {key}", mode.label(), mode.help())
 }
 
+/// Which points the preview would change, for tinting them in the 3D view.
+/// `None` when there is no preview, it changes neither heights nor paint, or
+/// it makes a whole new terrain of another size (everything changes, so no tint).
+pub(crate) fn preview_tint<'a>(
+    terrain: &'a Heightmap,
+    paint: &'a PaintLayers,
+    preview: &'a Option<Preview>,
+) -> Option<Box<dyn Fn(usize, usize) -> bool + 'a>> {
+    let p = preview.as_ref()?;
+    if p.heights.is_none() && p.paint.is_none() {
+        return None;
+    }
+    let (h, shown_paint) = shown(terrain, paint, preview);
+    if h.width() != terrain.width() || h.depth() != terrain.depth() {
+        return None;
+    }
+    let (heights, repaint) = (p.heights.is_some(), p.paint.is_some());
+    Some(Box::new(move |x, z| {
+        (heights && (h.get(x, z) - terrain.get(x, z)).abs() > 0.01)
+            || (repaint && shown_paint.color(x, z) != paint.color(x, z))
+    }))
+}
+
 pub(crate) fn shown<'a>(
     terrain: &'a Heightmap,
     paint: &'a PaintLayers,
@@ -1181,6 +1181,50 @@ pub fn dropped_heightmap(ctx: &egui::Context) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn size_menu_offers_big_terrains() {
+        assert_eq!(crate::app::TERRAIN_SIZES, [129, 257, 513, 1025, 2049, 4097]);
+    }
+
+    #[test]
+    fn preview_tint_marks_only_changed_points() {
+        let hm = Heightmap::flat(33, 33, 1.0);
+        let paint = PaintLayers::for_heightmap(&hm);
+        let raised = |by: f32| {
+            let mut h = hm.clone();
+            h.set(5, 7, by);
+            Some(Preview {
+                label: "Raised".into(),
+                summary: "Raises one point.".into(),
+                heights: Some(h),
+                paint: None,
+                area: Some((5, 7, 5, 7)),
+                from_ramp: false,
+            })
+        };
+        let preview = raised(1.0);
+        let tint = preview_tint(&hm, &paint, &preview).unwrap();
+        for z in 0..33 {
+            for x in 0..33 {
+                assert_eq!(tint(x, z), (x, z) == (5, 7), "({x}, {z})");
+            }
+        }
+        let preview = raised(0.005);
+        let tint = preview_tint(&hm, &paint, &preview).unwrap();
+        assert!(!tint(5, 7));
+
+        let bigger = Heightmap::flat(65, 65, 1.0);
+        let preview = Some(Preview {
+            label: "New terrain".into(),
+            summary: "Makes a new terrain.".into(),
+            paint: Some(PaintLayers::for_heightmap(&bigger)),
+            heights: Some(bigger),
+            area: None,
+            from_ramp: false,
+        });
+        assert!(preview_tint(&hm, &paint, &preview).is_none());
+    }
 
     #[test]
     fn export_writes_every_file() {

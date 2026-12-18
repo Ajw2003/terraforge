@@ -8,7 +8,7 @@ with fewer points. Undo for a stroke or paste keeps only the chunks it
 changed. Terrains of 2049 and 4097 points a side become possible. Terrains of
 1025 points or fewer look exactly as before.
 
-Status: spec, not built. Approved design:
+Status: built on the `terrain-chunks` branch (2026-12-18). Approved design:
 `docs/design/2026-12-18-terrain-chunks-design.md`. Research:
 `docs/research/2026-12-18-terrain-chunks.md`. Choices this spec had to make
 are in `docs/decisions-log.md` (entries dated 2026-12-18, "Documentation

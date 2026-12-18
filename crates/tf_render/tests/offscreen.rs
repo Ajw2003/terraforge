@@ -28,6 +28,8 @@ fn frame(view_proj: Mat4, eye: Vec3) -> FrameSettings {
         max_height: 1.0,
         look: Default::default(),
         look_overlay: false,
+        fov_y: 30f32.to_radians(),
+        picture_height: 0,
     }
 }
 
@@ -162,4 +164,44 @@ fn painted_model_shows_its_base_colour() {
     );
     r.retain_painted(|_| false);
     assert!(!r.has_painted(1));
+}
+
+#[test]
+fn chunked_terrain_matches_single_mesh() {
+    let Some((device, queue)) = gpu() else {
+        eprintln!("No graphics adapter: chunked terrain render test skipped.");
+        return;
+    };
+    let mut hm = tf_terrain::Heightmap::flat(129, 129, 1.0);
+    tf_terrain::add_hills(&mut hm, 3, 20.0);
+    let paint = tf_terrain::PaintLayers::for_heightmap(&hm);
+    let eye = Vec3::new(64.0, 60.0, 180.0);
+    let view = Mat4::look_at_rh(eye, Vec3::new(64.0, 0.0, 64.0), Vec3::Y);
+    let proj = Mat4::perspective_rh(50f32.to_radians(), 1.0, 0.1, 1000.0);
+    let f = frame(proj * view, eye);
+    let parts = DrawParts {
+        sky: true,
+        terrain: true,
+        ..DrawParts::NONE
+    };
+    let mut r = ViewportRenderer::new(&device);
+    r.set_terrain(&device, &tf_terrain::build_mesh(&hm, &paint));
+    let whole = r
+        .render_offscreen(&device, &queue, &f, (96, 96), parts, None)
+        .expect("render");
+
+    let grid = tf_terrain::ChunkGrid::for_heightmap(&hm);
+    r.reset_terrain_chunks(grid.count());
+    for i in 0..grid.count() {
+        let mesh = tf_terrain::build_chunk_mesh(&hm, &paint, &grid, i, 1, None);
+        let bounds = tf_terrain::chunk_bounds(&hm, &grid, i);
+        r.upload_terrain_chunk(&device, &queue, i, &mesh, &bounds);
+    }
+    let chunked = r
+        .render_offscreen(&device, &queue, &f, (96, 96), parts, None)
+        .expect("render");
+    assert!(
+        whole.rgba == chunked.rgba,
+        "chunked terrain looks different from one mesh"
+    );
 }

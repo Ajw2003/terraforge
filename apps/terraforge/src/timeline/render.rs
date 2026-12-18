@@ -367,7 +367,10 @@ impl EditorApp {
             None => base,
         };
         let weather = self.weather_at(t);
-        let settings = self.scene_frame(&cam, &weather, t, w as f32 / h as f32, false);
+        let mut settings = self.scene_frame(&cam, &weather, t, w as f32 / h as f32, false);
+        settings.picture_height = h;
+        // Terrain detail for this frame's camera.
+        self.sync_terrain(renderer, device, queue, &settings);
         let rgba = renderer.render_image(device, queue, &settings, w, h)?;
         let job = self.tl.job.as_mut().ok_or("the render was stopped")?;
         job.writer

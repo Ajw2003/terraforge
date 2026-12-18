@@ -522,6 +522,43 @@ impl PaintLayers {
         let v = (self.weights[big][i] as i64 + diff).clamp(0, u16::MAX as i64);
         self.weights[big][i] = v as u16;
     }
+
+    /// Weights in the grid rectangle `(x0, z0, x1, z1)` (inclusive): one
+    /// list per layer, row by row (+X first). Used by undo records that hold
+    /// only part of the terrain.
+    pub fn copy_rect(&self, (x0, z0, x1, z1): (usize, usize, usize, usize)) -> Vec<Vec<u16>> {
+        self.weights
+            .iter()
+            .map(|w| {
+                let mut out = Vec::with_capacity((x1 + 1 - x0) * (z1 + 1 - z0));
+                for z in z0..=z1 {
+                    let row = z * self.width;
+                    out.extend_from_slice(&w[row + x0..=row + x1]);
+                }
+                out
+            })
+            .collect()
+    }
+
+    /// Write weights taken with [`PaintLayers::copy_rect`] back into the same
+    /// rectangle, exactly as stored. Panics if the layer count or a list's
+    /// length differs.
+    pub fn paste_rect(
+        &mut self,
+        (x0, z0, x1, z1): (usize, usize, usize, usize),
+        data: &[Vec<u16>],
+    ) {
+        assert_eq!(data.len(), self.weights.len(), "paint layer count differs");
+        let w = x1 + 1 - x0;
+        let n = w * (z1 + 1 - z0);
+        for (weights, src) in self.weights.iter_mut().zip(data) {
+            assert_eq!(src.len(), n, "paint weights do not fit the rectangle");
+            for (z, row) in (z0..=z1).zip(src.chunks_exact(w)) {
+                let start = z * self.width + x0;
+                weights[start..start + w].copy_from_slice(row);
+            }
+        }
+    }
 }
 
 /// Weights that add up to 1 as bytes that add up to exactly 255.
@@ -827,5 +864,33 @@ mod tests {
         )
         .unwrap();
         assert_eq!(fixed.point_weights(1, 1), vec![u16::MAX - 100, 100]);
+    }
+
+    #[test]
+    fn copy_and_paste_rect_round_trip() {
+        let hm = Heightmap::flat(9, 7, 1.0);
+        let mut paint = PaintLayers::for_heightmap(&hm);
+        paint.paint(&PaintBrush::default(), Vec2::new(4.0, 3.0), 1.0, 1.0);
+        let original = paint.clone();
+        let rect = (2, 1, 6, 5);
+        let saved = paint.copy_rect(rect);
+        assert_eq!(saved.len(), paint.layers().len());
+        assert!(saved.iter().all(|l| l.len() == 25));
+        paint.fill(3);
+        paint.paste_rect(rect, &saved);
+        for z in 1..=5 {
+            for x in 2..=6 {
+                assert_eq!(paint.point_weights(x, z), original.point_weights(x, z));
+                let sum: u32 = paint.point_weights(x, z).iter().map(|&w| w as u32).sum();
+                assert_eq!(sum, u16::MAX as u32);
+            }
+        }
+        // Outside the rectangle the fill stays.
+        assert_eq!(paint.weight(3, 0, 0), 1.0);
+        let wrong = std::panic::catch_unwind(move || {
+            let mut p = original;
+            p.paste_rect(rect, &saved[..1]);
+        });
+        assert!(wrong.is_err(), "a wrong layer count must panic");
     }
 }

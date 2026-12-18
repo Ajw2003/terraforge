@@ -65,7 +65,7 @@ already built.
 | Plain words | Figures of speech and jargon are the hard part | "Raise", "Lower", "Smooth", "Flatten"; "Size", "Strength", "Haze". Every control has a one-sentence hover note. |
 | State is always visible | Nothing should rely on memory | The bottom bar always says the current tool, what the mouse buttons do, and the last thing that happened. The message stays until something new happens; it does not fade away. The brush's effect is written under the brush buttons. |
 | A visible history | Showing completed and next steps helps people follow along | History list in the Inspector, with undone steps marked. |
-| Safe to try | Fear of breaking things stops people from exploring | Every terrain change can be undone (50 steps). Replacing the terrain is undoable instead of asking "are you sure?". |
+| Safe to try | Fear of breaking things stops people from exploring | Every terrain change can be undone (50 steps, up to 1 GiB of terrain data). Replacing the terrain is undoable instead of asking "are you sure?". |
 | No interruptions | Switching focus costs a lot | No pop-up dialogs. Nothing steals focus. |
 | Calm look | Busy layouts overwhelm | Muted colours, three themes (calm dark, calm light, high contrast), adjustable text size, "Reduce motion". |
 | Less on screen | Cutting extra material lowers load | "Simple" panels by default; "Full" shows every option. |
@@ -165,7 +165,9 @@ Each milestone ends with something you can use. Order can change.
   paint height), material painting with layers (grass, dirt, rock), heightmap
   import, large terrains split into chunks, save and load projects, autosave.
   Built so far: Erode and Ramp brushes, whole-terrain erosion, paint layers
-  with auto paint by slope, heightmap import, layer export, previews. See
+  with auto paint by slope, heightmap import, layer export, previews, and
+  large terrains split into chunks (sizes up to 4097, culling, level of
+  detail with skirts above 1025, undo that stores only changed chunks). See
   docs/TERRAIN.md.
 - **M2 Scene and object drawer:** objects with move/rotate/scale handles,
   glTF import, a drawer of placeable objects with thumbnails.

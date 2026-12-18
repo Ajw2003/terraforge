@@ -7,7 +7,7 @@ use tf_assets::{MeshData, ObjectVertex};
 use tf_core::glam::{Mat4, Vec3, Vec4};
 use tf_foliage::{FoliageInstance, FoliageVertex, KindRanges, PlantKind};
 use tf_look::LookUniforms;
-use tf_terrain::{TerrainMesh, TerrainVertex};
+use tf_terrain::{ChunkBounds, TerrainMesh, TerrainVertex};
 use tf_weather::WeatherUniforms;
 use wgpu::util::DeviceExt;
 
@@ -19,8 +19,10 @@ pub use wgpu;
 mod painted;
 pub use painted::{PaintedMaps, PaintedVertex, painted_shader};
 
+mod frustum;
 mod offscreen;
 mod water;
+pub use frustum::Frustum;
 pub use offscreen::{DrawParts, OffscreenImage};
 pub use water::{WaterFrameUniforms, WaterRenderer};
 
@@ -92,6 +94,12 @@ pub struct FrameSettings {
     /// Draw the look's lines, hatching and paper over the picture
     /// (`LookSettings::needs_overlay`).
     pub look_overlay: bool,
+    /// Vertical field of view of the drawing camera, radians. Used by the
+    /// editor to choose terrain detail; the renderer does not read it.
+    pub fov_y: f32,
+    /// Height in pixels of the picture this frame is drawn into. 0 = not
+    /// known (terrain detail then stays full). The renderer does not read it.
+    pub picture_height: u32,
 }
 
 impl From<&FrameSettings> for SceneUniforms {
@@ -313,6 +321,44 @@ struct GpuMesh {
     vertex_count: usize,
 }
 
+/// One terrain chunk on the GPU and the box used to cull it.
+struct TerrainChunk {
+    mesh: GpuMesh,
+    bounds: ChunkBounds,
+}
+
+/// GPU buffers for a terrain mesh.
+fn new_terrain_mesh(device: &wgpu::Device, mesh: &TerrainMesh) -> GpuMesh {
+    let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("terrain vertices"),
+        contents: vertex_bytes(&mesh.vertices),
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+    });
+    let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("terrain indices"),
+        contents: bytemuck::cast_slice(&mesh.indices),
+        usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+    });
+    GpuMesh {
+        vertices,
+        indices,
+        index_count: mesh.indices.len() as u32,
+        vertex_count: mesh.vertices.len(),
+    }
+}
+
+/// The box around a mesh's vertices.
+fn mesh_bounds(vertices: &[TerrainVertex]) -> ChunkBounds {
+    let mut min = Vec3::splat(f32::MAX);
+    let mut max = Vec3::splat(f32::MIN);
+    for v in vertices {
+        let p = Vec3::from(v.position);
+        min = min.min(p);
+        max = max.max(p);
+    }
+    ChunkBounds { min, max }
+}
+
 /// Plants on the GPU: one instance buffer, grouped by kind.
 #[derive(Default)]
 struct PlantSet {
@@ -403,7 +449,8 @@ pub struct ViewportRenderer {
     /// A second image for render out, so rendering a movie never resizes
     /// the image the editor shows.
     export_target: Option<Target>,
-    terrain: Option<GpuMesh>,
+    /// Terrain chunks, by chunk index. Empty slots draw nothing.
+    terrain: Vec<Option<TerrainChunk>>,
     object_pipeline: wgpu::RenderPipeline,
     ghost_pipeline: wgpu::RenderPipeline,
     /// Uploaded object meshes, by library index.
@@ -788,7 +835,7 @@ impl ViewportRenderer {
             post_layout,
             target: None,
             export_target: None,
-            terrain: None,
+            terrain: Vec::new(),
             object_pipeline,
             ghost_pipeline,
             object_meshes: Vec::new(),
@@ -823,31 +870,79 @@ impl ViewportRenderer {
         self.target.as_ref().map(|t| &t.color)
     }
 
-    /// Upload a whole new terrain mesh.
+    /// Upload a whole terrain mesh as one chunk. It does not split the
+    /// mesh, which must stay under the GPU's 256 MiB buffer limit, so it is
+    /// for examples and small meshes; the editor sends chunks with
+    /// [`ViewportRenderer::upload_terrain_chunk`]. An empty mesh draws no terrain.
     pub fn set_terrain(&mut self, device: &wgpu::Device, mesh: &TerrainMesh) {
-        let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("terrain vertices"),
-            contents: vertex_bytes(&mesh.vertices),
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-        });
-        let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("terrain indices"),
-            contents: bytemuck::cast_slice(&mesh.indices),
-            usage: wgpu::BufferUsages::INDEX,
-        });
-        self.terrain = Some(GpuMesh {
-            vertices,
-            indices,
-            index_count: mesh.indices.len() as u32,
-            vertex_count: mesh.vertices.len(),
+        if mesh.indices.is_empty() {
+            self.reset_terrain_chunks(0);
+            return;
+        }
+        self.reset_terrain_chunks(1);
+        self.terrain[0] = Some(TerrainChunk {
+            mesh: new_terrain_mesh(device, mesh),
+            bounds: mesh_bounds(&mesh.vertices),
         });
     }
 
-    /// Re-send vertices after sculpting. Same vertex count as `set_terrain`.
-    pub fn update_terrain_vertices(&self, queue: &wgpu::Queue, vertices: &[TerrainVertex]) {
-        if let Some(mesh) = &self.terrain {
-            debug_assert_eq!(mesh.vertex_count, vertices.len());
-            queue.write_buffer(&mesh.vertices, 0, vertex_bytes(vertices));
+    /// Re-send the vertices of a mesh given to [`ViewportRenderer::set_terrain`]
+    /// after sculpting. Does nothing if the vertex count differs.
+    pub fn update_terrain_vertices(&mut self, queue: &wgpu::Queue, vertices: &[TerrainVertex]) {
+        if let Some(Some(chunk)) = self.terrain.first_mut() {
+            debug_assert_eq!(chunk.mesh.vertex_count, vertices.len());
+            if chunk.mesh.vertex_count == vertices.len() {
+                queue.write_buffer(&chunk.mesh.vertices, 0, vertex_bytes(vertices));
+                chunk.bounds = mesh_bounds(vertices);
+            }
+        }
+    }
+
+    /// Drop every terrain chunk and make room for `count` empty ones.
+    pub fn reset_terrain_chunks(&mut self, count: usize) {
+        self.terrain.clear();
+        self.terrain.resize_with(count, || None);
+    }
+
+    /// Send terrain chunk `index` and the box it is culled by. Reuses its
+    /// buffers when the sizes match. An empty mesh empties the slot.
+    pub fn upload_terrain_chunk(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        index: usize,
+        mesh: &TerrainMesh,
+        bounds: &ChunkBounds,
+    ) {
+        if self.terrain.len() <= index {
+            self.terrain.resize_with(index + 1, || None);
+        }
+        if mesh.indices.is_empty() {
+            self.terrain[index] = None;
+            return;
+        }
+        match &mut self.terrain[index] {
+            Some(chunk)
+                if chunk.mesh.vertex_count == mesh.vertices.len()
+                    && chunk.mesh.index_count as usize == mesh.indices.len() =>
+            {
+                queue.write_buffer(&chunk.mesh.vertices, 0, vertex_bytes(&mesh.vertices));
+                queue.write_buffer(&chunk.mesh.indices, 0, bytemuck::cast_slice(&mesh.indices));
+                chunk.bounds = *bounds;
+            }
+            slot => {
+                *slot = Some(TerrainChunk {
+                    mesh: new_terrain_mesh(device, mesh),
+                    bounds: *bounds,
+                });
+            }
+        }
+    }
+
+    /// Drop terrain chunk `index` from the GPU.
+    pub fn forget_terrain_chunk(&mut self, index: usize) {
+        if let Some(slot) = self.terrain.get_mut(index) {
+            *slot = None;
         }
     }
 
@@ -1204,13 +1299,30 @@ impl ViewportRenderer {
                 pass.set_pipeline(&self.sky_pipeline);
                 pass.draw(0..3, 0..1);
             }
-            if let Some(mesh) = self.terrain.as_ref().filter(|_| parts.terrain) {
-                pass.set_pipeline(&self.terrain_pipeline);
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..mesh.index_count, 0, 0..1);
-                // Ground layers that use a material, over the ground.
-                self.materials.draw_ground(&mut pass, mesh.index_count);
+            if parts.terrain {
+                // Only the chunks the camera can see.
+                let frustum = Frustum::from_view_proj(frame.view_proj);
+                let ground: Vec<materials::GroundDraw> = self
+                    .terrain
+                    .iter()
+                    .flatten()
+                    .filter(|c| frustum.sees_box(c.bounds.min, c.bounds.max))
+                    .map(|c| materials::GroundDraw {
+                        vertices: &c.mesh.vertices,
+                        indices: &c.mesh.indices,
+                        index_count: c.mesh.index_count,
+                    })
+                    .collect();
+                if !ground.is_empty() {
+                    pass.set_pipeline(&self.terrain_pipeline);
+                    for c in &ground {
+                        pass.set_vertex_buffer(0, c.vertices.slice(..));
+                        pass.set_index_buffer(c.indices.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.draw_indexed(0..c.index_count, 0, 0..1);
+                    }
+                    // Ground layers that use a material, over the ground.
+                    self.materials.draw_ground(&mut pass, &ground);
+                }
             }
             if let Some(objects) = isolated.or(parts.objects.then_some(&self.objects)) {
                 pass.set_pipeline(&self.object_pipeline);

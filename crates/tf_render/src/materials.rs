@@ -12,6 +12,13 @@ use crate::{COLOR_FORMAT, DEPTH_FORMAT, InstanceData, shader_source};
 use tf_assets::ObjectVertex;
 use tf_terrain::TerrainVertex;
 
+/// One terrain chunk to draw a ground layer over.
+pub(crate) struct GroundDraw<'a> {
+    pub vertices: &'a wgpu::Buffer,
+    pub indices: &'a wgpu::Buffer,
+    pub index_count: u32,
+}
+
 /// One corner of a mesh drawn with a material ([`crate::ViewportRenderer::set_material_mesh`]).
 /// Position and normal are in world space, as shown (posed).
 #[repr(C)]
@@ -406,9 +413,13 @@ impl ObjectMaterials {
         problems
     }
 
-    /// Draw the ground layers. Call with the ground's vertex and index
-    /// buffers set, right after the ground itself.
-    pub(crate) fn draw_ground<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, index_count: u32) {
+    /// Draw the ground layers over the given chunks, right after the ground
+    /// itself: each layer over every chunk, layer by layer.
+    pub(crate) fn draw_ground<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'a>,
+        chunks: &[GroundDraw<'a>],
+    ) {
         for layer in &self.ground {
             let Some(m) = self.built.get(&layer.key) else {
                 continue;
@@ -419,7 +430,11 @@ impl ObjectMaterials {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(1, &m.bind, &[]);
             pass.set_bind_group(2, &layer.bind, &[]);
-            pass.draw_indexed(0..index_count, 0, 0..1);
+            for c in chunks {
+                pass.set_vertex_buffer(0, c.vertices.slice(..));
+                pass.set_index_buffer(c.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..c.index_count, 0, 0..1);
+            }
         }
     }
 

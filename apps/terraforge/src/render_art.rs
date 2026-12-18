@@ -1036,10 +1036,16 @@ impl EditorApp {
         }
         let (w, h) = shot.frame_size;
         let k = shot.smoothing;
+        let mut frame = f.frame;
+        frame.picture_height = h * k;
+        if f.parts.terrain {
+            // Terrain detail for the size actually drawn.
+            self.sync_terrain(renderer, device, queue, &frame);
+        }
         let drawn = renderer.render_offscreen(
             device,
             queue,
-            &f.frame,
+            &frame,
             (w * k, h * k),
             f.parts,
             f.objects.as_deref(),
@@ -1445,6 +1451,7 @@ impl EditorApp {
             // The 3D view as it looks now, so with the scene's look.
             look: self.look.uniforms(1080),
             look_overlay: self.look.needs_overlay(),
+            fov_y: self.camera.fov_y,
             ..self.art_frame_base()
         }
     }
@@ -1464,7 +1471,7 @@ impl EditorApp {
     }
 
     /// No brush rings, grid or falling rain: just the picture.
-    fn art_frame_base(&self) -> FrameSettings {
+    pub(crate) fn art_frame_base(&self) -> FrameSettings {
         let (_, max_h) = self.terrain.range();
         FrameSettings {
             view_proj: Mat4::IDENTITY,
@@ -1479,6 +1486,8 @@ impl EditorApp {
             // No painted look: its paper would cover the see-through edges.
             look: Default::default(),
             look_overlay: false,
+            fov_y: 60f32.to_radians(),
+            picture_height: 0,
         }
     }
 }
@@ -1809,6 +1818,8 @@ mod tests {
                 max_height: 1.0,
                 look: Default::default(),
                 look_overlay: false,
+                fov_y: 1.0,
+                picture_height: 64,
             },
             parts: DrawParts::NONE,
             objects: None,
