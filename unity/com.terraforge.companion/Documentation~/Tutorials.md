@@ -203,6 +203,45 @@ TerraForge's Look panel (Ink on paper, Soft toon, Watercolour and others) works 
 3. Look Lit takes its light from TerraForge's sky and weather, so add those on the
    **Sky and weather** page.
 
+## Add shapes and models
+
+The **Shapes and models** page adds TerraForge's starting shapes, brings in model files and
+moves things about with Unity's own handles.
+
+### Add a shape
+
+1. Open **Shapes and models**.
+2. Under **Add a shape**, press a shape. It appears where the Scene view is looking, on the
+   ground, and is selected.
+3. While it is selected, **Selected shape** shows its settings: size, detail and
+   **Smooth shading**.
+4. Under **Modifiers**, tick **Mirror X**, **Y** or **Z**, set **Repeat in a row** for copies,
+   or **Smooth by subdividing** to round it off. Settings stay, so you can change them later.
+5. To keep it as a plain mesh, press **Save as a mesh asset**. The mesh goes to
+   `Assets/TerraForge/Models`.
+
+### Bring in a model
+
+1. Open **Bring in a model** and press **Bring in a model…**.
+2. Pick a `.glb`, `.gltf`, `.fbx` or `.obj` file. A file outside the project is copied in
+   with its textures.
+3. glTF files need glTFast. If the page shows a cross, press **Add glTFast** first.
+
+### Move, turn and resize
+
+1. Select something, then press **Move (W)**, **Turn (E)** or **Resize (R)**.
+2. Pick **World** or **Local** under **Handles follow**.
+3. Tick **Snap moves to the grid** and set the steps. Hold Ctrl (Cmd on a Mac) while turning
+   or resizing to use the turn and resize steps.
+4. **Put selected on the ground** sets things back on the ground after you move them.
+
+### Find things and edit their shape
+
+1. **In the scene** lists shapes, models and TerraForge objects. Type to search, click to
+   select, and use **Hide** or **Lock** to keep things out of the way.
+2. **Edit shape** uses Unity's ProBuilder for faces, edges and points. Press
+   **Add ProBuilder** if it isn't in the project, then **Make selected editable**.
+
 ## Spread objects with a brush
 
 The Objects brush places TerraForge objects (trees, rocks, bushes) on the ground. Import a
