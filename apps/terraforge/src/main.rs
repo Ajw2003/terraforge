@@ -5,6 +5,7 @@
 mod app;
 mod characters;
 mod effects;
+mod engine_exports;
 mod export_objects;
 mod graph_view;
 mod guide;

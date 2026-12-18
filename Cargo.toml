@@ -29,6 +29,7 @@ tf_foliage = { path = "crates/tf_foliage" }
 tf_water = { path = "crates/tf_water" }
 tf_paint = { path = "crates/tf_paint" }
 tf_art = { path = "crates/tf_art" }
+tf_engines = { path = "crates/tf_engines" }
 glam = { version = "0.30", features = ["bytemuck"] }
 bytemuck = { version = "1", features = ["derive"] }
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "persistence", "x11", "wayland"] }

@@ -26,6 +26,7 @@ tf_water.workspace = true
 tf_art.workspace = true
 tf_model.workspace = true
 tf_paint.workspace = true
+tf_engines.workspace = true
 eframe.workspace = true
 egui-wgpu.workspace = true
 serde.workspace = true

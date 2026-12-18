@@ -162,6 +162,16 @@ first: the brightest value becomes that height.
    its `_color.png` texture, then use Unity's Terrain Toolbox (Terrain Tools
    package) **Import Splatmaps**. The colours then match TerraForge's view.
 
+## Export a scene to Godot, Unreal or USD
+
+The File menu has **Export scene for Godot**, **Export scene for Unreal** and
+**Export scene as USD (.usda)**. Each saves a folder in `exports/` with the
+ground, its paint layers and every placed object, plus a text file with the
+steps for that program. Godot opens `terraforge_scene.tscn` as it is; Unreal
+makes a Landscape from the heightmap and then runs `import_terraforge.py`;
+any USD tool opens `scene.usda`. Plants, water and characters are not in these
+yet. Details: `docs/ENGINE-EXPORTS.md`.
+
 ## Lakes and rivers
 
 In Terrain mode, **Add a lake** fills a hollow with water, **Draw a river** lays a river
@@ -239,7 +249,9 @@ cargo clippy --workspace   # lint
 | `crates/tf_terrain` | Heightmap, sculpt and paint brushes, erosion, ramps, paint layers, terrain mesh, hills, import and export |
 | `crates/tf_render` | wgpu renderer for the 3D view |
 | `crates/tf_anim` | Characters: model import, auto-rig, skin weights, poses, IK, clips, .glb export |
+| `crates/tf_engines` | Scene exports for Godot, Unreal and USD |
 | `docs/DESIGN.md` | Goals, accessibility rules, architecture, roadmap |
 | `docs/TERRAIN.md` | Terrain tools, file formats, and the height lookup other tools use |
 | `docs/CHARACTERS.md` | Characters: rig format, clips, the .glb file for Unity |
+| `docs/ENGINE-EXPORTS.md` | Scene exports for Godot, Unreal and USD: files and axis rules |
 | `docs/PROJECT-FILES.md` | Scene files, autosave, and how a feature adds itself to saves |
