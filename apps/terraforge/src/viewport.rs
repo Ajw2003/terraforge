@@ -33,7 +33,12 @@ impl EditorApp {
             || response.dragged_by(PointerButton::Middle);
         self.timeline_frame(ui, dt, flying);
         self.sculpt_input(ui, &response, aspect, dt);
-        if self.mode == crate::layout::Mode::Model {
+        if matches!(
+            self.mode,
+            crate::layout::Mode::Model | crate::layout::Mode::Animate
+        ) {
+            // Animate mode picks and keys the character and objects the
+            // same way Model mode changes them.
             self.model_input(ui, &response, aspect);
         } else {
             self.select_input(ui, &response, aspect);

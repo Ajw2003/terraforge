@@ -562,6 +562,14 @@ impl EditorApp {
         {
             if self.select.pasting {
                 self.cancel_paste();
+            } else if self.mode == Mode::Animate {
+                // Animate picks the character and objects as Model mode does (P14).
+                if matches!(
+                    self.tool,
+                    Tool::Select | Tool::Move | Tool::Turn | Tool::Resize
+                ) {
+                    self.animate_pick_nothing();
+                }
             } else if self.tool == Tool::Select {
                 self.select_nothing();
             }

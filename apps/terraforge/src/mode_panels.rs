@@ -107,6 +107,7 @@ impl Mode {
             // Presets and emitters are in the Inspector.
             Self::Effects => none,
             Self::Animate => Panels {
+                tool_shelf: true,
                 timeline: true,
                 ..none
             },

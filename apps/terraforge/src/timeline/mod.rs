@@ -600,8 +600,7 @@ impl EditorApp {
     /// A position track for the placed object picked with the Select tool.
     pub fn add_object_track(&mut self) {
         let Some(id) = self.picked_object() else {
-            self.message =
-                "Pick one placed object with the Select tool in Scene mode first.".into();
+            self.message = "Pick one placed object with the Select tool first.".into();
             return;
         };
         let target = Target::Object(id);

@@ -831,9 +831,7 @@ impl EditorApp {
                 "Moves, turns and sizes {} over time.",
                 self.target_name(&tf_timeline::Target::Object(id))
             )),
-            None => r.on_disabled_hover_text(
-                "Pick one placed object with the Select tool in Scene mode first.",
-            ),
+            None => r.on_disabled_hover_text("Pick one placed object with the Select tool first."),
         };
         if r.clicked() {
             self.add_object_track();

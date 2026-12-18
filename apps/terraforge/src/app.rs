@@ -1017,10 +1017,21 @@ impl EditorApp {
     }
 
     /// Animate mode keys: Space plays, arrows step a frame, Home and End
-    /// jump, K keys the camera, Delete removes what is picked.
+    /// jump, K keys the camera, Delete removes what is picked, G, R and S
+    /// pick Move, Turn and Resize.
     fn timeline_keys(&mut self, ctx: &egui::Context) {
         use egui::Key;
         let pressed = |k| ctx.input(|i| i.key_pressed(k));
+        let plain = |k| ctx.input(|i| i.key_pressed(k) && i.modifiers.is_none());
+        if plain(Key::G) {
+            self.tool = Tool::Move;
+        }
+        if plain(Key::R) {
+            self.tool = Tool::Turn;
+        }
+        if plain(Key::S) {
+            self.tool = Tool::Resize;
+        }
         if pressed(Key::Space) {
             self.toggle_play();
         }

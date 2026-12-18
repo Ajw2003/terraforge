@@ -1134,7 +1134,7 @@ impl EditorApp {
     /// World centre of what Move, Turn and Resize act on.
     pub fn model_pivot(&mut self) -> Option<Vec3> {
         let doc = &self.models.doc;
-        if doc.editing {
+        if self.editing_shape() {
             let m = doc.active_model()?;
             let world = m.transform.matrix();
             let (lo, hi) = bounds_of(

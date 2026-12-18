@@ -13,14 +13,16 @@ use crate::app::{EditorApp, Tool};
 use crate::characters::{CharacterDoc, CharacterPlace, Reach, reach_of};
 use crate::gizmo::{Allowed, Change, Screen, Space};
 use crate::history::Snapshot;
+use crate::layout::Mode;
 use crate::modeling::{ModelDoc, plural};
+use crate::timeline::{CHARACTER, secs};
 use eframe::egui::{self, Pos2};
 use std::collections::BTreeSet;
 use tf_anim::{Pose, Skeleton, ik};
 use tf_core::glam::{EulerRot, Mat4, Quat, Vec3};
-use tf_scatter::Placements;
+use tf_scatter::{Instance, Placements};
 use tf_select::{ItemId, ItemKind};
-use tf_timeline::{Place, Target};
+use tf_timeline::{Channel, Ease, Place, Sequence, Target, TrackKind};
 
 /// How close, in screen points, a click must be to a bone line to pick it.
 pub const BONE_PICK_RADIUS: f32 = 12.0;
@@ -87,7 +89,6 @@ pub enum UndoPart {
     Objects,
     Characters,
     /// Animate mode keys changes on the Timeline instead.
-    #[allow(dead_code)]
     Timeline,
 }
 
@@ -102,6 +103,20 @@ pub struct ThingsDrag {
     pub character_home: Place,
     /// Model space to world space for the character at the start.
     pub placement: Mat4,
+    /// Animate mode: the drag keys the Timeline instead.
+    pub keys: Option<KeyDrag>,
+}
+
+/// An Animate-mode drag: it keys the picked things at the play head on
+/// their Place tracks instead of changing where they stand.
+#[derive(Clone, Debug)]
+pub struct KeyDrag {
+    /// The sequence when the drag started; every frame starts again from it.
+    pub seq: Sequence,
+    /// The key time: the snapped play head when the drag started (P7).
+    pub time: f32,
+    /// Each picked character or object and where it stood at `time`.
+    pub bases: Vec<(Target, Place)>,
 }
 
 /// An Inspector number drag on an object or the character: one History
@@ -169,6 +184,15 @@ fn ray_triangles(o: Vec3, d: Vec3, positions: &[Vec3], indices: &[u32]) -> Optio
             ray_triangle(o, d, p(0), p(1), p(2))
         })
         .min_by(f32::total_cmp)
+}
+
+/// A Timeline place as a thing's place: turned about up, resized evenly.
+fn place_to_thing(p: Place) -> ThingPlace {
+    ThingPlace {
+        position: p.position,
+        turn: Quat::from_rotation_y(p.turn.to_radians()),
+        size: Vec3::splat(p.size),
+    }
 }
 
 /// An axis within 1e-3 of up or down.
@@ -314,6 +338,14 @@ impl EditorApp {
                     size: tr.scale,
                 })
             }
+            Thing::Object(id) if self.mode == Mode::Animate => {
+                self.scatter.placements.get(id)?;
+                Some(place_to_thing(self.animate_place(&Target::Object(id))?))
+            }
+            Thing::Character if self.mode == Mode::Animate => {
+                self.chars.doc.character.as_ref()?;
+                Some(place_to_thing(self.animate_place(&CHARACTER)?))
+            }
             Thing::Object(id) => {
                 let i = self.scatter.placements.get(id)?;
                 Some(ThingPlace {
@@ -451,6 +483,9 @@ impl EditorApp {
     }
 
     pub fn thing_undo_part(&self, t: Thing) -> UndoPart {
+        if self.mode == Mode::Animate {
+            return UndoPart::Timeline;
+        }
         match t {
             Thing::Model(_) => UndoPart::Models,
             Thing::Object(_) => UndoPart::Objects,
@@ -460,11 +495,17 @@ impl EditorApp {
 
     /// What is picked in Model mode's whole models, the active thing first.
     /// A picked bone is always alone.
+    /// In Animate mode models are left out: they are not on the Timeline.
     pub fn picked_things(&self) -> Vec<Thing> {
         let doc = &self.models.doc;
+        let animate = self.mode == Mode::Animate;
         if let Some(b) = doc.picked_bone
             && self.bone_valid(b)
         {
+            // Bones are not keyed on the Timeline yet.
+            if animate {
+                return Vec::new();
+            }
             return vec![Thing::Bone(b)];
         }
         let mut list: Vec<Thing> = doc
@@ -478,6 +519,7 @@ impl EditorApp {
                     .map(Thing::Object),
             )
             .filter(|&t| self.thing_exists(t))
+            .filter(|t| !(animate && matches!(t, Thing::Model(_))))
             .collect();
         if doc.picked_character && self.chars.doc.character.is_some() {
             list.push(Thing::Character);
@@ -613,6 +655,22 @@ impl EditorApp {
         }
     }
 
+    /// Esc in Animate mode: the character, objects and bone are picked no
+    /// more, as one History line (P14).
+    pub fn animate_pick_nothing(&mut self) {
+        if self.picked_things().is_empty() {
+            return;
+        }
+        self.things_pick_step(Some("Picked nothing"), |doc, items| {
+            items.retain(|i| i.kind != ItemKind::Object);
+            doc.picked_character = false;
+            doc.picked_bone = None;
+            if !matches!(doc.active_thing, Some(Thing::Model(_))) {
+                doc.active_thing = None;
+            }
+        });
+    }
+
     /// The Ground row: the ground alone is picked (decision Q2).
     pub fn pick_ground(&mut self) {
         self.things_pick_step(Some("Picked the ground"), |doc, items| {
@@ -657,6 +715,31 @@ impl EditorApp {
             .map(|(i, _)| i)
     }
 
+    /// A placed object as the view shows it: moved by the Timeline in
+    /// Animate mode, else as placed.
+    pub(crate) fn shown_instance(&self, i: &Instance) -> Instance {
+        self.scatter
+            .timeline_moves
+            .iter()
+            .find(|m| m.id == i.id)
+            .copied()
+            .unwrap_or(*i)
+    }
+
+    /// Where `target` stands in Animate mode at the play head: its Place
+    /// track's value there, else its home place.
+    pub fn animate_place(&self, target: &Target) -> Option<Place> {
+        let t = self.tl.seq.snap(self.tl.play.time);
+        self.tl
+            .seq
+            .track_for(target, false)
+            .and_then(|track| match &track.kind {
+                TrackKind::Place { keys, .. } => keys.sample(t),
+                _ => None,
+            })
+            .or_else(|| self.home_place(target))
+    }
+
     /// The nearest placed object or the character along a world ray, with
     /// the distance. Objects are tested by their Library mesh, or their
     /// bounds box when the mesh has no triangles.
@@ -671,7 +754,7 @@ impl EditorApp {
             let Some(asset) = self.scatter.library.get(tf_assets::AssetId(i.object)) else {
                 continue;
             };
-            let to_local = i.transform(&self.terrain).inverse();
+            let to_local = self.shown_instance(i).transform(&self.terrain).inverse();
             let (lo, ld) = (to_local.transform_point3(o), to_local.transform_vector3(d));
             let (blo, bhi) = asset.mesh.bounds();
             let Some(entry) = ray_box(lo, ld, blo, bhi) else {
@@ -777,6 +860,33 @@ impl EditorApp {
     /// The picked things and their parts as they are now, for a drag.
     pub fn things_drag_start(&self) -> ThingsDrag {
         let things = self.picked_things();
+        if self.mode == Mode::Animate {
+            let time = self.tl.seq.snap(self.tl.play.time);
+            let bases = things
+                .iter()
+                .filter_map(|&t| {
+                    let target = match t {
+                        Thing::Character => CHARACTER,
+                        Thing::Object(id) => Target::Object(id),
+                        _ => return None,
+                    };
+                    let place = self.animate_place(&target)?;
+                    Some((target, place))
+                })
+                .collect();
+            return ThingsDrag {
+                things,
+                objects: None,
+                characters: None,
+                character_home: self.character_home(),
+                placement: self.character_placement(),
+                keys: Some(KeyDrag {
+                    seq: self.tl.seq.clone(),
+                    time,
+                    bases,
+                }),
+            };
+        }
         let parts: Vec<UndoPart> = things.iter().map(|&t| self.thing_undo_part(t)).collect();
         let objects = parts
             .contains(&UndoPart::Objects)
@@ -790,18 +900,23 @@ impl EditorApp {
             characters,
             character_home: self.character_home(),
             placement: self.character_placement(),
+            keys: None,
         }
     }
 
     /// Put `change` (around `pivot`) onto the things of `drag`, starting
     /// from how they were when it started. Models start from `before`.
+    /// Returns a note to put before the readout ("Added ...: position. ").
     pub fn apply_things_change(
         &mut self,
         drag: &ThingsDrag,
         before: &ModelDoc,
         pivot: Vec3,
         change: Change,
-    ) {
+    ) -> String {
+        if let Some(keys) = &drag.keys {
+            return self.key_things_change(keys, change);
+        }
         let (op, turn, size) = change.to_parts(pivot);
         if drag.things.iter().any(|t| matches!(t, Thing::Model(_))) {
             self.transform_picked(before, op, turn, size);
@@ -853,11 +968,78 @@ impl EditorApp {
                 }
             }
         }
+        String::new()
+    }
+
+    /// Animate mode: key `change` at the drag's time on each picked thing's
+    /// Place track, rebuilt from the sequence as it was at the start. A
+    /// thing with no Place track gets one. Returns "Added ...: position. "
+    /// for each new track.
+    fn key_things_change(&mut self, keys: &KeyDrag, change: Change) -> String {
+        let mut seq = keys.seq.clone();
+        let mut note = String::new();
+        for (target, base) in &keys.bases {
+            let mut place = *base;
+            match change {
+                Change::Move(d) => place.position += d,
+                Change::Turn { axis, angle } if is_up(axis) => {
+                    place.turn += (angle * axis.y.signum()).to_degrees();
+                }
+                Change::Turn { .. } => {}
+                Change::Resize { factor, .. } => {
+                    place.size = (place.size * factor.x).clamp(0.05, 20.0);
+                }
+            }
+            let id = match seq.track_for(target, false) {
+                Some(track) => track.id,
+                None => {
+                    let name = format!("{}: position", self.target_name(target));
+                    note.push_str(&format!("Added {name}. "));
+                    seq.add_track(
+                        name,
+                        TrackKind::Place {
+                            target: target.clone(),
+                            keys: Channel::default(),
+                        },
+                    )
+                }
+            };
+            if let Some(TrackKind::Place { keys: channel, .. }) =
+                seq.track_mut(id).map(|t| &mut t.kind)
+            {
+                channel.set(keys.time, place, Ease::default());
+            }
+        }
+        self.tl.seq = seq;
+        note
     }
 
     /// End a drag on picked things: one History line holding every part
     /// they touch, only if something changed.
     pub fn finish_things_drag(&mut self, before: ModelDoc, drag: ThingsDrag, verb: &str) {
+        if let Some(keys) = drag.keys {
+            if keys.seq == self.tl.seq {
+                return;
+            }
+            let added: Vec<String> = self
+                .tl
+                .seq
+                .tracks
+                .iter()
+                .filter(|t| keys.seq.track(t.id).is_none())
+                .map(|t| format!("Added {}. ", t.name))
+                .collect();
+            let label = format!(
+                "{verb} {} at {}",
+                self.describe_things(&drag.things),
+                secs(keys.time)
+            );
+            self.history
+                .push(label.clone(), Snapshot::timeline(keys.seq));
+            self.timeline_restored();
+            self.message = format!("{}{label}. Ctrl+Z undoes it.", added.concat());
+            return;
+        }
         let models_changed = self.models.doc != before;
         let objects_changed = drag
             .objects
@@ -1181,6 +1363,133 @@ mod tests {
         assert!(after.angle_between(before) > 0.1, "the bone turned");
         assert_eq!(a.chars.doc.skeleton().unwrap().bones[b].rest, rest);
         assert_eq!(a.history.recent().count(), steps + 1);
+    }
+
+    /// Drag what is picked by `c` with the tool `tool`, pressed away from
+    /// the handles, as one drag in the 3D view.
+    fn drag(a: &mut EditorApp, tool: Tool, c: Change) {
+        a.tool = tool;
+        let rect = egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let screen = a.model_screen(rect, 800.0 / 600.0);
+        a.model_drag_begin(Pos2::new(2.0, 2.0), &screen, 800.0 / 600.0);
+        a.model_drag_apply(c);
+        a.finish_model_drag();
+    }
+
+    /// The Place keys of `target`: (time, place) each.
+    fn place_keys(a: &EditorApp, target: &Target) -> Vec<(f32, Place)> {
+        match a.tl.seq.track_for(target, false).map(|t| &t.kind) {
+            Some(TrackKind::Place { keys, .. }) => {
+                keys.keys.iter().map(|k| (k.time, k.value)).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    #[test]
+    fn animate_shows_its_tools() {
+        assert_eq!(
+            Mode::Animate.tools(),
+            &[
+                Tool::Look,
+                Tool::Select,
+                Tool::Move,
+                Tool::Turn,
+                Tool::Resize
+            ]
+        );
+        assert!(Mode::Animate.panels().tool_shelf);
+    }
+
+    #[test]
+    fn moving_the_character_in_animate_keys_it() {
+        let mut a = editor("animate_move");
+        rigged_person(&mut a);
+        a.set_mode(Mode::Animate);
+        assert!(a.tl.seq.tracks.is_empty());
+        a.tl.play.time = 1.0;
+        a.pick_thing(Some(Thing::Character), false, false);
+        let home = a.character_home();
+        let place = a.chars.doc.place;
+        let steps = a.history.recent().count();
+        drag(&mut a, Tool::Move, Change::Move(Vec3::new(2.0, 0.0, 0.0)));
+        let name = format!("{}: position", a.character_name());
+        assert_eq!(a.tl.seq.tracks.len(), 1);
+        assert_eq!(a.tl.seq.tracks[0].name, name);
+        let keys = place_keys(&a, &CHARACTER);
+        assert_eq!(keys.len(), 1);
+        assert!((keys[0].0 - 1.0).abs() < 1e-6);
+        assert!(
+            keys[0]
+                .1
+                .position
+                .abs_diff_eq(home.position + Vec3::new(2.0, 0.0, 0.0), 1e-5)
+        );
+        assert_eq!(a.chars.doc.place, place, "the stored place is unchanged");
+        assert_eq!(a.history.recent().count(), steps + 1);
+        assert!(
+            a.message.starts_with(&format!("Added {name}. ")),
+            "{}",
+            a.message
+        );
+        a.undo();
+        assert!(a.tl.seq.tracks.is_empty());
+    }
+
+    #[test]
+    fn resize_keys_size() {
+        let mut a = editor("animate_resize");
+        let id = place(&mut a, 20.0, 20.0);
+        a.scatter.placements.get_mut(id).unwrap().scale = 1.5;
+        a.set_mode(Mode::Animate);
+        a.tl.play.time = 2.0;
+        a.pick_thing(Some(Thing::Object(id)), false, false);
+        drag(
+            &mut a,
+            Tool::Resize,
+            Change::Resize {
+                orientation: Quat::IDENTITY,
+                factor: Vec3::splat(2.0),
+            },
+        );
+        let keys = place_keys(&a, &Target::Object(id));
+        assert_eq!(keys.len(), 1);
+        assert!((keys[0].0 - 2.0).abs() < 1e-6);
+        assert!((keys[0].1.size - 3.0).abs() < 1e-5, "{}", keys[0].1.size);
+        assert_eq!(a.scatter.placements.get(id).unwrap().scale, 1.5);
+    }
+
+    #[test]
+    fn a_second_drag_replaces_the_key() {
+        let mut a = editor("animate_twice");
+        let id = place(&mut a, 20.0, 20.0);
+        a.set_mode(Mode::Animate);
+        a.tl.play.time = 1.0;
+        a.pick_thing(Some(Thing::Object(id)), false, false);
+        drag(&mut a, Tool::Move, Change::Move(Vec3::X));
+        drag(&mut a, Tool::Move, Change::Move(Vec3::X));
+        let keys = place_keys(&a, &Target::Object(id));
+        assert_eq!(keys.len(), 1);
+        // The second drag starts where the first key put it.
+        assert!((keys[0].1.position.x - 22.0).abs() < 1e-4, "{:?}", keys[0]);
+    }
+
+    #[test]
+    fn models_are_not_picked_in_animate() {
+        let mut a = editor("animate_models");
+        a.add_shape("Cube", tf_model::Primitive::Cube { size: 2.0 });
+        let id = a.models.doc.active.unwrap();
+        let at = a.models.doc.list.get(id).unwrap().transform.translation + Vec3::Y;
+        a.pick_nothing();
+        a.set_mode(Mode::Animate);
+        a.camera.yaw = 0.0;
+        a.camera.pitch = 0.0;
+        a.camera.position = at - a.camera.forward() * 10.0;
+        let rect = egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let click = a.model_screen(rect, 800.0 / 600.0).project(at).unwrap();
+        a.click_pick(click, rect, 800.0 / 600.0, false);
+        assert_eq!(a.message, "Models don't move on the Timeline yet.");
+        assert!(a.picked_things().is_empty());
     }
 
     #[test]

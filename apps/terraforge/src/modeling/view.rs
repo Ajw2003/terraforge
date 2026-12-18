@@ -114,13 +114,35 @@ impl EditorApp {
         Some((self.camera.position - p).length().max(0.1))
     }
 
-    /// Mouse work in the 3D view while in Model mode.
+    /// Whether Edit shape is on: points, edges and faces of the active
+    /// model, not whole things. Never in Animate mode.
+    pub(crate) fn editing_shape(&self) -> bool {
+        self.models.doc.editing && self.mode != Mode::Animate
+    }
+
+    /// Mouse work in the 3D view while in Model mode, and in Animate mode
+    /// for Select, Move, Turn and Resize on the character and placed objects.
     pub fn model_input(&mut self, ui: &egui::Ui, response: &egui::Response, aspect: f32) {
         self.models.view_aspect = aspect;
-        if self.mode != Mode::Model {
+        let animate = self.mode == Mode::Animate;
+        if self.mode != Mode::Model && !animate {
             self.models.drag = None;
             self.models.box_from = None;
             return;
+        }
+        if animate {
+            // Placing a paste and the Look tool work as before.
+            if self.select.pasting
+                || !matches!(
+                    self.tool,
+                    Tool::Select | Tool::Move | Tool::Turn | Tool::Resize
+                )
+            {
+                self.models.drag = None;
+                self.models.box_from = None;
+                self.select_input(ui, response, aspect);
+                return;
+            }
         }
         // Look around: left drag turns the camera around the picked models.
         if self.tool == Tool::Look && response.dragged_by(PointerButton::Primary) {
@@ -166,14 +188,14 @@ impl EditorApp {
         }
     }
 
-    fn click_pick(&mut self, at: Pos2, rect: Rect, aspect: f32, shift: bool) {
+    pub(crate) fn click_pick(&mut self, at: Pos2, rect: Rect, aspect: f32, shift: bool) {
         let screen = self.model_screen(rect, aspect);
         let (o, d) = self.model_ray(rect, aspect, at);
+        let animate = self.mode == Mode::Animate;
         let doc = &self.models.doc;
-        if !doc.editing {
+        if !self.editing_shape() {
             // With the character picked, a click near a bone line picks the bone.
-            let bone = doc
-                .picked_character
+            let bone = (doc.picked_character && !animate)
                 .then(|| self.bone_under(&screen, at))
                 .flatten()
                 .map(Thing::Bone);
@@ -191,6 +213,11 @@ impl EditorApp {
                     (m, x) => m.or(x).map(|(t, _)| t),
                 }
             });
+            if animate && matches!(hit, Some(Thing::Model(_))) {
+                self.pick_thing(None, shift, true);
+                self.message = "Models don't move on the Timeline yet.".into();
+                return;
+            }
             self.pick_thing(hit, shift, true);
             return;
         }
@@ -258,20 +285,24 @@ impl EditorApp {
 
     fn box_pick(&mut self, area: Rect, rect: Rect, aspect: f32, add: bool, remove: bool) {
         let screen = self.model_screen(rect, aspect);
-        if !self.models.doc.editing {
+        if !self.editing_shape() {
             let in_box = |p: Vec3| screen.project(p).is_some_and(|s| area.contains(s));
-            let inside: BTreeSet<u64> = self
-                .models
-                .world_meshes()
-                .iter()
-                .filter(|(_, m)| m.bounds().is_some_and(|(lo, hi)| in_box((lo + hi) * 0.5)))
-                .map(|(id, _)| *id)
-                .collect();
+            // Models are not on the Timeline, so Animate mode leaves them out.
+            let inside: BTreeSet<u64> = if self.mode == Mode::Animate {
+                BTreeSet::new()
+            } else {
+                self.models
+                    .world_meshes()
+                    .iter()
+                    .filter(|(_, m)| m.bounds().is_some_and(|(lo, hi)| in_box((lo + hi) * 0.5)))
+                    .map(|(id, _)| *id)
+                    .collect()
+            };
             let objects: BTreeSet<u64> = self
                 .scatter
                 .placements
                 .iter()
-                .filter(|i| in_box(i.position(&self.terrain)))
+                .filter(|i| in_box(self.shown_instance(i).position(&self.terrain)))
                 .map(|i| i.id)
                 .collect();
             let character = self.chars.doc.character.is_some()
@@ -377,7 +408,7 @@ impl EditorApp {
     fn model_drag_input(&mut self, ui: &egui::Ui, response: &egui::Response, aspect: f32) {
         let screen = self.model_screen(response.rect, aspect);
         // A click away from the handles picks, as the Select tool does.
-        if !self.models.doc.editing
+        if !self.editing_shape()
             && response.clicked_by(PointerButton::Primary)
             && let Some(at) = response.interact_pointer_pos()
             && self.model_gizmo_hit(&screen, aspect, at).is_none()
@@ -422,7 +453,7 @@ impl EditorApp {
     /// Which handles the tool in use shows, or None for a tool without them.
     /// In whole models, only what every picked thing can do.
     fn model_gizmo_allowed(&self) -> Option<Allowed> {
-        if !self.models.doc.editing {
+        if !self.editing_shape() {
             return self.things_allowed(self.tool);
         }
         match self.tool {
@@ -448,7 +479,7 @@ impl EditorApp {
     /// The gizmo's turn: none in World, the active model's own turn in Local
     /// (in whole models, the active thing's).
     fn model_gizmo_orientation(&self) -> Quat {
-        if !self.models.doc.editing {
+        if !self.editing_shape() {
             return self.things_orientation(self.tool);
         }
         match self.gizmo.space {
@@ -480,14 +511,20 @@ impl EditorApp {
     /// one is there, else today's drag anywhere.
     pub(crate) fn model_drag_begin(&mut self, at: Pos2, screen: &Screen, aspect: f32) {
         let Some(pivot) = self.model_pivot() else {
-            self.message = if self.models.doc.editing {
+            self.message = if self.editing_shape() {
                 "Pick points, edges or faces first (Select tool).".into()
+            } else if self.mode == Mode::Animate {
+                "Pick the character or a placed object first (Select tool).".into()
             } else {
                 "Pick something first (Select tool, or click it in the In the scene list).".into()
             };
             return;
         };
-        let editing = self.models.doc.editing;
+        let editing = self.editing_shape();
+        if self.mode == Mode::Animate {
+            // The key time is fixed now, so playback stops (P7).
+            self.tl.play.playing = false;
+        }
         if !editing
             && matches!(self.picked_things()[..], [Thing::Bone(_)])
             && self.things_allowed(self.tool).is_none()
@@ -568,15 +605,16 @@ impl EditorApp {
         let Some(drag) = self.models.drag.take() else {
             return;
         };
-        match &drag.things {
+        let note = match &drag.things {
             Some(things) => self.apply_things_change(things, &drag.before, drag.pivot, change),
             None => {
                 let (op, turn, size) = change.to_parts(drag.pivot);
                 self.transform_picked(&drag.before, op, turn, size);
+                String::new()
             }
-        }
+        };
         self.models.drag = Some(drag);
-        self.message = change.readout();
+        self.message = format!("{note}{}", change.readout());
     }
 
     /// End a Move, Turn or Resize drag, keeping what it did as one undo step.
@@ -729,8 +767,48 @@ impl EditorApp {
         renderer.set_built_models(device, &vertices, &indices);
     }
 
+    /// Move, turn and resize handles for what is picked.
+    fn draw_model_gizmo(&mut self, painter: &egui::Painter, screen: &Screen, aspect: f32) {
+        if let Some(allowed) = self.model_gizmo_allowed()
+            && let Some(pivot) = self.model_pivot()
+        {
+            let start = self.models.drag.as_ref().and_then(|d| d.start);
+            let view = gizmo::View {
+                screen,
+                camera: &self.camera,
+                aspect,
+                pivot,
+                orientation: start
+                    .map_or_else(|| self.model_gizmo_orientation(), |s| s.orientation),
+                allowed,
+            };
+            gizmo::draw(painter, &view, self.gizmo.hovered, start.map(|s| s.handle));
+        }
+    }
+
+    /// The gizmo over the 3D view in Animate mode. Picked objects show
+    /// through `draw_selection`.
+    fn draw_animate_overlay(&mut self, ui: &egui::Ui, rect: Rect, aspect: f32) {
+        let screen = self.model_screen(rect, aspect);
+        let painter = ui.painter_at(rect);
+        if matches!(self.tool, Tool::Move | Tool::Turn | Tool::Resize) {
+            self.draw_model_gizmo(&painter, &screen, aspect);
+        }
+        // Box being dragged.
+        if let (Some(from), Some(now)) =
+            (self.models.box_from, ui.input(|i| i.pointer.latest_pos()))
+        {
+            let r = Rect::from_two_pos(from, now);
+            painter.rect_stroke(r, 0.0, Stroke::new(1.0, ORANGE), egui::StrokeKind::Inside);
+        }
+    }
+
     /// Lines, points and picked parts over the 3D view in Model mode.
     pub fn draw_model_overlay(&mut self, ui: &egui::Ui, rect: Rect, aspect: f32) {
+        if self.mode == Mode::Animate {
+            self.draw_animate_overlay(ui, rect, aspect);
+            return;
+        }
         if self.mode != Mode::Model {
             return;
         }
@@ -865,22 +943,7 @@ impl EditorApp {
                 }
             }
         }
-        // Move, turn and resize handles.
-        if let Some(allowed) = self.model_gizmo_allowed()
-            && let Some(pivot) = self.model_pivot()
-        {
-            let start = self.models.drag.as_ref().and_then(|d| d.start);
-            let view = gizmo::View {
-                screen: &screen,
-                camera: &self.camera,
-                aspect,
-                pivot,
-                orientation: start
-                    .map_or_else(|| self.model_gizmo_orientation(), |s| s.orientation),
-                allowed,
-            };
-            gizmo::draw(&painter, &view, self.gizmo.hovered, start.map(|s| s.handle));
-        }
+        self.draw_model_gizmo(&painter, &screen, aspect);
         // Knife path.
         let knife: Vec<Pos2> = self
             .models

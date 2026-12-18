@@ -116,6 +116,13 @@ impl Mode {
                 Tool::Plants,
             ],
             Self::Characters => &[Tool::Look, Tool::Markers, Tool::Pose],
+            Self::Animate => &[
+                Tool::Look,
+                Tool::Select,
+                Tool::Move,
+                Tool::Turn,
+                Tool::Resize,
+            ],
             _ => &[Tool::Look],
         }
     }
@@ -762,6 +769,9 @@ impl EditorApp {
                         "Paints {} under the circle. Hold Shift to remove plants.",
                         self.plant_brush.mix_name()
                     ));
+                }
+                Tool::Select if self.mode == Mode::Animate => {
+                    ui.label("Click the character or a placed object, or drag a box. Shift adds, Ctrl takes away.");
                 }
                 Tool::Select => {
                     ui.label("Drag a box over the view. Shift adds, Ctrl takes away.");
