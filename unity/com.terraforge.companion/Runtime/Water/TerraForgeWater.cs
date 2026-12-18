@@ -150,6 +150,7 @@ namespace TerraForge
                 b.look = body.look;
                 b.isRiver = body.IsRiver;
                 b.id = body.id;
+                b.Apply();
             }
         }
 

@@ -5,7 +5,10 @@ and lets you keep editing it in Unity: weather, objects, plants and ground paint
 it saves the changes back into the same TerraForge export folder. TerraForge timelines (moving
 cameras, cuts, moving objects, character animation and changing weather) come in as Unity Timelines.
 
-Everything is in one window: **Window > TerraForge**.
+Everything is in one window: **TerraForge > Open TerraForge window** (also under **Window > TerraForge**).
+Each page has its own step-by-step guide at the top. All the guides are also in one file,
+[Documentation~/Tutorials.md](Documentation~/Tutorials.md); **TerraForge > Tutorials and help** opens the
+window on its **Start here** page.
 
 ## What you need
 
@@ -27,7 +30,8 @@ Everything is in one window: **Window > TerraForge**.
    and pick `unity/com.terraforge.companion/package.json` from this repository.
 2. In the Package Manager, select **TerraForge Companion**, open **Samples** and press
    **Import** next to **Test scene**.
-3. Open **Window > TerraForge**. On the **Scene** tab, set **Export folder** to
+3. Open **TerraForge > Open TerraForge window**. On **Start here**, press the button next to any
+   red cross. Then on the **Import and save** page, set **Export folder** to
    `Assets/Samples/TerraForge Companion/0.1.0/Test scene`.
 4. Press **Check what this export will make**, read the list, then press **Import into this scene**.
 5. Check nothing is mirrored. Click the **Y** cone on the Scene view gizmo to look straight down
@@ -40,16 +44,16 @@ Everything is in one window: **Window > TerraForge**.
    - in the morning light (8:00), the sun shining from the **left**.
    That is how TerraForge's own top view looks, with the same side up. If any of these is the
    other way round, tell me which one.
-6. Open the **Sky and weather** tab and press a preset, for example **Foggy**. The sky, fog and
+6. Open the **Sky and weather** page and press a preset, for example **Foggy**. The sky, fog and
    plants should change at once. Edit > Undo takes it back.
-7. On the **Plants** tab, turn on the brush and paint some grass in the Scene view. Hold Shift
+7. On the **Plants** page, turn on the brush and paint some grass in the Scene view. Hold Shift
    to remove. Each stroke is one undo step.
-8. On the **Scene** tab, press **Check what will be saved**, then **Save these changes to TerraForge**.
+8. On the **Import and save** page, press **Check what will be saved**, then **Save these changes to TerraForge**.
    Every file that is replaced first gets a copy next to it ending in `.before-unity`.
 
 ### Try the timeline (about three minutes, after the steps above)
 
-9. On the **Scene** tab, under **Bring a TerraForge timeline into Unity**, set **Timeline folder**
+9. On the **Import and save** page, under **Bring a TerraForge timeline into Unity**, set **Timeline folder**
    to `Assets/Samples/TerraForge Companion/0.1.0/Test scene/timeline`.
 10. Press **Check what this timeline will make**. It should list 2 cameras with 2 cuts, the bush
     and the character moving, and the Weather track. Then press **Import timeline**.
@@ -69,10 +73,24 @@ It has no character file, so the character is a stand-in capsule.
 
 ## The window
 
-- **Scene**: pick an export folder, see what it will make, import it, and save your changes back.
-  Below that, bring in a TerraForge timeline folder (made by **File > Export timeline for Unity**).
+The pages are listed on the left, in four groups. Every page starts with a line saying what to
+do, then **Step by step**, the tutorial for that page (fold it away once you know it). Rest the
+mouse on any button or setting to read what it does.
+
+- **Start here**: checks the project is ready (URP, Linear colour, water's depth texture, the
+  look feature, and the optional glTFast and 2D Sprite packages) with a button to fix each one,
+  lists what the open scene already has, and has a button for each job.
+- **Import and save**: pick an export folder, see what it will make, import it, and save your
+  changes back. Below that, bring in a TerraForge timeline folder (made by **File > Export
+  timeline for Unity**).
 - **Sky and weather**: presets first, then the main sliders. Rarely used settings are folded
   under **More settings**. **Weather moves** turns cloud drift, wind and rain on or off.
+- **Water**: add lakes and rivers from TerraForge's `water.json`, switch each one between
+  **Realistic** and **Ink**, and build them again from a newer file. A scene import adds the
+  water for you when the export's `scene.json` names a `water.json`. Game code can make ripples
+  and rock skips with `TerraForgeRipples` (docs/WATER.md, "Unity").
+- **Look**: add a TerraForge Look, pick one of the six looks, load a `look.json`, and compare
+  with **Show before**.
 - **Objects**: a brush that places the chosen object kind, with a preview ring that says how many
   it will add before you click. **Put selected objects on the ground** fixes objects after you
   reshape the ground. **Check materials in an objects export…** reads the `objects.json` from
@@ -80,16 +98,13 @@ It has no character file, so the character is a stand-in capsule.
   **Use these materials** makes them and puts them on (new objects from the brush get them too).
 - **Plants**: a brush that paints how thick each plant kind grows, plus how far away plants are drawn.
 - **Ground paint**: a brush that paints the ground layers (grass, dirt, rock and so on).
-- **Water**: when the export's `scene.json` names a `water.json`, the import makes the lakes and
-  rivers for you. You can also add **TerraForge Water** to a GameObject by hand and give it
-  TerraForge's `water.json`. Turn on **Depth Texture** and **Opaque Texture** in the URP asset
-  first (the import check reminds you). Game code can make ripples and rock skips with
-  `TerraForgeRipples` (docs/WATER.md, "Unity").
+- **Particle effects**: pick an `.effect.json` and build its prefab.
+- **Pictures**: lists the TerraForge picture folders in the project and sets them up again.
+- **Library models**: models sent from TerraForge's Library (**Prepare models > Send to Unity**)
+  become prefabs with a LOD Group, one level per detail level, in `Assets/TerraForge/Library`.
+  They are made by themselves when the models arrive; **Make prefabs now** does it by hand.
+  Needs glTFast. Tags become asset labels, so `l:pirate` in the Project window finds those models.
 - **Settings**: **Reduce motion** stops all weather movement and keeps it still.
-- **Library**: models sent from TerraForge's Library (**Prepare models > Send to Unity**) become
-  prefabs with a LOD Group, one level per detail level, in `Assets/TerraForge/Library`. They are made
-  by themselves when the models arrive; **Make prefabs now** does it by hand. Needs glTFast.
-  Tags become asset labels, so `l:pirate` in the Project window finds those models.
 
 Press Esc in the Scene view to put a brush down. Every change can be undone with Edit > Undo.
 
@@ -166,17 +181,15 @@ TerraForge and Unity mirror each other. The package uses one rule everywhere: a 
 (x, y, z) is (-x, y, z) in Unity. It is the same flip Unity's glTF importers use, so meshes,
 ground and placed objects all line up. Details are in the shared export notes, section 0.1a.
 
-## Not tested yet
+## What has been tried in Unity
 
-This was written without Unity, so none of it has been opened in the editor yet.
-The C# was compile-checked against a small stand-in of Unity's API, which catches typos and wrong
-types in this code but not every Unity detail. The shaders have not been compiled at all.
-Please treat the first import as a test, and tell me what looks wrong.
+CI compiles the C# with Unity's own compiler and the shaders against URP 14 and 17. The water and
+look check has been run in Unity 6.3 and passed. The scene import, brushes, timeline, effects,
+pictures and Library parts have not been tried in the editor yet, so treat their first use as a
+test and say what looks wrong.
 
 Known limits for now:
 
-- The **Sky and weather** tab and the plant shader need the weather runtime
-  (`Runtime/Weather`, built in its own branch). Until that is in, the tab says so.
 - Objects do not follow the ground on their own when you sculpt in Unity. Use
   **Put selected objects on the ground**.
 - Shaders are found by name, so a player build needs them listed under

@@ -63,7 +63,7 @@ Undo button or Ctrl+Z.
 The TerraForge companion package (`unity/com.terraforge.companion`, needs glTFast) turns each
 model into `<folder>/<Name>/<Name>.prefab` with a LOD Group, using the shared
 `TerraForge Objects` material (shader `TerraForge/Plants`, vertex colour, sway off). It does this by
-itself when the files arrive, or by hand in **Window > TerraForge > Library > Make prefabs now**.
+itself when the files arrive, or by hand in **TerraForge > Open TerraForge window > Library models > Make prefabs now**.
 Tags, the category and "Favourite" become asset labels, so `l:pirate` in the Project window finds
 those prefabs. Sending again replaces the files and prefabs of the models sent.
 

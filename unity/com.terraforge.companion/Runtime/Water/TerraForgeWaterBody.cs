@@ -31,7 +31,15 @@ namespace TerraForge
         MaterialPropertyBlock block;
         MeshRenderer meshRenderer;
 
-        void LateUpdate()
+        void OnEnable() => Apply();
+
+        void LateUpdate() => Apply();
+
+        /// <summary>
+        /// Send this body's look and the weather's waves to its material. Runs every frame; call it
+        /// after changing <see cref="look"/> from a script to see the change before the next frame.
+        /// </summary>
+        public void Apply()
         {
             if (meshRenderer == null) meshRenderer = GetComponent<MeshRenderer>();
             if (block == null) block = new MaterialPropertyBlock();

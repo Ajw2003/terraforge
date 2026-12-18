@@ -170,6 +170,21 @@ namespace TerraForge.EditorTools
             return asset;
         }
 
+        /// <summary>True when a renderer the project uses has no TerraForge Look feature yet.</summary>
+        public static bool LookFeatureMissing()
+        {
+            foreach (var asset in UsedUrpAssets())
+                foreach (var data in Renderers(asset))
+                {
+                    if (data == null) continue;
+                    bool has = false;
+                    foreach (var f in data.rendererFeatures)
+                        if (f is TerraForgeLookFeature) has = true;
+                    if (!has) return true;
+                }
+            return false;
+        }
+
         /// <summary>Add the TerraForge Look feature to a renderer, as URP's own Add Renderer Feature does.</summary>
         static bool AddLookFeature(UniversalRendererData data)
         {

@@ -17,38 +17,84 @@ namespace TerraForge.EditorTools
     }
 
     /// <summary>
-    /// Window > TerraForge. One window with a fixed layout: tabs along the top (they never move),
-    /// a one-line guide, the settings for the tab (simple first, more under "More settings"),
-    /// and a status line at the bottom that keeps the last thing that happened.
+    /// Window > TerraForge (also TerraForge > Open TerraForge window). One window with a fixed
+    /// layout: a list of pages down the left side (they never move), and on the right the page's
+    /// title, a one-line guide, its step-by-step tutorial (folded away once you know it), the
+    /// page's buttons and settings, and a status line at the bottom that keeps the last thing
+    /// that happened. The tutorials come from Documentation~/Tutorials.md in this package, so the
+    /// window and the written guide always say the same thing.
     /// </summary>
-    public class TerraForgeWindow : EditorWindow
+    public partial class TerraForgeWindow : EditorWindow
     {
-        // New tabs go at the end, so the tabs people know never move.
-        enum Tab { Scene, SkyAndWeather, Objects, Plants, GroundPaint, Settings, Library }
+        // The pages, in the order of the list on the left. Kept by name in EditorPrefs.
+        enum Page { Start, Scene, SkyAndWeather, Water, Look, Objects, Plants, GroundPaint, Effects, Pictures, Library, Settings }
 
-        static readonly GUIContent[] TabLabels =
+        struct PageInfo
         {
-            new GUIContent("Scene", "Bring a TerraForge export into Unity, and save your Unity changes back."),
-            new GUIContent("Sky and weather", "Time of day, clouds, fog, rain, snow and wind, as in TerraForge."),
-            new GUIContent("Objects", "Spread or remove objects (trees, rocks) with a brush in the Scene view."),
-            new GUIContent("Plants", "Paint grass and small plants on or off with a brush in the Scene view."),
-            new GUIContent("Ground paint", "Paint the ground's colour layers (grass, dirt, rock) with a brush."),
-            new GUIContent("Settings", "Reduce motion and other settings for this window."),
-            new GUIContent("Library", "Models sent from TerraForge's Library, made into prefabs with detail levels (LOD Group)."),
+            public Page page;
+            public string group;     // shown above the first page of a group
+            public string label;     // the list entry, and the page title
+            public string tip;
+            public string guide;     // one line under the title
+            public string tutorial;  // the "## " heading in Documentation~/Tutorials.md
+        }
+
+        static readonly PageInfo[] Pages =
+        {
+            new PageInfo { page = Page.Start, group = "Get started", label = "Start here",
+                tip = "Checks this project is ready for TerraForge, and points you to each job.",
+                guide = "Fix anything marked with a cross, then pick what you want to do.",
+                tutorial = "Start here" },
+            new PageInfo { page = Page.Scene, group = "Your scene", label = "Import and save",
+                tip = "Bring a TerraForge export into Unity, save your Unity changes back, and bring in timelines.",
+                guide = "Pick the TerraForge export folder, check what it will make, then import.",
+                tutorial = "Bring a TerraForge scene into Unity" },
+            new PageInfo { page = Page.SkyAndWeather, label = "Sky and weather",
+                tip = "Time of day, clouds, fog, rain, snow and wind, as in TerraForge.",
+                guide = "Pick a preset first, then change single settings if you like.",
+                tutorial = "Change the sky and weather" },
+            new PageInfo { page = Page.Water, label = "Water",
+                tip = "Lakes and rivers from TerraForge's water.json.",
+                guide = "Pick the water.json TerraForge exported, add it, then change each lake or river.",
+                tutorial = "Add lakes and rivers" },
+            new PageInfo { page = Page.Look, label = "Look",
+                tip = "Ink on paper, Soft toon, Watercolour and TerraForge's other painted looks.",
+                guide = "Add a look to the scene, then pick one of TerraForge's looks or load look.json.",
+                tutorial = "Give the scene a painted look" },
+            new PageInfo { page = Page.Objects, group = "Paint with brushes", label = "Objects",
+                tip = "Spread or remove objects (trees, rocks) with a brush in the Scene view.",
+                guide = "Pick an object, then click or drag on the ground. Shift + drag removes. Esc stops the brush.",
+                tutorial = "Spread objects with a brush" },
+            new PageInfo { page = Page.Plants, label = "Plants",
+                tip = "Paint grass and small plants on or off with a brush in the Scene view.",
+                guide = "Pick a plant, then drag on the ground. Shift + drag thins plants out. Esc stops the brush.",
+                tutorial = "Paint grass and plants" },
+            new PageInfo { page = Page.GroundPaint, label = "Ground paint",
+                tip = "Paint the ground's colour layers (grass, dirt, rock) with a brush.",
+                guide = "Pick a layer, then drag on the ground. Shift + drag takes it away. Esc stops the brush.",
+                tutorial = "Paint the ground" },
+            new PageInfo { page = Page.Effects, group = "More from TerraForge", label = "Particle effects",
+                tip = "Turn an effect from TerraForge's Effects tab into a Unity prefab.",
+                guide = "Pick the .effect.json TerraForge exported, then build the prefab.",
+                tutorial = "Build a particle effect" },
+            new PageInfo { page = Page.Pictures, label = "Pictures",
+                tip = "Sprites from TerraForge's Render images tool.",
+                guide = "Copy the folder TerraForge saved into Assets. The sprites set themselves up.",
+                tutorial = "Bring in pictures and sprite sheets" },
+            new PageInfo { page = Page.Library, label = "Library models",
+                tip = "Models sent from TerraForge's Library, made into prefabs with detail levels (LOD Group).",
+                guide = "In TerraForge, use Prepare models > Send to Unity. The prefabs are made here by themselves.",
+                tutorial = "Bring in Library models" },
+            new PageInfo { page = Page.Settings, group = "", label = "Settings",
+                tip = "Reduce motion and other settings for this window.",
+                guide = "Settings are kept for every Unity project on this computer.",
+                tutorial = "Settings" },
         };
 
-        static readonly string[] Guides =
-        {
-            "Pick the TerraForge export folder, check what it will make, then import.",
-            "Pick a preset first, then change single settings if you like.",
-            "Pick an object, then click or drag on the ground. Shift + drag removes. Esc stops the brush.",
-            "Pick a plant, then drag on the ground. Shift + drag thins plants out. Esc stops the brush.",
-            "Pick a layer, then drag on the ground. Shift + drag takes it away. Esc stops the brush.",
-            "Settings are kept for every Unity project on this computer.",
-            "In TerraForge, use Prepare models > Send to Unity. The prefabs are made here by themselves.",
-        };
+        const float SidebarWidth = 150f;
 
-        Tab tab;
+        Page page;
+        Vector2 sideScroll;
         Vector2 scroll;
         bool moreSettings;
         bool showNotices;
@@ -75,10 +121,44 @@ namespace TerraForge.EditorTools
         {
             var w = GetWindow<TerraForgeWindow>();
             w.titleContent = new GUIContent("TerraForge", "TerraForge companion: edit your TerraForge scene in Unity.");
-            w.minSize = new Vector2(360, 420);
+            w.minSize = new Vector2(560, 440);
         }
 
-        void OnEnable() => tab = (Tab)EditorPrefs.GetInt("TerraForge.Tab", 0);
+        [MenuItem("TerraForge/Open TerraForge window", false, -20)]
+        static void OpenFromMenu() => Open();
+
+        /// <summary>Open the window on the Start here page.</summary>
+        [MenuItem("TerraForge/Tutorials and help", false, -19)]
+        static void OpenHelp()
+        {
+            Open();
+            GetWindow<TerraForgeWindow>().GoTo(Page.Start);
+        }
+
+        void OnEnable()
+        {
+            string saved = EditorPrefs.GetString("TerraForge.Page", nameof(Page.Start));
+            if (!System.Enum.TryParse(saved, out page)) page = Page.Start;
+        }
+
+        void GoTo(Page p)
+        {
+            if (p == page) return;
+            page = p;
+            EditorPrefs.SetString("TerraForge.Page", page.ToString());
+            Brushes.Settings.active = BrushKind.None;
+            moreSettings = false;
+            scroll = Vector2.zero;
+            SceneView.RepaintAll();
+            Repaint();
+        }
+
+        static PageInfo Info(Page p)
+        {
+            foreach (var info in Pages)
+                if (info.page == p) return info;
+            return Pages[0];
+        }
 
         void OnDisable()
         {
@@ -101,35 +181,41 @@ namespace TerraForge.EditorTools
         {
             HandleEscape();
 
-            // Fixed top row of tabs.
-            var newTab = (Tab)GUILayout.Toolbar((int)tab, TabLabels, GUILayout.Height(26));
-            if (newTab != tab)
-            {
-                tab = newTab;
-                EditorPrefs.SetInt("TerraForge.Tab", (int)tab);
-                Brushes.Settings.active = BrushKind.None;
-                SceneView.RepaintAll();
-            }
-
-            // Guide: one line, always in the same place.
-            EditorGUILayout.LabelField(Guides[(int)tab], EditorStyles.wordWrappedMiniLabel);
-            EditorGUILayout.Space(4);
-
             TerraForgeScene scene = CurrentScene();
             Brushes.Scene = scene;
 
-            scroll = EditorGUILayout.BeginScrollView(scroll);
-            switch (tab)
+            using (new EditorGUILayout.HorizontalScope())
             {
-                case Tab.Scene: SceneTab(scene); break;
-                case Tab.SkyAndWeather: WeatherTab(); break;
-                case Tab.Objects: ObjectsTab(scene); break;
-                case Tab.Plants: PlantsTab(scene); break;
-                case Tab.GroundPaint: GroundTab(scene); break;
-                case Tab.Settings: SettingsTab(); break;
-                case Tab.Library: LibraryTab(); break;
+                Sidebar();
+                using (new EditorGUILayout.VerticalScope())
+                {
+                    var info = Info(page);
+                    EditorGUILayout.Space(4);
+                    EditorGUILayout.LabelField(info.label, TitleStyle);
+                    EditorGUILayout.LabelField(info.guide, EditorStyles.wordWrappedLabel);
+                    TutorialPanel(info.tutorial);
+                    EditorGUILayout.Space(4);
+
+                    scroll = EditorGUILayout.BeginScrollView(scroll);
+                    switch (page)
+                    {
+                        case Page.Start: StartPage(scene); break;
+                        case Page.Scene: SceneTab(scene); break;
+                        case Page.SkyAndWeather: WeatherTab(); break;
+                        case Page.Water: WaterPage(); break;
+                        case Page.Look: LookPage(); break;
+                        case Page.Objects: ObjectsTab(scene); break;
+                        case Page.Plants: PlantsTab(scene); break;
+                        case Page.GroundPaint: GroundTab(scene); break;
+                        case Page.Effects: EffectsPage(); break;
+                        case Page.Pictures: PicturesPage(); break;
+                        case Page.Library: LibraryTab(); break;
+                        case Page.Settings: SettingsTab(); break;
+                    }
+                    EditorGUILayout.Space(8);
+                    EditorGUILayout.EndScrollView();
+                }
             }
-            EditorGUILayout.EndScrollView();
 
             // Status line: keeps the last thing that happened until something new happens.
             if (!string.IsNullOrEmpty(Brushes.LastAction))
@@ -401,7 +487,7 @@ namespace TerraForge.EditorTools
             {
                 bool moving = !WeatherBridge.HoldStill(weather);
                 bool now = EditorGUILayout.Toggle(new GUIContent("Weather moves", ReduceMotion
-                    ? "Held still because Reduce motion is on (Settings tab)."
+                    ? "Held still because Reduce motion is on (Settings page)."
                     : "On: clouds drift, rain falls and plants sway. Off: everything holds still. In the Scene view, turn on \"Always Refresh\" to see it move."), moving);
                 if (now != moving)
                 {
@@ -695,7 +781,9 @@ namespace TerraForge.EditorTools
         bool NeedScene(TerraForgeScene scene)
         {
             if (scene != null) return true;
-            EditorGUILayout.LabelField("No TerraForge scene in this Unity scene yet. Import one in the Scene tab.", EditorStyles.wordWrappedLabel);
+            EditorGUILayout.LabelField("No TerraForge scene in this Unity scene yet. Import one first.", EditorStyles.wordWrappedLabel);
+            if (GUILayout.Button(new GUIContent("Go to Import and save", "The page that brings a TerraForge export into this scene.")))
+                GoTo(Page.Scene);
             return false;
         }
 

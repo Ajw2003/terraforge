@@ -59,7 +59,8 @@ and **Help**. On a Mac it is in the menu bar at the top of the screen.
 | --- | --- |
 | **TerraForge > Run water and look check** | The whole check. It sets up URP, builds the test scene, checks every TerraForge shader, saves the seven pictures and `report.txt`, then shows the folder they are in. Only in this test project. |
 | **TerraForge > Set up URP for TerraForge** | Turns on **Depth Texture** and **Opaque Texture** in every URP settings asset the project uses (and makes one if there is none), sets the renderer to copy depth after opaque objects, and adds the **TerraForge Look** renderer feature. Water needs the first two to see the ground under it, and the looks need the feature. **Edit > Undo** takes it back. The check runs this for you. |
-| **Window > TerraForge** | The package's main window, for bringing a TerraForge export into a scene. Not needed for this check. |
+| **TerraForge > Open TerraForge window** | The package's main window (also under **Window > TerraForge**). Its pages cover every job: importing a scene, sky and weather, water, looks, the brushes, effects, pictures and Library models, each with its own step-by-step guide. Not needed for this check. |
+| **TerraForge > Tutorials and help** | Opens the window on **Start here**, which checks the project is ready and has a button for each job. All the guides are also in `unity/com.terraforge.companion/Documentation~/Tutorials.md`. |
 
 ## 6. Run the check
 

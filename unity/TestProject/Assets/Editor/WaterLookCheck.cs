@@ -224,7 +224,8 @@ namespace TerraForge.TestProject
             // TerraForge/Look Lit, plain colour: lit like a TerraForge object and painted by the look,
             // as in TerraForge's reference pictures (tf_render's unity_reference example).
             var groundMat = new Material(Shader.Find("TerraForge/Look Lit")) { name = "Ground" };
-            groundMat.SetColor("_BaseColor", new Color(0.42f, 0.38f, 0.26f)); // tf_water::test_scene::GROUND_COLOR
+            // tf_water::test_scene::GROUND_COLOR is linear; SetColor takes sRGB in a Linear project.
+            groundMat.SetColor("_BaseColor", new Color(0.42f, 0.38f, 0.26f).gamma);
             ground.AddComponent<MeshRenderer>().sharedMaterial = groundMat;
 
             var waterObj = new GameObject("TerraForge Water");
@@ -287,6 +288,8 @@ namespace TerraForge.TestProject
             weather.Apply();
             look.Apply();
             TerraForgeRipples.Apply();
+            // The water's look goes on in LateUpdate, which a render from a script doesn't wait for.
+            foreach (var body in TerraForgeFind.All<TerraForgeWaterBody>()) body.Apply();
             var rt = RenderTexture.GetTemporary(new RenderTextureDescriptor(Width, Height, RenderTextureFormat.ARGB32, 24)
             {
                 sRGB = QualitySettings.activeColorSpace == ColorSpace.Linear,

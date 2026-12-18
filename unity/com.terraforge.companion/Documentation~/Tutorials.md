@@ -1,0 +1,272 @@
+# TerraForge Companion tutorials
+
+Every job the TerraForge Companion does, one step at a time. The same steps show at the top of
+each page of the TerraForge window (**TerraForge > Open TerraForge window**), under
+**Step by step**. Each tutorial here has the same name as its page.
+
+Everything the window does can be undone with **Edit > Undo** (Ctrl+Z, or Cmd+Z on a Mac).
+
+## Start here
+
+The **Start here** page checks that this Unity project is ready for TerraForge, shows what is
+already in the open scene, and has a button for each job.
+
+### Get the project ready
+
+1. Open the window with **TerraForge > Open TerraForge window**. The pages are listed on the left.
+2. On **Start here**, look at **Is this project ready?**. A green tick means that part is fine.
+   A red cross means it needs fixing. A grey circle is optional.
+3. Press the button next to each red cross:
+   **Set up URP** or **Fix** sets up the Universal Render Pipeline for TerraForge, with the
+   Depth Texture and Opaque Texture that water needs, and the TerraForge Look feature that
+   painted looks need. **Use Linear** sets the colour space to Linear, so colours match TerraForge.
+4. Press **Install** next to glTFast if you want real trees, rocks and characters instead of
+   simple stand-in shapes. Press **Install** next to 2D Sprite if you will bring in sprite sheets.
+   Unity reloads once each package is in.
+5. When every red cross is gone, the project is ready.
+
+### Pick a job
+
+1. **What is in this Unity scene** lists the TerraForge parts the open scene has. Press **Add**
+   or **Open** to go to that part's page.
+2. Under **What do you want to do?**, press the job you want. Each page has its own steps at
+   the top, like these.
+3. Fold away **Step by step** once you know a page. It stays folded on every page, and the
+   arrow opens it again. **Open the full guide** opens this whole file.
+
+### Try it with the sample scene
+
+If you have no TerraForge export yet, use the small sample that comes with the package:
+
+1. Open **Window > Package Manager** and select **TerraForge Companion**.
+2. Open **Samples** and press **Import** next to **Test scene**.
+3. Follow **Bring a TerraForge scene into Unity** below with the folder
+   `Assets/Samples/TerraForge Companion/0.1.0/Test scene`.
+
+## Bring a TerraForge scene into Unity
+
+This makes the TerraForge ground, objects, plants and weather in the open Unity scene. You can
+then change them in Unity and save the changes back into the same TerraForge folder.
+
+### Import a scene
+
+1. Copy the TerraForge export folder (the one that holds `scene.json`) into your project's
+   `Assets` folder. Real meshes from glTFast only work for folders inside `Assets`.
+2. Open the scene you want it in, or make a new one with **File > New Scene**.
+3. Open the **Import and save** page.
+4. Drag the export folder from the Project window onto **Export folder**. For a folder outside
+   the project, press **Choose a folder outside the project…** instead.
+5. Press **Check what this export will make** and read the list. Nothing changes yet.
+6. Press **Import into this scene**. If the scene already has a TerraForge scene, the button
+   says **Replace with this export** instead.
+7. Look around in the Scene view. The ground, objects, plants, sky and any water are there.
+8. Save the Unity scene with **File > Save**.
+
+### Save your Unity changes back to TerraForge
+
+1. Make your changes: brush objects, plants or ground paint, change the weather, or reshape the
+   ground with Unity's terrain tools.
+2. On **Import and save**, press **Check what will be saved** and read the list.
+3. Press **Save these changes to TerraForge**. Every file that is replaced first gets a copy
+   next to it ending in `.before-unity`, so nothing is lost.
+
+### Bring in a timeline
+
+1. In TerraForge, use **File > Export timeline for Unity**.
+2. Import the scene first (above), because the timeline moves objects in it.
+3. On **Import and save**, under **Bring a TerraForge timeline into Unity**, drag the timeline
+   folder onto **Timeline folder**.
+4. Press **Check what this timeline will make**, then **Import timeline**.
+5. Open **Window > Sequencing > Timeline**, select **TerraForge timeline:** and its name in the
+   Hierarchy, and drag the playhead or press Play.
+
+## Change the sky and weather
+
+The sky, sun, clouds, fog, rain, snow and wind work as they do in TerraForge. A TerraForge
+scene import adds them for you.
+
+1. Open the **Sky and weather** page.
+2. If the scene has no sky yet, press **Add sky and weather to this scene**.
+3. Press a preset under **Presets**, for example **Foggy**. The sky, fog and plants change at
+   once. The time of day and the wind direction stay as they are.
+4. Drag the sliders under **Settings** to change one thing: **Time of day**, **Clouds**, **Fog**,
+   **Rain**, **Snowfall** or **Wind strength**.
+5. Open **More settings** for fog height, wind direction, gusts, sunrise and sunset, and wet or
+   snowy ground.
+6. Untick **Weather moves** to hold clouds, rain and wind still while you work.
+
+## Add lakes and rivers
+
+Water comes from TerraForge's **File > Export water for Unity (water.json)**. A TerraForge scene
+import adds the water by itself when the export has `water.json`.
+
+### Get URP ready for water
+
+1. Open the **Water** page.
+2. If it says the water can't see the ground under it, press **Set up URP for water**. This
+   turns on Depth Texture and Opaque Texture, which the water needs for its shallow edges.
+
+### Add water
+
+1. Copy `water.json` from TerraForge's `exports` folder into your project's `Assets` folder.
+   In the TerraForge test project, `Assets/TerraForgeSamples/water.json` is one to try.
+2. Drag it from the Project window onto **water.json** on the Water page.
+3. Press **Add this water to the scene**. You get a **TerraForge Water** object with one child
+   for each lake and river.
+4. Look at it in the Scene view. Wind from the weather makes waves, and rain makes rings.
+
+### Change a lake or river
+
+1. Each lake and river is listed under its water object.
+2. Pick **Realistic** or **Ink** next to it to change its style. Ink suits the painted looks.
+3. Press **Edit** next to it to see all its settings in the Inspector: colours, waves and foam.
+4. Press **Build again** to read `water.json` again after TerraForge exports a new one. Changes
+   you made in Unity to that water are replaced.
+
+### Ripples in your game
+
+Game code can make ripples and skip stones with `TerraForgeRipples`:
+
+```
+TerraForgeRipples.AddImpact(hitPoint, 0.6f);
+TerraForgeRipples.Skip(firstTouch, throwDirection, 12f, 8);
+```
+
+## Give the scene a painted look
+
+TerraForge's Look panel (Ink on paper, Soft toon, Watercolour and others) works in Unity too.
+
+### Get URP ready for looks
+
+1. Open the **Look** page.
+2. If it says the renderer has no TerraForge Look feature, press
+   **Add the TerraForge Look feature**. It draws the outlines, hatching and paper.
+
+### Pick a look
+
+1. Press **Add a look to this scene**. It starts as Ink on paper.
+2. Press one of the look buttons, for example **Soft toon** or **Watercolour**. Rest the mouse on
+   a button to read what that look does.
+3. To use a look you made in TerraForge, use **File > Export look for Unity (look.json)** there,
+   then press **Load look.json from TerraForge…** and pick the file.
+   In the TerraForge test project, `Assets/TerraForgeSamples/Looks` has one file for each look.
+4. Tick **Show before** to see the scene without the look, and untick it to compare.
+5. Press **Select the look to change single settings** to change light bands, outlines,
+   hatching or paper in the Inspector.
+
+### Your own characters and props
+
+1. Outlines, hatching and paper reach everything in the scene.
+2. For the light bands and colours too, select your material, and at the top of the Inspector
+   set its shader to **TerraForge/Look Lit**.
+3. Look Lit takes its light from TerraForge's sky and weather, so add those on the
+   **Sky and weather** page.
+
+## Spread objects with a brush
+
+The Objects brush places TerraForge objects (trees, rocks, bushes) on the ground. Import a
+TerraForge scene first.
+
+1. Open the **Objects** page.
+2. Pick the object to place under **Object**.
+3. Turn on **Spread objects**. The Scene view shows a ring with how many objects it will add.
+4. Set **Brush size**, **Objects per 100 m²** and **Smallest gap**.
+5. Click or drag on the ground in the Scene view to place objects.
+6. Hold Shift and drag to remove objects. Under **More settings**, tick **Shift removes every kind**
+   to remove all kinds, and set random turning and leaning with the slope.
+7. Press Esc to put the brush down.
+8. After you reshape the ground, select the objects and press
+   **Put selected objects on the ground**.
+
+### Materials from TerraForge
+
+1. In TerraForge, use **Export objects for Unity**.
+2. Press **Check materials in an objects export…** and pick its `objects.json`.
+3. Read the list, then press **Use these materials**. New objects from the brush get them too.
+
+## Paint grass and plants
+
+The Plants brush paints how thick each plant grows. Import a TerraForge scene first.
+
+1. Open the **Plants** page.
+2. Pick the plant under **Plant**.
+3. Turn on **Paint plants**.
+4. Set **Brush size**, **Strength** and **Fill up to**.
+5. Drag on the ground in the Scene view to add plants. Each stroke is one undo step.
+6. Hold Shift and drag to thin plants out.
+7. Press Esc to put the brush down.
+8. Open **More settings** to change the plant's size, how stiff it is in the wind, and how far
+   away it fades. **Draw distance** saves work on big scenes.
+
+## Paint the ground
+
+The Ground paint brush paints the ground's layers, such as grass, dirt and rock. Import a
+TerraForge scene first.
+
+1. Open the **Ground paint** page.
+2. Pick the layer to paint under **Layer**.
+3. Turn on **Paint the ground**.
+4. Set **Brush size** and **Strength**.
+5. Drag on the ground in the Scene view. Hold Shift and drag to take the layer away.
+6. Press Esc to put the brush down.
+7. To raise, lower or smooth the ground, select the **Ground** object and use Unity's own
+   terrain tools. Saving back to TerraForge includes the new shape.
+
+## Build a particle effect
+
+Effects from TerraForge's Effects tab (splashes, smoke, sparks) become a prefab of Unity
+Particle Systems.
+
+1. In TerraForge, use **File > Export effect for Unity**.
+2. Copy the whole exported folder into your project's `Assets` folder.
+3. Open the **Particle effects** page.
+4. Drag the file ending in `.effect.json` onto **Effect file**.
+5. Press **Build the particle effect**. The prefab is made next to the file and selected.
+6. Drag the prefab into the scene to see it. Building again replaces the prefab.
+
+You can also right-click the `.effect.json` file in the Project window and choose
+**TerraForge > Build particle effect**.
+
+## Bring in pictures and sprite sheets
+
+Pictures from TerraForge's **Render images** tool (icons, card art, sprite sheets) set
+themselves up as sprites.
+
+1. In TerraForge, save pictures with the **Render images** tool.
+2. Copy the saved folder, with its PNGs and `terraforge-images.json`, into your project's
+   `Assets` folder.
+3. Each picture comes in as a sprite with clean edges, exact colours and the right size.
+4. For sprite sheets to be cut into frames, install **2D Sprite** on the **Start here** page.
+5. Open the **Pictures** page to see every TerraForge picture folder. Press **Set up again** to
+   put TerraForge's settings back on a folder's pictures.
+
+A setting you change by hand stays until TerraForge saves that picture again.
+
+## Bring in Library models
+
+Models from TerraForge's Library become prefabs with detail levels (a LOD Group).
+
+1. Install glTFast on the **Start here** page first.
+2. In TerraForge's Library, pick a model and open **Prepare for games**.
+3. Pick this Unity project's folder, press **Check what will be written**, then **Send to Unity**.
+4. Back in Unity, open the **Library models** page. With **Make prefabs by themselves** ticked,
+   the prefabs are already made in `Assets/TerraForge/Library`.
+5. Press **Make prefabs now** if that box is unticked, and **Check again** after TerraForge sends
+   more models.
+6. TerraForge's tags become asset labels, so typing `l:pirate` in the Project window finds the
+   models tagged pirate.
+
+## Settings
+
+1. Open the **Settings** page.
+2. Tick **Reduce motion** to hold clouds, rain, snow and plant sway still in the Scene view.
+
+Settings are kept for every Unity project on this computer.
+
+### Check that water and looks look right
+
+1. In the TerraForge test project (`unity/TestProject`), choose
+   **TerraForge > Run water and look check**.
+2. It writes `report.txt` and seven pictures to `unity/TestProject/CheckResults`.
+3. Compare them with TerraForge's own pictures in `unity/TestProject/Reference`.
+   `docs/UNITY-TESTING.md` in the TerraForge repository says what to look for.
