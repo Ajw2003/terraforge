@@ -4,11 +4,14 @@
     "references": [
         "TerraForge.Companion",
         "Unity.Timeline",
+        "Unity.Timeline.Editor",
         "Unity.2D.Sprite.Editor",
         "Unity.RenderPipelines.Core.Runtime",
         "Unity.RenderPipelines.Universal.Runtime"
     ],
-    "includePlatforms": ["Editor"],
+    "includePlatforms": [
+        "Editor"
+    ],
     "excludePlatforms": [],
     "allowUnsafeCode": false,
     "autoReferenced": true,

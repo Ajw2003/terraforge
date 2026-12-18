@@ -18,7 +18,7 @@ namespace TerraForge.EditorTools
     public partial class TerraForgeWindow
     {
         // The pages, in the order of the list on the left. Kept by name in EditorPrefs.
-        enum Page { Start, Scene, Library, Pictures, Ground, Water, Model, Materials, Characters, Objects, Plants, GroundPaint, SkyAndWeather, Look, Effects, Glossary, Keys, Settings }
+        enum Page { Start, Scene, Library, Pictures, Ground, Water, Model, Materials, Characters, Animate, Objects, Plants, GroundPaint, SkyAndWeather, Look, Effects, Glossary, Keys, Settings }
 
         struct PageInfo
         {
@@ -70,6 +70,10 @@ namespace TerraForge.EditorTools
                 tip = "Give a model a skeleton, pose it, make it Humanoid, and make and preview starter clips.",
                 guide = "Select a model, pick its kind of body, guess the joints, move any dot that is off, then make the skeleton.",
                 tutorial = "Give a character a skeleton" },
+            new PageInfo { page = Page.Animate, group = "Animate", label = "Animate", icon = TfIcon.Play, kind = TfKind.Play,
+                tip = "Make timelines: key where things are, key poses, line up character clips, add cameras and cuts, and change the weather over time.",
+                guide = "Make a timeline, move the playhead, put the selected object where it should be, then press Key. Repeat at another moment.",
+                tutorial = "Animate with the timeline" },
             new PageInfo { page = Page.Objects, group = "Paint and Scatter", label = "Objects", icon = TfIcon.Tree, kind = TfKind.Amount,
                 tip = "Spread or remove objects (trees, rocks) with a brush in the Scene view.",
                 guide = "Pick an object, then click or drag on the ground. Shift + drag removes. Esc stops the brush.",
@@ -478,6 +482,7 @@ namespace TerraForge.EditorTools
                 case Page.Model: return ModelPage();
                 case Page.Materials: return MaterialsPage();
                 case Page.Characters: return CharactersPage();
+                case Page.Animate: return AnimatePage();
                 case Page.Objects: return ObjectsPageNative();
                 case Page.Plants: return PlantsPageNative();
                 case Page.GroundPaint: return GroundPaintPageNative();
@@ -544,6 +549,7 @@ namespace TerraForge.EditorTools
                 case Page.Model: return ModelSignature();
                 case Page.Materials: return MaterialsSignature();
                 case Page.Characters: return CharactersSignature();
+                case Page.Animate: return AnimateSignature();
                 case Page.Objects: return ObjectsSignature();
                 case Page.Plants: return PlantsSignature();
                 case Page.GroundPaint: return GroundPaintSignature();

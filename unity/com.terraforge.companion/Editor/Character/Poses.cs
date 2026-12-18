@@ -557,6 +557,13 @@ namespace TerraForge.EditorTools
 
         static readonly Regex Finger = new Regex(@"^(Left|Right) (Thumb|Index|Middle|Ring|Little) (\d) (.+)$");
 
+        /// <summary>The Animator curve name of a Humanoid muscle (finger muscles are named differently in clips).</summary>
+        public static string MuscleProperty(string muscle)
+        {
+            var match = Finger.Match(muscle);
+            return match.Success ? $"{match.Groups[1].Value}Hand.{match.Groups[2].Value}.{match.Groups[3].Value} {match.Groups[4].Value}" : muscle;
+        }
+
         static void BakeHumanoid(AnimationClip clip, ClipPlan plan, HumanPoseHandler handler)
         {
             string[] muscles = HumanTrait.MuscleName;
@@ -582,9 +589,7 @@ namespace TerraForge.EditorTools
             for (int c = 0; c < 7; c++) AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("", typeof(Animator), rootNames[c]), Smooth(rootKeys[c]));
             for (int m = 0; m < muscles.Length; m++)
             {
-                var match = Finger.Match(muscles[m]);
-                string property = match.Success ? $"{match.Groups[1].Value}Hand.{match.Groups[2].Value}.{match.Groups[3].Value} {match.Groups[4].Value}" : muscles[m];
-                AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("", typeof(Animator), property), Smooth(muscleKeys[m]));
+                AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("", typeof(Animator), MuscleProperty(muscles[m])), Smooth(muscleKeys[m]));
             }
         }
 

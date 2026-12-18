@@ -15,7 +15,7 @@ namespace TerraForge.EditorTools
     public partial class TerraForgeWindow
     {
         const string RiggingPackage = "com.unity.animation.rigging";
-        static bool RiggingInstalled => HasType("UnityEngine.Animations.Rigging.RigBuilder, Unity.Animation.Rigging");
+        static bool RiggingInstalled => Type.GetType("UnityEngine.Animations.Rigging.RigBuilder, Unity.Animation.Rigging") != null;
 
         RigBody newBody = RigBody.TwoLegs;
         bool showDotNames;

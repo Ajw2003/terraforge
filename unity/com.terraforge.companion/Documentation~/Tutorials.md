@@ -393,6 +393,60 @@ TerraForge scene first. If the ground has no layers yet, press **Make paint laye
 
 To change the ground's shape, use the **Ground shape** page.
 
+## Animate with the timeline
+
+The **Animate** page makes Unity Timelines the way TerraForge's Animate mode makes its
+timeline. Everything it adds is an ordinary Timeline track and Animation Clip, so Unity's
+Timeline and Animation windows can change it too.
+
+### Make a timeline
+
+1. Open **Animate**, type a name, pick a length, and press **Make a new timeline**. The
+   timeline is saved in `Assets/TerraForge/Timelines`, and an object that plays it is added
+   to the scene.
+2. A TerraForge timeline you saved as `timeline.json` comes in on the **Import and save**
+   page instead (press **Bring in a TerraForge timeline**).
+
+### Move something with keys
+
+1. Pick how things move through new keys: **Smooth start and stop**, **Steady**, **Smooth
+   start**, **Smooth stop** or **Hold, then jump**.
+2. Move the playhead to where the move starts (**Start**, the step buttons or **Scrub**).
+3. Select the object, put it where it should be, and press **Key it here**.
+4. Move the playhead on, move the object, and key again. Between keys it travels on its own.
+5. The keys show as buttons. Press one to go there. **Delete the keys here** takes away the
+   keys at the playhead.
+
+A character that plays clips gets an outer "mover" object, and the keys move that, so its
+clips keep playing while it travels.
+
+### Characters
+
+1. Pose a character on the **Characters** page, come back, and press **Key the pose**.
+   Repeat at other moments to animate it by hand.
+2. Or, under **Character clips**, pick a clip like a walk, move the playhead and press **Add
+   the clip here**. A clip that starts before the last one ends fades into it.
+
+### Cameras and cuts
+
+1. Line up the Scene view the way the shot should look, then press **Add a camera from the
+   Scene view**. It is keyed there and shows from the playhead on.
+2. To switch cameras, move the playhead and press **Cut to it here** beside a camera. That
+   camera shows until the next cut.
+3. Select a camera and key it at other moments to move it, or change its zoom, during a shot.
+
+### Sky and weather
+
+1. Set the weather on the **Sky and weather** page, come back, and press **Key the sky and
+   weather here**.
+2. Move the playhead, change the weather, and key again. The weather blends between keys.
+
+### Make a video
+
+Press **Add Unity Recorder** once, then **Open the Recorder window**. Add a Movie recorder,
+set Recording Mode to Time Interval from 0 to the timeline's length, and press **Start
+Recording**.
+
 ## Build a particle effect
 
 Effects from TerraForge's Effects tab (splashes, smoke, sparks) become a prefab of Unity
