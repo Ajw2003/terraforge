@@ -91,7 +91,7 @@ namespace TerraForge.EditorTools
 
         TerraForgeScene CurrentScene()
         {
-            var all = FindObjectsByType<TerraForgeScene>(FindObjectsSortMode.None);
+            var all = TerraForgeFind.All<TerraForgeScene>();
             if (all.Length == 0) return null;
             var selected = Selection.activeGameObject != null ? Selection.activeGameObject.GetComponentInParent<TerraForgeScene>() : null;
             return selected != null ? selected : all[0];

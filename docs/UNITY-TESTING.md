@@ -111,11 +111,11 @@ Picture by picture:
 | Picture | What to look for |
 | --- | --- |
 | `1-Natural` | Plain lighting, no lines. Blue-grey sky, the lake blue-green with small waves and a white foam edge, the river greener, with foam along both banks. |
-| `2-InkOnPaper` | Cream paper with grain over everything, including the sky. Thin dark ink lines along the far edge of the ground and around the lake. Fine diagonal pen hatching in the shaded parts, such as the river. Colours washed out towards grey. |
+| `2-InkOnPaper` | Cream paper with grain over everything, including the sky. Thin dark ink lines along the far edges of the ground square. Fine diagonal pen hatching in the shaded parts, such as the river. Colours washed out towards grey. |
 | `3-SoftToon` | Like Natural, but the light comes in a few flat bands instead of smooth shading, with thin soft outlines along the ground's edges. |
 | `4-Watercolour` | Soft paper texture with a light wash, colours paler and blotchy, edges soft. Faint outlines. |
 | `5-FlatAndGolden` | Warm, golden light, the ground a flat warm colour in broad bands. Few or no outlines. |
-| `6-BoldCartoon` | Thick black outlines along the far edge of the ground and the water, strong flat colours, darker ground. |
+| `6-BoldCartoon` | Thick black outlines along the far edges of the ground square, strong flat colours, a darker and greyer ground, and a dark edge under the river's near bank. |
 | `7-InkOnPaper-ink-water` | Ink on paper again, but the water is drawn as ink too: pale paper-coloured water with ink rings inside the lake and a few ink strokes on the river, instead of blue water. |
 
 Some differences are expected, because Unity and TerraForge draw shadows and grain differently:

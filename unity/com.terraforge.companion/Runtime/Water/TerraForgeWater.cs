@@ -47,14 +47,28 @@ namespace TerraForge
         }
 
         /// <summary>Destroy a mesh or material made in code, never an asset from the project.</summary>
+#if !UNITY_EDITOR
+        // The meshes and materials made while the game runs. Anything else (assets, and the
+        // ones saved with the scene) belongs to Unity and is left alone.
+        static readonly System.Collections.Generic.HashSet<Object> madeInPlayer =
+            new System.Collections.Generic.HashSet<Object>();
+#endif
+
+        static T Generated<T>(T obj) where T : Object
+        {
+#if !UNITY_EDITOR
+            madeInPlayer.Add(obj);
+#endif
+            return obj;
+        }
+
         static void DestroyGenerated(Object obj)
         {
             if (obj == null) return;
 #if UNITY_EDITOR
             if (UnityEditor.EditorUtility.IsPersistent(obj)) return;
 #else
-            // Objects made at run time have negative ids; loaded assets have positive ones.
-            if (obj.GetInstanceID() > 0) return;
+            if (!madeInPlayer.Remove(obj)) return;
 #endif
             if (Application.isPlaying) Destroy(obj);
             else DestroyImmediate(obj);
@@ -131,7 +145,7 @@ namespace TerraForge
                 var mr = go.AddComponent<MeshRenderer>();
                 mr.shadowCastingMode = ShadowCastingMode.Off;
                 mr.receiveShadows = false;
-                if (waterShader != null) mr.sharedMaterial = new Material(waterShader) { name = body.name };
+                if (waterShader != null) mr.sharedMaterial = Generated(new Material(waterShader) { name = body.name });
                 var b = go.AddComponent<TerraForgeWaterBody>();
                 b.look = body.look;
                 b.isRiver = body.IsRiver;
@@ -164,7 +178,7 @@ namespace TerraForge
                 tris[t + 1] = m.indices[t + 2];
                 tris[t + 2] = m.indices[t + 1];
             }
-            var mesh = new Mesh { name = body.name };
+            var mesh = Generated(new Mesh { name = body.name });
             if (n > 65535) mesh.indexFormat = IndexFormat.UInt32;
             mesh.vertices = vertices;
             mesh.uv = flow;
