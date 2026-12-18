@@ -4,6 +4,7 @@
 
 use super::clip_edit::{FPS, KeyDrag, KeyDragWhat, SheetView};
 use crate::app::EditorApp;
+use crate::help::Note;
 use crate::history::Snapshot;
 use crate::layout::Mode;
 use eframe::egui::{
@@ -125,7 +126,7 @@ impl EditorApp {
             ui.label(RichText::new(text).weak());
             if ui
                 .button("Go to Animate mode")
-                .on_hover_text("Shows the Animate tools. Nothing changes in the scene.")
+                .note("Shows the Animate tools. Nothing changes in the scene.")
                 .clicked()
             {
                 self.set_mode(Mode::Animate);
@@ -137,14 +138,14 @@ impl EditorApp {
         let label = if self.chars.playing { "Pause" } else { "Play" };
         if ui
             .add(egui::Button::new(RichText::new(label).strong()).min_size(Vec2::new(64.0, 0.0)))
-            .on_hover_text("Plays the clip on the character. Key: Space.")
+            .note("Plays the clip on the character. Key: Space.")
             .clicked()
         {
             self.toggle_playing();
         }
         if ui
             .button("Previous frame")
-            .on_hover_text("Moves the play head back one frame. Key: Left arrow or comma.")
+            .note("Moves the play head back one frame. Key: Left arrow or comma.")
             .clicked()
         {
             self.chars.playing = false;
@@ -152,7 +153,7 @@ impl EditorApp {
         }
         if ui
             .button("Next frame")
-            .on_hover_text("Moves the play head on one frame. Key: Right arrow or full stop.")
+            .note("Moves the play head on one frame. Key: Right arrow or full stop.")
             .clicked()
         {
             self.chars.playing = false;
@@ -171,9 +172,9 @@ impl EditorApp {
         ui.separator();
         let a = &mut self.chars.anim;
         ui.selectable_value(&mut a.view, SheetView::Keys, "Keys")
-            .on_hover_text("One row of keys for each bone. Drag keys to move them in time.");
+            .note("One row of keys for each bone. Drag keys to move them in time.");
         ui.selectable_value(&mut a.view, SheetView::Curves, "Curves")
-            .on_hover_text("The picked bone's turns or position over time. Drag a dot up or down to change a key.");
+            .note("The picked bone's turns or position over time. Drag a dot up or down to change a key.");
         let n = a.picked.len();
         if n > 0 {
             let s = if n == 1 { "" } else { "s" };
@@ -217,7 +218,7 @@ impl EditorApp {
                 ui.scope_id().with("clip_ruler"),
                 Sense::click_and_drag(),
             )
-            .on_hover_text("Click or drag to move the play head. It snaps to whole frames.");
+            .note("Click or drag to move the play head. It snaps to whole frames.");
         if (r.clicked() || r.dragged())
             && let Some(p) = r.interact_pointer_pos()
         {
@@ -353,7 +354,7 @@ impl EditorApp {
                         ui.scope_id().with(("bone_name", b)),
                         Sense::click(),
                     )
-                    .on_hover_text("Click to pick this bone.")
+                    .note("Click to pick this bone.")
                     .clicked()
             {
                 self.chars.selected_bone = Some(b);
@@ -517,15 +518,14 @@ impl EditorApp {
                 } else {
                     format!("{} bones", keys_here.len())
                 };
-                resp.clone().on_hover_text(format!(
+                resp.clone().note(format!(
                     "{what} at {:.2} s, shape {}. Drag to move. Shift adds to the picked keys.",
                     first.time,
                     shape.label().to_lowercase()
                 ));
             } else {
-                resp.clone().on_hover_text(
-                    "Click to move the play head. Drag across keys to pick them with a box.",
-                );
+                resp.clone()
+                    .note("Click to move the play head. Drag across keys to pick them with a box.");
             }
         }
 
@@ -727,7 +727,7 @@ impl EditorApp {
                 };
                 if ui
                     .selectable_label(on, text)
-                    .on_hover_text(format!(
+                    .note(format!(
                         "{}. Pick it to drag only its keys; pick it again to show all three.",
                         ch.label()
                     ))
@@ -890,7 +890,7 @@ impl EditorApp {
                     *clip = c;
                 }
                 resp.clone()
-                    .on_hover_text(format!("{new:.2} {}", channel.part.unit()));
+                    .note(format!("{new:.2} {}", channel.part.unit()));
             }
             self.chars.anim.key_drag = Some(drag);
         }
@@ -922,7 +922,7 @@ impl EditorApp {
                     part.unit()
                 ),
             };
-            resp.clone().on_hover_text(tip);
+            resp.clone().note(tip);
         }
         self.play_head(ui, &painter, lanes, rect.top(), plot.bottom());
     }

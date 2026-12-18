@@ -8,6 +8,7 @@
 
 use super::{CharacterDoc, Preview, RigStep};
 use crate::app::EditorApp;
+use crate::help::Note;
 use crate::history::Snapshot;
 use crate::settings::Detail;
 use eframe::egui::{self, RichText};
@@ -714,7 +715,7 @@ impl EditorApp {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .button("New clip from the pose")
-                .on_hover_text(
+                .note(
                     "Makes a 1 second clip with the current pose keyed at 0 s. Pose bones at other times to add keys.",
                 )
                 .clicked()
@@ -751,7 +752,7 @@ impl EditorApp {
             let clip = ch.clips[i].clone();
             if ui
                 .button("Copy this clip")
-                .on_hover_text("Adds a copy to change, so the original stays as it is.")
+                .note("Adds a copy to change, so the original stays as it is.")
                 .clicked()
             {
                 let mut copy = clip.clone();
@@ -766,7 +767,7 @@ impl EditorApp {
             }
             if ui
                 .button("Delete this clip")
-                .on_hover_text("Removes the clip. Ctrl+Z brings it back.")
+                .note("Removes the clip. Ctrl+Z brings it back.")
                 .clicked()
             {
                 let name = clip.name.clone();
@@ -862,7 +863,7 @@ impl EditorApp {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .button(format!("Key the whole pose at {}", secs(time)))
-                .on_hover_text(
+                .note(
                     "Records every bone that is posed (or already keyed) at the play head. Key: F6 or S with no bone picked.",
                 )
                 .clicked()
@@ -874,7 +875,7 @@ impl EditorApp {
             if let Some(b) = self.chars.selected_bone
                 && ui
                     .button(format!("Key the {}", skel.bones[b].label.to_lowercase()))
-                    .on_hover_text("Records only the picked bone at the play head. Key: F6 or S. Shift+W, E or R keys only its position, turn or size.")
+                    .note("Records only the picked bone at the play head. Key: F6 or S. Shift+W, E or R keys only its position, turn or size.")
                     .clicked()
                 && let Some(pose) = self.chars.view_pose()
             {
@@ -890,14 +891,10 @@ impl EditorApp {
         } else {
             format!("Shape of the {picked} picked keys")
         })
-        .on_hover_text("How the bones move from one key to the next.");
+        .note("How the bones move from one key to the next.");
         ui.horizontal_wrapped(|ui| {
             for shape in Interpolation::ALL {
-                if ui
-                    .button(shape.label())
-                    .on_hover_text(shape.help())
-                    .clicked()
-                {
+                if ui.button(shape.label()).note(shape.help()).clicked() {
                     let sel = self.chars.anim.picked.clone();
                     let name = shape.label();
                     let label = if sel.is_empty() {
@@ -918,11 +915,11 @@ impl EditorApp {
 
         ui.horizontal_wrapped(|ui| {
             ui.label("Smoothing")
-                .on_hover_text("Calms shaky keys by pulling each toward its neighbours. The first and last keys stay.");
+                .note("Calms shaky keys by pulling each toward its neighbours. The first and last keys stay.");
             ui.add(egui::Slider::new(&mut self.chars.anim.smooth, 0.1..=1.0).show_value(false));
             if ui
                 .button(if picked == 0 { "Smooth every key" } else { "Smooth the picked keys" })
-                .on_hover_text("Shows the result first.")
+                .note("Shows the result first.")
                 .clicked()
             {
                 let mut c = clip.clone();
@@ -937,8 +934,8 @@ impl EditorApp {
             let has_keys = picked > 0;
             if ui
                 .add_enabled(has_keys, egui::Button::new("Copy keys"))
-                .on_hover_text("Copies the picked keys. Key: Ctrl+C")
-                .on_disabled_hover_text("Pick keys first: click a diamond at the bottom.")
+                .note("Copies the picked keys. Key: Ctrl+C")
+                .disabled_note("Pick keys first: click a diamond at the bottom.")
                 .clicked()
             {
                 self.copy_keys();
@@ -946,26 +943,26 @@ impl EditorApp {
             let has_copy = self.chars.anim.copied.is_some();
             if ui
                 .add_enabled(has_copy, egui::Button::new("Paste at the play head"))
-                .on_hover_text("Pastes the copied keys at the play head. Key: Ctrl+V")
-                .on_disabled_hover_text("Copy some keys first.")
+                .note("Pastes the copied keys at the play head. Key: Ctrl+V")
+                .disabled_note("Copy some keys first.")
                 .clicked()
             {
                 self.paste_keys(false);
             }
             if ui
                 .add_enabled(has_copy, egui::Button::new("Paste mirrored"))
-                .on_hover_text(
+                .note(
                     "Pastes each key onto the bone on the other side, flipped, so a left step becomes a right step. Ctrl+Shift+V",
                 )
-                .on_disabled_hover_text("Copy some keys first.")
+                .disabled_note("Copy some keys first.")
                 .clicked()
             {
                 self.paste_keys(true);
             }
             if ui
                 .add_enabled(has_keys, egui::Button::new("Delete keys"))
-                .on_hover_text("Removes the picked keys. Key: Delete. Alt+S removes the keys at the play head.")
-                .on_disabled_hover_text("Pick keys first.")
+                .note("Removes the picked keys. Key: Delete. Alt+S removes the keys at the play head.")
+                .disabled_note("Pick keys first.")
                 .clicked()
             {
                 self.delete_picked_keys();
@@ -977,9 +974,9 @@ impl EditorApp {
         ui.label("Dragging a hand or foot");
         ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut self.chars.anim.reach, true, "The arm or leg follows")
-                .on_hover_text("The hand or foot goes where you drag it, and the elbow or knee bends to match.");
+                .note("The hand or foot goes where you drag it, and the elbow or knee bends to match.");
             ui.selectable_value(&mut self.chars.anim.reach, false, "Turn one bone")
-                .on_hover_text("Only the bone you drag turns, one bone at a time.");
+                .note("Only the bone you drag turns, one bone at a time.");
         });
 
         // Pins.
@@ -993,7 +990,7 @@ impl EditorApp {
             if !pinned
                 && ui
                     .button(format!("Pin the {label}"))
-                    .on_hover_text(
+                    .note(
                         "Holds it where it is now while you pose the rest of the body, so a foot stays on the ground.",
                     )
                     .clicked()
@@ -1028,7 +1025,7 @@ impl EditorApp {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .button("Left side onto right")
-                .on_hover_text("Copies the left arm and leg pose onto the right side, flipped.")
+                .note("Copies the left arm and leg pose onto the right side, flipped.")
                 .clicked()
             {
                 let p = pose.copy_side(skel, Side::Left);
@@ -1036,7 +1033,7 @@ impl EditorApp {
             }
             if ui
                 .button("Right side onto left")
-                .on_hover_text("Copies the right arm and leg pose onto the left side, flipped.")
+                .note("Copies the right arm and leg pose onto the left side, flipped.")
                 .clicked()
             {
                 let p = pose.copy_side(skel, Side::Right);
@@ -1044,7 +1041,7 @@ impl EditorApp {
             }
             if ui
                 .button("Mirror the pose")
-                .on_hover_text("Swaps left and right at the play head.")
+                .note("Swaps left and right at the play head.")
                 .clicked()
             {
                 let p = pose.mirrored(skel);
@@ -1053,7 +1050,7 @@ impl EditorApp {
         });
         if ui
             .button("Mirror the whole clip")
-            .on_hover_text(
+            .note(
                 "Swaps left and right at every key, so a clip that starts on the left foot starts on the right. Shows the result first.",
             )
             .clicked()
@@ -1092,7 +1089,7 @@ impl EditorApp {
             );
             if ui
                 .button("Close the loop")
-                .on_hover_text(
+                .note(
                     "Bends the last part of the clip so its end matches its start. Travel forward is kept. Shows the result first.",
                 )
                 .clicked()
@@ -1105,7 +1102,7 @@ impl EditorApp {
         let t = self.key_time();
         if ui
             .button(format!("Start the loop at {}", secs(t)))
-            .on_hover_text(
+            .note(
                 "Moves the start of the clip to the play head. What came before goes to the end. Shows the result first.",
             )
             .clicked()
@@ -1133,8 +1130,8 @@ impl EditorApp {
             let (from, to) = (*from, *to);
             if ui
                 .add_enabled(to > from + 0.01, egui::Button::new("Trim"))
-                .on_hover_text("Cuts the clip down to this part. Shows the result first.")
-                .on_disabled_hover_text("The end must be after the start.")
+                .note("Cuts the clip down to this part. Shows the result first.")
+                .disabled_note("The end must be after the start.")
                 .clicked()
             {
                 let mut c = clip.clone();
@@ -1163,7 +1160,7 @@ impl EditorApp {
             if mode == RootMotion::Travels
                 && ui
                     .button("Make it stay in place")
-                    .on_hover_text("Takes out the forward travel, so it walks on the spot. Shows the result first.")
+                    .note("Takes out the forward travel, so it walks on the spot. Shows the result first.")
                     .clicked()
             {
                 let mut c = clip.clone();
@@ -1177,10 +1174,10 @@ impl EditorApp {
                     .speed(0.05)
                     .suffix(" m/s"),
             )
-            .on_hover_text("A walk is about 1.2 m/s, a run about 3.5 m/s.");
+            .note("A walk is about 1.2 m/s, a run about 3.5 m/s.");
             if ui
                 .button("Add travel")
-                .on_hover_text("Moves the body forward through the clip at this speed. Shows the result first.")
+                .note("Moves the body forward through the clip at this speed. Shows the result first.")
                 .clicked()
             {
                 let mut c = clip.clone();
@@ -1231,7 +1228,7 @@ impl EditorApp {
                 ui.label(format!("From {} to {}:", secs(from), secs(to)));
                 if ui
                     .button(format!("Hold the {label} still"))
-                    .on_hover_text(
+                    .note(
                         "Keeps it where it is at the play head, and bends the leg (or arm) to match. Shows the result first.",
                     )
                     .clicked()
@@ -1253,7 +1250,7 @@ impl EditorApp {
     fn onion_section(&mut self, ui: &mut egui::Ui) {
         let a = &mut self.chars.anim;
         ui.checkbox(&mut a.onion, "Show ghosts")
-            .on_hover_text("Faint copies of the skeleton a little before (red) and after (green) the play head, to judge spacing. They fade further away and hide while playing.");
+            .note("Faint copies of the skeleton a little before (red) and after (green) the play head, to judge spacing. They fade further away and hide while playing.");
         ui.add_enabled_ui(a.onion, |ui| {
             // Label above each slider so the row never widens the panel.
             ui.label("How many each side");
@@ -1285,7 +1282,7 @@ impl EditorApp {
                 ui.horizontal_wrapped(|ui| {
                     if ui
                         .selectable_label(self.chars.anim.layer == Some(n), &layer.name)
-                        .on_hover_text("Pick to key into this layer.")
+                        .note("Pick to key into this layer.")
                         .clicked()
                     {
                         self.chars.anim.layer = Some(n);
@@ -1294,7 +1291,7 @@ impl EditorApp {
                     let mut muted = layer.muted;
                     if ui
                         .checkbox(&mut muted, "Off")
-                        .on_hover_text("Hides the layer without deleting it.")
+                        .note("Hides the layer without deleting it.")
                         .changed()
                     {
                         let name = layer.name.clone();
@@ -1319,7 +1316,7 @@ impl EditorApp {
                     for blend in LayerBlend::ALL {
                         if ui
                             .selectable_label(layer.blend == blend, blend.label())
-                            .on_hover_text(blend.help())
+                            .note(blend.help())
                             .clicked()
                             && layer.blend != blend
                         {
@@ -1357,10 +1354,8 @@ impl EditorApp {
             let name = self.chars.anim.new_layer.trim().to_string();
             if ui
                 .add_enabled(!name.is_empty(), egui::Button::new("Add a layer"))
-                .on_hover_text(
-                    "Adds an empty layer that adds to the clip. Keys you make go into it.",
-                )
-                .on_disabled_hover_text("Type a name first.")
+                .note("Adds an empty layer that adds to the clip. Keys you make go into it.")
+                .disabled_note("Type a name first.")
                 .clicked()
             {
                 let mut n = 0;
@@ -1375,7 +1370,7 @@ impl EditorApp {
         if !clip.layers.is_empty()
             && ui
                 .button("Merge the layers into the clip")
-                .on_hover_text(
+                .note(
                     "Bakes the layers into the clip's own keys (30 a second) and removes them. Unity export does this for you, so you only need it to tidy up. Shows the result first.",
                 )
                 .clicked()
@@ -1395,7 +1390,7 @@ impl EditorApp {
         );
         if ui
             .button("Open a character file...")
-            .on_hover_text("A .glb or .gltf with a skeleton and clips.")
+            .note("A .glb or .gltf with a skeleton and clips.")
             .clicked()
             && let Some(path) = rfd::FileDialog::new()
                 .set_title("Open a character to copy clips from")
@@ -1461,12 +1456,12 @@ impl EditorApp {
             );
         }
         ui.checkbox(&mut src.options.match_rest, "Match the standing pose first")
-            .on_hover_text("Fixes arms that point differently at rest, such as an A-pose source on a T-pose character.");
+            .note("Fixes arms that point differently at rest, such as an A-pose source on a T-pose character.");
         ui.checkbox(
             &mut src.options.scale_travel,
             "Scale steps to this character's size",
         )
-        .on_hover_text("A shorter character takes shorter steps, so its feet do not slide.");
+        .note("A shorter character takes shorter steps, so its feet do not slide.");
         let options = src.options;
         let map = src.map.clone();
         let name = src.name.clone();
@@ -1475,7 +1470,7 @@ impl EditorApp {
         for clip in &clips {
             if ui
                 .button(format!("Try {}   {:.1} s", clip.name, clip.length))
-                .on_hover_text("Shows it on this character first. Add this clip keeps it.")
+                .note("Shows it on this character first. Add this clip keeps it.")
                 .clicked()
             {
                 chosen = Some(clip.clone());
