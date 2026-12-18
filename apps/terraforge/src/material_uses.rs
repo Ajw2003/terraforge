@@ -357,11 +357,13 @@ impl EditorApp {
     /// "Use this material on": tick the placed objects, the character and
     /// the ground layers that should be drawn with the current material.
     pub fn material_uses_section(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Use this material on").strong())
-            .note(
+        ui.label(
+            RichText::new(
                 "Ticked parts of the scene are drawn with this material in the 3D view, and the \
-             Unity exports carry the choice. Each part uses one material at a time.",
-            );
+                 Unity exports carry the choice. Each part uses one material at a time.",
+            )
+            .weak(),
+        );
         let current = material_key(&self.materials.library[self.materials.current]);
         let current_name = self.materials.material().name.clone();
 
