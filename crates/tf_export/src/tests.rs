@@ -11,7 +11,8 @@ use tf_anim::samples::Sample;
 use tf_anim::weights::WeightOptions;
 use tf_anim::{Character, Pose};
 use tf_timeline::{
-    CameraPose, Channel as Keys, Ease, Place, Sequence, Setting, Settings, Strip, Target, TrackKind,
+    CameraPose, Channel as Keys, Ease, Place, PoseKey, Sequence, Setting, Settings, Strip, Target,
+    TrackKind,
 };
 
 fn read(bytes: &[u8]) -> ::gltf::Gltf {
@@ -536,5 +537,58 @@ fn unrigged_character_is_a_plain_mesh() {
     assert!(nodes.bones.is_empty());
     assert!(s.skins.is_empty());
     assert!(s.node(nodes.model).mesh.is_some());
+    read(&gltf::to_glb(&s).unwrap());
+}
+
+#[test]
+fn pose_track_is_baked() {
+    let ch = rigged_person();
+    let skel = ch.skeleton.as_ref().unwrap();
+    let rest = Pose::rest(skel);
+    let arm = skel.find("LeftUpperArm").unwrap();
+    let mut raised = rest.clone();
+    raised.local[arm].rotation = Quat::from_rotation_z(1.0) * rest.local[arm].rotation;
+    let mut s = Scene::new("Wave");
+    let nodes = add_character(&mut s, &ch, None, Transform::IDENTITY, None, None, None);
+    let mut seq = Sequence::default();
+    seq.length = 1.0;
+    let mut keys = Keys::default();
+    keys.set(0.0, PoseKey::from_pose(skel, &rest), Ease::Steady);
+    keys.set(1.0, PoseKey::from_pose(skel, &raised), Ease::Steady);
+    seq.add_track(
+        "Person: pose",
+        TrackKind::Pose {
+            target: Target::Character(0),
+            keys,
+        },
+    );
+    assert!(
+        seq.track_for(&Target::Character(0), true).is_none(),
+        "no clips track"
+    );
+    let targets = BakeTargets {
+        cameras: Vec::new(),
+        shot_camera: None,
+        characters: vec![CharacterTarget {
+            target: Target::Character(0),
+            character: &ch,
+            base: rest,
+            nodes: &nodes,
+        }],
+    };
+    let anim = bake(&mut s, &seq, &targets, |_, _| None);
+    let node = nodes.bones[arm];
+    let turn = anim
+        .channels
+        .iter()
+        .find(|c| c.node == node && c.values.path() == "rotation")
+        .expect("the keyed arm turns");
+    let Values::Rotation(q) = &turn.values else {
+        unreachable!()
+    };
+    let last = q.last().unwrap();
+    let want = raised.local[arm].rotation;
+    assert!(last.dot(want).abs() > 0.9999, "{last} vs {want}");
+    s.add_animation(anim);
     read(&gltf::to_glb(&s).unwrap());
 }

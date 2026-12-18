@@ -4,7 +4,8 @@
 //! object or character stands) hold keys; each key says how the value
 //! travels to the next one with an [`Ease`]. Character tracks hold clip
 //! strips that play, trim, loop and cross-fade animation clips. A scene
-//! track keys settings such as the sun and the weather. Camera cuts say
+//! track keys settings such as the sun and the weather. A pose track keys
+//! a character's bone turns by bone name. Camera cuts say
 //! which camera the shot is seen through.
 //!
 //! [`Sequence::sample`] says what everything is at one moment; the editor
@@ -22,4 +23,5 @@ pub mod unity;
 
 pub use channel::{Blend, CameraPose, Channel, Key, Place, Setting, Settings, nearest_angle};
 pub use ease::Ease;
+pub use pose::{BoneKey, PoseKey};
 pub use sequence::{ClipWeight, Cut, Playback, Sample, Sequence, Strip, Target, Track, TrackKind};

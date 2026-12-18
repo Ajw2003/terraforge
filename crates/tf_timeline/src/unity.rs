@@ -173,6 +173,8 @@ pub fn to_json(seq: &Sequence, info: impl Fn(&Target) -> TargetInfo) -> Value {
                 settings =
                     json!({ "track": track.id, "name": track.name, "curves": c, "wrap": wraps });
             }
+            // Pose tracks are not sent to Unity yet.
+            TrackKind::Pose { .. } => {}
         }
     }
     let shots: Vec<Value> = seq

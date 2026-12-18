@@ -319,11 +319,31 @@ impl EditorApp {
         let sample = self.timeline_sample(time);
         let mut show = crate::characters::TimelineShow::default();
         if let Some(ch) = self.chars.doc.character.clone()
-            && let Some((_, playing)) = sample.clips.iter().find(|(t, _)| *t == CHARACTER)
-            && !playing.is_empty()
-            && let Some(base) = self.chars.doc.pose.clone().or_else(|| ch.rest_pose())
+            && let Some(skel) = ch.skeleton.as_ref()
         {
-            show.pose = tf_timeline::pose::character_pose(&ch, &base, playing);
+            let edited = self
+                .chars
+                .doc
+                .pose
+                .clone()
+                .filter(|p| p.local.len() == skel.len())
+                .unwrap_or_else(|| tf_anim::Pose::rest(skel));
+            let key = sample
+                .poses
+                .iter()
+                .find(|(t, _)| *t == CHARACTER)
+                .map(|(_, k)| k);
+            let playing = sample
+                .clips
+                .iter()
+                .find(|(t, _)| *t == CHARACTER)
+                .map_or(&[][..], |(_, list)| list.as_slice());
+            if key.is_some() || !playing.is_empty() {
+                // A Pose key is the base; clips playing now still win
+                // for the bones they move.
+                let base = key.map_or(edited.clone(), |k| k.apply(skel, &edited).0);
+                show.pose = tf_timeline::pose::character_pose(&ch, &base, playing);
+            }
         }
         show.place = sample
             .places

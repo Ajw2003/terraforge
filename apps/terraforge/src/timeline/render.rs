@@ -426,11 +426,22 @@ impl EditorApp {
             written.push("timeline.json".into());
             Ok(())
         })();
+        let has_pose = self
+            .tl
+            .seq
+            .tracks
+            .iter()
+            .any(|t| matches!(t.kind, tf_timeline::TrackKind::Pose { .. }));
         self.message = match result {
             Ok(()) => format!(
-                "Saved {} in {}. The TerraForge Unity tools build a Timeline from timeline.json.",
+                "Saved {} in {}. The TerraForge Unity tools build a Timeline from timeline.json.{}",
                 written.join(" and "),
-                dir.display()
+                dir.display(),
+                if has_pose {
+                    " Pose tracks are not sent to Unity yet."
+                } else {
+                    ""
+                }
             ),
             Err(e) => {
                 let text = format!("Could not save the timeline in {}: {e}", dir.display());

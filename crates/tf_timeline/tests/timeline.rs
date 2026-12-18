@@ -360,3 +360,162 @@ fn unity_lists_character_clips() {
     assert_eq!(c["clips"][0]["ease_in"].as_f64().unwrap(), 0.25);
     assert_eq!(c["clips"][0]["loop"], true);
 }
+
+/// A pose key that turns the bone `name` by `degrees` about X.
+fn pose_key(name: &str, degrees: f32, root: Option<Vec3>) -> PoseKey {
+    let mut key = PoseKey::default();
+    key.bones.insert(
+        name.into(),
+        BoneKey {
+            rotation: glam::Quat::from_rotation_x(degrees.to_radians()),
+            translation: root,
+        },
+    );
+    key
+}
+
+fn pose_track(seq: &mut Sequence, keys: &[(f32, PoseKey)]) -> u32 {
+    let mut ch = Channel::default();
+    for (t, k) in keys {
+        ch.set(*t, k.clone(), Ease::Steady);
+    }
+    seq.add_track(
+        "Person: pose",
+        TrackKind::Pose {
+            target: Target::Character(0),
+            keys: ch,
+        },
+    )
+}
+
+#[test]
+fn pose_track_key_operations() {
+    let mut seq = Sequence::default();
+    let id = pose_track(
+        &mut seq,
+        &[
+            (0.0, pose_key("Hips", 0.0, Some(Vec3::ZERO))),
+            (2.0, pose_key("Hips", 90.0, Some(Vec3::X))),
+        ],
+    );
+    assert_eq!(
+        seq.pose_track_for(&Target::Character(0)).map(|t| t.id),
+        Some(id)
+    );
+    assert!(seq.track_for(&Target::Character(0), false).is_none());
+    let track = seq.track_mut(id).unwrap();
+    assert_eq!(track.key_times(), vec![0.0, 2.0]);
+    assert_eq!(track.key_count(), 2);
+    assert_eq!(track.move_item(1, 3.0), Some(1));
+    assert_eq!(track.key_times(), vec![0.0, 3.0]);
+    assert!(track.set_ease(0, Ease::Hold));
+    assert_eq!(track.ease_of(0), Some(Ease::Hold));
+    assert!(track.remove_item(0));
+    assert_eq!(track.key_count(), 1);
+    assert!(!track.remove_item(5));
+}
+
+#[test]
+fn pose_track_samples_into_poses() {
+    let mut seq = Sequence::default();
+    pose_track(
+        &mut seq,
+        &[
+            (0.0, pose_key("Hips", 0.0, Some(Vec3::ZERO))),
+            (2.0, pose_key("Hips", 90.0, Some(Vec3::new(2.0, 0.0, 0.0)))),
+        ],
+    );
+    let s = seq.sample(1.0, |_, _| None);
+    assert_eq!(s.poses.len(), 1);
+    assert_eq!(s.poses[0].0, Target::Character(0));
+    let hips = s.poses[0].1.bones["Hips"];
+    assert!(
+        hips.rotation
+            .abs_diff_eq(glam::Quat::from_rotation_x(45f32.to_radians()), 1e-5)
+    );
+    assert!(
+        hips.translation
+            .unwrap()
+            .abs_diff_eq(Vec3::new(1.0, 0.0, 0.0), 1e-5)
+    );
+}
+
+/// The sequence `OLD_SEQUENCE` was written from.
+fn old_sequence() -> Sequence {
+    let mut seq = Sequence::default();
+    let a = camera_track(&mut seq, "Wide", &[(0.0, cam(1.0, 2.0), Ease::Hold)]);
+    seq.set_cut(0.0, a);
+    let mut place = Channel::default();
+    place.set(
+        0.5,
+        Place {
+            position: Vec3::new(1.0, 2.0, 3.0),
+            turn: 45.0,
+            size: 1.5,
+        },
+        Ease::Steady,
+    );
+    seq.add_track(
+        "Person: position",
+        TrackKind::Place {
+            target: Target::Character(0),
+            keys: place,
+        },
+    );
+    seq.add_track(
+        "Person: clips",
+        TrackKind::Clips {
+            target: Target::Character(0),
+            strips: vec![Strip::new("Walk", 1.0, 2.0, true)],
+        },
+    );
+    let mut settings = Channel::default();
+    settings.set(
+        1.0,
+        Settings::new(vec![Setting {
+            name: "fog".into(),
+            value: 0.25,
+            wrap: 0.0,
+        }]),
+        Ease::Smooth,
+    );
+    seq.add_track("Weather", TrackKind::Scene { keys: settings });
+    seq
+}
+
+/// A sequence saved before Pose tracks existed.
+const OLD_SEQUENCE: &str = r#"{"name":"Shot 1","length":10.0,"fps":30,"tracks":[{"id":1,"name":"Wide","kind":{"Camera":{"keys":{"keys":[{"time":0.0,"value":{"position":[1.0,2.0,0.0],"turn":2.0,"tilt":0.0,"fov":50.0},"ease":"Hold"}]}}}},{"id":2,"name":"Person: position","kind":{"Place":{"target":{"Character":0},"keys":{"keys":[{"time":0.5,"value":{"position":[1.0,2.0,3.0],"turn":45.0,"size":1.5},"ease":"Steady"}]}}}},{"id":3,"name":"Person: clips","kind":{"Clips":{"target":{"Character":0},"strips":[{"clip":"Walk","start":1.0,"length":2.0,"clip_in":0.0,"speed":1.0,"looping":true,"blend_in":0.0,"blend_out":0.0}]}}},{"id":4,"name":"Weather","kind":{"Scene":{"keys":{"keys":[{"time":1.0,"value":[{"name":"fog","value":0.25,"wrap":0.0}],"ease":"Smooth"}]}}}}],"cuts":[{"time":0.0,"camera":1}],"next_id":5}"#;
+
+#[test]
+fn old_sequences_still_load() {
+    let back: Sequence = serde_json::from_str(OLD_SEQUENCE).unwrap();
+    assert_eq!(back, old_sequence());
+}
+
+#[test]
+fn pose_tracks_round_trip_json() {
+    let mut seq = old_sequence();
+    pose_track(
+        &mut seq,
+        &[
+            (0.0, pose_key("Hips", 10.0, Some(Vec3::new(0.0, 1.0, 0.0)))),
+            (1.0, pose_key("Spine", -20.0, None)),
+        ],
+    );
+    let text = serde_json::to_string(&seq).unwrap();
+    assert!(!text.contains("\"translation\":null"), "{text}");
+    let back: Sequence = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, seq);
+}
+
+#[test]
+fn unity_skips_pose_tracks() {
+    let mut seq = Sequence::default();
+    pose_track(&mut seq, &[(0.0, pose_key("Hips", 30.0, None))]);
+    let json = unity::to_json(&seq, |_| unity::TargetInfo {
+        name: "Practice person".into(),
+        file: None,
+    });
+    assert_eq!(json["objects"].as_array().map(Vec::len), Some(0));
+    assert_eq!(json["characters"].as_array().map(Vec::len), Some(0));
+}

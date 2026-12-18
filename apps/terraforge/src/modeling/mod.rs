@@ -649,6 +649,37 @@ impl EditorApp {
             format!("Brought in {name} as the character. Ctrl+Z undoes it.")
         };
         self.message = with_notes(said, &notes);
+        let missing = self.pose_key_names_missing();
+        if missing > 0 {
+            self.message.push_str(&format!(
+                " {} in Pose keys {} not on this character, so those keys are ignored.",
+                plural(missing, "bone name"),
+                if missing == 1 { "is" } else { "are" }
+            ));
+        }
+    }
+
+    /// How many different bone names in the character's Pose keys its
+    /// skeleton does not have.
+    fn pose_key_names_missing(&self) -> usize {
+        let Some(skel) = self.chars.doc.skeleton() else {
+            return 0;
+        };
+        let Some(tf_timeline::TrackKind::Pose { keys, .. }) = self
+            .tl
+            .seq
+            .pose_track_for(&crate::timeline::CHARACTER)
+            .map(|t| &t.kind)
+        else {
+            return 0;
+        };
+        let names: std::collections::BTreeSet<&String> = keys
+            .keys
+            .iter()
+            .flat_map(|k| k.value.bones.keys())
+            .filter(|n| skel.find(n).is_none())
+            .collect();
+        names.len()
     }
 
     /// Add `model`, picked and active on its own, as one undo step that

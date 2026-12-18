@@ -2,6 +2,7 @@
 //! at any moment.
 
 use crate::channel::{CameraPose, Channel, Place, SAME_TIME, Settings};
+use crate::pose::PoseKey;
 use serde::{Deserialize, Serialize};
 
 /// What an object or character track moves.
@@ -85,6 +86,11 @@ pub enum TrackKind {
     Clips { target: Target, strips: Vec<Strip> },
     /// Scene settings such as the sun, fog and weather.
     Scene { keys: Channel<Settings> },
+    /// A character's bone turns over time.
+    Pose {
+        target: Target,
+        keys: Channel<PoseKey>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -103,6 +109,7 @@ impl Track {
             TrackKind::Camera { keys } => keys.times().collect(),
             TrackKind::Place { keys, .. } => keys.times().collect(),
             TrackKind::Scene { keys } => keys.times().collect(),
+            TrackKind::Pose { keys, .. } => keys.times().collect(),
             TrackKind::Clips { strips, .. } => {
                 strips.iter().flat_map(|s| [s.start, s.end()]).collect()
             }
@@ -114,6 +121,7 @@ impl Track {
             TrackKind::Camera { keys } => keys.len(),
             TrackKind::Place { keys, .. } => keys.len(),
             TrackKind::Scene { keys } => keys.len(),
+            TrackKind::Pose { keys, .. } => keys.len(),
             TrackKind::Clips { strips, .. } => strips.len(),
         }
     }
@@ -124,6 +132,7 @@ impl Track {
             TrackKind::Camera { keys } => keys.remove(index).is_some(),
             TrackKind::Place { keys, .. } => keys.remove(index).is_some(),
             TrackKind::Scene { keys } => keys.remove(index).is_some(),
+            TrackKind::Pose { keys, .. } => keys.remove(index).is_some(),
             TrackKind::Clips { strips, .. } => (index < strips.len())
                 .then(|| strips.remove(index))
                 .is_some(),
@@ -138,6 +147,7 @@ impl Track {
             TrackKind::Camera { keys } => keys.move_key(index, time),
             TrackKind::Place { keys, .. } => keys.move_key(index, time),
             TrackKind::Scene { keys } => keys.move_key(index, time),
+            TrackKind::Pose { keys, .. } => keys.move_key(index, time),
             TrackKind::Clips { strips, .. } => {
                 strips.get_mut(index)?.start = time;
                 let moved = strips.remove(index);
@@ -154,6 +164,7 @@ impl Track {
             TrackKind::Camera { keys } => keys.keys.get_mut(index).map(|k| &mut k.ease),
             TrackKind::Place { keys, .. } => keys.keys.get_mut(index).map(|k| &mut k.ease),
             TrackKind::Scene { keys } => keys.keys.get_mut(index).map(|k| &mut k.ease),
+            TrackKind::Pose { keys, .. } => keys.keys.get_mut(index).map(|k| &mut k.ease),
             TrackKind::Clips { .. } => None,
         };
         slot.map(|s| *s = ease).is_some()
@@ -164,6 +175,7 @@ impl Track {
             TrackKind::Camera { keys } => keys.keys.get(index).map(|k| k.ease),
             TrackKind::Place { keys, .. } => keys.keys.get(index).map(|k| k.ease),
             TrackKind::Scene { keys } => keys.keys.get(index).map(|k| k.ease),
+            TrackKind::Pose { keys, .. } => keys.keys.get(index).map(|k| k.ease),
             TrackKind::Clips { .. } => None,
         }
     }
@@ -196,6 +208,8 @@ pub struct Sample {
     pub clips: Vec<(Target, Vec<ClipWeight>)>,
     /// None when no scene settings are keyed.
     pub settings: Option<Settings>,
+    /// Keyed bone turns, by character.
+    pub poses: Vec<(Target, PoseKey)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -272,6 +286,14 @@ impl Sequence {
         self.tracks.iter().find(|t| match &t.kind {
             TrackKind::Place { target: x, .. } => !clips && x == target,
             TrackKind::Clips { target: x, .. } => clips && x == target,
+            _ => false,
+        })
+    }
+
+    /// The Pose track of `target`, if it has one.
+    pub fn pose_track_for(&self, target: &Target) -> Option<&Track> {
+        self.tracks.iter().find(|t| match &t.kind {
+            TrackKind::Pose { target: x, .. } => x == target,
             _ => false,
         })
     }
@@ -358,6 +380,11 @@ impl Sequence {
                 TrackKind::Clips { target, strips } => {
                     let list = strip_weights(strips, time, |name| clip_length(target, name));
                     out.clips.push((target.clone(), list));
+                }
+                TrackKind::Pose { target, keys } => {
+                    if let Some(v) = keys.sample(time) {
+                        out.poses.push((target.clone(), v));
+                    }
                 }
             }
         }

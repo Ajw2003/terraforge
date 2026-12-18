@@ -195,7 +195,8 @@ impl EditorApp {
         let doc = &self.models.doc;
         if !self.editing_shape() {
             // With the character picked, a click near a bone line picks the bone.
-            let bone = (doc.picked_character && !animate)
+            let bone = doc
+                .picked_character
                 .then(|| self.bone_under(&screen, at))
                 .flatten()
                 .map(Thing::Bone);
@@ -767,6 +768,30 @@ impl EditorApp {
         renderer.set_built_models(device, &vertices, &indices);
     }
 
+    /// The picked character's bones, as Characters mode draws them.
+    fn draw_picked_bones(&self, ui: &egui::Ui, painter: &egui::Painter, screen: &Screen) {
+        let doc = &self.models.doc;
+        if !doc.picked_character {
+            return;
+        }
+        let visuals = ui.visuals();
+        let (accent, strong) = (visuals.selection.bg_fill, visuals.strong_text_color());
+        let outline = visuals.extreme_bg_color;
+        for (i, (a, b)) in self.bone_segments_world().into_iter().enumerate() {
+            let picked = doc.picked_bone == Some(i);
+            let colour = if picked { accent } else { strong };
+            if let (Some(sa), Some(sb)) = (screen.project(a), screen.project(b)) {
+                painter.line_segment(
+                    [sa, sb],
+                    Stroke::new(if picked { 4.0 } else { 2.0 }, colour),
+                );
+            }
+            if let Some(p) = screen.project(a) {
+                painter.circle(p, 3.5, colour, Stroke::new(1.0, outline));
+            }
+        }
+    }
+
     /// Move, turn and resize handles for what is picked.
     fn draw_model_gizmo(&mut self, painter: &egui::Painter, screen: &Screen, aspect: f32) {
         if let Some(allowed) = self.model_gizmo_allowed()
@@ -786,11 +811,17 @@ impl EditorApp {
         }
     }
 
-    /// The gizmo over the 3D view in Animate mode. Picked objects show
-    /// through `draw_selection`.
+    /// The picked character's bones and the gizmo over the 3D view in
+    /// Animate mode. Picked objects show through `draw_selection`.
     fn draw_animate_overlay(&mut self, ui: &egui::Ui, rect: Rect, aspect: f32) {
         let screen = self.model_screen(rect, aspect);
         let painter = ui.painter_at(rect);
+        if matches!(
+            self.tool,
+            Tool::Select | Tool::Move | Tool::Turn | Tool::Resize
+        ) {
+            self.draw_picked_bones(ui, &painter, &screen);
+        }
         if matches!(self.tool, Tool::Move | Tool::Turn | Tool::Resize) {
             self.draw_model_gizmo(&painter, &screen, aspect);
         }
@@ -924,24 +955,8 @@ impl EditorApp {
                 ElementMode::Edge => {}
             }
         }
-        // The picked character's bones, as Characters mode draws them.
-        if !doc.editing && doc.picked_character {
-            let visuals = ui.visuals();
-            let (accent, strong) = (visuals.selection.bg_fill, visuals.strong_text_color());
-            let outline = visuals.extreme_bg_color;
-            for (i, (a, b)) in self.bone_segments_world().into_iter().enumerate() {
-                let picked = doc.picked_bone == Some(i);
-                let colour = if picked { accent } else { strong };
-                if let (Some(sa), Some(sb)) = (screen.project(a), screen.project(b)) {
-                    painter.line_segment(
-                        [sa, sb],
-                        Stroke::new(if picked { 4.0 } else { 2.0 }, colour),
-                    );
-                }
-                if let Some(p) = screen.project(a) {
-                    painter.circle(p, 3.5, colour, Stroke::new(1.0, outline));
-                }
-            }
+        if !doc.editing {
+            self.draw_picked_bones(ui, &painter, &screen);
         }
         self.draw_model_gizmo(&painter, &screen, aspect);
         // Knife path.

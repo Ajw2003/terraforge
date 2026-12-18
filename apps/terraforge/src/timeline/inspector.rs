@@ -518,6 +518,14 @@ impl EditorApp {
             }
             TrackKind::Clips { strips, .. } => self.clips_track_section(ui, id, &strips, t),
             TrackKind::Scene { keys } => self.weather_track_section(ui, id, &keys, t),
+            TrackKind::Pose { keys, .. } => {
+                let text = match keys.sample(t) {
+                    Some(key) => format!("{} bones keyed at the play head.", key.bones.len()),
+                    None => "No key at the play head.".to_string(),
+                };
+                ui.label(RichText::new(text).weak());
+                ui.label("Turn a bone with the Turn tool in the 3D view to key the pose here.");
+            }
         }
         egui::CollapsingHeader::new("Advanced").id_salt(("track_adv", id)).show(ui, |ui| {
             if let Some(new_name) = name_field(ui, ("track_name", id), &name) {

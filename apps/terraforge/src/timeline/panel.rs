@@ -636,5 +636,8 @@ fn track_help(kind: &TrackKind) -> &'static str {
             "Animation clips the character plays. Strips that overlap fade into each other."
         }
         TrackKind::Scene { .. } => "Time of day, clouds, fog, rain, snow and wind over time.",
+        TrackKind::Pose { .. } => {
+            "Pose: the character's bone turns, keyed when you turn a bone in Animate mode."
+        }
     }
 }

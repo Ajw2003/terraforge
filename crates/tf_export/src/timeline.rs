@@ -11,7 +11,7 @@
 //! - a "shot camera" node that follows the camera cuts, jumping at each cut,
 //!   so one camera plays the whole film;
 //! - every node a place track moves (placed objects and characters);
-//! - every bone of every character that has clip strips.
+//! - every bone of every character that has clip strips or a Pose track.
 //!
 //! glTF cannot animate a camera's field of view without an extension, so the
 //! field of view per frame, the cuts and the weather curves go in the
@@ -137,10 +137,18 @@ pub fn bake(
                 .find(|(x, _)| *x == c.target)
                 .map(|(_, list)| list.as_slice())
                 .unwrap_or(&[]);
-            if seq.track_for(&c.target, true).is_none() {
+            if seq.track_for(&c.target, true).is_none() && seq.pose_track_for(&c.target).is_none() {
                 continue;
             }
-            if let Some(pose) = tf_timeline::pose::character_pose(c.character, &c.base, playing) {
+            // A Pose track's key is the base the clips are laid over.
+            let keyed = sample
+                .poses
+                .iter()
+                .find(|(x, _)| *x == c.target)
+                .zip(c.character.skeleton.as_ref())
+                .map(|((_, key), skel)| key.apply(skel, &c.base).0);
+            let base = keyed.as_ref().unwrap_or(&c.base);
+            if let Some(pose) = tf_timeline::pose::character_pose(c.character, base, playing) {
                 for (i, local) in pose.local.iter().enumerate() {
                     if let Some(&node) = c.nodes.bones.get(i) {
                         push(node, t, local);

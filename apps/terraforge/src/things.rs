@@ -22,7 +22,7 @@ use tf_anim::{Pose, Skeleton, ik};
 use tf_core::glam::{EulerRot, Mat4, Quat, Vec3};
 use tf_scatter::{Instance, Placements};
 use tf_select::{ItemId, ItemKind};
-use tf_timeline::{Channel, Ease, Place, Sequence, Target, TrackKind};
+use tf_timeline::{Channel, Ease, Place, PoseKey, Sequence, Target, TrackKind};
 
 /// How close, in screen points, a click must be to a bone line to pick it.
 pub const BONE_PICK_RADIUS: f32 = 12.0;
@@ -117,6 +117,9 @@ pub struct KeyDrag {
     pub time: f32,
     /// Each picked character or object and where it stood at `time`.
     pub bases: Vec<(Target, Place)>,
+    /// A picked bone and the pose it is changed from: the Pose track's key
+    /// at `time` over the edited pose, never motion from clips.
+    pub bone: Option<(usize, Pose)>,
 }
 
 /// An Inspector number drag on an object or the character: one History
@@ -502,10 +505,6 @@ impl EditorApp {
         if let Some(b) = doc.picked_bone
             && self.bone_valid(b)
         {
-            // Bones are not keyed on the Timeline yet.
-            if animate {
-                return Vec::new();
-            }
             return vec![Thing::Bone(b)];
         }
         let mut list: Vec<Thing> = doc
@@ -874,6 +873,10 @@ impl EditorApp {
                     Some((target, place))
                 })
                 .collect();
+            let bone = match things[..] {
+                [Thing::Bone(b)] => self.animate_base_pose(time).map(|p| (b, p)),
+                _ => None,
+            };
             return ThingsDrag {
                 things,
                 objects: None,
@@ -884,6 +887,7 @@ impl EditorApp {
                     seq: self.tl.seq.clone(),
                     time,
                     bases,
+                    bone,
                 }),
             };
         }
@@ -915,7 +919,10 @@ impl EditorApp {
         change: Change,
     ) -> String {
         if let Some(keys) = &drag.keys {
-            return self.key_things_change(keys, change);
+            return match keys.bone {
+                Some((b, ref base)) => self.key_pose_change(keys, b, base, drag.placement, change),
+                None => self.key_things_change(keys, change),
+            };
         }
         let (op, turn, size) = change.to_parts(pivot);
         if drag.things.iter().any(|t| matches!(t, Thing::Model(_))) {
@@ -969,6 +976,88 @@ impl EditorApp {
             }
         }
         String::new()
+    }
+
+    /// The pose bones are keyed from in Animate mode at `time`: the Pose
+    /// track's value there over the edited pose, else the edited pose,
+    /// else the rest pose. Clips never come into it.
+    pub fn animate_base_pose(&self, time: f32) -> Option<Pose> {
+        let skel = self.chars.doc.skeleton()?;
+        let edited = Self::base_pose(&self.chars.doc, skel);
+        let keyed = self
+            .tl
+            .seq
+            .pose_track_for(&CHARACTER)
+            .and_then(|track| match &track.kind {
+                TrackKind::Pose { keys, .. } => keys.sample(time),
+                _ => None,
+            });
+        Some(match keyed {
+            Some(key) => key.apply(skel, &edited).0,
+            None => edited,
+        })
+    }
+
+    /// Whether a clip playing at `time` on the character's clips track
+    /// moves the bone `b`.
+    fn clip_moves_bone(&self, time: f32, b: usize) -> bool {
+        let (Some(ch), Some(skel)) = (&self.chars.doc.character, self.chars.doc.skeleton()) else {
+            return false;
+        };
+        let name = &skel.bones[b].name;
+        let sample = self.timeline_sample(time);
+        sample
+            .clips
+            .iter()
+            .filter(|(t, _)| *t == CHARACTER)
+            .flat_map(|(_, list)| list)
+            .filter(|w| w.weight > 0.0)
+            .filter_map(|w| ch.clips.iter().find(|c| c.name == w.clip))
+            .any(|clip| clip.tracks.iter().any(|t| t.bone == *name))
+    }
+
+    /// Animate mode: key the whole pose at the drag's time on the
+    /// character's Pose track, with `change` on bone `b` of `base`. The
+    /// track is made when missing. Returns "Added ...: pose. " when it was.
+    fn key_pose_change(
+        &mut self,
+        keys: &KeyDrag,
+        b: usize,
+        base: &Pose,
+        placement: Mat4,
+        change: Change,
+    ) -> String {
+        let Some(skel) = self.chars.doc.skeleton().filter(|s| b < s.len()).cloned() else {
+            return String::new();
+        };
+        let mut pose = base.clone();
+        change_bone(&skel, &mut pose, b, placement, change);
+        let key = PoseKey::from_pose(&skel, &pose);
+        let mut seq = keys.seq.clone();
+        let mut note = String::new();
+        let id = match seq.pose_track_for(&CHARACTER) {
+            Some(track) => track.id,
+            None => {
+                let name = format!("{}: pose", self.character_name());
+                note.push_str(&format!("Added {name}. "));
+                seq.add_track(
+                    name,
+                    TrackKind::Pose {
+                        target: CHARACTER,
+                        keys: Channel::default(),
+                    },
+                )
+            }
+        };
+        if let Some(TrackKind::Pose { keys: channel, .. }) = seq.track_mut(id).map(|t| &mut t.kind)
+        {
+            channel.set(keys.time, key, Ease::default());
+        }
+        self.tl.seq = seq;
+        if self.clip_moves_bone(keys.time, b) {
+            note.push_str("A clip moves this bone here, so the clip wins while it plays. ");
+        }
+        note
     }
 
     /// Animate mode: key `change` at the drag's time on each picked thing's
@@ -1029,15 +1118,28 @@ impl EditorApp {
                 .filter(|t| keys.seq.track(t.id).is_none())
                 .map(|t| format!("Added {}. ", t.name))
                 .collect();
-            let label = format!(
-                "{verb} {} at {}",
-                self.describe_things(&drag.things),
-                secs(keys.time)
-            );
+            let label = match drag.things[..] {
+                [Thing::Bone(b)] => format!(
+                    "Posed the {} at {}",
+                    self.thing_name(Thing::Bone(b)).to_lowercase(),
+                    secs(keys.time)
+                ),
+                _ => format!(
+                    "{verb} {} at {}",
+                    self.describe_things(&drag.things),
+                    secs(keys.time)
+                ),
+            };
+            let clip_wins = match drag.things[..] {
+                [Thing::Bone(b)] if self.clip_moves_bone(keys.time, b) => {
+                    " A clip moves this bone here, so the clip wins while it plays."
+                }
+                _ => "",
+            };
             self.history
                 .push(label.clone(), Snapshot::timeline(keys.seq));
             self.timeline_restored();
-            self.message = format!("{}{label}. Ctrl+Z undoes it.", added.concat());
+            self.message = format!("{}{label}. Ctrl+Z undoes it.{clip_wins}", added.concat());
             return;
         }
         let models_changed = self.models.doc != before;
@@ -1490,6 +1592,127 @@ mod tests {
         a.click_pick(click, rect, 800.0 / 600.0, false);
         assert_eq!(a.message, "Models don't move on the Timeline yet.");
         assert!(a.picked_things().is_empty());
+    }
+
+    #[test]
+    fn turning_a_bone_in_animate_keys_the_pose() {
+        let mut a = editor("animate_bone");
+        rigged_person(&mut a);
+        a.set_mode(Mode::Animate);
+        a.tl.play.time = 1.0;
+        let skel = a.chars.doc.skeleton().unwrap().clone();
+        let b = skel.find("LeftUpperArm").unwrap();
+        a.pick_thing(Some(Thing::Character), false, false);
+        a.pick_thing(Some(Thing::Bone(b)), false, false);
+        assert_eq!(a.picked_things(), vec![Thing::Bone(b)]);
+        let edited = a.chars.doc.pose.clone();
+        let steps = a.history.recent().count();
+        let turn = Change::Turn {
+            axis: Vec3::X,
+            angle: 30f32.to_radians(),
+        };
+        drag(&mut a, Tool::Turn, turn);
+        let name = format!("{}: pose", a.character_name());
+        let track = a.tl.seq.pose_track_for(&CHARACTER).expect("a Pose track");
+        assert_eq!(track.name, name);
+        assert_eq!(track.key_times(), vec![1.0]);
+        assert_eq!(a.chars.doc.pose, edited, "the edited pose is unchanged");
+        assert_eq!(a.history.recent().count(), steps + 1);
+        assert!(
+            a.message.starts_with(&format!("Added {name}. ")),
+            "{}",
+            a.message
+        );
+        // At the play head the view shows the turned bone.
+        let mut want = edited.clone().unwrap();
+        change_bone(&skel, &mut want, b, a.character_placement(), turn);
+        a.show_timeline_at(1.0);
+        let shown = a
+            .chars
+            .timeline
+            .as_ref()
+            .and_then(|t| t.pose.clone())
+            .unwrap();
+        assert!(
+            shown.local[b]
+                .rotation
+                .abs_diff_eq(want.local[b].rotation, 1e-5)
+        );
+        assert!(
+            shown.local[b]
+                .rotation
+                .angle_between(edited.unwrap().local[b].rotation)
+                > 0.4
+        );
+        a.undo();
+        assert!(a.tl.seq.pose_track_for(&CHARACTER).is_none());
+    }
+
+    #[test]
+    fn clips_win_over_pose_keys() {
+        let mut a = editor("clips_win");
+        rigged_person(&mut a);
+        let skel = a.chars.doc.skeleton().unwrap().clone();
+        a.chars.doc.character_mut().unwrap().clips =
+            tf_anim::library::starter_clips(&skel, tf_anim::BodyType::TwoLegs);
+        a.set_mode(Mode::Animate);
+        let wave = a
+            .chars
+            .doc
+            .character
+            .as_ref()
+            .unwrap()
+            .clips
+            .iter()
+            .find(|c| c.name.starts_with("Wave"))
+            .expect("a wave clip")
+            .clone();
+        let track = wave
+            .tracks
+            .iter()
+            .find(|t| !t.rotation.is_empty() && skel.find(&t.bone).is_some())
+            .expect("the wave turns a bone");
+        let b = skel.find(&track.bone).unwrap();
+        // A Pose key turns that bone far round.
+        let mut posed = a.chars.doc.pose.clone().unwrap();
+        posed.local[b].rotation = Quat::from_rotation_z(1.5) * posed.local[b].rotation;
+        let mut keys = Channel::default();
+        keys.set(0.0, PoseKey::from_pose(&skel, &posed), Ease::Steady);
+        a.tl.seq.add_track(
+            "Person: pose",
+            TrackKind::Pose {
+                target: CHARACTER,
+                keys,
+            },
+        );
+        a.tl.seq.add_track(
+            "Person: clips",
+            TrackKind::Clips {
+                target: CHARACTER,
+                strips: vec![tf_timeline::Strip::new(&wave.name, 0.0, wave.length, false)],
+            },
+        );
+        let t = wave.length * 0.4;
+        a.show_timeline_at(t);
+        let shown = a
+            .chars
+            .timeline
+            .as_ref()
+            .and_then(|s| s.pose.clone())
+            .unwrap();
+        let clip = wave.sample(&skel, &posed, t);
+        assert!(
+            shown.local[b]
+                .rotation
+                .abs_diff_eq(clip.local[b].rotation, 1e-5),
+            "the clip's turn is shown"
+        );
+        assert!(
+            shown.local[b]
+                .rotation
+                .angle_between(posed.local[b].rotation)
+                > 1e-3
+        );
     }
 
     #[test]
