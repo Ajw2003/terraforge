@@ -20,8 +20,8 @@ It works in **Animate** mode. In other modes the panel only says how many tracks
 
 Keys (Animate mode, pointer over the editor): Space play or pause, Left and Right one frame,
 Home and End start and end, K key the picked camera from the current view, Delete remove the
-picked key, strip or track, G / R / S move, turn and resize (only with no Ctrl, Shift or Alt held),
-1 to 5 the tools. With Select, Move, Turn or Resize, Esc picks nothing (one History line).
+picked key, strip or track, Q / W / E / R / T select, move, turn, resize and move-turn-resize (only
+with no Ctrl, Shift or Alt held), X world or local handles, Z middle or origin pivot, 1 to 5 the tools. With Select, Move, Turn or Resize, Esc picks nothing (one History line).
 
 ### Moving things in the view
 
