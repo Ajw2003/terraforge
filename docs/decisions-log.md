@@ -307,3 +307,13 @@ window. Design calls made without asking:
    Unity's particle editor, which the page opens. Visual Effect Graph is not used, because the
    app's effects map onto Particle System modules one to one.
 4. **Saving goes to prefabs**: changes can be saved to the effect's prefab or as a new one.
+
+## 2026-12-18: Unity window parity, the last older pages
+
+1. **Import and save, Library models, Lakes and rivers and Pictures are rebuilt in UI Toolkit**,
+   so no page of the window is drawn with the older controls any more. They do the same jobs
+   with the same importers; only the look and the help changed.
+2. **The fallback that drew older pages inside a frame is gone.** A page with no builder now
+   shows a short note instead.
+3. **Timeline import points to the Animate page**, which plays and changes an imported timeline
+   the same as one made in Unity.
