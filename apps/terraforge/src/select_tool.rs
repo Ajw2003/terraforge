@@ -9,6 +9,7 @@ use crate::app::{EditorApp, Tool};
 use crate::help::Note;
 use crate::history::Snapshot;
 use crate::layout::Mode;
+use crate::ui_kit::{self, Kind, Sections};
 use eframe::egui::{self, PointerButton, Pos2, RichText, Stroke};
 use tf_core::glam::{Vec2, Vec3};
 use tf_select::{
@@ -478,7 +479,8 @@ impl EditorApp {
 
     /// The Select tool's part of the tools panel.
     pub fn selection_panel(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Selection").strong());
+        // What you need right now: what is picked, and what you can do with it.
+        ui_kit::heading(ui, Kind::Start, "Selection");
         let selected = if self.selection.is_empty() {
             "Nothing selected.".to_string()
         } else {
@@ -489,14 +491,6 @@ impl EditorApp {
             RichText::new("Drag a box over the 3D view. Shift adds to the selection, Ctrl takes away. Click empty ground to select nothing.")
                 .italics(),
         );
-        ui.add_space(4.0);
-        ui.label("Drag selects")
-            .note("Choose what a box picks. You only get what you can see inside the box.");
-        for p in PickWhat::ALL {
-            ui.radio_value(&mut self.select.pick, p, p.label())
-                .note(p.help());
-        }
-
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             let has_sel = !self.selection.is_empty();
@@ -522,13 +516,10 @@ impl EditorApp {
                 self.select_nothing();
             }
         });
-
-        let Some(clip) = &self.clipboard else {
-            ui.label(RichText::new("Copied: nothing yet.").weak());
-            return;
+        match &self.clipboard {
+            Some(clip) => ui.label(format!("Copied: {}.", clip.describe())),
+            None => ui.label(RichText::new("Copied: nothing yet.").weak()),
         };
-        ui.label(format!("Copied: {}.", clip.describe()));
-        let has_ground = clip.ground.is_some();
         if self.select.pasting {
             ui.label(
                 RichText::new(
@@ -544,17 +535,31 @@ impl EditorApp {
                 self.cancel_paste();
             }
         }
-        if has_ground {
-            ui.add_space(4.0);
-            ui.label("Pasted ground height")
-                .note("How high the pasted ground sits where you put it.");
-            for h in PasteHeights::ALL {
-                ui.radio_value(&mut self.select.paste_options.heights, h, h.label())
-                    .note(h.help());
+        ui.add_space(6.0);
+
+        let sections = Sections::new("selection");
+        let summary = self.select.pick.label().to_string();
+        sections.show(ui, "pick", Kind::Parts, "What a box picks", summary, |ui| {
+            ui.label(RichText::new("You only get what you can see inside the box.").weak());
+            for p in PickWhat::ALL {
+                ui.radio_value(&mut self.select.pick, p, p.label())
+                    .note(p.help());
             }
-            ui.label("Soft edge (m)");
-            ui.add(egui::Slider::new(&mut self.select.paste_options.soft_edge_m, 0.0..=20.0))
-                .note("Soft edge: how many metres in from the edge the pasted ground fades into the ground that was there. 0 = a hard edge.");
+        });
+        if self.clipboard.as_ref().is_some_and(|c| c.ground.is_some()) {
+            let o = &self.select.paste_options;
+            let summary = format!("{}, soft edge {:.0} m", o.heights.label(), o.soft_edge_m);
+            sections.show(ui, "paste", Kind::Shape, "Pasted ground", summary, |ui| {
+                ui.label("Pasted ground height")
+                    .note("How high the pasted ground sits where you put it.");
+                for h in PasteHeights::ALL {
+                    ui.radio_value(&mut self.select.paste_options.heights, h, h.label())
+                        .note(h.help());
+                }
+                ui.label("Soft edge (m)");
+                ui.add(egui::Slider::new(&mut self.select.paste_options.soft_edge_m, 0.0..=20.0))
+                    .note("Soft edge: how many metres in from the edge the pasted ground fades into the ground that was there. 0 = a hard edge.");
+            });
         }
     }
 

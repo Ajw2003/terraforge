@@ -11,6 +11,7 @@ use crate::help::Note;
 use crate::history::Snapshot;
 use crate::layout::Mode;
 use crate::scatter::{Preview, Scatter};
+use crate::ui_kit::{self, Kind, Sections};
 use eframe::egui::{self, RichText};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -293,9 +294,9 @@ fn name_list(names: &[String]) -> String {
 }
 
 /// A heading with its hover card.
+/// The first line inside a section: what the section is for.
 fn heading(ui: &mut egui::Ui, text: &str, help: &str) {
-    ui.add_space(6.0);
-    ui.label(RichText::new(text).strong())
+    ui.label(RichText::new(help).weak())
         .note(format!("{text}\n{help}"));
 }
 
@@ -541,9 +542,14 @@ impl EditorApp {
     /// The Inspector for the Prepare models tool.
     pub fn library_inspector(&mut self, ui: &mut egui::Ui) {
         let Some(id) = self.scatter.current() else {
+            ui_kit::heading(ui, Kind::Start, "Prepare models");
             ui.label("Click a model in the Library to see it here. Ctrl+click picks more to send to Unity together.");
-            ui.separator();
-            self.send_section(ui);
+            ui.add_space(6.0);
+            let sections = Sections::new("library_none").first_open("send");
+            let summary = self.send_summary();
+            sections.show(ui, "send", Kind::Files, "Send to Unity", summary, |ui| {
+                self.send_section(ui)
+            });
             return;
         };
         let Some(asset) = self.scatter.library.get(id) else {
@@ -552,7 +558,7 @@ impl EditorApp {
         let (key, name) = (asset.key.clone(), asset.name.clone());
         let info = self.lib.catalog.info(&key);
 
-        ui.label(RichText::new(&name).heading());
+        ui_kit::heading(ui, Kind::Start, &name);
         ui.label(
             RichText::new(format!(
                 "{} · {} triangles · {:.1} m high",
@@ -572,11 +578,60 @@ impl EditorApp {
         ui.checkbox(&mut self.lib.show_edges, "Show edges")
             .note("Show edges\nDraws the triangle edges on the pictures, so you can see how much detail each version has.");
 
-        self.order_section(ui, &key, &name, &info);
-        self.lod_section(ui, id, &info);
-        self.cleanup_section(ui, id, &info);
-        ui.separator();
-        self.send_section(ui);
+        ui.add_space(6.0);
+
+        let sections = Sections::new("library").first_open("lod");
+        let summary = format!(
+            "{}, {}",
+            if info.folder.is_empty() {
+                "No folder"
+            } else {
+                info.folder.as_str()
+            },
+            match info.tags.len() {
+                0 => "no tags".to_string(),
+                1 => "1 tag".to_string(),
+                n => format!("{n} tags"),
+            }
+        );
+        sections.show(ui, "order", Kind::Parts, "Keep in order", summary, |ui| {
+            self.order_section(ui, &key, &name, &info)
+        });
+        let summary = format!("{} preset", info.lod.preset.label());
+        sections.show(
+            ui,
+            "lod",
+            Kind::Shape,
+            "Detail levels (LODs)",
+            summary,
+            |ui| self.lod_section(ui, id, &info),
+        );
+        let summary = match info.cleanup.len() {
+            0 => "No steps yet".to_string(),
+            1 => "1 step".to_string(),
+            n => format!("{n} steps"),
+        };
+        sections.show(
+            ui,
+            "cleanup",
+            Kind::More,
+            "Clean up the mesh",
+            summary,
+            |ui| self.cleanup_section(ui, id, &info),
+        );
+        let summary = self.send_summary();
+        sections.show(ui, "send", Kind::Files, "Send to Unity", summary, |ui| {
+            self.send_section(ui)
+        });
+    }
+
+    /// One line for the closed Send to Unity section.
+    fn send_summary(&self) -> String {
+        match self.scatter.highlighted.len() {
+            0 => "Nothing chosen".to_string(),
+            1 => "1 model chosen".to_string(),
+            n => format!("{n} models chosen"),
+        }
     }
 
     /// Favourite, folder and tags.

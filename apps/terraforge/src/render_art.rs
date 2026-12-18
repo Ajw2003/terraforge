@@ -9,7 +9,8 @@
 
 use crate::app::EditorApp;
 use crate::help::Note;
-use crate::settings::{Detail, WeatherView};
+use crate::settings::WeatherView;
+use crate::ui_kit::{self, Kind as Section, Sections};
 use eframe::egui::{self, Color32, RichText};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -447,7 +448,7 @@ impl EditorApp {
         let max_side = frame
             .wgpu_render_state()
             .map_or(4096, |rs| ViewportRenderer::max_picture_side(&rs.device));
-        ui.label(RichText::new("Render images").heading());
+        ui_kit::heading(ui, Section::Start, "Render images");
         ui.label(
             RichText::new("Saves pictures of the scene as PNG files. The scene is not changed.")
                 .weak(),
@@ -471,15 +472,30 @@ impl EditorApp {
         ui.add_space(6.0);
         let before = self.art_settings_key();
         self.art_simple_settings(ui);
-        let full = self.settings.detail == Detail::Full;
-        egui::CollapsingHeader::new("More settings")
-            .default_open(full)
-            .show(ui, |ui| self.art_more_settings(ui));
+        ui.add_space(6.0);
+        // Saving stays in view; the finer settings fold away.
+        self.art_actions(ui, max_side);
+        ui.add_space(6.0);
+        let sections = Sections::new("render_art");
+        let s = &self.art.settings;
+        let summary = format!(
+            "{} background, {} light{}",
+            match s.background {
+                Background::SeeThrough => "See-through",
+                Background::Sky => "Sky",
+            },
+            match s.light {
+                Light::Studio => "studio",
+                Light::Scene => "scene",
+            },
+            if s.outline { ", outline" } else { "" }
+        );
+        sections.show(ui, "more", Section::Look, "More settings", summary, |ui| {
+            self.art_more_settings(ui)
+        });
         if self.art_settings_key() != before {
             self.art.preview = None;
         }
-        ui.separator();
-        self.art_actions(ui, max_side);
     }
 
     /// A rough fingerprint of the settings, so a preview is dropped when
