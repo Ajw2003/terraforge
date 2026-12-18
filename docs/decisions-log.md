@@ -268,3 +268,27 @@ window. Design calls made without asking:
    Clips preview in the Scene view with Unity's Animation Mode.
 5. **Pinned hands and feet in Play mode and Timeline use Unity's Animation Rigging** (optional
    package, set up by name so the companion builds without it).
+
+## 2026-12-18: Unity window parity, piece 7 (Animate)
+
+1. **Animate is built on Unity's Timeline**, the same target the timeline.json import uses.
+   Everything the page adds is an ordinary Timeline track and Animation Clip, so the Timeline
+   and Animation windows can change it afterwards.
+2. **Keys go into one Animation Clip per track that runs the whole timeline.** Each key gets
+   TerraForge's ease (Smooth start and stop, Steady, Smooth start, Smooth stop, Hold) as its
+   curve tangents. Turns take the short way round. Clip extrapolation can't be set from code,
+   so key clips stretch to the end whenever the timeline grows, and keyed values hold.
+3. **A character that plays clips is keyed through an outer "mover" object**, as the timeline
+   import does, so moving it never fights its clips. Poses are keyed on an override track under
+   its clip track: Humanoid muscles for Humanoid characters, bone turns for others.
+4. **Cuts follow TerraForge's rule**: cutting to a camera ends the shot showing at the playhead,
+   and the new camera shows until the next cut or the end. Cameras come from the Scene view.
+5. **Weather keys drive the existing Timeline weather component**, so a keyed timeline and an
+   imported one behave the same.
+6. **The page's playhead moves objects for real**, because Unity offers no public way to start
+   the Timeline window's preview. The page says this, and points to the Timeline window for a
+   preview that puts things back.
+7. **Render out uses Unity Recorder** (optional package, added with a button) in place of the
+   app's own renderer.
+8. Fixed on the way: the Characters page's Animation Rigging check passed an assembly-qualified
+   name to Assembly.GetType, which throws. It now uses Type.GetType.
