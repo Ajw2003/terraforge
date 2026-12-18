@@ -223,3 +223,17 @@ window. Design calls made without asking:
 5. **Plant settings change every plant of that kind** and are undoable; the coverage brush is
    unchanged.
 
+## 2026-12-18: Unity window parity, piece 4 (Shapes and models)
+
+1. **Shapes are live components (TerraForge Shape) whose mesh is rebuilt from their settings**,
+   so a shape keeps its size, detail and modifiers like in the app, and the scene file stays
+   small. Save as a mesh asset turns one into a plain mesh.
+2. **Only Mirror, Repeat in a row and Smooth by subdividing are ported as modifiers.** Bevel,
+   Solidify, Boolean and Decimate, and the whole Edit shape mode, come from Unity's ProBuilder,
+   which does them well and saves with Unity. The page offers to add ProBuilder when missing.
+3. **Move, Turn and Resize use Unity's own handles and snap settings** rather than a copy of the
+   app's gizmo, so Unity's keys and undo work as Unity users expect.
+4. **Models go under a Models group in the TerraForge scene** and are not TerraForge objects, so
+   Save back leaves them out; they stay in Unity.
+5. **glTF needs glTFast**, as the Library page already does; FBX and OBJ need nothing.
+
