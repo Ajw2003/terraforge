@@ -11,6 +11,10 @@ use tf_core::FlyCamera;
 use tf_core::glam::{Mat4, Vec2, Vec3};
 use tf_render::{MaterialMeshVertex, ModelVertex, SceneMaterial, ViewportRenderer, wgpu};
 
+/// Ghost colours, always explained in words on screen.
+const GHOST_BEFORE: Color32 = Color32::from_rgb(225, 110, 105);
+const GHOST_AFTER: Color32 = Color32::from_rgb(120, 200, 130);
+
 /// How close, in screen points, the mouse must be to pick a dot or bone.
 const PICK_RADIUS: f32 = 12.0;
 
@@ -473,13 +477,18 @@ impl EditorApp {
         if response.drag_started_by(PointerButton::Primary) {
             let Some(b) = nearest else { return };
             self.chars.selected_bone = Some(b);
-            if self.chars.active_clip().is_some() {
-                self.message = "A clip is showing. Press Use this frame as the pose, or pick No clip, to pose by hand.".into();
-                return;
-            }
+            let bone = skel.bones[b].label.to_lowercase();
+            let label = if self.edit_clip_index().is_some() {
+                // Posing a clip keys it at the play head, on a whole frame.
+                self.chars.playing = false;
+                self.chars.time = self.key_time();
+                format!("Keyed the {bone} at {:.2} s", self.chars.time)
+            } else {
+                format!("Posed the {bone}")
+            };
             self.chars.drag = Some(Drag {
                 before: self.chars.doc.clone(),
-                label: format!("Posed the {}", skel.bones[b].label.to_lowercase()),
+                label,
                 what: DragWhat::Bone(b),
                 moved: false,
             });
@@ -497,10 +506,24 @@ impl EditorApp {
         if !response.dragged_by(PointerButton::Primary) {
             return;
         }
+        drag.moved = true;
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        // The pose at the play head, as the clip has it now.
+        let Some(shown) = self.chars.view_pose() else {
+            return;
+        };
         let mut pose = shown;
         let (joint, tip) = segments[b];
-        match reach_of(skel, b) {
+        let mut reach = reach_of(skel, b);
+        if reach == Reach::Limb && !self.chars.anim.reach {
+            reach = Reach::Point;
+        }
+        let keyed = match &reach {
+            Reach::Limb => ik::chain_to(skel, b, 3),
+            Reach::Chain(chain) => chain.clone(),
+            Reach::Shift | Reach::Point => vec![b],
+        };
+        match reach {
             Reach::Shift => {
                 if let Some(hit) = view.on_facing_plane(pointer, joint + offset) {
                     pose.local[b].translation += hit - offset - joint;
@@ -522,8 +545,7 @@ impl EditorApp {
                 }
             }
         }
-        self.chars.doc.pose = Some(pose);
-        drag.moved = true;
+        self.set_shown_pose(pose, &keyed);
     }
 
     /// End a drag: one History line for the whole drag.
@@ -590,7 +612,7 @@ impl EditorApp {
                     }
                 }
             }
-            None => {
+            None | Some(Preview::Clip { .. }) => {
                 let editing_markers = self.tool == Tool::Markers
                     || matches!(self.chars.doc.step, RigStep::Body | RigStep::Markers);
                 if let Some(m) = &self.chars.doc.markers
@@ -628,6 +650,55 @@ impl EditorApp {
             }
         }
 
+        // Ghosts before and after the play head, and pinned hands and feet.
+        if let (Some(s), Some(clip)) = (&ch.skeleton, self.chars.active_clip())
+            && self.chars.anim.onion
+            && !self.chars.playing
+        {
+            let rest = Pose::rest(s);
+            let gap = self.chars.anim.onion_gap as f32 / super::clip_edit::FPS;
+            let count = self.chars.anim.onion_count;
+            for (sign, colour) in [(-1.0, GHOST_BEFORE), (1.0, GHOST_AFTER)] {
+                for k in 1..=count {
+                    let mut t = self.chars.time + sign * gap * k as f32;
+                    if clip.looping && clip.length > 0.0 {
+                        t = t.rem_euclid(clip.length);
+                    } else if t < 0.0 || t > clip.length {
+                        continue;
+                    }
+                    let fade = 0.75 / k as f32;
+                    let stroke = Stroke::new(1.5, colour.gamma_multiply(fade));
+                    for (a, b) in clip.sample(s, &rest, t).bone_segments(s) {
+                        line(a, b, stroke);
+                    }
+                }
+            }
+            painter.text(
+                rect.left_bottom() + egui::vec2(12.0, -12.0),
+                Align2::LEFT_BOTTOM,
+                "Ghosts: red lines are before the play head, green lines after.",
+                FontId::proportional(13.0),
+                weak,
+            );
+        }
+        for pin in &self.chars.anim.pins {
+            if let Some(p) = screen(pin.target) {
+                painter.rect_stroke(
+                    Rect::from_center_size(p, egui::vec2(12.0, 12.0)),
+                    2.0,
+                    Stroke::new(2.0, accent),
+                    egui::StrokeKind::Middle,
+                );
+                painter.text(
+                    p + egui::vec2(9.0, 0.0),
+                    Align2::LEFT_CENTER,
+                    "Pinned",
+                    FontId::proportional(12.0),
+                    strong,
+                );
+            }
+        }
+
         // Name of whatever is under the mouse, in a box next to it.
         if self.chars.show_labels
             && let (Some(text), Some(pos)) = (&self.chars.hovered, ui.ctx().pointer_hover_pos())
@@ -639,14 +710,22 @@ impl EditorApp {
             painter.galley(at, galley, strong);
         }
 
+        // Short notes in the top left corner, on a dark box so they read over a bright sky.
+        let mut notes = Vec::new();
         if self.chars.playing {
-            painter.text(
-                rect.left_top() + egui::vec2(12.0, 12.0),
-                Align2::LEFT_TOP,
-                format!("Playing  {:.1} s", self.chars.time),
-                FontId::proportional(14.0),
-                Color32::from_rgb(230, 232, 235),
-            );
+            notes.push(format!("Playing  {:.1} s", self.chars.time));
+        }
+        if matches!(self.chars.preview, Some(Preview::Clip { .. })) {
+            notes.push("Preview: not kept yet".to_owned());
+        }
+        let mut at = rect.left_top() + egui::vec2(12.0, 12.0);
+        for note in notes {
+            let galley = painter.layout_no_wrap(note, FontId::proportional(14.0), strong);
+            let bg = Rect::from_min_size(at, galley.size()).expand(4.0);
+            painter.rect_filled(bg, 4.0, visuals.window_fill);
+            let height = galley.size().y;
+            painter.galley(at, galley, strong);
+            at.y += height + 10.0;
         }
     }
 }

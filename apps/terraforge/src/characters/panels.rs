@@ -506,7 +506,7 @@ impl EditorApp {
 
     /// Slider changes become one History line per drag (or per typed value).
     /// Returns true when the value changed this frame.
-    fn track_slider(&mut self, r: &egui::Response, label: &str) -> bool {
+    pub(super) fn track_slider(&mut self, r: &egui::Response, label: &str) -> bool {
         if r.drag_started() {
             self.chars.drag = Some(Drag {
                 before: self.chars.doc.clone(),
@@ -537,11 +537,14 @@ impl EditorApp {
         let Some(ch) = self.chars.doc.character.clone() else {
             return;
         };
-        if ch.clips.is_empty() {
-            ui.label(RichText::new("This character has no clips.").weak());
+        if !ch.is_rigged() {
+            ui.label(RichText::new("This model has no skeleton yet.").weak());
             return;
         }
         ui.label(RichText::new("Clips").strong());
+        if ch.clips.is_empty() {
+            ui.label(RichText::new("This character has no clips yet.").weak());
+        }
         if ui
             .selectable_label(self.chars.clip.is_none(), "No clip (show the pose)")
             .clicked()
@@ -558,9 +561,17 @@ impl EditorApp {
             {
                 self.chars.clip = Some(i);
                 self.chars.time = 0.0;
+                self.chars.anim.picked.clear();
+                self.chars.anim.layer = None;
+                self.chars.anim.trim = (0.0, clip.length);
             }
         }
-        let Some(index) = self.chars.clip else { return };
+        self.clip_list_tools(ui);
+        let Some(index) = self.chars.clip else {
+            ui.separator();
+            self.export_button(ui);
+            return;
+        };
         let Some(clip) = ch.clips.get(index) else {
             return;
         };
@@ -619,6 +630,8 @@ impl EditorApp {
             self.chars.playing = false;
         }
         ui.separator();
+        self.clip_tools(ui);
+        ui.separator();
         self.export_button(ui);
     }
 
@@ -635,9 +648,12 @@ impl EditorApp {
     pub fn toggle_playing(&mut self) {
         if self.chars.active_clip().is_some() {
             self.chars.playing = !self.chars.playing;
-            self.chars.preview = None;
+            // A clip preview plays; other previews close.
+            if !matches!(self.chars.preview, Some(super::Preview::Clip { .. })) {
+                self.chars.preview = None;
+            }
         } else {
-            self.message = "Pick a clip first, on the Play a clip step.".into();
+            self.message = "Pick a clip first, on the Play and edit clips step.".into();
         }
     }
 }

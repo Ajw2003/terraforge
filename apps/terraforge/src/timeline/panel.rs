@@ -53,6 +53,8 @@ impl EditorApp {
             ui.label(RichText::new("Timeline").strong());
             if self.mode == Mode::Animate {
                 self.transport(ui);
+            } else if self.mode == Mode::Characters {
+                self.clip_sheet_header(ui);
             } else {
                 let n = self.tl.seq.tracks.len();
                 ui.label(
@@ -90,6 +92,10 @@ impl EditorApp {
         }
         // The same height in every mode, so the panels never move.
         ui.set_min_height(TRACKS_HEIGHT);
+        if self.mode == Mode::Characters {
+            self.anim_clip_sheet(ui);
+            return;
+        }
         if self.mode != Mode::Animate {
             return;
         }
