@@ -242,6 +242,57 @@ moves things about with Unity's own handles.
 2. **Edit shape** uses Unity's ProBuilder for faces, edges and points. Press
    **Add ProBuilder** if it isn't in the project, then **Make selected editable**.
 
+## Paint textures on a model
+
+The **Paint on models** page paints straight onto a model in the Scene view, like the app's
+**Paint texture** tool: base colour, roughness, metal, height (bumps) and glow, in layers. It
+saves a texture set for Unity's Lit material.
+
+### Start painting
+
+1. Select a model in the Scene view or the Hierarchy, then open **Paint on models**.
+2. If the page says the model has no UV layout, press **Lay out the faces**. A TerraForge shape
+   needs **Save as a mesh asset** first.
+3. Pick a **Picture size** (1024 suits most props) and press **Start painting**. The model gets
+   a grey base, an empty paint layer and a painted material.
+
+### Paint
+
+1. Under **Brush**, pick **Paint** and a ready-made brush, such as **Soft round** or **Ink pen**.
+2. Tick what the brush paints into, then set the colour and the values.
+3. Drag on the model in the Scene view. **Shift** + drag takes paint away, **[** and **]**
+   change the size, and **Esc** puts the brush down.
+4. Leave **Only paint what faces me** on, so paint doesn't go through to the back. Tick
+   **Mirror left and right** to paint both sides at once.
+5. **Ctrl+Z** takes a stroke back and **Ctrl+Y** puts it back.
+
+### Layers, masks and smart materials
+
+1. Under **Layers**, press **Add paint layer** to paint on a new layer, or **Add fill layer**
+   to cover the whole model with the brush values.
+2. Press a **Smart material**, such as **Rusty iron**, to add a ready-made stack that follows
+   the model's shape.
+3. Pick a layer to change its **Opacity**, **Blend** and, for a fill, its colour, texture and
+   **Repeat**.
+4. Press **Add a mask** and choose what it **Starts from**: worn edges, dirt in gaps, shade,
+   facing up or from the bottom. **Amount**, **Softness** and **Breakup** shape it.
+5. Tick **Paint on the mask** to paint where the layer shows. Shift + drag hides it.
+
+### Project a picture
+
+1. Under **Brush**, pick **Project a picture** and choose a **Picture**.
+2. Move it with **Across**, **Up and down**, **Size** and **Turn**. It shows faded over the
+   Scene view.
+3. Press **Project**. It lands on the parts of the model that face you.
+
+### Save
+
+1. Press **Save**. The textures go to `Assets/TerraForge/Paintings/<model>`, as
+   `_BaseColor`, `_MetallicSmoothness`, `_Normal` and, when something glows, `_Emission`, and
+   the painted material uses them.
+2. The layers are kept in a `Layers~` folder beside them. Select the model later and press
+   **Open saved painting** to carry on.
+
 ## Make and use materials
 
 The **Materials** page makes materials from TerraForge's presets, changes them in the app's

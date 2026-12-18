@@ -75,6 +75,14 @@ namespace TerraForge.EditorTools
             page.Add(BringInSection());
             page.Add(SceneListSection(page));
             page.Add(EditShapeSection());
+            var paint = TfUi.Card();
+            paint.Add(TfUi.Text("Paint on the model", TfUi.HeadingSize, p.text, bold: true));
+            paint.Add(TfUi.Hint("Paint colour, roughness, metal, bumps and glow onto the selected model in layers, like the app's Paint texture tool."));
+            paint.Add(TfUi.Space(6));
+            var paintRow = TfUi.Row();
+            paintRow.Add(TfUi.Button("Paint on models", "Opens the Paint on models page for the selected model.", () => GoTo(Page.ModelPaint), TfButtonStyle.Normal, TfIcon.Brush));
+            paint.Add(paintRow);
+            page.Add(paint);
             return page;
         }
 

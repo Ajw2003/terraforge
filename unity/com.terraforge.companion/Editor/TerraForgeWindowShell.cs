@@ -18,7 +18,7 @@ namespace TerraForge.EditorTools
     public partial class TerraForgeWindow
     {
         // The pages, in the order of the list on the left. Kept by name in EditorPrefs.
-        enum Page { Start, Scene, Library, Pictures, Ground, Water, Model, Materials, Characters, Animate, Objects, Plants, GroundPaint, SkyAndWeather, Look, Effects, Glossary, Keys, Settings }
+        enum Page { Start, Scene, Library, Pictures, Ground, Water, Model, ModelPaint, Materials, Characters, Animate, Objects, Plants, GroundPaint, SkyAndWeather, Look, Effects, Glossary, Keys, Settings }
 
         struct PageInfo
         {
@@ -62,6 +62,10 @@ namespace TerraForge.EditorTools
                 tip = "Add TerraForge's starting shapes, bring in glTF, FBX and OBJ models, move them, and find everything in the scene.",
                 guide = "Add a shape or bring in a model, then move, turn or resize it with the handles.",
                 tutorial = "Add shapes and models" },
+            new PageInfo { page = Page.ModelPaint, label = "Paint on models", icon = TfIcon.Brush, kind = TfKind.Look,
+                tip = "Paint colour, roughness, metal, bumps and glow onto a model in layers, with smart materials, and save a texture set for Unity's Lit material.",
+                guide = "Select a model and start painting, then drag on it in the Scene view. Save writes the textures.",
+                tutorial = "Paint textures on a model" },
             new PageInfo { page = Page.Materials, group = "Materials", label = "Materials", icon = TfIcon.Sphere, kind = TfKind.Look,
                 tip = "Make materials from TerraForge's presets, change their colour, roughness, metal and glow, and put them on objects.",
                 guide = "Pick a preset to make a material, change it, then select objects and press Use on the selection.",
@@ -484,6 +488,7 @@ namespace TerraForge.EditorTools
                 case Page.Pictures: return PicturesPageNative();
                 case Page.Ground: return GroundPage();
                 case Page.Model: return ModelPage();
+                case Page.ModelPaint: return ModelPaintPage();
                 case Page.Materials: return MaterialsPage();
                 case Page.Characters: return CharactersPage();
                 case Page.Animate: return AnimatePage();
@@ -540,6 +545,7 @@ namespace TerraForge.EditorTools
                 case Page.Pictures: return PicturesSignature();
                 case Page.Ground: return GroundSignature();
                 case Page.Model: return ModelSignature();
+                case Page.ModelPaint: return ModelPaintSignature();
                 case Page.Materials: return MaterialsSignature();
                 case Page.Characters: return CharactersSignature();
                 case Page.Animate: return AnimateSignature();
@@ -559,6 +565,11 @@ namespace TerraForge.EditorTools
             {
                 status = Brushes.LastAction;
                 Brushes.LastAction = "";
+            }
+            if (!string.IsNullOrEmpty(ModelPaintTool.LastAction))
+            {
+                status = ModelPaintTool.LastAction;
+                ModelPaintTool.LastAction = "";
             }
             if (statusLabel != null && status != shownStatus)
             {

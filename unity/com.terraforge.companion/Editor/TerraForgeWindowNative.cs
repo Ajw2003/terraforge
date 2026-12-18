@@ -566,6 +566,7 @@ namespace TerraForge.EditorTools
             new[] { "Esc", "Stop the brush", "TerraForge window and Scene view" },
             new[] { "Left mouse drag", "Paint, place or spread with the brush that is on", "Scene view, brush on" },
             new[] { "Shift + drag", "Do the opposite: remove objects, thin plants, take paint away", "Scene view, brush on" },
+            new[] { "[  and  ]", "Make the model paint brush smaller or bigger", "Scene view, painting a model" },
             new[] { "Ctrl + Z / Ctrl + Y", "Undo or redo anything the window did (Cmd on a Mac)", "Everywhere in Unity" },
             new[] { "W / E / R", "Move, turn or resize the selected object (Unity's own handles)", "Scene view" },
             new[] { "F", "Show the selected object", "Scene view" },
