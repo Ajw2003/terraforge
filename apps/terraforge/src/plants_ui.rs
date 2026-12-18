@@ -2,7 +2,7 @@
 //! brush size and thickness; the rest waits under Advanced.
 
 use crate::help::Note;
-use crate::settings::Detail;
+use crate::ui_kit::{self, Kind, Sections};
 use eframe::egui::{self, RichText};
 use tf_core::glam::Vec2;
 use tf_foliage::{Dab, Mix, MixPreset, PlantKind};
@@ -133,13 +133,9 @@ pub struct PanelFacts<'a> {
     pub held_still: Option<&'a str>,
 }
 
-pub fn plants_panel(
-    ui: &mut egui::Ui,
-    brush: &mut PlantBrush,
-    detail: Detail,
-    facts: PanelFacts<'_>,
-) {
-    ui.label(RichText::new("Plant mix").strong());
+pub fn plants_panel(ui: &mut egui::Ui, brush: &mut PlantBrush, facts: PanelFacts<'_>) {
+    // What you need right now: the mix and the brush.
+    ui_kit::heading(ui, Kind::Start, "Plant mix");
     egui::Grid::new("plant_mixes")
         .num_columns(2)
         .show(ui, |ui| {
@@ -196,11 +192,15 @@ pub fn plants_panel(
     };
     ui.label(RichText::new(line).italics());
 
-    egui::CollapsingHeader::new("Advanced")
-        .id_salt("plants_advanced")
-        .default_open(detail == Detail::Full)
-        .show(ui, |ui| {
-            ui.label(RichText::new("Plants in the mix").strong());
+    ui.add_space(6.0);
+
+    let sections = Sections::new("plants");
+    let summary = format!(
+        "{}, bare ground above {:.0}°",
+        capitalise(brush.mix_name()),
+        brush.max_slope
+    );
+    sections.show(ui, "mix", Kind::Amount, "Plants in the mix", summary, |ui| {
             for kind in PlantKind::ALL {
                 ui.label(kind.label());
                 let mut pct = brush.mix.get(kind) * 100.0;
@@ -223,16 +223,23 @@ pub fn plants_panel(
                 ));
         });
 
-    ui.separator();
-    ui.label(RichText::new("Plants and weather").strong());
-    ui.label(format!(
-        "Plants on the terrain: {}.",
+    let summary = format!(
+        "{} plants on the terrain",
         count(facts.plants_on_terrain as u64)
-    ));
-    for line in weather_on_plants(facts.weather, facts.held_still) {
-        ui.label(line);
-    }
-    ui.label(RichText::new("Change the weather on the Sky and weather tab.").weak());
+    );
+    sections.show(
+        ui,
+        "weather",
+        Kind::World,
+        "Plants and weather",
+        summary,
+        |ui| {
+            for line in weather_on_plants(facts.weather, facts.held_still) {
+                ui.label(line);
+            }
+            ui.label(RichText::new("Change the weather on the Sky and weather tab.").weak());
+        },
+    );
 }
 
 fn capitalise(s: &str) -> String {
@@ -258,7 +265,7 @@ impl crate::app::EditorApp {
             weather: &weather,
             held_still,
         };
-        plants_panel(ui, &mut self.plant_brush, self.settings.detail, facts);
+        plants_panel(ui, &mut self.plant_brush, facts);
     }
 }
 

@@ -6,6 +6,7 @@ use crate::help::Note;
 use crate::history::Snapshot;
 use crate::material_uses::{ground_key, material_key};
 use crate::settings::Detail;
+use crate::ui_kit::{self, Kind, Sections};
 use eframe::egui::{self, RichText};
 use std::path::{Path, PathBuf};
 use tf_terrain::{
@@ -145,7 +146,8 @@ impl EditorApp {
 
     /// Sculpt tool settings.
     pub fn sculpt_panel(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Brush").strong());
+        // What you need right now: the brush.
+        ui_kit::heading(ui, Kind::Shape, "Brush");
         egui::Grid::new("brush_modes")
             .num_columns(2)
             .show(ui, |ui| {
@@ -300,13 +302,21 @@ impl EditorApp {
 
     /// Paint tool settings.
     /// The layer list and what can be done to the chosen layer.
-    fn paint_layers_section(&mut self, ui: &mut egui::Ui, picked: &mut bool) {
-        section_heading(
-            ui,
-            "Layers",
-            "A layer is one ground material, like grass or rock. Each spot can mix several layers.",
-        );
+    fn paint_layers_section(&mut self, ui: &mut egui::Ui, sections: &Sections, picked: &mut bool) {
         let uses_layer = self.paint_brush.kind.uses_layer();
+        let count = self.paint.layers().len();
+        let chosen = self.paint.layers()[self.paint_brush.layer].name.clone();
+        let summary = format!(
+            "{count} layer{}, painting with {chosen}",
+            if count == 1 { "" } else { "s" }
+        );
+        sections.show(ui, "layers", Kind::Parts, "Layers", summary, |ui| {
+        ui.label(
+            RichText::new(
+                "A layer is one ground material, like grass or rock. Each spot can mix several layers.",
+            )
+            .weak(),
+        );
         for i in 0..self.paint.layers().len() {
             let layer = self.paint.layers()[i].clone();
             let material = self.layer_material_name(&layer.name);
@@ -347,15 +357,19 @@ impl EditorApp {
             });
         }
 
+        });
+
         // The chosen layer.
         let i = self.paint_brush.layer;
         let name = self.paint.layers()[i].name.clone();
-        ui.add_space(4.0);
-        section_heading(
-            ui,
-            &format!("Chosen layer: {name}"),
-            "Change the layer picked above: its name, colour, material and place in the list.",
+        let looks = self
+            .layer_material_name(&name)
+            .unwrap_or_else(|| "its colour".to_string());
+        let summary = format!(
+            "Looks like {looks}, covers {:.0}%",
+            self.paint.coverage(i) * 100.0
         );
+        sections.show(ui, "chosen", Kind::Look, &format!("Chosen layer: {name}"), summary, |ui| {
 
         // Name.
         ui.horizontal(|ui| {
@@ -521,59 +535,65 @@ impl EditorApp {
             });
         }
 
+        });
+
         // Add a new layer.
+        let count = self.paint.layers().len();
         if count < MAX_LAYERS {
-            ui.add_space(4.0);
-            section_heading(
-                ui,
-                "New layer",
-                &format!("Adds an empty layer below the chosen one. Up to {MAX_LAYERS} layers."),
-            );
-            let mut colour = self
-                .tool_state
-                .new_layer_color
-                .unwrap_or(NEW_LAYER_COLOURS[count % NEW_LAYER_COLOURS.len()]);
-            ui.horizontal(|ui| {
-                ui.color_edit_button_srgb(&mut colour)
-                    .note("Colour of the new layer.");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.tool_state.new_layer_name)
-                        .hint_text("Name, like Moss")
-                        .desired_width(110.0),
+            let summary = format!("{count} of {MAX_LAYERS} layers used");
+            sections.show(ui, "new_layer", Kind::Parts, "New layer", summary, |ui| {
+                ui.label(
+                    RichText::new(format!(
+                        "Adds an empty layer below the chosen one. Up to {MAX_LAYERS} layers."
+                    ))
+                    .weak(),
                 );
-                let new_name = self.tool_state.new_layer_name.trim().to_string();
-                let taken = self.paint.layers().iter().any(|l| l.name == new_name);
-                let hover = if taken {
-                    format!("There is already a layer called {new_name}.")
-                } else {
-                    format!("Adds an empty layer below {name}. Paint it in with the brush.")
-                };
-                if ui
-                    .add_enabled(
-                        !new_name.is_empty() && !taken,
-                        egui::Button::new("Add layer"),
-                    )
-                    .note(hover)
-                    .clicked()
-                {
-                    let before = self.paint.clone();
-                    if let Some(at) = self
-                        .paint
-                        .insert_layer(i + 1, PaintLayer::new(&new_name, colour))
+                let mut colour = self
+                    .tool_state
+                    .new_layer_color
+                    .unwrap_or(NEW_LAYER_COLOURS[count % NEW_LAYER_COLOURS.len()]);
+                ui.horizontal(|ui| {
+                    ui.color_edit_button_srgb(&mut colour)
+                        .note("Colour of the new layer.");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.tool_state.new_layer_name)
+                            .hint_text("Name, like Moss")
+                            .desired_width(110.0),
+                    );
+                    let new_name = self.tool_state.new_layer_name.trim().to_string();
+                    let taken = self.paint.layers().iter().any(|l| l.name == new_name);
+                    let hover = if taken {
+                        format!("There is already a layer called {new_name}.")
+                    } else {
+                        format!("Adds an empty layer below {name}. Paint it in with the brush.")
+                    };
+                    if ui
+                        .add_enabled(
+                            !new_name.is_empty() && !taken,
+                            egui::Button::new("Add layer"),
+                        )
+                        .note(hover)
+                        .clicked()
                     {
-                        self.history
-                            .push(format!("Added layer {new_name}"), Snapshot::paint(before));
-                        self.paint_brush.layer = at;
-                        self.paint_brush.kind = PaintKind::Paint;
-                        self.tool_state.new_layer_name.clear();
-                        self.tool_state.new_layer_color = None;
-                        *picked = true;
-                        self.terrain_changed_shape();
-                        self.message = format!("Added layer {new_name}. Ctrl+Z undoes it.");
-                        return;
+                        let before = self.paint.clone();
+                        if let Some(at) = self
+                            .paint
+                            .insert_layer(i + 1, PaintLayer::new(&new_name, colour))
+                        {
+                            self.history
+                                .push(format!("Added layer {new_name}"), Snapshot::paint(before));
+                            self.paint_brush.layer = at;
+                            self.paint_brush.kind = PaintKind::Paint;
+                            self.tool_state.new_layer_name.clear();
+                            self.tool_state.new_layer_color = None;
+                            *picked = true;
+                            self.terrain_changed_shape();
+                            self.message = format!("Added layer {new_name}. Ctrl+Z undoes it.");
+                            return;
+                        }
                     }
-                }
-                self.tool_state.new_layer_color = Some(colour);
+                    self.tool_state.new_layer_color = Some(colour);
+                });
             });
         }
     }
@@ -694,11 +714,8 @@ impl EditorApp {
             ui.add_space(2.0);
         }
 
-        section_heading(
-            ui,
-            "Brush",
-            "How the circle paints. Left mouse paints, Shift does the opposite.",
-        );
+        // What you need right now: the brush.
+        ui_kit::heading(ui, Kind::Shape, "Brush");
         let mut picked = false;
         ui.horizontal_wrapped(|ui| {
             for kind in PaintKind::ALL {
@@ -772,12 +789,25 @@ impl EditorApp {
             .note("About how wide each patch is, in metres. Used by the Patches brush.")
             .disabled_note("Used by the Patches brush. Pick Patches above to change it.");
         }
+        ui.add_space(6.0);
+        let sections = Sections::new("paint_ground").first_open("layers");
+        self.paint_layers_section(ui, &sections, &mut picked);
         if self.settings.detail == Detail::Full {
-            ui.add_space(4.0);
-            section_heading(
-                ui,
-                "Only paint on",
-                "Limits where the brush paints, so you can paint rock only on steep ground, or snow only up high.",
+            let limits = &self.paint_brush.limits;
+            let summary = match (limits.slope, limits.height) {
+                (None, None) => "Anywhere".to_string(),
+                (Some((a, b)), None) => format!("Slopes {a:.0}° to {b:.0}°"),
+                (None, Some((a, b))) => format!("Heights {a:.1} to {b:.1} m"),
+                (Some((a, b)), Some((c, d))) => {
+                    format!("Slopes {a:.0}° to {b:.0}°, heights {c:.1} to {d:.1} m")
+                }
+            };
+            sections.show(ui, "limits", Kind::Shape, "Only paint on", summary, |ui| {
+            ui.label(
+                RichText::new(
+                    "Limits where the brush paints, so you can paint rock only on steep ground, or snow only up high.",
+                )
+                .weak(),
             );
             let (lo_h, hi_h) = self.terrain.range();
             let limits = &mut self.paint_brush.limits;
@@ -813,15 +843,14 @@ impl EditorApp {
                     ui.add(egui::DragValue::new(b).speed(0.1).suffix(" m"));
                 });
             }
+            });
         }
 
-        ui.add_space(4.0);
-        self.paint_layers_section(ui, &mut picked);
         if picked {
             self.tool = Tool::Paint;
         }
-        ui.add_space(4.0);
-        ui.label(RichText::new("Whole terrain").strong());
+        let summary = format!("Auto paint by slope, or fill with {layer_name}");
+        sections.show(ui, "whole", Kind::More, "Whole terrain", summary, |ui| {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .button("Auto paint by slope")
@@ -861,13 +890,16 @@ impl EditorApp {
                 });
             }
         });
+        });
     }
 
     /// Terrain section of the Inspector: size, new terrain, import, export.
     pub fn terrain_inspector(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Terrain").strong());
+        let sections = Sections::new("terrain").first_open("terrain");
         let size = self.terrain.size();
         let (lo, hi) = self.terrain.range();
+        let summary = format!("{} x {} m, ground {:.1} to {:.1} m", size.x, size.y, lo, hi);
+        sections.show(ui, "terrain", Kind::Shape, "Terrain size and new terrain", summary, |ui| {
         ui.label(format!(
             "{} x {} points, {} x {} m. Ground from {:.1} to {:.1} m.",
             self.terrain.width(),
@@ -912,10 +944,17 @@ impl EditorApp {
                 self.preview_new_terrain("Made a new hilly terrain", "Replaces the terrain with fresh hills.", hm, true);
             }
         });
+        });
 
-        ui.add_space(6.0);
-        ui.label(RichText::new("Heightmap files").strong())
-            .note("A heightmap is a greyscale image of the ground: black is low, white is high.");
+        let summary = format!(
+            "White is {:.0} m; import, or export for Unity",
+            self.tool_state.import.height_range
+        );
+        sections.show(ui, "heightmap", Kind::Files, "Heightmap files", summary, |ui| {
+        ui.label(
+            RichText::new("A heightmap is a greyscale image of the ground: black is low, white is high.")
+                .weak(),
+        );
         labeled(
             ui,
             "Height of white (m)",
@@ -960,18 +999,25 @@ impl EditorApp {
         {
             self.export_terrain();
         }
+        });
 
         if self.settings.detail == Detail::Full {
-            ui.add_space(6.0);
-            ui.label(RichText::new("Erosion").strong())
-                .note("Erosion is how rain and loose soil wear land down over time.");
-            ui.label(
-                RichText::new(
-                    "Uses the erosion settings of the Erode brush (Sculpt ground, Erode).",
-                )
-                .small(),
-            );
-            if ui
+            let summary = "Uses the Erode brush settings";
+            sections.show(
+                ui,
+                "erode",
+                Kind::More,
+                "Erode whole terrain",
+                summary,
+                |ui| {
+                    ui.label(
+                        RichText::new(
+                            "Erosion is how rain and loose soil wear land down over time. \
+                     Uses the erosion settings of the Erode brush (Sculpt ground, Erode).",
+                        )
+                        .weak(),
+                    );
+                    if ui
                 .button("Erode whole terrain")
                 .note("Runs rain over the whole terrain. Shows a preview first. You can undo it.")
                 .clicked()
@@ -995,6 +1041,8 @@ impl EditorApp {
                     from_ramp: false,
                 });
             }
+                },
+            );
         }
     }
 
@@ -1500,11 +1548,6 @@ fn json_str(s: &str) -> String {
     }
     out.push('"');
     out
-}
-
-/// A labelled heading for one part of a panel.
-fn section_heading(ui: &mut egui::Ui, title: &str, hover: &str) {
-    ui.label(RichText::new(title).strong()).note(hover);
 }
 
 /// Colours offered for new layers, in turn.

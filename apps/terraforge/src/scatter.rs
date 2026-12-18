@@ -6,7 +6,7 @@
 use crate::app::{EditorApp, Tool};
 use crate::help::Note;
 use crate::history::Snapshot;
-use crate::settings::Detail;
+use crate::ui_kit::{self, Kind, Sections};
 use eframe::egui::{self, RichText, Sense};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -324,9 +324,53 @@ impl EditorApp {
         let erase_tool = self.tool == Tool::Erase;
         let s = &mut self.scatter;
 
-        if !erase_tool {
-            ui.label(RichText::new("Which object").strong())
-                .note("Which Library object each placement uses.");
+        // What you need right now: the brush.
+        ui_kit::heading(ui, Kind::Shape, "Brush");
+        labeled(
+            ui,
+            "Brush size (m)",
+            egui::Slider::new(&mut s.brush.radius, 1.0..=128.0)
+                .logarithmic(true)
+                .suffix(" m"),
+        )
+        .note("Brush size\nDistance from the centre of the circle to its edge. Keys: [ and ]");
+        if erase_tool {
+            ui.label(RichText::new("Erase which objects").strong());
+            ui.selectable_value(&mut s.erase_filter, EraseFilter::Any, "Any object")
+                .note("Any object\nRemoves every object under the circle.");
+            ui.selectable_value(
+                &mut s.erase_filter,
+                EraseFilter::ThisBrush,
+                "Only what the scatter brush places",
+            )
+            .note(format!(
+                "Only what the scatter brush places\nRemoves only the objects set in the Scatter objects tool. Now: {}",
+                s.choice_summary()
+            ));
+            ui.label(RichText::new("Hold Shift to paint objects instead.").small());
+            return;
+        }
+        labeled(
+            ui,
+            "Density (per 100 m²)",
+            egui::Slider::new(&mut s.brush.density, 0.1..=200.0).logarithmic(true),
+        )
+        .note("Density\nHow many objects to aim for in each 10 by 10 m patch. Going over a spot again never adds more than this.");
+        labeled(
+            ui,
+            "Space between (m)",
+            egui::Slider::new(&mut s.brush.spacing, 0.0..=30.0).suffix(" m"),
+        )
+        .note(
+            "Space between\nThe closest two objects from this brush can stand, centre to centre.",
+        );
+        ui.label(RichText::new("Hold Shift to erase instead.").small());
+        ui.add_space(6.0);
+
+        let sections = Sections::new("scatter").first_open("object");
+        let summary = s.choice_summary();
+        sections.show(ui, "object", Kind::Parts, "Which object", summary, |ui| {
+            ui.label(RichText::new("Which Library object each placement uses.").weak());
             ui.horizontal_wrapped(|ui| {
                 for mode in ObjectMode::ALL {
                     let label = match mode {
@@ -342,10 +386,21 @@ impl EditorApp {
             if s.object_mode == ObjectMode::Pool {
                 pool_editor(ui, s, &mut self.history, &mut self.message);
             }
+        });
 
-            ui.add_space(4.0);
-            ui.label(RichText::new("Size").strong())
-                .note("How big each object is, as a multiple of its own size: 1 is as made, 2 is twice as big.");
+        let (lo, hi) = s.brush.size.span();
+        let summary = if lo == hi {
+            format!("{lo:.2}× its own size")
+        } else {
+            format!("{lo:.2}× to {hi:.2}× its own size")
+        };
+        sections.show(ui, "size", Kind::Shape, "Size", summary, |ui| {
+            ui.label(
+                RichText::new(
+                    "How big each object is, as a multiple of its own size: 1 is as made, 2 is twice as big.",
+                )
+                .weak(),
+            );
             ui.horizontal_wrapped(|ui| {
                 for mode in SizeMode::ALL {
                     let label = match mode {
@@ -395,54 +450,18 @@ impl EditorApp {
                 };
                 ui.label(RichText::new(text).weak());
             }
-        } else {
-            ui.label(RichText::new("Erase which objects").strong());
-            ui.selectable_value(&mut s.erase_filter, EraseFilter::Any, "Any object")
-                .note("Any object\nRemoves every object under the circle.");
-            ui.selectable_value(
-                &mut s.erase_filter,
-                EraseFilter::ThisBrush,
-                "Only what the scatter brush places",
-            )
-            .note(format!(
-                "Only what the scatter brush places\nRemoves only the objects set in the Scatter objects tool. Now: {}",
-                s.choice_summary()
-            ));
-        }
+        });
 
-        ui.add_space(4.0);
-        ui.label(RichText::new("Brush").strong());
-        labeled(
-            ui,
-            "Brush size (m)",
-            egui::Slider::new(&mut s.brush.radius, 1.0..=128.0)
-                .logarithmic(true)
-                .suffix(" m"),
-        )
-        .note("Brush size\nDistance from the centre of the circle to its edge. Keys: [ and ]");
-        if erase_tool {
-            ui.label(RichText::new("Hold Shift to paint objects instead.").small());
-            return;
-        }
-        labeled(
-            ui,
-            "Density (per 100 m²)",
-            egui::Slider::new(&mut s.brush.density, 0.1..=200.0).logarithmic(true),
-        )
-        .note("Density\nHow many objects to aim for in each 10 by 10 m patch. Going over a spot again never adds more than this.");
-        labeled(
-            ui,
-            "Space between (m)",
-            egui::Slider::new(&mut s.brush.spacing, 0.0..=30.0).suffix(" m"),
-        )
-        .note(
-            "Space between\nThe closest two objects from this brush can stand, centre to centre.",
+        let b = &s.brush;
+        let mut summary = format!(
+            "Lean {:.0} %, up to {:.0}°",
+            b.follow_slope * 100.0,
+            b.max_slope
         );
-        ui.label(RichText::new("Hold Shift to erase instead.").small());
-
-        egui::CollapsingHeader::new("Advanced")
-            .default_open(self.settings.detail == Detail::Full)
-            .show(ui, |ui| {
+        if b.random_turn {
+            summary = format!("Random turn, {}", summary.to_lowercase());
+        }
+        sections.show(ui, "sit", Kind::More, "How they sit on the ground", summary, |ui| {
                 ui.checkbox(&mut s.brush.random_turn, "Random turn")
                     .note("Random turn\nTurns each object to face a random direction, so copies look less alike.");
                 let mut lean = s.brush.follow_slope * 100.0;
@@ -461,7 +480,7 @@ impl EditorApp {
                     egui::Slider::new(&mut s.brush.sink, -1.0..=3.0).suffix(" m"),
                 )
                 .note("Sink into ground\nPushes each object down by this much, so it doesn't float on slopes.");
-            });
+        });
     }
 
     /// The Library drawer: every placeable object as a picture with its name.
