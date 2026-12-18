@@ -6,6 +6,7 @@ use crate::app::{EditorApp, Tool};
 use crate::gizmo::{self, Allowed, DragStart, Handle, Kind, Screen, Space};
 use crate::history::Snapshot;
 use crate::layout::Mode;
+use crate::things::{Thing, ray_triangle};
 use eframe::egui::{self, Color32, PointerButton, Pos2, Rect, Stroke};
 use std::collections::BTreeSet;
 use tf_core::glam::{Mat4, Quat, Vec2, Vec3};
@@ -58,29 +59,6 @@ fn seg_dist(p: Pos2, a: Pos2, b: Pos2) -> (f32, f32) {
     let ab = b - a;
     let t = ((p - a).dot(ab) / ab.length_sq().max(1e-6)).clamp(0.0, 1.0);
     ((a + ab * t - p).length(), t)
-}
-
-fn ray_triangle(o: Vec3, d: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
-    let e1 = b - a;
-    let e2 = c - a;
-    let p = d.cross(e2);
-    let det = e1.dot(p);
-    if det.abs() < 1e-9 {
-        return None;
-    }
-    let inv = 1.0 / det;
-    let s = o - a;
-    let u = s.dot(p) * inv;
-    if !(0.0..=1.0).contains(&u) {
-        return None;
-    }
-    let q = s.cross(e1);
-    let v = d.dot(q) * inv;
-    if v < 0.0 || u + v > 1.0 {
-        return None;
-    }
-    let t = e2.dot(q) * inv;
-    (t > 0.0).then_some(t)
 }
 
 /// Nearest face of a world-space mesh under a ray.
@@ -162,7 +140,7 @@ impl EditorApp {
         }
         match self.tool {
             Tool::Select => self.model_pick_input(ui, response, aspect),
-            Tool::Move | Tool::Turn | Tool::Resize => self.model_drag_input(response, aspect),
+            Tool::Move | Tool::Turn | Tool::Resize => self.model_drag_input(ui, response, aspect),
             Tool::Knife => self.knife_input(response, aspect),
             Tool::PaintTexture => self.paint_input(ui, response, aspect),
             _ => {}
@@ -193,48 +171,27 @@ impl EditorApp {
         let (o, d) = self.model_ray(rect, aspect, at);
         let doc = &self.models.doc;
         if !doc.editing {
-            let hit = self
-                .models
-                .world_meshes()
-                .iter()
-                .filter_map(|(id, m)| ray_face(m, o, d, None).map(|(_, t)| (*id, t)))
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|(id, _)| id);
-            let doc = &self.models.doc;
-            let mut picked = if shift {
-                doc.picked.clone()
-            } else {
-                BTreeSet::new()
-            };
-            let mut active = if shift { doc.active } else { None };
-            if let Some(id) = hit {
-                if shift && picked.contains(&id) && doc.active == Some(id) {
-                    picked.remove(&id);
-                    active = None;
-                } else {
-                    picked.insert(id);
-                    active = Some(id);
-                }
-            }
-            if picked == doc.picked && active == doc.active {
-                return;
-            }
-            let words = match picked.len() {
-                0 => "nothing".to_string(),
-                1 => self
+            // With the character picked, a click near a bone line picks the bone.
+            let bone = doc
+                .picked_character
+                .then(|| self.bone_under(&screen, at))
+                .flatten()
+                .map(Thing::Bone);
+            let hit = bone.or_else(|| {
+                let model = self
                     .models
-                    .doc
-                    .list
-                    .get(*picked.iter().next().unwrap())
-                    .map_or("a model".into(), |m| m.name.clone()),
-                n => format!("{n} models"),
-            };
-            self.model_step(&format!("Picked {words}"), |doc| {
-                doc.picked = picked;
-                doc.active = active;
-                doc.sel = MeshSelection::default();
-                Ok(())
+                    .world_meshes()
+                    .iter()
+                    .filter_map(|(id, m)| ray_face(m, o, d, None).map(|(_, t)| (*id, t)))
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .map(|(id, t)| (Thing::Model(id), t));
+                let other = self.object_or_character_hit(o, d);
+                match (model, other) {
+                    (Some(m), Some(x)) => Some(if x.1 < m.1 { x.0 } else { m.0 }),
+                    (m, x) => m.or(x).map(|(t, _)| t),
+                }
             });
+            self.pick_thing(hit, shift, true);
             return;
         }
         let Some(model) = doc.active_model() else {
@@ -302,34 +259,62 @@ impl EditorApp {
     fn box_pick(&mut self, area: Rect, rect: Rect, aspect: f32, add: bool, remove: bool) {
         let screen = self.model_screen(rect, aspect);
         if !self.models.doc.editing {
+            let in_box = |p: Vec3| screen.project(p).is_some_and(|s| area.contains(s));
             let inside: BTreeSet<u64> = self
                 .models
                 .world_meshes()
                 .iter()
-                .filter(|(_, m)| {
-                    m.bounds()
-                        .and_then(|(lo, hi)| screen.project((lo + hi) * 0.5))
-                        .is_some_and(|p| area.contains(p))
-                })
+                .filter(|(_, m)| m.bounds().is_some_and(|(lo, hi)| in_box((lo + hi) * 0.5)))
                 .map(|(id, _)| *id)
                 .collect();
-            let doc = &self.models.doc;
-            let picked: BTreeSet<u64> = if add {
-                doc.picked.union(&inside).copied().collect()
-            } else if remove {
-                doc.picked.difference(&inside).copied().collect()
-            } else {
-                inside
+            let objects: BTreeSet<u64> = self
+                .scatter
+                .placements
+                .iter()
+                .filter(|i| in_box(i.position(&self.terrain)))
+                .map(|i| i.id)
+                .collect();
+            let character = self.chars.doc.character.is_some()
+                && in_box(self.character_placement().w_axis.truncate());
+            let object = |id| tf_select::ItemId {
+                kind: tf_select::ItemKind::Object,
+                id,
             };
-            let active = doc
-                .active
-                .filter(|a| picked.contains(a))
-                .or_else(|| picked.iter().next().copied());
-            let n = picked.len();
-            self.model_step(&format!("Picked {}", super::plural(n, "model")), |doc| {
-                doc.picked = picked;
-                doc.active = active;
-                Ok(())
+            self.things_pick_step(None, |doc, items| {
+                let was_bone = doc.picked_bone.take().is_some();
+                doc.picked_ground = false;
+                if was_bone {
+                    doc.picked_character = false;
+                }
+                if add {
+                    doc.picked.extend(inside.iter().copied());
+                    items.extend(objects.iter().map(|&id| object(id)));
+                    doc.picked_character |= character;
+                } else if remove {
+                    doc.picked.retain(|id| !inside.contains(id));
+                    items.retain(|i| !objects.contains(&i.id) || i.kind != object(0).kind);
+                    doc.picked_character &= !character;
+                } else {
+                    doc.picked = inside.clone();
+                    items.retain(|i| i.kind != object(0).kind);
+                    items.extend(objects.iter().map(|&id| object(id)));
+                    doc.picked_character = character;
+                }
+                doc.active = doc
+                    .active
+                    .filter(|a| doc.picked.contains(a))
+                    .or_else(|| doc.picked.iter().next().copied());
+                // The first in the list after a box pick.
+                doc.active_thing = doc
+                    .active
+                    .map(Thing::Model)
+                    .or_else(|| {
+                        items
+                            .iter()
+                            .find(|i| i.kind == object(0).kind)
+                            .map(|i| Thing::Object(i.id))
+                    })
+                    .or(doc.picked_character.then_some(Thing::Character));
             });
             return;
         }
@@ -389,8 +374,17 @@ impl EditorApp {
         });
     }
 
-    fn model_drag_input(&mut self, response: &egui::Response, aspect: f32) {
+    fn model_drag_input(&mut self, ui: &egui::Ui, response: &egui::Response, aspect: f32) {
         let screen = self.model_screen(response.rect, aspect);
+        // A click away from the handles picks, as the Select tool does.
+        if !self.models.doc.editing
+            && response.clicked_by(PointerButton::Primary)
+            && let Some(at) = response.interact_pointer_pos()
+            && self.model_gizmo_hit(&screen, aspect, at).is_none()
+        {
+            let shift = ui.input(|i| i.modifiers.shift);
+            self.click_pick(at, response.rect, aspect, shift);
+        }
         if self.models.drag.is_none() {
             let hovered = response
                 .hover_pos()
@@ -426,7 +420,11 @@ impl EditorApp {
     }
 
     /// Which handles the tool in use shows, or None for a tool without them.
+    /// In whole models, only what every picked thing can do.
     fn model_gizmo_allowed(&self) -> Option<Allowed> {
+        if !self.models.doc.editing {
+            return self.things_allowed(self.tool);
+        }
         match self.tool {
             Tool::Move => Some(Allowed {
                 move_axes: true,
@@ -447,8 +445,12 @@ impl EditorApp {
         }
     }
 
-    /// The gizmo's turn: none in World, the active model's own turn in Local.
+    /// The gizmo's turn: none in World, the active model's own turn in Local
+    /// (in whole models, the active thing's).
     fn model_gizmo_orientation(&self) -> Quat {
+        if !self.models.doc.editing {
+            return self.things_orientation(self.tool);
+        }
         match self.gizmo.space {
             Space::World => Quat::IDENTITY,
             Space::Local => self
@@ -481,10 +483,19 @@ impl EditorApp {
             self.message = if self.models.doc.editing {
                 "Pick points, edges or faces first (Select tool).".into()
             } else {
-                "Pick a model first (Select tool, or click it in the Models list).".into()
+                "Pick something first (Select tool, or click it in the In the scene list).".into()
             };
             return;
         };
+        let editing = self.models.doc.editing;
+        if !editing
+            && matches!(self.picked_things()[..], [Thing::Bone(_)])
+            && self.things_allowed(self.tool).is_none()
+        {
+            self.message =
+                "This bone can only be turned. Pick the root, a hand or a foot to move it.".into();
+            return;
+        }
         let start = self
             .model_gizmo_hit(screen, aspect, at)
             .map(|handle| DragStart {
@@ -493,11 +504,13 @@ impl EditorApp {
                 orientation: self.model_gizmo_orientation(),
                 at,
             });
+        let things = (!editing).then(|| self.things_drag_start());
         self.models.drag = Some(Drag {
             before: self.models.doc.clone(),
             pivot,
             total: Vec2::ZERO,
             start,
+            things,
         });
     }
 
@@ -515,8 +528,9 @@ impl EditorApp {
             return;
         };
         drag.total += delta;
-        let (before, pivot, total, start) =
-            (drag.before.clone(), drag.pivot, drag.total, drag.start);
+        let (pivot, total, start) = (drag.pivot, drag.total, drag.start);
+        let whole = drag.things.is_some();
+        let yaw_only = whole && self.things_yaw_only();
         let change = match start {
             Some(start) => {
                 let view = gizmo::View {
@@ -535,13 +549,33 @@ impl EditorApp {
                     Tool::Turn => Kind::Turn,
                     _ => Kind::Resize,
                 };
-                let axis = self.models.axis.vector();
+                // Objects and the character turn around up and resize evenly (P3).
+                let axis = match kind {
+                    Kind::Turn if yaw_only => Some(Vec3::Y),
+                    Kind::Resize if yaw_only => None,
+                    _ => self.models.axis.vector(),
+                };
                 let change = gizmo::anywhere(kind, axis, total, &self.camera, screen, pivot);
                 if ctrl { change.snapped() } else { change }
             }
         };
-        let (op, turn, size) = change.to_parts(pivot);
-        self.transform_picked(&before, op, turn, size);
+        self.model_drag_apply(change);
+    }
+
+    /// Put `change` onto what the running drag moves, from how it was at
+    /// the start, and say it in the status bar.
+    pub(crate) fn model_drag_apply(&mut self, change: gizmo::Change) {
+        let Some(drag) = self.models.drag.take() else {
+            return;
+        };
+        match &drag.things {
+            Some(things) => self.apply_things_change(things, &drag.before, drag.pivot, change),
+            None => {
+                let (op, turn, size) = change.to_parts(drag.pivot);
+                self.transform_picked(&drag.before, op, turn, size);
+            }
+        }
+        self.models.drag = Some(drag);
         self.message = change.readout();
     }
 
@@ -550,14 +584,18 @@ impl EditorApp {
         let Some(drag) = self.models.drag.take() else {
             return;
         };
-        if self.models.doc == drag.before {
-            return;
-        }
         let label = match self.tool {
             Tool::Move => "Moved",
             Tool::Turn => "Turned",
             _ => "Resized",
         };
+        if let Some(things) = drag.things {
+            self.finish_things_drag(drag.before, things, label);
+            return;
+        }
+        if self.models.doc == drag.before {
+            return;
+        }
         let what = if self.models.doc.editing {
             super::describe_sel(&self.models.doc.sel, self.models.doc.element)
         } else {
@@ -806,6 +844,25 @@ impl EditorApp {
                     }
                 }
                 ElementMode::Edge => {}
+            }
+        }
+        // The picked character's bones, as Characters mode draws them.
+        if !doc.editing && doc.picked_character {
+            let visuals = ui.visuals();
+            let (accent, strong) = (visuals.selection.bg_fill, visuals.strong_text_color());
+            let outline = visuals.extreme_bg_color;
+            for (i, (a, b)) in self.bone_segments_world().into_iter().enumerate() {
+                let picked = doc.picked_bone == Some(i);
+                let colour = if picked { accent } else { strong };
+                if let (Some(sa), Some(sb)) = (screen.project(a), screen.project(b)) {
+                    painter.line_segment(
+                        [sa, sb],
+                        Stroke::new(if picked { 4.0 } else { 2.0 }, colour),
+                    );
+                }
+                if let Some(p) = screen.project(a) {
+                    painter.circle(p, 3.5, colour, Stroke::new(1.0, outline));
+                }
             }
         }
         // Move, turn and resize handles.

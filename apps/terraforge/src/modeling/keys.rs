@@ -162,12 +162,9 @@ impl EditorApp {
                     self.message = "Dropped the knife cut. Nothing changed.".into();
                 } else if editing {
                     self.model_select(|_, _, _| MeshSelection::default());
-                } else if !self.models.doc.picked.is_empty() {
-                    self.model_step("Picked nothing", |doc| {
-                        doc.picked.clear();
-                        doc.active = None;
-                        Ok(())
-                    });
+                } else {
+                    // Models, objects, the character, a bone and the ground (P8).
+                    self.pick_nothing();
                 }
             }
             Action::EditShape => self.toggle_edit_shape(),
@@ -188,11 +185,7 @@ impl EditorApp {
                 Ok(())
             }),
             Action::None if editing => self.model_select(|_, _, _| MeshSelection::default()),
-            Action::None => self.model_step("Picked nothing", |doc| {
-                doc.picked.clear();
-                doc.active = None;
-                Ok(())
-            }),
+            Action::None => self.pick_nothing(),
             Action::Invert => self.model_select(|m, s, mode| s.inverted(m, mode)),
             Action::Linked => self.model_select(|m, s, mode| s.linked(m, mode)),
             Action::Delete if editing => self.delete_parts(),

@@ -103,6 +103,11 @@ impl Placements {
         self.items.iter().find(|i| i.id == id)
     }
 
+    /// The object with this id, to change in place, if it is still here.
+    pub fn get_mut(&mut self, id: u64) -> Option<&mut Instance> {
+        self.items.iter_mut().find(|i| i.id == id)
+    }
+
     /// The id the next added object will get.
     pub fn next_id(&self) -> u64 {
         self.next_id.max(1)
@@ -259,6 +264,16 @@ mod tests {
             size: 100.0,
         };
         assert_eq!(p.positions(&flat)[2], (3, Vec3::new(20.0, 5.0, 30.0)));
+    }
+
+    #[test]
+    fn get_mut_changes_one_object() {
+        let mut p = Placements::default();
+        let ids = p.extend([at(1, 0.0, 0.0), at(1, 5.0, 0.0)]);
+        p.get_mut(ids[1]).unwrap().yaw = 1.5;
+        assert_eq!(p.get(ids[1]).unwrap().yaw, 1.5);
+        assert_eq!(p.get(ids[0]).unwrap().yaw, 0.0);
+        assert!(p.get_mut(999).is_none());
     }
 
     #[test]

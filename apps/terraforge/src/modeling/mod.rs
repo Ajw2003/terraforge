@@ -11,6 +11,7 @@ mod view;
 
 use crate::app::EditorApp;
 use crate::history::Snapshot;
+use crate::things::Thing;
 use std::collections::BTreeSet;
 use tf_core::glam::{Mat4, Quat, Vec2, Vec3};
 use tf_model::check::Finding;
@@ -33,6 +34,15 @@ pub struct ModelDoc {
     pub sel: MeshSelection,
     /// What Copy took in Model mode.
     pub clip: Option<ModelClip>,
+    /// The character is picked (its bones are drawn while it or a bone is).
+    pub picked_character: bool,
+    /// A bone of the character, picked on its own. Kept in step with
+    /// `chars.selected_bone` (decision Q1).
+    pub picked_bone: Option<usize>,
+    /// The Ground row is picked (decision Q2).
+    pub picked_ground: bool,
+    /// The last thing clicked; the first in the list after a box pick.
+    pub active_thing: Option<Thing>,
 }
 
 impl ModelDoc {
@@ -185,13 +195,16 @@ pub struct Drag {
     pub total: Vec2,
     /// The gizmo handle the drag started on; None for a drag anywhere.
     pub start: Option<crate::gizmo::DragStart>,
+    /// Whole models: the picked things and their parts as they were at the
+    /// start. None in Edit shape.
+    pub things: Option<crate::things::ThingsDrag>,
 }
 
 /// Model mode's own state that is not part of undo.
 pub struct ModelState {
     pub doc: ModelDoc,
     /// The doc as last recorded in the history, to spot Inspector edits.
-    committed: ModelDoc,
+    pub(crate) committed: ModelDoc,
     /// Bumped on every change, so the 3D view re-uploads.
     pub generation: u64,
     uploaded: Option<u64>,
@@ -217,6 +230,8 @@ pub struct ModelState {
     pub export_to_origin: bool,
     /// Tab was pressed in the 3D view (taken out before egui moves focus).
     pub tab_pressed: bool,
+    /// An Inspector number drag on a placed object or the character.
+    pub row_edit: Option<crate::things::RowEdit>,
 }
 
 use eframe::egui;
@@ -245,6 +260,7 @@ impl Default for ModelState {
             show_uvs: true,
             export_to_origin: true,
             tab_pressed: false,
+            row_edit: None,
         }
     }
 }
@@ -543,6 +559,7 @@ impl EditorApp {
             model.transform.translation = spot + Vec3::Y * lift;
             let id = doc.list.add(model);
             doc.active = Some(id);
+            doc.active_thing = Some(Thing::Model(id));
             doc.picked = [id].into_iter().collect();
             doc.editing = false;
             doc.sel = MeshSelection::default();
@@ -552,7 +569,11 @@ impl EditorApp {
 
     pub fn toggle_edit_shape(&mut self) {
         if self.models.doc.active.is_none() {
-            self.message = "Pick a model first, then Edit shape.".into();
+            self.message = if self.picked_things().is_empty() {
+                "Pick a model first, then Edit shape.".into()
+            } else {
+                "Edit shape works on models. Use Make an editable copy first.".into()
+            };
             return;
         }
         let editing = !self.models.doc.editing;
@@ -665,6 +686,7 @@ impl EditorApp {
                 let id = doc.list.add(m);
                 doc.picked.insert(id);
                 doc.active = Some(id);
+                doc.active_thing = Some(Thing::Model(id));
             }
             doc.editing = false;
             doc.sel = MeshSelection::default();
@@ -975,16 +997,8 @@ impl EditorApp {
             )?;
             Some((lo + hi) * 0.5)
         } else {
-            let ids = doc.picked_ids();
-            if ids.is_empty() {
-                return None;
-            }
-            let ts: Vec<Vec3> = ids
-                .iter()
-                .filter_map(|&id| doc.list.get(id))
-                .map(|m| m.transform.translation)
-                .collect();
-            Some(ts.iter().copied().sum::<Vec3>() / ts.len().max(1) as f32)
+            // Models, placed objects, the character or a bone.
+            self.things_pivot()
         }
     }
 

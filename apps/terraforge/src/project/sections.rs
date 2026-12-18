@@ -556,7 +556,7 @@ mod objects {
 
 mod characters {
     use super::*;
-    use crate::characters::{CharacterDoc, RigStep};
+    use crate::characters::{CharacterDoc, CharacterPlace, RigStep};
     use serde::Deserialize;
     use std::sync::Arc;
     use tf_anim::{Character, Markers, Pose};
@@ -568,6 +568,9 @@ mod characters {
         pose: Option<Pose>,
         step: RigStep,
         skeleton_from_file: bool,
+        /// Files saved before characters had a place have none.
+        #[serde(default)]
+        place: Option<CharacterPlace>,
     }
 
     pub fn save(app: &EditorApp, out: &mut Out<'_>) -> Result<(), String> {
@@ -580,6 +583,7 @@ mod characters {
                 pose: d.pose.clone(),
                 step: d.step,
                 skeleton_from_file: d.skeleton_from_file,
+                place: d.place,
             },
         )
     }
@@ -592,6 +596,7 @@ mod characters {
             pose: s.pose,
             step: s.step,
             skeleton_from_file: s.skeleton_from_file,
+            place: s.place,
         });
         Ok(())
     }

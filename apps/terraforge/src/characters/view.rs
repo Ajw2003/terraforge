@@ -273,7 +273,7 @@ fn distance_to_segment(p: Pos2, a: Pos2, b: Pos2) -> f32 {
 
 /// How dragging a bone moves it.
 #[derive(Clone, Debug, PartialEq)]
-enum Reach {
+pub(crate) enum Reach {
     /// Move the whole body (the top bone).
     Shift,
     /// Hand or foot: the two bones above bend so it reaches the mouse.
@@ -284,7 +284,7 @@ enum Reach {
     Point,
 }
 
-fn reach_of(skel: &Skeleton, bone: usize) -> Reach {
+pub(crate) fn reach_of(skel: &Skeleton, bone: usize) -> Reach {
     let b = &skel.bones[bone];
     let Some(parent) = b.parent else {
         return Reach::Shift;
@@ -361,10 +361,10 @@ impl EditorApp {
             return;
         }
         let view = ViewMath::new(&self.camera, response.rect);
-        let offset = self.character_offset();
+        let placement = self.character_placement();
         match self.tool {
-            Tool::Markers => self.marker_input(ui, response, &view, offset),
-            Tool::Pose => self.bone_input(ui, response, &view, offset),
+            Tool::Markers => self.marker_input(ui, response, &view, placement),
+            Tool::Pose => self.bone_input(ui, response, &view, placement),
             _ => {}
         }
         if response.drag_stopped_by(PointerButton::Primary) {
@@ -377,8 +377,9 @@ impl EditorApp {
         ui: &egui::Ui,
         response: &egui::Response,
         view: &ViewMath,
-        offset: Vec3,
+        placement: Mat4,
     ) {
+        let to_model = placement.inverse();
         let Some(markers) = &self.chars.doc.markers else {
             if response.clicked_by(PointerButton::Primary) {
                 self.message =
@@ -392,7 +393,7 @@ impl EditorApp {
                 .handles()
                 .into_iter()
                 .filter_map(|(id, pos, label)| {
-                    let d = view.to_screen(pos + offset)?.distance(p);
+                    let d = view.to_screen(placement.transform_point3(pos))?.distance(p);
                     (d <= PICK_RADIUS).then_some((d, id, label))
                 })
                 .min_by(|a, b| a.0.total_cmp(&b.0))
@@ -425,8 +426,10 @@ impl EditorApp {
             && response.dragged_by(PointerButton::Primary)
         {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-            if let Some(hit) = view.on_facing_plane(pointer, markers.get(id) + offset) {
-                markers.set(id, hit - offset, mirror);
+            if let Some(hit) =
+                view.on_facing_plane(pointer, placement.transform_point3(markers.get(id)))
+            {
+                markers.set(id, to_model.transform_point3(hit), mirror);
                 drag.moved = true;
             }
         }
@@ -437,8 +440,10 @@ impl EditorApp {
         ui: &egui::Ui,
         response: &egui::Response,
         view: &ViewMath,
-        offset: Vec3,
+        placement: Mat4,
     ) {
+        let to_world = |p: Vec3| placement.transform_point3(p);
+        let to_model = |p: Vec3| placement.inverse().transform_point3(p);
         let Some(ch) = self.chars.doc.character.clone() else {
             return;
         };
@@ -458,7 +463,7 @@ impl EditorApp {
                 .iter()
                 .enumerate()
                 .filter_map(|(i, (a, b))| {
-                    let (sa, sb) = (view.to_screen(*a + offset)?, view.to_screen(*b + offset)?);
+                    let (sa, sb) = (view.to_screen(to_world(*a))?, view.to_screen(to_world(*b))?);
                     let d = distance_to_segment(p, sa, sb);
                     (d <= PICK_RADIUS).then_some((d, i))
                 })
@@ -502,23 +507,23 @@ impl EditorApp {
         let (joint, tip) = segments[b];
         match reach_of(skel, b) {
             Reach::Shift => {
-                if let Some(hit) = view.on_facing_plane(pointer, joint + offset) {
-                    pose.local[b].translation += hit - offset - joint;
+                if let Some(hit) = view.on_facing_plane(pointer, to_world(joint)) {
+                    pose.local[b].translation += to_model(hit) - joint;
                 }
             }
             Reach::Limb => {
-                if let Some(hit) = view.on_facing_plane(pointer, joint + offset) {
-                    ik::reach_two_bone(&mut pose, skel, b, hit - offset, None);
+                if let Some(hit) = view.on_facing_plane(pointer, to_world(joint)) {
+                    ik::reach_two_bone(&mut pose, skel, b, to_model(hit), None);
                 }
             }
             Reach::Chain(chain) => {
-                if let Some(hit) = view.on_facing_plane(pointer, tip + offset) {
-                    ik::reach_chain(&mut pose, skel, &chain, hit - offset, 12);
+                if let Some(hit) = view.on_facing_plane(pointer, to_world(tip)) {
+                    ik::reach_chain(&mut pose, skel, &chain, to_model(hit), 12);
                 }
             }
             Reach::Point => {
-                if let Some(hit) = view.on_facing_plane(pointer, tip + offset) {
-                    ik::aim(&mut pose, skel, b, hit - offset);
+                if let Some(hit) = view.on_facing_plane(pointer, to_world(tip)) {
+                    ik::aim(&mut pose, skel, b, to_model(hit));
                 }
             }
         }
@@ -555,8 +560,8 @@ impl EditorApp {
         let strong = visuals.strong_text_color();
         let weak = visuals.weak_text_color();
         let outline = visuals.extreme_bg_color;
-        let offset = self.character_offset();
-        let screen = |p: Vec3| view.to_screen(p + offset);
+        let placement = self.character_placement();
+        let screen = |p: Vec3| view.to_screen(placement.transform_point3(p));
         let line = |a: Vec3, b: Vec3, stroke: Stroke| {
             if let (Some(a), Some(b)) = (screen(a), screen(b)) {
                 painter.line_segment([a, b], stroke);

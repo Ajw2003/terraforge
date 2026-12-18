@@ -8,7 +8,7 @@ use crate::settings::{Detail, GuidePacing};
 use eframe::egui::{self, RichText};
 use tf_anim::character::SavedPose;
 use tf_anim::samples::Sample;
-use tf_anim::{BodyType, Pose, library};
+use tf_anim::{BodyType, Pose, Skeleton, library};
 use tf_core::glam::{EulerRot, Quat};
 
 impl EditorApp {
@@ -425,55 +425,7 @@ impl EditorApp {
             None => {
                 ui.label(RichText::new("Pick Pose bones (key 3) and click a bone.").weak());
             }
-            Some(b) => {
-                let bone = &skel.bones[b];
-                ui.label(&bone.label);
-                let rest = bone.rest.rotation;
-                let rel = rest.inverse() * current.local[b].rotation;
-                let (x, y, z) = rel.to_euler(EulerRot::XYZ);
-                // Tiny values show as 0, not -0.
-                let mut angles =
-                    [x, y, z].map(|a| if a.abs() < 1e-4 { 0.0 } else { a.to_degrees() });
-                let names = [
-                    (
-                        "Tip forward or back (°)",
-                        "Turns the bone around the line from the character's left to right.",
-                    ),
-                    (
-                        "Turn left or right (°)",
-                        "Turns the bone around the up and down line.",
-                    ),
-                    (
-                        "Lean to the side (°)",
-                        "Turns the bone around the line from the character's front to back.",
-                    ),
-                ];
-                let mut changed = false;
-                for (i, (name, help)) in names.iter().enumerate() {
-                    ui.label(*name).on_hover_text(*help);
-                    let r = ui.add(egui::Slider::new(&mut angles[i], -180.0..=180.0).suffix("°"));
-                    changed |=
-                        self.track_slider(&r, &format!("Turned the {}", bone.label.to_lowercase()));
-                }
-                if changed {
-                    let [x, y, z] = angles.map(f32::to_radians);
-                    let mut pose = current.clone();
-                    pose.local[b].rotation = rest * Quat::from_euler(EulerRot::XYZ, x, y, z);
-                    self.chars.doc.pose = Some(pose);
-                }
-                if ui
-                    .button("Reset this bone")
-                    .on_hover_text(
-                        "Puts only this bone back how it was when the skeleton was made.",
-                    )
-                    .clicked()
-                {
-                    let mut pose = current.clone();
-                    pose.local[b] = skel.bones[b].rest;
-                    let label = format!("Reset the {}", skel.bones[b].label.to_lowercase());
-                    self.character_change(label, |d| d.pose = Some(pose));
-                }
-            }
+            Some(b) => self.picked_bone_section(ui, skel, &current, b),
         }
 
         ui.separator();
@@ -516,6 +468,60 @@ impl EditorApp {
         if self.settings.detail == Detail::Full {
             ui.separator();
             self.rig_again_button(ui);
+        }
+    }
+
+    /// The picked bone's name, its three angle sliders and Reset. Shared by
+    /// Characters mode and Model mode's Inspector.
+    pub(crate) fn picked_bone_section(
+        &mut self,
+        ui: &mut egui::Ui,
+        skel: &Skeleton,
+        current: &Pose,
+        b: usize,
+    ) {
+        let bone = &skel.bones[b];
+        ui.label(&bone.label);
+        let rest = bone.rest.rotation;
+        let rel = rest.inverse() * current.local[b].rotation;
+        let (x, y, z) = rel.to_euler(EulerRot::XYZ);
+        // Tiny values show as 0, not -0.
+        let mut angles = [x, y, z].map(|a| if a.abs() < 1e-4 { 0.0 } else { a.to_degrees() });
+        let names = [
+            (
+                "Tip forward or back (°)",
+                "Turns the bone around the line from the character's left to right.",
+            ),
+            (
+                "Turn left or right (°)",
+                "Turns the bone around the up and down line.",
+            ),
+            (
+                "Lean to the side (°)",
+                "Turns the bone around the line from the character's front to back.",
+            ),
+        ];
+        let mut changed = false;
+        for (i, (name, help)) in names.iter().enumerate() {
+            ui.label(*name).on_hover_text(*help);
+            let r = ui.add(egui::Slider::new(&mut angles[i], -180.0..=180.0).suffix("°"));
+            changed |= self.track_slider(&r, &format!("Turned the {}", bone.label.to_lowercase()));
+        }
+        if changed {
+            let [x, y, z] = angles.map(f32::to_radians);
+            let mut pose = current.clone();
+            pose.local[b].rotation = rest * Quat::from_euler(EulerRot::XYZ, x, y, z);
+            self.chars.doc.pose = Some(pose);
+        }
+        if ui
+            .button("Reset this bone")
+            .on_hover_text("Puts only this bone back how it was when the skeleton was made.")
+            .clicked()
+        {
+            let mut pose = current.clone();
+            pose.local[b] = skel.bones[b].rest;
+            let label = format!("Reset the {}", skel.bones[b].label.to_lowercase());
+            self.character_change(label, |d| d.pose = Some(pose));
         }
     }
 

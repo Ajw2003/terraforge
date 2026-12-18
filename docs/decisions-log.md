@@ -2,6 +2,14 @@
 
 Choices made while building Terra Forge, newest first. Each entry says who decided and why, so later work can follow or undo it on purpose.
 
+## 2026-12-18 - Arrow moves follow the closest point on the axis
+
+- Mode: unattended
+- Decided by: the Manager
+- Decision: keep the design's closest-point-between-ray-and-axis maths for arrow moves; the spec's test value (2.000) was wrong for that maths and now asserts 200/101.
+- Why: the closest point is the standard method and is what the design says; a plane method was the alternative.
+- Also noted: the turn readout names world axes only, so a Local ring not lined up with the world reads "around the view".
+
 ## 2026-12-18 - Shared gizmos build spec: answers to the spec's questions Q1 to Q3
 
 - Mode: unattended

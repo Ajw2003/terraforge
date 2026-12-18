@@ -24,7 +24,7 @@ use crate::layout::Mode;
 pub struct Panels {
     /// The Tool shelf at the left edge.
     pub tool_shelf: bool,
-    /// The top of the left column: the Scene list, or the model list in Model mode.
+    /// The top of the left column: the Scene list, or the In the scene list in Model mode.
     pub scene_list: bool,
     /// The bottom of the left column: the Library, or the material and texture
     /// lists in Materials mode.

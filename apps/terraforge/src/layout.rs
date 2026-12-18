@@ -106,6 +106,7 @@ impl Mode {
                 Tool::Resize,
                 Tool::Knife,
                 Tool::PaintTexture,
+                Tool::Sculpt,
             ],
             Self::PaintScatter => &[
                 Tool::Look,
@@ -117,6 +118,12 @@ impl Mode {
             Self::Characters => &[Tool::Look, Tool::Markers, Tool::Pose],
             _ => &[Tool::Look],
         }
+    }
+
+    /// The tool a number key picks in this mode: the first in the Tool
+    /// shelf with that key.
+    pub fn tool_for_key(self, key: &str) -> Option<Tool> {
+        self.tools().iter().copied().find(|t| t.key() == key)
     }
 
     /// What is still to be built in this mode, said plainly.
@@ -627,9 +634,15 @@ impl EditorApp {
         for &tool in self.mode.tools() {
             let button = egui::Button::selectable(self.tool == tool, tool.label())
                 .min_size(egui::vec2(ui.available_width(), 34.0));
+            // Sculpt ground in Model mode shares its key with Select (decision Q3).
+            let key = if self.mode.tool_for_key(tool.key()) == Some(tool) {
+                format!("Key: {}", tool.key())
+            } else {
+                "No number key in this mode.".to_string()
+            };
             if ui
                 .add(button)
-                .on_hover_text(format!("{} Key: {}", tool.help(), tool.key()))
+                .on_hover_text(format!("{} {key}", tool.help()))
                 .clicked()
             {
                 self.tool = tool;
@@ -707,6 +720,9 @@ impl EditorApp {
             ui.separator();
             match self.tool {
                 Tool::PaintTexture if self.mode == Mode::Model => self.paint_tool_options(ui),
+                Tool::Sculpt if self.mode == Mode::Model => {
+                    ui.label(self.brush.mode.help());
+                }
                 _ if self.mode == Mode::Model => self.model_tool_options(ui),
                 Tool::Look => {
                     ui.label("Only moves the camera. Nothing in the scene changes.");
@@ -1161,4 +1177,26 @@ fn settings_contents(ui: &mut egui::Ui, s: &mut Settings, fly_speed: &mut f32) {
         *s = Settings::default();
     }
     ui.label(RichText::new("Settings are saved when you close TerraForge.").weak());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn number_keys_keep_their_tools() {
+        let model = [
+            ("2", Tool::Select),
+            ("3", Tool::Move),
+            ("4", Tool::Turn),
+            ("5", Tool::Resize),
+            ("6", Tool::Knife),
+            ("7", Tool::PaintTexture),
+        ];
+        for (key, tool) in model {
+            assert_eq!(Mode::Model.tool_for_key(key), Some(tool), "key {key}");
+        }
+        assert_eq!(Mode::Model.tools().last(), Some(&Tool::Sculpt));
+        assert_eq!(Mode::Terrain.tool_for_key("2"), Some(Tool::Sculpt));
+    }
 }

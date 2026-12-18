@@ -1,0 +1,1192 @@
+//! The things Model mode can pick and change with the gizmo: Model-mode
+//! models, placed Library objects, the character and the character's
+//! bones. Each kind says where it is, how it may move, its plain name and
+//! which part of the undo history holds it, so the gizmo, the "In the
+//! scene" list and the Inspector treat them all the same way.
+//!
+//! To plug in a new kind of thing: add a `Thing` variant, fill in each
+//! `match` in the `impl EditorApp` below (place, moves, name, undo part),
+//! say how a `Change` applies to it in `apply_things_change`, and how it is
+//! picked in `is_picked` and `set_picked`.
+
+use crate::app::{EditorApp, Tool};
+use crate::characters::{CharacterDoc, CharacterPlace, Reach, reach_of};
+use crate::gizmo::{Allowed, Change, Screen, Space};
+use crate::history::Snapshot;
+use crate::modeling::{ModelDoc, plural};
+use eframe::egui::{self, Pos2};
+use std::collections::BTreeSet;
+use tf_anim::{Pose, Skeleton, ik};
+use tf_core::glam::{EulerRot, Mat4, Quat, Vec3};
+use tf_scatter::Placements;
+use tf_select::{ItemId, ItemKind};
+use tf_timeline::{Place, Target};
+
+/// How close, in screen points, a click must be to a bone line to pick it.
+pub const BONE_PICK_RADIUS: f32 = 12.0;
+
+/// One thing in the scene that can be picked and changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Thing {
+    /// A Model-mode model, by its id.
+    Model(u64),
+    /// A placed Library object, by its id.
+    Object(u64),
+    /// The scene's one character.
+    Character,
+    /// A bone of the character, by its place in the skeleton.
+    Bone(usize),
+}
+
+/// Where a thing is, in world space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ThingPlace {
+    pub position: Vec3,
+    pub turn: Quat,
+    pub size: Vec3,
+}
+
+/// What a thing's stored data lets it do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Moves {
+    pub moves: bool,
+    pub turns: bool,
+    /// Turns around any axis, not only up.
+    pub turns_freely: bool,
+    pub resizes: bool,
+    pub resizes_per_axis: bool,
+}
+
+impl Moves {
+    const ALL: Moves = Moves {
+        moves: true,
+        turns: true,
+        turns_freely: true,
+        resizes: true,
+        resizes_per_axis: true,
+    };
+    /// Placed objects and the character: turn around up, resize evenly.
+    const YAW_ONLY: Moves = Moves {
+        moves: true,
+        turns: true,
+        turns_freely: false,
+        resizes: true,
+        resizes_per_axis: false,
+    };
+
+    /// A yaw-only thing: it turns only around up and resizes evenly.
+    pub fn yaw_only(self) -> bool {
+        !self.turns_freely
+    }
+}
+
+/// Which History slot holds a thing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UndoPart {
+    Models,
+    Objects,
+    Characters,
+    /// Animate mode keys changes on the Timeline instead.
+    #[allow(dead_code)]
+    Timeline,
+}
+
+/// A gizmo or drag-anywhere drag on picked things: what was picked and the
+/// parts they change, as they were when the drag started.
+#[derive(Clone, Debug)]
+pub struct ThingsDrag {
+    pub things: Vec<Thing>,
+    pub objects: Option<Placements>,
+    pub characters: Option<CharacterDoc>,
+    /// The character's place at the start.
+    pub character_home: Place,
+    /// Model space to world space for the character at the start.
+    pub placement: Mat4,
+}
+
+/// An Inspector number drag on an object or the character: one History
+/// line when the mouse is let go.
+#[derive(Clone, Debug)]
+pub struct RowEdit {
+    pub before: Snapshot,
+    pub label: String,
+    pub moved: bool,
+}
+
+/// Distance along the ray `o + t*d` to the triangle, if it hits.
+pub(crate) fn ray_triangle(o: Vec3, d: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
+    let e1 = b - a;
+    let e2 = c - a;
+    let p = d.cross(e2);
+    let det = e1.dot(p);
+    if det.abs() < 1e-9 {
+        return None;
+    }
+    let inv = 1.0 / det;
+    let s = o - a;
+    let u = s.dot(p) * inv;
+    if !(0.0..=1.0).contains(&u) {
+        return None;
+    }
+    let q = s.cross(e1);
+    let v = d.dot(q) * inv;
+    if v < 0.0 || u + v > 1.0 {
+        return None;
+    }
+    let t = e2.dot(q) * inv;
+    (t > 0.0).then_some(t)
+}
+
+/// Distance along the ray to where it enters the box, if it does.
+fn ray_box(o: Vec3, d: Vec3, lo: Vec3, hi: Vec3) -> Option<f32> {
+    let mut near = 0.0f32;
+    let mut far = f32::INFINITY;
+    for k in 0..3 {
+        if d[k].abs() < 1e-12 {
+            if o[k] < lo[k] || o[k] > hi[k] {
+                return None;
+            }
+            continue;
+        }
+        let (a, b) = ((lo[k] - o[k]) / d[k], (hi[k] - o[k]) / d[k]);
+        near = near.max(a.min(b));
+        far = far.min(a.max(b));
+        if near > far {
+            return None;
+        }
+    }
+    Some(near)
+}
+
+/// Nearest triangle hit along a ray, over positions and three indices each.
+fn ray_triangles(o: Vec3, d: Vec3, positions: &[Vec3], indices: &[u32]) -> Option<f32> {
+    let n = positions.len();
+    indices
+        .chunks_exact(3)
+        .filter(|t| t.iter().all(|&i| (i as usize) < n))
+        .filter_map(|t| {
+            let p = |k: usize| positions[t[k] as usize];
+            ray_triangle(o, d, p(0), p(1), p(2))
+        })
+        .min_by(f32::total_cmp)
+}
+
+/// An axis within 1e-3 of up or down.
+fn is_up(axis: Vec3) -> bool {
+    (axis - Vec3::Y).length() < 1e-3 || (axis + Vec3::Y).length() < 1e-3
+}
+
+/// The turn around up held in `q`, in radians.
+fn yaw_of(q: Quat) -> f32 {
+    q.to_euler(EulerRot::YXZ).0
+}
+
+/// `new` moved by whole turns to be as close to `old` as it can, so typed
+/// and dragged turns carry on past half a turn without jumping.
+fn nearest_turn(old: f32, new: f32, full: f32) -> f32 {
+    old + (new - old + full * 0.5).rem_euclid(full) - full * 0.5
+}
+
+fn object_item(id: u64) -> ItemId {
+    ItemId {
+        kind: ItemKind::Object,
+        id,
+    }
+}
+
+fn rotation_of(m: Mat4) -> Quat {
+    m.to_scale_rotation_translation().1
+}
+
+/// Turn or move one bone of `pose` by a world change, for a character
+/// drawn with `placement`. Only roots, hands and feet move.
+fn change_bone(skel: &Skeleton, pose: &mut Pose, b: usize, placement: Mat4, change: Change) {
+    let (scale, rot, _) = placement.to_scale_rotation_translation();
+    match change {
+        Change::Turn { axis, angle } => {
+            let q = Quat::from_axis_angle(axis, angle);
+            pose.rotate_world(skel, b, rot.inverse() * q * rot);
+        }
+        Change::Move(d) => match reach_of(skel, b) {
+            Reach::Shift => {
+                pose.local[b].translation += rot.inverse() * d / scale.x.max(0.001);
+            }
+            Reach::Limb => {
+                let joint = pose.joint_positions(skel)[b];
+                let target = placement.transform_point3(joint) + d;
+                let model = placement.inverse().transform_point3(target);
+                ik::reach_two_bone(pose, skel, b, model, None);
+            }
+            _ => {}
+        },
+        Change::Resize { .. } => {}
+    }
+}
+
+/// Clear every pick in Model mode: models, objects, the character, its
+/// bones and the ground.
+pub(crate) fn clear_picks(doc: &mut ModelDoc, items: &mut BTreeSet<ItemId>) {
+    doc.picked.clear();
+    doc.active = None;
+    items.retain(|i| i.kind != ItemKind::Object);
+    doc.picked_character = false;
+    doc.picked_bone = None;
+    doc.picked_ground = false;
+    doc.active_thing = None;
+}
+
+fn is_picked(doc: &ModelDoc, items: &BTreeSet<ItemId>, t: Thing) -> bool {
+    match t {
+        Thing::Model(id) => doc.picked.contains(&id),
+        Thing::Object(id) => items.contains(&object_item(id)),
+        Thing::Character => doc.picked_character && doc.picked_bone.is_none(),
+        Thing::Bone(b) => doc.picked_bone == Some(b),
+    }
+}
+
+fn set_picked(doc: &mut ModelDoc, items: &mut BTreeSet<ItemId>, t: Thing, on: bool) {
+    match t {
+        Thing::Model(id) if on => {
+            doc.picked.insert(id);
+            doc.active = Some(id);
+        }
+        Thing::Model(id) => {
+            doc.picked.remove(&id);
+            if doc.active == Some(id) {
+                doc.active = None;
+            }
+        }
+        Thing::Object(id) if on => {
+            items.insert(object_item(id));
+        }
+        Thing::Object(id) => {
+            items.remove(&object_item(id));
+        }
+        Thing::Character => {
+            doc.picked_character = on;
+            doc.picked_bone = None;
+        }
+        Thing::Bone(b) if on => {
+            clear_picks(doc, items);
+            doc.picked_character = true;
+            doc.picked_bone = Some(b);
+        }
+        Thing::Bone(_) => doc.picked_bone = None,
+    }
+}
+
+impl EditorApp {
+    fn bone_valid(&self, b: usize) -> bool {
+        self.chars.doc.is_rigged() && self.chars.doc.skeleton().is_some_and(|s| b < s.len())
+    }
+
+    /// The pose bones are changed from: the edited pose, else the rest pose.
+    fn base_pose(doc: &CharacterDoc, skel: &Skeleton) -> Pose {
+        doc.pose
+            .clone()
+            .filter(|p| p.local.len() == skel.len())
+            .unwrap_or_else(|| Pose::rest(skel))
+    }
+
+    pub fn thing_exists(&self, t: Thing) -> bool {
+        match t {
+            Thing::Model(id) => self.models.doc.list.get(id).is_some(),
+            Thing::Object(id) => self.scatter.placements.get(id).is_some(),
+            Thing::Character => self.chars.doc.character.is_some(),
+            Thing::Bone(b) => self.bone_valid(b),
+        }
+    }
+
+    /// Where a thing is in the world, or None when it no longer exists.
+    pub fn thing_place(&self, t: Thing) -> Option<ThingPlace> {
+        match t {
+            Thing::Model(id) => {
+                let tr = self.models.doc.list.get(id)?.transform;
+                Some(ThingPlace {
+                    position: tr.translation,
+                    turn: tr.rotation,
+                    size: tr.scale,
+                })
+            }
+            Thing::Object(id) => {
+                let i = self.scatter.placements.get(id)?;
+                Some(ThingPlace {
+                    position: i.position(&self.terrain),
+                    turn: Quat::from_rotation_y(i.yaw),
+                    size: Vec3::splat(i.scale),
+                })
+            }
+            Thing::Character => {
+                self.chars.doc.character.as_ref()?;
+                let home = self.character_home();
+                Some(ThingPlace {
+                    position: home.position,
+                    turn: Quat::from_rotation_y(home.turn.to_radians()),
+                    size: Vec3::splat(home.size),
+                })
+            }
+            Thing::Bone(b) => {
+                if !self.bone_valid(b) {
+                    return None;
+                }
+                let skel = self.chars.doc.skeleton()?;
+                let world = self.chars.view_pose()?.world(skel)[b];
+                let placement = self.character_placement();
+                Some(ThingPlace {
+                    position: placement.transform_point3(world.w_axis.truncate()),
+                    turn: (rotation_of(placement) * rotation_of(world)).normalize(),
+                    size: Vec3::ONE,
+                })
+            }
+        }
+    }
+
+    /// Put a thing at a new place (the Inspector's number rows). Records
+    /// nothing in the History; the caller does.
+    pub fn set_thing_place(&mut self, t: Thing, p: ThingPlace) {
+        match t {
+            Thing::Model(id) => {
+                if let Some(m) = self.models.doc.list.get_mut(id) {
+                    m.transform.translation = p.position;
+                    m.transform.rotation = p.turn.normalize();
+                    m.transform.scale = p.size;
+                    self.models.touch();
+                }
+            }
+            Thing::Object(id) => {
+                let Some(old) = self
+                    .scatter
+                    .placements
+                    .get(id)
+                    .map(|i| i.position(&self.terrain))
+                else {
+                    return;
+                };
+                if let Some(i) = self.scatter.placements.get_mut(id) {
+                    i.x = p.position.x;
+                    i.z = p.position.z;
+                    i.sink -= p.position.y - old.y;
+                    i.yaw = nearest_turn(i.yaw, yaw_of(p.turn), std::f32::consts::TAU);
+                    i.scale = p.size.x.max(0.01);
+                    self.scatter.objects_dirty = true;
+                }
+            }
+            Thing::Character => {
+                if self.chars.doc.character.is_none() {
+                    return;
+                }
+                let home = self.character_home();
+                self.chars.doc.place = Some(CharacterPlace {
+                    position: p.position,
+                    turn: nearest_turn(home.turn, yaw_of(p.turn).to_degrees(), 360.0),
+                    size: p.size.x.max(0.01),
+                });
+            }
+            Thing::Bone(b) => {
+                let (Some(old), Some(skel)) = (self.thing_place(t), self.chars.doc.skeleton())
+                else {
+                    return;
+                };
+                let skel = skel.clone();
+                let placement = self.character_placement();
+                let mut pose = Self::base_pose(&self.chars.doc, &skel);
+                let (axis, angle) = (p.turn * old.turn.inverse()).normalize().to_axis_angle();
+                if angle.abs() > 1e-6 {
+                    change_bone(&skel, &mut pose, b, placement, Change::Turn { axis, angle });
+                }
+                let d = p.position - old.position;
+                if d.length_squared() > 0.0 {
+                    change_bone(&skel, &mut pose, b, placement, Change::Move(d));
+                }
+                self.chars.doc.pose = Some(pose);
+            }
+        }
+    }
+
+    pub fn thing_moves(&self, t: Thing) -> Moves {
+        match t {
+            Thing::Model(_) => Moves::ALL,
+            Thing::Object(_) | Thing::Character => Moves::YAW_ONLY,
+            Thing::Bone(b) => {
+                let moves = self
+                    .chars
+                    .doc
+                    .skeleton()
+                    .filter(|s| b < s.len())
+                    .is_some_and(|s| matches!(reach_of(s, b), Reach::Shift | Reach::Limb));
+                Moves {
+                    moves,
+                    turns: true,
+                    turns_freely: true,
+                    resizes: false,
+                    resizes_per_axis: false,
+                }
+            }
+        }
+    }
+
+    pub fn thing_name(&self, t: Thing) -> String {
+        match t {
+            Thing::Model(id) => self
+                .models
+                .doc
+                .list
+                .get(id)
+                .map_or_else(|| "a model".into(), |m| m.name.clone()),
+            Thing::Object(id) => self.target_name(&Target::Object(id)),
+            Thing::Character => self.character_name(),
+            Thing::Bone(b) => self
+                .chars
+                .doc
+                .skeleton()
+                .and_then(|s| s.bones.get(b))
+                .map_or_else(|| "a bone".into(), |bone| bone.label.clone()),
+        }
+    }
+
+    pub fn thing_undo_part(&self, t: Thing) -> UndoPart {
+        match t {
+            Thing::Model(_) => UndoPart::Models,
+            Thing::Object(_) => UndoPart::Objects,
+            Thing::Character | Thing::Bone(_) => UndoPart::Characters,
+        }
+    }
+
+    /// What is picked in Model mode's whole models, the active thing first.
+    /// A picked bone is always alone.
+    pub fn picked_things(&self) -> Vec<Thing> {
+        let doc = &self.models.doc;
+        if let Some(b) = doc.picked_bone
+            && self.bone_valid(b)
+        {
+            return vec![Thing::Bone(b)];
+        }
+        let mut list: Vec<Thing> = doc
+            .picked_ids()
+            .into_iter()
+            .map(Thing::Model)
+            .chain(
+                self.selection
+                    .ids(ItemKind::Object)
+                    .into_iter()
+                    .map(Thing::Object),
+            )
+            .filter(|&t| self.thing_exists(t))
+            .collect();
+        if doc.picked_character && self.chars.doc.character.is_some() {
+            list.push(Thing::Character);
+        }
+        if let Some(a) = doc.active_thing
+            && let Some(i) = list.iter().position(|&t| t == a)
+        {
+            let a = list.remove(i);
+            list.insert(0, a);
+        }
+        list
+    }
+
+    /// The thing the Inspector shows and Local space follows.
+    pub fn active_thing(&self) -> Option<Thing> {
+        self.picked_things().first().copied()
+    }
+
+    /// Anything at all picked in whole models, the ground included.
+    pub fn anything_picked(&self) -> bool {
+        let doc = &self.models.doc;
+        !self.picked_things().is_empty()
+            || !doc.picked.is_empty()
+            || doc.picked_ground
+            || doc.picked_character
+    }
+
+    /// "Cube", "the character" or "2 models and 3 objects", for the History.
+    pub fn describe_things(&self, things: &[Thing]) -> String {
+        match things {
+            [] => "nothing".into(),
+            [one] => self.thing_name(*one),
+            _ => {
+                let count = |f: fn(&Thing) -> bool| things.iter().filter(|t| f(t)).count();
+                let models = count(|t| matches!(t, Thing::Model(_)));
+                let objects = count(|t| matches!(t, Thing::Object(_)));
+                let mut parts = Vec::new();
+                if models > 0 {
+                    parts.push(plural(models, "model"));
+                }
+                if objects > 0 {
+                    parts.push(plural(objects, "object"));
+                }
+                if things.contains(&Thing::Character) {
+                    parts.push("the character".to_string());
+                }
+                match parts.split_last() {
+                    Some((last, [])) => last.clone(),
+                    Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+                    None => "nothing".into(),
+                }
+            }
+        }
+    }
+
+    // ---- Picking ----------------------------------------------------------
+
+    /// Change what is picked in whole models as one History line. `label`
+    /// None says what ends up picked. Nothing is recorded if nothing changed.
+    pub fn things_pick_step(
+        &mut self,
+        label: Option<&str>,
+        f: impl FnOnce(&mut ModelDoc, &mut BTreeSet<ItemId>),
+    ) {
+        if self.models.pending.is_some() {
+            self.message = "Apply or cancel the preview first (Enter or Esc).".into();
+            return;
+        }
+        let before = self.models.doc.clone();
+        let before_sel = self.selection.clone();
+        f(&mut self.models.doc, &mut self.selection.items);
+        let doc = &mut self.models.doc;
+        if doc.active != before.active {
+            doc.editing = false;
+            doc.sel = tf_model::MeshSelection::default();
+        }
+        let sel_changed = self.selection != before_sel;
+        if self.models.doc == before && !sel_changed {
+            return;
+        }
+        let label = match label {
+            Some(l) => l.to_string(),
+            None => format!("Picked {}", self.describe_things(&self.picked_things())),
+        };
+        let snapshot = Snapshot {
+            models: Some(Box::new(before)),
+            selection: sel_changed.then_some(before_sel),
+            ..Default::default()
+        };
+        self.history.push(label.clone(), snapshot);
+        self.models.committed = self.models.doc.clone();
+        self.models.touch();
+        self.chars.selected_bone = self.models.doc.picked_bone;
+        self.message = format!("{label}. Ctrl+Z undoes it.");
+    }
+
+    /// Pick `hit` (None: nothing). `add` keeps what is picked (Shift);
+    /// with `toggle`, adding the active thing again unpicks it, as clicks
+    /// in the 3D view do. A bone is always picked alone.
+    pub fn pick_thing(&mut self, hit: Option<Thing>, add: bool, toggle: bool) {
+        let active = self.active_thing();
+        self.things_pick_step(None, |doc, items| match hit {
+            Some(t @ Thing::Bone(_)) => {
+                set_picked(doc, items, t, true);
+                doc.active_thing = Some(t);
+            }
+            Some(t) => {
+                if add {
+                    if doc.picked_bone.take().is_some() {
+                        doc.picked_character = false;
+                    }
+                    doc.picked_ground = false;
+                } else {
+                    clear_picks(doc, items);
+                }
+                if add && toggle && is_picked(doc, items, t) && active == Some(t) {
+                    set_picked(doc, items, t, false);
+                    doc.active_thing = None;
+                } else {
+                    set_picked(doc, items, t, true);
+                    doc.active_thing = Some(t);
+                }
+            }
+            None if !add => clear_picks(doc, items),
+            None => {}
+        });
+    }
+
+    /// Esc and Alt+A in whole models: nothing of any kind is picked.
+    pub fn pick_nothing(&mut self) {
+        if self.anything_picked() {
+            self.things_pick_step(Some("Picked nothing"), clear_picks);
+        }
+    }
+
+    /// The Ground row: the ground alone is picked (decision Q2).
+    pub fn pick_ground(&mut self) {
+        self.things_pick_step(Some("Picked the ground"), |doc, items| {
+            clear_picks(doc, items);
+            doc.picked_ground = true;
+        });
+    }
+
+    /// The character's bones in world space, as drawn: (start, end) each.
+    pub fn bone_segments_world(&self) -> Vec<(Vec3, Vec3)> {
+        let Some(skel) = self
+            .chars
+            .doc
+            .skeleton()
+            .filter(|_| self.chars.doc.is_rigged())
+        else {
+            return Vec::new();
+        };
+        let Some(pose) = self.chars.view_pose() else {
+            return Vec::new();
+        };
+        let placement = self.character_placement();
+        pose.bone_segments(skel)
+            .into_iter()
+            .map(|(a, b)| (placement.transform_point3(a), placement.transform_point3(b)))
+            .collect()
+    }
+
+    /// The bone line within `BONE_PICK_RADIUS` of `at`, nearest first.
+    pub(crate) fn bone_under(&self, screen: &Screen, at: Pos2) -> Option<usize> {
+        self.bone_segments_world()
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (a, b))| {
+                let (sa, sb) = (screen.project(*a)?, screen.project(*b)?);
+                let ab = sb - sa;
+                let t = ((at - sa).dot(ab) / ab.length_sq().max(1e-6)).clamp(0.0, 1.0);
+                let d = (sa + ab * t - at).length();
+                (d <= BONE_PICK_RADIUS).then_some((i, d))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
+    }
+
+    /// The nearest placed object or the character along a world ray, with
+    /// the distance. Objects are tested by their Library mesh, or their
+    /// bounds box when the mesh has no triangles.
+    pub(crate) fn object_or_character_hit(&self, o: Vec3, d: Vec3) -> Option<(Thing, f32)> {
+        let mut best: Option<(Thing, f32)> = None;
+        let mut take = |t: Thing, dist: f32| {
+            if best.is_none_or(|(_, b)| dist < b) {
+                best = Some((t, dist));
+            }
+        };
+        for i in self.scatter.placements.iter() {
+            let Some(asset) = self.scatter.library.get(tf_assets::AssetId(i.object)) else {
+                continue;
+            };
+            let to_local = i.transform(&self.terrain).inverse();
+            let (lo, ld) = (to_local.transform_point3(o), to_local.transform_vector3(d));
+            let (blo, bhi) = asset.mesh.bounds();
+            let Some(entry) = ray_box(lo, ld, blo, bhi) else {
+                continue;
+            };
+            let hit = if asset.mesh.indices.len() >= 3 {
+                let positions: Vec<Vec3> = asset
+                    .mesh
+                    .vertices
+                    .iter()
+                    .map(|v| Vec3::from(v.position))
+                    .collect();
+                ray_triangles(lo, ld, &positions, &asset.mesh.indices)
+            } else {
+                Some(entry)
+            };
+            if let Some(dist) = hit {
+                take(Thing::Object(i.id), dist);
+            }
+        }
+        if let Some(ch) = &self.chars.doc.character {
+            let pose = self.chars.view_pose();
+            let (positions, _) = ch.deformed(pose.as_ref());
+            let to_model = self.character_placement().inverse();
+            let (lo, ld) = (to_model.transform_point3(o), to_model.transform_vector3(d));
+            if let Some(dist) = ray_triangles(lo, ld, &positions, &ch.mesh.indices) {
+                take(Thing::Character, dist);
+            }
+        }
+        best
+    }
+
+    // ---- Changing picked things ---------------------------------------------
+
+    /// What Move, Turn and Resize act around: the mean place of the picked things.
+    pub fn things_pivot(&self) -> Option<Vec3> {
+        let places: Vec<Vec3> = self
+            .picked_things()
+            .into_iter()
+            .filter_map(|t| self.thing_place(t))
+            .map(|p| p.position)
+            .collect();
+        (!places.is_empty()).then(|| places.iter().copied().sum::<Vec3>() / places.len() as f32)
+    }
+
+    /// Whether any picked thing turns only around up (decision P3).
+    pub fn things_yaw_only(&self) -> bool {
+        self.picked_things()
+            .into_iter()
+            .any(|t| self.thing_moves(t).yaw_only())
+    }
+
+    /// The handles `tool` shows for what is picked: only what every picked
+    /// thing can do. None when nothing is picked, the tool has no handles,
+    /// or the picked things can't do what the tool does.
+    pub fn things_allowed(&self, tool: Tool) -> Option<Allowed> {
+        let moves: Vec<Moves> = self
+            .picked_things()
+            .into_iter()
+            .map(|t| self.thing_moves(t))
+            .collect();
+        if moves.is_empty() {
+            return None;
+        }
+        let all = |f: fn(&Moves) -> bool| moves.iter().all(f);
+        let allowed = match tool {
+            Tool::Move => Allowed {
+                move_axes: all(|m| m.moves),
+                move_free: all(|m| m.moves),
+                ..Default::default()
+            },
+            Tool::Turn => {
+                let free = all(|m| m.turns_freely);
+                Allowed {
+                    turn_axes: [free, true, free],
+                    turn_view: free,
+                    ..Default::default()
+                }
+            }
+            Tool::Resize => Allowed {
+                resize_axes: all(|m| m.resizes_per_axis),
+                resize_all: all(|m| m.resizes),
+                ..Default::default()
+            },
+            _ => return None,
+        };
+        (allowed != Allowed::default()).then_some(allowed)
+    }
+
+    /// The gizmo's turn: none in World; the active thing's turn in Local,
+    /// except that Turn keeps world up when a yaw-only thing is picked (P3).
+    pub fn things_orientation(&self, tool: Tool) -> Quat {
+        match self.gizmo.space {
+            Space::World => Quat::IDENTITY,
+            Space::Local if tool == Tool::Turn && self.things_yaw_only() => Quat::IDENTITY,
+            Space::Local => self
+                .active_thing()
+                .and_then(|t| self.thing_place(t))
+                .map_or(Quat::IDENTITY, |p| p.turn),
+        }
+    }
+
+    /// The picked things and their parts as they are now, for a drag.
+    pub fn things_drag_start(&self) -> ThingsDrag {
+        let things = self.picked_things();
+        let parts: Vec<UndoPart> = things.iter().map(|&t| self.thing_undo_part(t)).collect();
+        let objects = parts
+            .contains(&UndoPart::Objects)
+            .then(|| self.scatter.placements.clone());
+        let characters = parts
+            .contains(&UndoPart::Characters)
+            .then(|| self.chars.doc.clone());
+        ThingsDrag {
+            things,
+            objects,
+            characters,
+            character_home: self.character_home(),
+            placement: self.character_placement(),
+        }
+    }
+
+    /// Put `change` (around `pivot`) onto the things of `drag`, starting
+    /// from how they were when it started. Models start from `before`.
+    pub fn apply_things_change(
+        &mut self,
+        drag: &ThingsDrag,
+        before: &ModelDoc,
+        pivot: Vec3,
+        change: Change,
+    ) {
+        let (op, turn, size) = change.to_parts(pivot);
+        if drag.things.iter().any(|t| matches!(t, Thing::Model(_))) {
+            self.transform_picked(before, op, turn, size);
+        }
+        let added_turn = match change {
+            Change::Turn { axis, angle } if is_up(axis) => angle * axis.y.signum(),
+            _ => 0.0,
+        };
+        let factor = match change {
+            Change::Resize { factor, .. } => factor.x,
+            _ => 1.0,
+        };
+        for &t in &drag.things {
+            match t {
+                Thing::Model(_) => {}
+                Thing::Object(id) => {
+                    let Some(old) = drag.objects.as_ref().and_then(|o| o.get(id)).copied() else {
+                        continue;
+                    };
+                    let from = old.position(&self.terrain);
+                    let to = op.transform_point3(from);
+                    if let Some(i) = self.scatter.placements.get_mut(id) {
+                        i.x = to.x;
+                        i.z = to.z;
+                        i.sink = old.sink - (to.y - from.y);
+                        i.yaw = old.yaw + added_turn;
+                        i.scale = (old.scale * factor).max(0.01);
+                        self.scatter.objects_dirty = true;
+                    }
+                }
+                Thing::Character => {
+                    let home = drag.character_home;
+                    self.chars.doc.place = Some(CharacterPlace {
+                        position: op.transform_point3(home.position),
+                        turn: home.turn + added_turn.to_degrees(),
+                        size: (home.size * factor).max(0.01),
+                    });
+                }
+                Thing::Bone(b) => {
+                    let Some(start) = &drag.characters else {
+                        continue;
+                    };
+                    let Some(skel) = start.skeleton().filter(|s| b < s.len()) else {
+                        continue;
+                    };
+                    let mut pose = Self::base_pose(start, skel);
+                    change_bone(skel, &mut pose, b, drag.placement, change);
+                    self.chars.doc.pose = Some(pose);
+                }
+            }
+        }
+    }
+
+    /// End a drag on picked things: one History line holding every part
+    /// they touch, only if something changed.
+    pub fn finish_things_drag(&mut self, before: ModelDoc, drag: ThingsDrag, verb: &str) {
+        let models_changed = self.models.doc != before;
+        let objects_changed = drag
+            .objects
+            .as_ref()
+            .is_some_and(|o| *o != self.scatter.placements);
+        let characters_changed = drag
+            .characters
+            .as_ref()
+            .is_some_and(|c| *c != self.chars.doc);
+        if !(models_changed || objects_changed || characters_changed) {
+            return;
+        }
+        let label = format!("{verb} {}", self.describe_things(&drag.things));
+        let has_models = drag
+            .things
+            .iter()
+            .any(|&t| self.thing_undo_part(t) == UndoPart::Models);
+        let snapshot = Snapshot {
+            models: has_models.then(|| Box::new(before)),
+            objects: drag.objects,
+            characters: drag.characters.map(Box::new),
+            ..Default::default()
+        };
+        self.history.push(label.clone(), snapshot);
+        self.models.committed = self.models.doc.clone();
+        if characters_changed {
+            self.chars.touched();
+        }
+        self.message = format!("{label}. Ctrl+Z undoes it.");
+    }
+
+    // ---- Inspector number rows ----------------------------------------------
+
+    /// One History line per number drag (or per typed value) on an
+    /// Inspector row. Call before making the change.
+    pub fn thing_row_drag(&mut self, r: &egui::Response, label: &str, part: UndoPart) {
+        let snapshot = |app: &EditorApp| match part {
+            UndoPart::Models => Snapshot::models(app.models.doc.clone()),
+            UndoPart::Objects => Snapshot::objects(app.scatter.placements.clone()),
+            UndoPart::Characters => Snapshot::characters(app.chars.doc.clone()),
+            UndoPart::Timeline => Snapshot::timeline(app.tl.seq.clone()),
+        };
+        if r.drag_started() && self.models.row_edit.is_none() {
+            self.models.row_edit = Some(RowEdit {
+                before: snapshot(self),
+                label: label.to_string(),
+                moved: false,
+            });
+        }
+        if r.changed() {
+            match &mut self.models.row_edit {
+                Some(e) => e.moved = true,
+                None => {
+                    self.history.push(label, snapshot(self));
+                    self.message = format!("{label}. Ctrl+Z undoes it.");
+                }
+            }
+        }
+    }
+
+    /// Ends a row drag started with `thing_row_drag` (call every frame).
+    pub fn finish_thing_row_drag(&mut self, still_dragging: bool) {
+        if still_dragging {
+            return;
+        }
+        if let Some(e) = self.models.row_edit.take()
+            && e.moved
+        {
+            self.history.push(e.label.clone(), e.before);
+            self.message = format!("{}. Ctrl+Z undoes it.", e.label);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::{LayoutState, Mode};
+    use crate::left_off::LeftOff;
+    use crate::settings::Settings;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use tf_terrain::Heightmap;
+
+    /// An editor in a folder of its own, as project/tests.rs makes one.
+    fn editor(name: &str) -> EditorApp {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "tf_things_{}_{}_{}",
+            name,
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut a = EditorApp::start(
+            dir,
+            Settings::default(),
+            LeftOff::default(),
+            LayoutState::default(),
+            None,
+        );
+        a.set_mode(Mode::Model);
+        a.terrain = Heightmap::flat(65, 65, 1.0);
+        a
+    }
+
+    /// Place a pine tree at (x, z) and return its id.
+    fn place(a: &mut EditorApp, x: f32, z: f32) -> u64 {
+        let pine = a.scatter.library.by_key("builtin:pine_tree").unwrap().id.0;
+        a.scatter.placements.extend([tf_scatter::Instance {
+            id: 0,
+            object: pine,
+            x,
+            z,
+            sink: 0.0,
+            yaw: 0.0,
+            follow_slope: 0.0,
+            scale: 1.0,
+        }])[0]
+    }
+
+    /// Give the editor the practice person, rigged.
+    fn rigged_person(a: &mut EditorApp) {
+        let mut ch = tf_anim::samples::Sample::Person.build();
+        let markers = tf_anim::rig::fit_markers(
+            &ch.mesh,
+            tf_anim::BodyType::TwoLegs,
+            tf_anim::rig::FitOptions::default(),
+        );
+        ch.rig(&markers, tf_anim::weights::WeightOptions::default());
+        let pose = ch.rest_pose();
+        a.restore_characters(CharacterDoc {
+            character: Some(Arc::new(ch)),
+            pose,
+            ..Default::default()
+        });
+    }
+
+    /// Apply one change to what is picked, the way a drag does.
+    fn change(a: &mut EditorApp, c: Change) {
+        let drag = a.things_drag_start();
+        let before = a.models.doc.clone();
+        let pivot = a.things_pivot().unwrap();
+        a.apply_things_change(&drag, &before, pivot, c);
+    }
+
+    #[test]
+    fn object_height_moves_sink() {
+        let mut a = editor("sink");
+        let id = place(&mut a, 20.0, 20.0);
+        a.pick_thing(Some(Thing::Object(id)), false, false);
+        change(&mut a, Change::Move(Vec3::Y));
+        assert!((a.scatter.placements.get(id).unwrap().sink + 1.0).abs() < 1e-5);
+        // On a slope, a sideways move keeps the sink (P2).
+        let mut slope = Heightmap::flat(65, 65, 1.0);
+        for x in 0..65 {
+            for z in 0..65 {
+                slope.set(x, z, x as f32 * 0.5);
+            }
+        }
+        a.terrain = slope;
+        let sink = a.scatter.placements.get(id).unwrap().sink;
+        change(&mut a, Change::Move(Vec3::new(3.0, 0.0, 0.0)));
+        let i = a.scatter.placements.get(id).unwrap();
+        assert!((i.x - 23.0).abs() < 1e-4);
+        assert!((i.sink - sink).abs() < 1e-5, "{} vs {sink}", i.sink);
+    }
+
+    #[test]
+    fn object_turns_around_up_only() {
+        let mut a = editor("yaw");
+        let id = place(&mut a, 20.0, 20.0);
+        let m = a.thing_moves(Thing::Object(id));
+        assert!(!m.turns_freely);
+        assert!(!m.resizes_per_axis);
+        a.pick_thing(Some(Thing::Object(id)), false, false);
+        change(
+            &mut a,
+            Change::Turn {
+                axis: Vec3::Y,
+                angle: 30f32.to_radians(),
+            },
+        );
+        let yaw = a.scatter.placements.get(id).unwrap().yaw;
+        assert!(
+            (yaw.to_degrees() - 30.0).abs() < 1e-3,
+            "{}",
+            yaw.to_degrees()
+        );
+    }
+
+    #[test]
+    fn mixed_picks_show_what_all_can_do() {
+        let mut a = editor("mixed");
+        a.add_shape("Cube", tf_model::Primitive::Cube { size: 1.0 });
+        let model = a.models.doc.active.unwrap();
+        let id = place(&mut a, 20.0, 20.0);
+        a.pick_thing(Some(Thing::Model(model)), false, false);
+        a.pick_thing(Some(Thing::Object(id)), true, false);
+        assert_eq!(a.picked_things().len(), 2);
+        assert_eq!(
+            a.things_allowed(Tool::Turn),
+            Some(Allowed {
+                turn_axes: [false, true, false],
+                turn_view: false,
+                ..Default::default()
+            })
+        );
+        assert_eq!(
+            a.things_allowed(Tool::Resize),
+            Some(Allowed {
+                resize_all: true,
+                ..Default::default()
+            })
+        );
+    }
+
+    #[test]
+    fn group_turns_around_the_mean() {
+        let mut a = editor("group");
+        let p = place(&mut a, 20.0, 20.0);
+        let q = place(&mut a, 22.0, 20.0);
+        a.pick_thing(Some(Thing::Object(p)), false, false);
+        a.pick_thing(Some(Thing::Object(q)), true, false);
+        change(
+            &mut a,
+            Change::Turn {
+                axis: Vec3::Y,
+                angle: std::f32::consts::PI,
+            },
+        );
+        let at = |id| a.scatter.placements.get(id).unwrap().position_2d();
+        assert!(at(p).abs_diff_eq(tf_core::glam::Vec2::new(22.0, 20.0), 1e-3));
+        assert!(at(q).abs_diff_eq(tf_core::glam::Vec2::new(20.0, 20.0), 1e-3));
+    }
+
+    #[test]
+    fn object_pick_is_shared_and_one_step() {
+        let mut a = editor("shared");
+        let id = place(&mut a, 20.0, 20.0);
+        let steps = a.history.recent().count();
+        a.pick_thing(Some(Thing::Object(id)), false, true);
+        assert_eq!(a.selection.ids(ItemKind::Object), vec![id]);
+        assert_eq!(a.picked_things(), vec![Thing::Object(id)]);
+        assert_eq!(a.history.recent().count(), steps + 1);
+        a.undo();
+        assert!(a.selection.items.is_empty());
+        assert!(a.picked_things().is_empty());
+    }
+
+    #[test]
+    fn bone_pick_is_alone() {
+        let mut a = editor("bone_alone");
+        rigged_person(&mut a);
+        a.add_shape("Cube", tf_model::Primitive::Cube { size: 1.0 });
+        let model = a.models.doc.active.unwrap();
+        let id = place(&mut a, 20.0, 20.0);
+        a.pick_thing(Some(Thing::Model(model)), false, false);
+        a.pick_thing(Some(Thing::Object(id)), true, false);
+        a.pick_thing(Some(Thing::Bone(3)), false, false);
+        assert_eq!(a.picked_things(), vec![Thing::Bone(3)]);
+        assert_eq!(a.chars.selected_bone, Some(3));
+        assert!(a.selection.items.is_empty());
+        a.undo();
+        let picked = a.picked_things();
+        assert!(picked.contains(&Thing::Model(model)), "{picked:?}");
+        assert!(picked.contains(&Thing::Object(id)), "{picked:?}");
+        assert_eq!(a.chars.selected_bone, None);
+    }
+
+    #[test]
+    fn character_place_drives_placement() {
+        let mut a = editor("place");
+        rigged_person(&mut a);
+        assert_eq!(
+            a.character_placement(),
+            Mat4::from_translation(a.character_offset())
+        );
+        let place = CharacterPlace {
+            position: Vec3::new(10.0, 2.0, 12.0),
+            turn: 90.0,
+            size: 2.0,
+        };
+        a.chars.doc.place = Some(place);
+        let p = a.character_placement().transform_point3(Vec3::X);
+        assert!(
+            p.abs_diff_eq(place.position + Vec3::new(0.0, 0.0, -1.0) * 2.0, 1e-4),
+            "{p}"
+        );
+        assert_eq!(
+            a.default_place(),
+            Place {
+                position: place.position,
+                turn: 90.0,
+                size: 2.0,
+            }
+        );
+    }
+
+    #[test]
+    fn turning_a_bone_changes_only_the_pose() {
+        let mut a = editor("turn_bone");
+        rigged_person(&mut a);
+        let b = 3;
+        let rest = a.chars.doc.skeleton().unwrap().bones[b].rest;
+        let before = a.chars.doc.pose.clone().unwrap().local[b].rotation;
+        a.pick_thing(Some(Thing::Bone(b)), false, false);
+        a.tool = Tool::Turn;
+        let rect = egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let screen = a.model_screen(rect, 800.0 / 600.0);
+        let steps = a.history.recent().count();
+        // Pressed in a corner, away from the handles: a drag anywhere.
+        a.model_drag_begin(Pos2::new(2.0, 2.0), &screen, 800.0 / 600.0);
+        a.model_drag_apply(Change::Turn {
+            axis: Vec3::X,
+            angle: 30f32.to_radians(),
+        });
+        a.finish_model_drag();
+        let after = a.chars.doc.pose.clone().unwrap().local[b].rotation;
+        assert!(after.angle_between(before) > 0.1, "the bone turned");
+        assert_eq!(a.chars.doc.skeleton().unwrap().bones[b].rest, rest);
+        assert_eq!(a.history.recent().count(), steps + 1);
+    }
+
+    #[test]
+    fn edit_shape_on_an_object_says_why() {
+        let mut a = editor("edit_shape");
+        let id = place(&mut a, 20.0, 20.0);
+        a.pick_thing(Some(Thing::Object(id)), false, false);
+        a.toggle_edit_shape();
+        assert_eq!(
+            a.message,
+            "Edit shape works on models. Use Make an editable copy first."
+        );
+        assert!(!a.models.doc.editing);
+    }
+}

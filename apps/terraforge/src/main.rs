@@ -30,6 +30,7 @@ mod terrain_tools;
 mod texture_paint;
 mod textures;
 mod theme;
+mod things;
 mod timeline;
 mod viewport;
 mod water_ui;

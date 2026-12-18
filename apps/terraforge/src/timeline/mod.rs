@@ -363,11 +363,7 @@ impl EditorApp {
 
     /// Where the character stands when no place track says otherwise.
     pub fn default_place(&self) -> Place {
-        Place {
-            position: self.character_offset(),
-            turn: 0.0,
-            size: 1.0,
-        }
+        self.character_home()
     }
 
     /// Where `target` stands when no key says otherwise: the character's

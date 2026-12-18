@@ -7,6 +7,7 @@
 
 mod panels;
 mod view;
+pub(crate) use view::{Reach, reach_of};
 
 use crate::app::{EditorApp, Tool};
 use crate::history::Snapshot;
@@ -100,6 +101,17 @@ impl RigStep {
     }
 }
 
+/// Where the character stands in the scene, outside Animate mode.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CharacterPlace {
+    /// Where the model's own origin (its feet) goes, as in a Timeline place.
+    pub position: Vec3,
+    /// Degrees about +Y.
+    pub turn: f32,
+    /// 1 = as imported.
+    pub size: f32,
+}
+
 /// The undoable part of Characters mode.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CharacterDoc {
@@ -112,6 +124,8 @@ pub struct CharacterDoc {
     pub step: RigStep,
     /// The skeleton came in the file, so steps 2 to 5 were skipped.
     pub skeleton_from_file: bool,
+    /// Where it stands. None: on the middle of the terrain.
+    pub place: Option<CharacterPlace>,
 }
 
 impl CharacterDoc {
@@ -399,6 +413,7 @@ impl EditorApp {
                 RigStep::Face
             },
             skeleton_from_file: from_file,
+            place: None,
         };
         self.chars.preview = None;
         self.chars.clip = None;
@@ -580,12 +595,29 @@ impl EditorApp {
         ground - Vec3::new((lo.x + hi.x) * 0.5, lo.y, (lo.z + hi.z) * 0.5)
     }
 
+    /// Where the character stands outside the Timeline: its saved place,
+    /// else on the middle of the terrain.
+    pub fn character_home(&self) -> tf_timeline::Place {
+        match self.chars.doc.place {
+            Some(p) => tf_timeline::Place {
+                position: p.position,
+                turn: p.turn,
+                size: p.size,
+            },
+            None => tf_timeline::Place {
+                position: self.character_offset(),
+                turn: 0.0,
+                size: 1.0,
+            },
+        }
+    }
+
     /// Model space to world space for drawing: the Timeline's place when it
-    /// gives one, else standing on the middle of the terrain.
+    /// gives one, else the character's home.
     pub fn character_placement(&self) -> Mat4 {
         match self.chars.timeline.as_ref().and_then(|t| t.place) {
             Some(p) => place_matrix(&p),
-            None => Mat4::from_translation(self.character_offset()),
+            None => place_matrix(&self.character_home()),
         }
     }
 
@@ -596,11 +628,20 @@ impl EditorApp {
             return;
         };
         let (lo, hi) = ch.mesh.bounds();
-        let offset = self.character_offset();
+        let placement = self.character_placement();
+        let corners = (0..8).map(|i| {
+            let pick = |bit: usize, a: f32, b: f32| if i & bit == 0 { a } else { b };
+            placement.transform_point3(Vec3::new(
+                pick(1, lo.x, hi.x),
+                pick(2, lo.y, hi.y),
+                pick(4, lo.z, hi.z),
+            ))
+        });
+        let (lo, hi) = crate::modeling::bounds_of(corners).unwrap_or((lo, hi));
         // Characters face +Z, so the camera looks along -Z at their front.
         self.camera.yaw = 0.0;
         self.camera.pitch = -0.15;
-        self.camera.frame(lo + offset, hi + offset);
+        self.camera.frame(lo, hi);
         self.message = "Moved the camera to show the whole character.".into();
     }
 }

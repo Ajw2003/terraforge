@@ -3,7 +3,9 @@
 use super::{Axis, ExportFormat, OpKind};
 use crate::app::{EditorApp, Tool};
 use crate::gizmo::Space;
+use crate::history::Snapshot;
 use crate::settings::Detail;
+use crate::things::{Thing, ThingPlace, UndoPart};
 use eframe::egui::{self, Color32, RichText};
 use tf_core::glam::{EulerRot, Quat, Vec3};
 use tf_model::check::{self, FindingKind};
@@ -20,12 +22,16 @@ fn tool_button(ui: &mut egui::Ui, label: &str, help: &str) -> bool {
 }
 
 impl EditorApp {
-    /// The Scene list in Model mode: every model, click to pick.
+    /// The "In the scene" list in Model mode: models, placed objects, the
+    /// character with its bones, and the ground. Click a row to pick it.
     pub fn model_list(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Models").strong());
+        ui.label(RichText::new("In the scene").strong());
+        let shift = ui.input(|i| i.modifiers.shift);
+        let row_size = |ui: &egui::Ui| egui::vec2(ui.available_width(), 24.0);
+
+        ui.label(RichText::new("Models").small().strong());
         if self.models.doc.list.models.is_empty() {
             ui.label(RichText::new("No models yet. Add a shape in the Inspector.").weak());
-            return;
         }
         let rows: Vec<(u64, String, bool)> = self
             .models
@@ -52,23 +58,85 @@ impl EditorApp {
                     });
                 }
                 let text = if self.models.doc.active == Some(id) { RichText::new(&name).strong() } else { RichText::new(&name) };
-                let row = egui::Button::selectable(picked, text).min_size(egui::vec2(ui.available_width(), 24.0));
+                let row = egui::Button::selectable(picked, text).min_size(row_size(ui));
                 if ui.add(row).on_hover_text("Click to pick. Shift+click adds to the picked models.").clicked() {
-                    let shift = ui.input(|i| i.modifiers.shift);
-                    self.model_step(&format!("Picked {name}"), |doc| {
-                        if !shift {
-                            doc.picked.clear();
-                        }
-                        doc.picked.insert(id);
-                        if doc.active != Some(id) {
-                            doc.editing = false;
-                            doc.sel = MeshSelection::default();
-                        }
-                        doc.active = Some(id);
-                        Ok(())
-                    });
+                    self.pick_thing(Some(Thing::Model(id)), shift, false);
                 }
             });
+        }
+
+        ui.add_space(4.0);
+        ui.label(RichText::new("Objects").small().strong());
+        let objects: Vec<u64> = self.scatter.placements.iter().map(|i| i.id).collect();
+        if objects.is_empty() {
+            ui.label(
+                RichText::new("No placed objects. Scatter or drop them from the Library.").weak(),
+            );
+        }
+        for id in objects {
+            let item = tf_select::ItemId {
+                kind: tf_select::ItemKind::Object,
+                id,
+            };
+            let picked = self.selection.items.contains(&item);
+            let row = egui::Button::selectable(picked, self.thing_name(Thing::Object(id)))
+                .min_size(row_size(ui));
+            if ui
+                .add(row)
+                .on_hover_text("Click to pick. Shift+click adds to what is picked.")
+                .clicked()
+            {
+                self.pick_thing(Some(Thing::Object(id)), shift, false);
+            }
+        }
+
+        ui.add_space(4.0);
+        ui.label(RichText::new("Character").small().strong());
+        if self.chars.doc.character.is_none() {
+            ui.label(RichText::new("No character yet. Open a model from the File menu.").weak());
+        } else {
+            let doc = &self.models.doc;
+            let picked = doc.picked_character && doc.picked_bone.is_none();
+            let row =
+                egui::Button::selectable(picked, self.character_name()).min_size(row_size(ui));
+            if ui
+                .add(row)
+                .on_hover_text("Click to pick. Its bones are listed below while it is picked.")
+                .clicked()
+            {
+                self.pick_thing(Some(Thing::Character), shift, false);
+            }
+            let bones: Vec<String> = match self.chars.doc.skeleton() {
+                Some(s) if self.models.doc.picked_character && self.chars.doc.is_rigged() => {
+                    s.bones.iter().map(|b| b.label.clone()).collect()
+                }
+                _ => Vec::new(),
+            };
+            ui.indent("bones", |ui| {
+                for (b, label) in bones.into_iter().enumerate() {
+                    let picked = self.models.doc.picked_bone == Some(b);
+                    let row = egui::Button::selectable(picked, label).min_size(row_size(ui));
+                    if ui
+                        .add(row)
+                        .on_hover_text("Click to pick this bone.")
+                        .clicked()
+                    {
+                        self.pick_thing(Some(Thing::Bone(b)), false, false);
+                    }
+                }
+            });
+        }
+
+        ui.add_space(4.0);
+        ui.label(RichText::new("Ground").small().strong());
+        let row = egui::Button::selectable(self.models.doc.picked_ground, "Ground")
+            .min_size(row_size(ui));
+        if ui
+            .add(row)
+            .on_hover_text("The terrain. Shape it with Sculpt ground.")
+            .clicked()
+        {
+            self.pick_ground();
         }
     }
 
@@ -108,6 +176,7 @@ impl EditorApp {
     }
 
     pub fn model_inspector(&mut self, ui: &mut egui::Ui) {
+        self.finish_thing_row_drag(ui.input(|i| i.pointer.any_down()));
         if self.tool == Tool::PaintTexture && self.models.pending.is_none() {
             self.paint_inspector(ui);
             return;
@@ -116,12 +185,34 @@ impl EditorApp {
             self.pending_panel(ui);
             return;
         }
+        if self.tool == Tool::Sculpt {
+            self.sculpt_panel(ui);
+            return;
+        }
         self.add_shape_section(ui);
         ui.separator();
+        match self.active_thing() {
+            Some(Thing::Object(id)) => return self.object_rows(ui, id),
+            Some(Thing::Character) => return self.character_rows(ui),
+            Some(Thing::Bone(b)) => return self.bone_rows(ui, b),
+            _ => {}
+        }
+        if self.models.doc.picked_ground {
+            ui.label(RichText::new("Ground").strong());
+            ui.label(RichText::new("The ground is shaped with Sculpt ground.").weak());
+            if ui
+                .button("Sculpt ground")
+                .on_hover_text("Picks the Sculpt ground tool. Its settings show here.")
+                .clicked()
+            {
+                self.tool = Tool::Sculpt;
+            }
+            return;
+        }
         if self.models.doc.active_model().is_none() {
             ui.label(
                 RichText::new(
-                    "Pick a model in the Models list or with the Select tool to change it.",
+                    "Pick something in the In the scene list or with the Select tool to change it.",
                 )
                 .weak(),
             );
@@ -159,6 +250,179 @@ impl EditorApp {
         if self.models.doc.active_model() != before.as_ref() {
             self.models.touch();
         }
+    }
+
+    // ---- Objects, the character and bones ----------------------------------
+
+    /// Three numbers in a row, each drag one History line.
+    fn xyz_row(&mut self, ui: &mut egui::Ui, v: &mut Vec3, label: &str, part: UndoPart) -> bool {
+        let mut changed = false;
+        ui.horizontal(|ui| {
+            for (c, value) in ["x", "y", "z"].iter().zip(v.as_mut()) {
+                ui.label(*c);
+                let r = ui.add(egui::DragValue::new(value).speed(0.05).max_decimals(3));
+                self.thing_row_drag(&r, label, part);
+                changed |= r.changed();
+            }
+        });
+        changed
+    }
+
+    /// Turn (degrees) and size rows. Returns true when either changed.
+    fn turn_size_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        turn: &mut f32,
+        size: &mut f32,
+        name: &str,
+        part: UndoPart,
+    ) -> bool {
+        ui.label("Turn (°)");
+        let r = ui.add(
+            egui::DragValue::new(turn)
+                .speed(1.0)
+                .max_decimals(1)
+                .suffix("°"),
+        );
+        self.thing_row_drag(&r, &format!("Turned {name}"), part);
+        let mut changed = r.changed();
+        ui.label("Size (x)");
+        let r = ui.add(
+            egui::DragValue::new(size)
+                .speed(0.01)
+                .range(0.01..=1000.0)
+                .max_decimals(3),
+        );
+        self.thing_row_drag(&r, &format!("Resized {name}"), part);
+        changed |= r.changed();
+        changed
+    }
+
+    fn object_rows(&mut self, ui: &mut egui::Ui, id: u64) {
+        let thing = Thing::Object(id);
+        let (Some(place), Some(inst)) = (
+            self.thing_place(thing),
+            self.scatter.placements.get(id).copied(),
+        ) else {
+            return;
+        };
+        let name = self.thing_name(thing);
+        ui.label(RichText::new(&name).strong());
+        let mut position = place.position;
+        let mut turn = inst.yaw.to_degrees();
+        let mut size = inst.scale;
+        ui.label("Place (m)");
+        let mut changed = self.xyz_row(
+            ui,
+            &mut position,
+            &format!("Moved {name}"),
+            UndoPart::Objects,
+        );
+        changed |= self.turn_size_rows(ui, &mut turn, &mut size, &name, UndoPart::Objects);
+        if changed {
+            self.set_thing_place(
+                thing,
+                ThingPlace {
+                    position,
+                    turn: Quat::from_rotation_y(turn.to_radians()),
+                    size: Vec3::splat(size),
+                },
+            );
+        }
+        if ui
+            .button("Stand on ground")
+            .on_hover_text("Puts its base back on the ground.")
+            .clicked()
+        {
+            let before = self.scatter.placements.clone();
+            if let Some(i) = self.scatter.placements.get_mut(id) {
+                i.sink = 0.0;
+            }
+            if self.scatter.placements != before {
+                let label = format!("Stood {name} on the ground");
+                self.history.push(label.clone(), Snapshot::objects(before));
+                self.scatter.objects_dirty = true;
+                self.message = format!("{label}. Ctrl+Z undoes it.");
+            }
+        }
+    }
+
+    fn character_rows(&mut self, ui: &mut egui::Ui) {
+        let Some(place) = self.thing_place(Thing::Character) else {
+            return;
+        };
+        let home = self.character_home();
+        let name = self.character_name();
+        ui.label(RichText::new(&name).strong());
+        let mut position = place.position;
+        let mut turn = home.turn;
+        let mut size = home.size;
+        ui.label("Position (m)");
+        let mut changed = self.xyz_row(
+            ui,
+            &mut position,
+            &format!("Moved {name}"),
+            UndoPart::Characters,
+        );
+        changed |= self.turn_size_rows(ui, &mut turn, &mut size, &name, UndoPart::Characters);
+        if changed {
+            self.set_thing_place(
+                Thing::Character,
+                ThingPlace {
+                    position,
+                    turn: Quat::from_rotation_y(turn.to_radians()),
+                    size: Vec3::splat(size),
+                },
+            );
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .button("Stand on ground")
+                .on_hover_text("Puts its feet on the ground where it stands.")
+                .clicked()
+            {
+                let min_y = self
+                    .chars
+                    .doc
+                    .character
+                    .as_ref()
+                    .map_or(0.0, |c| c.mesh.bounds().0.y);
+                let ground = self.terrain.sample(home.position.x, home.position.z);
+                let stood = crate::characters::CharacterPlace {
+                    position: Vec3::new(
+                        home.position.x,
+                        ground - min_y * home.size,
+                        home.position.z,
+                    ),
+                    turn: home.turn,
+                    size: home.size,
+                };
+                self.character_change(format!("Stood {name} on the ground"), |d| {
+                    d.place = Some(stood);
+                });
+            }
+            if ui
+                .button("Go to Characters mode")
+                .on_hover_text("Rigging and clips are there.")
+                .clicked()
+            {
+                self.set_mode(crate::layout::Mode::Characters);
+            }
+        });
+    }
+
+    fn bone_rows(&mut self, ui: &mut egui::Ui, b: usize) {
+        let Some(ch) = self.chars.doc.character.clone() else {
+            return;
+        };
+        let Some(skel) = ch.skeleton.as_ref() else {
+            return;
+        };
+        let current = self
+            .chars
+            .view_pose()
+            .unwrap_or_else(|| tf_anim::Pose::rest(skel));
+        self.picked_bone_section(ui, skel, &current, b);
     }
 
     fn pending_panel(&mut self, ui: &mut egui::Ui) {

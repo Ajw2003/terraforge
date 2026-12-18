@@ -549,6 +549,8 @@ impl EditorApp {
         }
         if changed.models {
             self.models.reset_after_history();
+            // Bone picks are undone with the models (decision Q1).
+            self.chars.selected_bone = self.models.doc.picked_bone;
         }
         if changed.clipboard && self.clipboard.is_none() {
             self.select.pasting = false;
@@ -942,7 +944,7 @@ impl EditorApp {
                 if !i.key_pressed(key) {
                     continue;
                 }
-                if let Some(&tool) = self.mode.tools().iter().find(|t| t.key() == name) {
+                if let Some(tool) = self.mode.tool_for_key(name) {
                     self.tool = tool;
                 } else {
                     // Say where the tools on this key are.

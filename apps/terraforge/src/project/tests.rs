@@ -102,6 +102,11 @@ fn change_everything(a: &mut EditorApp, rock: &std::path::Path) {
     );
     a.restore_characters(crate::characters::CharacterDoc {
         character: Some(std::sync::Arc::new(tf_anim::samples::Sample::Snake.build())),
+        place: Some(crate::characters::CharacterPlace {
+            position: Vec3::new(30.0, 4.5, 20.0),
+            turn: 135.0,
+            size: 1.5,
+        }),
         ..Default::default()
     });
     let id = a.models.doc.list.add(tf_model::Model::new(
@@ -306,6 +311,35 @@ fn a_part_that_cannot_be_read_starts_fresh_and_the_rest_opens() {
     // The newer part is kept when saving again.
     let again = b.scene_file(None).unwrap();
     assert_eq!(again.get("future/thing.bin"), Some([1u8, 2, 3].as_slice()));
+    for d in [da, db] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+#[test]
+fn old_character_json_has_no_place() {
+    let (da, db) = (temp_dir("old_char_a"), temp_dir("old_char_b"));
+    let mut a = editor(&da);
+    a.restore_characters(crate::characters::CharacterDoc {
+        character: Some(std::sync::Arc::new(tf_anim::samples::Sample::Snake.build())),
+        ..Default::default()
+    });
+    let mut file = a.scene_file(None).unwrap();
+    let key = file
+        .entries
+        .keys()
+        .find(|k| k.ends_with("character.json"))
+        .cloned()
+        .unwrap();
+    // Written the way files were before characters had a place.
+    let mut json: serde_json::Value = serde_json::from_slice(file.get(&key).unwrap()).unwrap();
+    json.as_object_mut().unwrap().remove("place");
+    file.put(key, serde_json::to_vec(&json).unwrap());
+    let mut b = editor(&db);
+    let problems = b.load_scene_file(&file);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert!(b.chars.doc.character.is_some());
+    assert_eq!(b.chars.doc.place, None);
     for d in [da, db] {
         let _ = std::fs::remove_dir_all(d);
     }
