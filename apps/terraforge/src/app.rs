@@ -780,12 +780,7 @@ impl EditorApp {
     }
 
     pub fn look_section(&mut self, ui: &mut egui::Ui) {
-        let out = crate::look_ui::look_panel(
-            ui,
-            &mut self.look,
-            &mut self.look_before,
-            self.settings.detail,
-        );
+        let out = crate::look_ui::look_panel(ui, &mut self.look, &mut self.look_before);
         self.look_hover = out.hovered;
     }
 
