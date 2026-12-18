@@ -22,6 +22,7 @@ Exits 1 if any compile fails, 2 if the image lacks something this script needs.
 
 import argparse
 import glob
+import json
 import os
 import re
 import subprocess
@@ -88,6 +89,31 @@ def find_package_dlls(data):
     return found
 
 
+def asmdef_refs(folder):
+    """The assembly names a folder's .asmdef references, or None when it has no .asmdef.
+
+    Unity gives an asmdef only the package assemblies it names (engine and editor modules come
+    with every assembly), so a missing reference fails here as it would in Unity. A folder with
+    no .asmdef builds into Assembly-CSharp(-Editor), which sees every package assembly.
+    """
+    found = glob.glob(os.path.join(folder, "*.asmdef"))
+    if not found:
+        return None
+    with open(found[0]) as f:
+        refs = json.load(f).get("references", [])
+    # GUID: references cannot be resolved here; name them in the asmdef instead.
+    bad = [r for r in refs if r.startswith("GUID:")]
+    if bad:
+        fail_setup(f"{found[0]} references assemblies by GUID; use names so CI can check them.")
+    return set(refs)
+
+
+def only_referenced(paths, refs):
+    if refs is None:
+        return list(paths)
+    return [p for p in paths if os.path.splitext(os.path.basename(p))[0] in refs]
+
+
 def cs_files(folder):
     out = []
     for dirpath, dirnames, filenames in os.walk(folder):
@@ -127,7 +153,12 @@ def main():
     netstandard = [os.path.join(data, "NetStandard", "ref", "2.1.0", "netstandard.dll")]
     netstandard += dlls(os.path.join(data, "NetStandard", "compat", "2.1.0", "shims", "netfx"))
     netfx_dir = os.path.join(data, "MonoBleedingEdge", "lib", "mono", "4.7.1-api")
-    netfx = dlls(netfx_dir) + dlls(os.path.join(netfx_dir, "Facades"))
+    # Unity references netstandard 2.1 for the .NET Framework profile too (the 4.7.1-api Facades
+    # folder holds the 2.0 one, which Unity 6's engine modules are too new for), plus the shims
+    # that forward netstandard 2.1 types to mscorlib. compile_one keeps the first of each name.
+    netfx = [netstandard[0]]
+    netfx += dlls(os.path.join(data, "NetStandard", "compat", "2.1.0", "shims", "netfx"))
+    netfx += dlls(netfx_dir) + dlls(os.path.join(netfx_dir, "Facades"))
     if not os.path.exists(netstandard[0]) or not netfx:
         fail_setup("Missing the .NET reference assemblies in the image")
 
@@ -151,7 +182,7 @@ def main():
         os.makedirs(os.path.dirname(target), exist_ok=True)
         rsp = os.path.join(out, label, name + ".rsp")
         lines = [
-            "-target:library", "-nostdlib+", "-noconfig", "-deterministic", "-debug-",
+            "-target:library", "-nostdlib+", "-deterministic", "-debug-",
             "-langversion:9.0", "-nologo", "-warn:4",
             # The same warnings Unity turns off for every project.
             "-nowarn:0169,0649,1701,1702",
@@ -186,34 +217,44 @@ def main():
         print(f"OK: {label}")
         return target
 
-    runtime_src = cs_files(os.path.join(package, "Runtime"))
-    editor_src = cs_files(os.path.join(package, "Editor"))
+    runtime_dir = os.path.join(package, "Runtime")
+    editor_dir = os.path.join(package, "Editor")
+    runtime_src = cs_files(runtime_dir)
+    editor_src = cs_files(editor_dir)
+    runtime_refs = asmdef_refs(runtime_dir)
+    editor_refs = asmdef_refs(editor_dir)
 
     base_player = COMMON_DEFINES + NETSTANDARD_DEFINES + vdefs
     base_editor_rt = COMMON_DEFINES + NETSTANDARD_DEFINES + EDITOR_DEFINES + vdefs
     base_editor = COMMON_DEFINES + NETFX_DEFINES + EDITOR_DEFINES + vdefs
 
     compile_one("1-runtime-player", "TerraForge.Companion", runtime_src,
-                engine_player + pkg_player, base_player, netstandard)
+                engine_player + only_referenced(pkg_player, runtime_refs), base_player, netstandard)
     runtime_editor = compile_one("2-runtime-editor", "TerraForge.Companion", runtime_src,
-                                 engine_all + pkg_editor_all, base_editor_rt, netstandard)
+                                 engine_all + only_referenced(pkg_editor_all, runtime_refs),
+                                 base_editor_rt, netstandard)
     editor_sprite = None
     if runtime_editor:
         compile_one("3-editor-no-sprite", "TerraForge.Companion.Editor", editor_src,
-                    [runtime_editor] + engine_all + pkg_editor_no_sprite, base_editor, netfx)
+                    [runtime_editor] + engine_all
+                    + only_referenced(pkg_editor_no_sprite, editor_refs), base_editor, netfx)
         if SPRITE_DLL in pkg:
             editor_sprite = compile_one(
                 "4-editor-sprite", "TerraForge.Companion.Editor", editor_src,
-                [runtime_editor] + engine_all + pkg_editor_all,
+                [runtime_editor] + engine_all + only_referenced(pkg_editor_all, editor_refs),
                 base_editor + ["TERRAFORGE_2D_SPRITE"], netfx)
         else:
             print(f"::warning::{SPRITE_DLL} is not in this image: skipped the 2D Sprite build.")
     for i, folder in enumerate(args.project_editor):
         if not (runtime_editor and editor_sprite):
+            print("::error::Skipped the test project's editor scripts: the package failed.")
+            failures.append(f"5-project-editor-{i}")
             break
+        own = {"TerraForge.Companion": runtime_editor, "TerraForge.Companion.Editor": editor_sprite}
+        refs = asmdef_refs(folder)
+        mine = [p for n, p in own.items() if refs is None or n in refs]
         compile_one(f"5-project-editor-{i}", f"ProjectEditor{i}", cs_files(folder),
-                    [runtime_editor, editor_sprite] + engine_all + pkg_editor_all,
-                    base_editor, netfx)
+                    mine + engine_all + only_referenced(pkg_editor_all, refs), base_editor, netfx)
 
     if failures:
         print("\nFailed: " + ", ".join(failures))

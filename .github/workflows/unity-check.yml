@@ -52,3 +52,23 @@ jobs:
           args=()
           if [ -d unity/TestProject/Assets/Editor ]; then args+=(--project-editor unity/TestProject/Assets/Editor); fi
           python3 unity/tools/ci/compile_csharp.py --data "$RUNNER_TEMP/unity/Data" --version "${{ matrix.unity }}" --out "$RUNNER_TEMP/out" "${args[@]}"
+
+  shaders:
+    name: Shaders (URP ${{ matrix.urp }})
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The URP versions that these editors ship (in Data/Resources/PackageManager/BuiltInPackages).
+          - unity: "2022.3.76f1"
+            urp: "14.0.12"
+          - unity: "6000.0.87f1"
+            urp: "17.0.4"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile the shaders with FXC against URP's shader library
+        shell: pwsh
+        run: python unity/tools/ci/compile_shaders.py --unity "${{ matrix.unity }}" --urp-version "${{ matrix.urp }}" --work "$env:RUNNER_TEMP\shaders"
