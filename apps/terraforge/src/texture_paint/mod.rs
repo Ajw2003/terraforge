@@ -149,6 +149,9 @@ struct Live {
     maps_sent: bool,
     /// The model generation whose world shape was last sent.
     mesh_sent: Option<u64>,
+    /// The layer settings, without painted pixels, last mixed. Inspector
+    /// edits (a new fill layer, opacity, masks) change it and mix again.
+    mixed_look: Option<Project>,
 }
 
 /// A brush stroke under way.
@@ -158,6 +161,23 @@ struct ActiveStroke {
     clone_from: Option<Arc<TextureSet>>,
     brush: Brush,
     mode: BrushMode,
+}
+
+/// A project's layer settings without the painted pixels, which strokes
+/// change and mark for mixing themselves.
+fn look_of(project: &Project) -> Project {
+    let mut look = project.clone();
+    look.active = None;
+    look.on_mask = false;
+    for layer in &mut look.layers {
+        if let tf_paint::LayerKind::Paint { planes } = &mut layer.kind {
+            planes.clear();
+        }
+        if let Some(mask) = &mut layer.mask {
+            mask.painted = None;
+        }
+    }
+    look
 }
 
 /// Texture painting's state. `doc` is part of undo; the rest is not.
@@ -444,6 +464,11 @@ impl EditorApp {
             let (Some(bake), Some(project)) = (&l.bake, s.doc.projects.get(id)) else {
                 continue;
             };
+            let look = look_of(project);
+            if l.mixed_look.as_ref() != Some(&look) {
+                l.mix = Some(Dirty::all(l.size));
+                l.mixed_look = Some(look);
+            }
             if let Some(region) = l.mix.take() {
                 let full = region == Dirty::all(l.size);
                 let changed = tf_paint::composite(
@@ -511,6 +536,7 @@ impl EditorApp {
                         send: None,
                         maps_sent: false,
                         mesh_sent: None,
+                        mixed_look: None,
                     },
                 );
                 s.stroke = None;
@@ -1160,6 +1186,26 @@ mod tests {
         assert!((pb - (pa * 2.0 + Vec3::new(5.0, 0.0, 0.0))).length() < 1e-4);
         assert!((Vec3::from(b[0].normal).length() - 1.0).abs() < 1e-3);
         assert!((matrix_scale(m) - 2.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn layer_settings_mix_again_but_brush_pixels_dont() {
+        let mut p = Project::new(64);
+        let id = p.add_layer(tf_paint::Layer::paint("Paint"));
+        let before = look_of(&p);
+        // A stroke marks its own texels; the look stays the same.
+        p.replace_plane(
+            id,
+            tf_paint::Part::Channel(tf_paint::Channel::BaseColour),
+            Some(Arc::new(tf_paint::Plane::new(64, 3))),
+        );
+        assert_eq!(look_of(&p), before);
+        // An Inspector edit changes it, so the whole set is mixed again.
+        p.layer_mut(id).unwrap().opacity = 0.5;
+        assert_ne!(look_of(&p), before);
+        let mut q = p.clone();
+        q.add_layer(tf_paint::Layer::fill("Paper", tf_paint::Fill::default()));
+        assert_ne!(look_of(&q), look_of(&p));
     }
 
     #[test]
