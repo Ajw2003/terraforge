@@ -1,0 +1,16 @@
+[package]
+name = "tf_export"
+description = "Whole-scene export for TerraForge: a neutral scene description (nodes, meshes, materials, skins, cameras, lights, animations), timeline baking, and a binary glTF (.glb) writer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tf_anim.workspace = true
+tf_timeline.workspace = true
+tf_terrain.workspace = true
+glam.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+gltf = { version = "1.4", default-features = false, features = ["utils", "names", "extras", "KHR_lights_punctual"] }

@@ -20,7 +20,7 @@ use tf_timeline::{
 };
 use tf_weather::WeatherSettings;
 
-pub use render::{RenderJob, RenderSettings};
+pub use render::{RenderJob, RenderSettings, file_safe};
 
 /// The one character in the scene, until scenes hold more than one.
 pub const CHARACTER: Target = Target::Character(0);

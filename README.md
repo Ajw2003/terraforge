@@ -187,6 +187,13 @@ Assets. Two-legged characters use Unity's Humanoid bone names. Details:
 
 ![Characters mode](docs/characters.png)
 
+## Export the whole scene as one glTF
+
+**File > Export whole scene (.glb)** (Scene and Animate modes) saves the ground,
+water, placed objects, plants, character, sun, cameras and the timeline's
+animation in one file in `exports/scene_<project>/`. Blender, Godot, Unreal and
+Unity (glTFast) open it. Details: [docs/EXPORT-SCENE.md](docs/EXPORT-SCENE.md).
+
 ## Icons, card art, sprite sheets and store images
 
 In Scene mode, the **Render images** tool (key 4) saves PNG pictures for 2D use:

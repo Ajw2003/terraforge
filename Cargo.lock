@@ -2917,6 +2917,7 @@ dependencies = [
  "tf_art",
  "tf_assets",
  "tf_core",
+ "tf_export",
  "tf_foliage",
  "tf_fx",
  "tf_graph",
@@ -2974,6 +2975,18 @@ name = "tf_core"
 version = "0.1.0"
 dependencies = [
  "glam",
+]
+
+[[package]]
+name = "tf_export"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "gltf",
+ "serde_json",
+ "tf_anim",
+ "tf_terrain",
+ "tf_timeline",
 ]
 
 [[package]]
