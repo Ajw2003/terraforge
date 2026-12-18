@@ -17,6 +17,7 @@ use crate::help::Note;
 use crate::history::Snapshot;
 use crate::material_uses::UsesState;
 use crate::settings::Detail;
+use crate::ui_kit::{self, Kind, Sections};
 use eframe::egui::{self, Color32, RichText};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -636,30 +637,86 @@ impl EditorApp {
     // ---- Inspector -------------------------------------------------------------------------
 
     pub fn material_inspector(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        // What you need right now: the preview, and the picked node's settings.
+        ui_kit::heading(ui, Kind::Play, "Preview");
         self.material_preview(ui, frame);
-        ui.separator();
+        ui.add_space(6.0);
         let picked: Vec<NodeId> = self.materials.view.selected.iter().copied().collect();
         match picked.as_slice() {
             [id] if self.materials.material().graph.node(*id).is_some() => {
-                self.node_settings(ui, *id)
+                let title = self
+                    .materials
+                    .material()
+                    .graph
+                    .node(*id)
+                    .map(|n| n.kind.op.title());
+                ui_kit::heading(
+                    ui,
+                    Kind::Parts,
+                    &format!("Picked node: {}", title.unwrap_or_default()),
+                );
+                self.node_settings(ui, *id);
+                ui.add_space(6.0);
             }
-            [] | [_] => self.material_settings(ui),
+            [] | [_] => {
+                ui.label(RichText::new("Click a node in the graph to change its settings.").weak());
+            }
             many => {
-                ui.label(format!("{} nodes picked.", many.len()));
+                ui_kit::heading(ui, Kind::Parts, &format!("{} nodes picked", many.len()));
                 ui.label(
                     RichText::new("Press Delete to remove them, or drag a title to move them all.")
                         .weak(),
                 );
             }
         }
-        ui.separator();
-        self.material_uses_section(ui);
-        ui.separator();
-        self.material_export_section(ui);
+
+        let sections = Sections::new("materials").first_open("material");
+        let mat = self.materials.material();
+        let mut look = format!(
+            "{}, {}",
+            mat.surface.label(),
+            mat.lighting.label().to_lowercase()
+        );
+        if mat.two_sided {
+            look += ", two-sided";
+        }
+        let title = format!("Material: {}", mat.name);
+        sections.show(ui, "material", Kind::Look, &title, look, |ui| {
+            self.material_settings(ui)
+        });
+        let key =
+            crate::material_uses::material_key(&self.materials.library[self.materials.current]);
+        let used = self
+            .materials
+            .uses
+            .map
+            .values()
+            .filter(|v| **v == key)
+            .count();
+        let uses = match used {
+            0 => "Not used yet".to_string(),
+            1 => "Used on 1 part".to_string(),
+            n => format!("Used on {n} parts"),
+        };
+        sections.show(
+            ui,
+            "uses",
+            Kind::Links,
+            "Use this material on",
+            uses,
+            |ui| self.material_uses_section(ui),
+        );
+        sections.show(
+            ui,
+            "files",
+            Kind::Files,
+            "Export for Unity",
+            "URP shader and pictures",
+            |ui| self.material_export_section(ui),
+        );
     }
 
     fn material_preview(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        ui.label(RichText::new("Preview").strong());
         ui.horizontal(|ui| {
             for shape in PreviewShape::ALL {
                 let help = match shape {
@@ -735,7 +792,6 @@ impl EditorApp {
 
     fn material_settings(&mut self, ui: &mut egui::Ui) {
         let m = &mut self.materials;
-        ui.label(RichText::new("Material").strong());
         ui.label("Name");
         let entry = &mut m.library[m.current];
         let before = entry.material.name.clone();
@@ -794,7 +850,6 @@ impl EditorApp {
         if let Some(c) = changed {
             m.edit_label = Some(c);
         }
-        ui.label(RichText::new("Click a node in the graph to change its settings.").weak());
     }
 
     fn node_settings(&mut self, ui: &mut egui::Ui, id: NodeId) {
@@ -805,7 +860,6 @@ impl EditorApp {
             return;
         };
         let title = node.kind.op.title();
-        ui.label(RichText::new(title).strong());
         ui.label(RichText::new(node.kind.op.help()).weak());
         let mut label: Option<String> = None;
         let mut pick_picture = false;
@@ -1076,7 +1130,6 @@ impl EditorApp {
     }
 
     fn material_export_section(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Unity").strong());
         if ui
             .button("Export for Unity")
             .note(

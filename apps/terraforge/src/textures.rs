@@ -21,6 +21,7 @@ use crate::help::Note;
 use crate::history::Snapshot;
 use crate::materials::MaterialEntry;
 use crate::settings::Detail;
+use crate::ui_kit::{self, Kind, Sections};
 use eframe::egui::{self, Color32, RichText};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -1304,28 +1305,62 @@ impl EditorApp {
 
     pub fn texture_inspector(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.textures.update_previews(ui.ctx());
+        // What you need right now: the preview, and the picked node's settings.
+        ui_kit::heading(ui, Kind::Play, "Preview");
         self.texture_preview(ui, frame);
-        ui.separator();
+        ui.add_space(6.0);
         let picked: Vec<NodeId> = self.textures.view.selected.iter().copied().collect();
         match picked.as_slice() {
             [id] if self.textures.doc().graph.node(*id).is_some() => {
-                self.texture_node_settings(ui, *id)
+                let title = self
+                    .textures
+                    .doc()
+                    .graph
+                    .node(*id)
+                    .map(|n| n.kind.op.title());
+                ui_kit::heading(
+                    ui,
+                    Kind::Parts,
+                    &format!("Picked node: {}", title.unwrap_or_default()),
+                );
+                self.texture_node_settings(ui, *id);
+                ui.add_space(6.0);
             }
-            [] | [_] => self.texture_settings(ui),
+            [] | [_] => {
+                ui.label(RichText::new("Click a node in the graph to change its settings.").weak());
+            }
             many => {
-                ui.label(format!("{} nodes picked.", many.len()));
+                ui_kit::heading(ui, Kind::Parts, &format!("{} nodes picked", many.len()));
                 ui.label(
                     RichText::new("Press Delete to remove them, or drag a title to move them all.")
                         .weak(),
                 );
             }
         }
-        ui.separator();
-        self.texture_bake_section(ui);
+
+        let sections = Sections::new("textures").first_open("texture");
+        let doc = self.textures.doc();
+        let title = format!("Texture: {}", doc.name);
+        let r = doc.resolution;
+        sections.show(
+            ui,
+            "texture",
+            Kind::Shape,
+            &title,
+            format!("{r} x {r} pixels"),
+            |ui| self.texture_settings(ui),
+        );
+        let summary = if self.textures.job.is_some() {
+            "Baking..."
+        } else {
+            "Make a material, or export for Unity"
+        };
+        sections.show(ui, "use", Kind::Files, "Use it", summary, |ui| {
+            self.texture_bake_section(ui)
+        });
     }
 
     fn texture_preview(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        ui.label(RichText::new("Preview").strong());
         let t = &mut self.textures;
         ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut t.map_view, MapView::Shape, MapView::Shape.label())
@@ -1444,7 +1479,6 @@ impl EditorApp {
 
     fn texture_settings(&mut self, ui: &mut egui::Ui) {
         let t = &mut self.textures;
-        ui.label(RichText::new("Texture").strong());
         ui.label("Name");
         let before = t.doc().name.clone();
         if ui.text_edit_singleline(&mut t.doc_mut().name).changed() {
@@ -1481,8 +1515,6 @@ impl EditorApp {
                 ));
             }
         }
-        ui.add_space(4.0);
-        ui.label(RichText::new("Click a node in the graph to change its settings.").weak());
     }
 
     fn texture_node_settings(&mut self, ui: &mut egui::Ui, id: NodeId) {
@@ -1494,7 +1526,6 @@ impl EditorApp {
             return;
         };
         let title = node.kind.op.title();
-        ui.label(RichText::new(title).strong());
         ui.label(RichText::new(node.kind.op.help()).weak());
         let mut changed = false;
         let mut pick_picture = false;
@@ -2154,7 +2185,6 @@ impl EditorApp {
     }
 
     fn texture_bake_section(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Use it").strong());
         let busy = self.textures.job.is_some();
         let r = self.textures.doc().resolution;
         if busy {

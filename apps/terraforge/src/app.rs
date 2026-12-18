@@ -1100,7 +1100,7 @@ impl EditorApp {
     }
 
     pub fn weather_section(&mut self, ui: &mut egui::Ui) {
-        crate::weather_ui::sky_and_weather_panel(ui, &mut self.weather, self.settings.detail);
+        crate::weather_ui::sky_and_weather_panel(ui, &mut self.weather);
     }
 }
 
