@@ -101,12 +101,20 @@ fn cloud_shadow(world: vec3<f32>) -> f32 {
     return 1.0 - 0.65 * cloud_density(xz);
 }
 
+// How much snow shows (0..1) where `amount` of snow meets a patch of noise
+// `blotch` (0..1), with a soft edge `soft` wide. None at all when `amount`
+// is 0: the low edge never drops below 0, so the low spots of the noise do
+// not turn white on bare ground. Keep the same as `snow_mask` in lib.rs.
+fn snow_mask(amount: f32, blotch: f32, soft: f32) -> f32 {
+    return smoothstep(max(blotch - soft, 0.0), blotch + soft, amount);
+}
+
 // Darker when wet, white on up-facing ground when snowy, in patches.
 fn apply_wet_and_snow(albedo: vec3<f32>, normal: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let col = albedo * (1.0 - 0.45 * weather.precip.z);
     let up = smoothstep(0.5, 0.85, normal.y);
     let blotch = value_noise(world.xz * 0.12);
     let amount = weather.precip.w * up * 1.15;
-    let snow = smoothstep(blotch - 0.06, blotch + 0.06, amount);
+    let snow = snow_mask(amount, blotch, 0.06);
     return mix(col, vec3<f32>(0.90, 0.92, 0.95), snow);
 }

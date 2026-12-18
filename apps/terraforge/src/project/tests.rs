@@ -481,3 +481,22 @@ fn a_big_terrain_saves_and_opens_quickly() {
     );
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn a_2049_terrain_saves_and_opens() {
+    let (da, db) = (temp_dir("big_a"), temp_dir("big_b"));
+    let mut a = editor(&da);
+    let mut h = tf_terrain::Heightmap::flat(2049, 2049, 1.0);
+    h.set(1500, 700, 42.0);
+    a.paint = tf_terrain::PaintLayers::for_heightmap(&h);
+    a.terrain = h;
+    a.terrain_changed_shape();
+    let path = da.join("Big.tfscene");
+    assert!(a.save_scene_to(&path), "{}", a.message);
+
+    let mut b = editor(&db);
+    assert!(b.open_scene(&path), "{}", b.message);
+    assert!(b.terrain == a.terrain, "heights come back");
+    assert!(b.paint == a.paint, "paint comes back");
+    assert_eq!(b.terrain_view.grid().count(), 1024);
+}

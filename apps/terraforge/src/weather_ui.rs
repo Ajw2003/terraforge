@@ -2,6 +2,7 @@
 //! rest waits under Advanced. Changes are recorded in the one undo list by
 //! `EditorApp::commit_weather_change` once the mouse is let go.
 
+use crate::help::Note;
 use crate::settings::Detail;
 use eframe::egui::{self, RichText};
 use tf_weather::{
@@ -136,7 +137,7 @@ fn advanced(ui: &mut egui::Ui, w: &mut WeatherSettings) {
     ui.add_space(4.0);
     ui.label(RichText::new("Ground").strong());
     ui.checkbox(&mut w.ground_follows_weather, "Ground follows the weather")
-        .on_hover_text(card(
+        .note(card(
             "Ground follows the weather",
             "When on, rain makes the ground wet and snowfall makes it white. Turn off to set them yourself.",
         ));
@@ -191,7 +192,7 @@ fn card(name: &str, sentence: &str) -> String {
 /// Name on its own line, then the slider, so long names never get cut off.
 fn slider(ui: &mut egui::Ui, name: &str, s: egui::Slider<'_>, sentence: &str) -> egui::Response {
     ui.label(name);
-    ui.add(s).on_hover_text(card(name, sentence))
+    ui.add(s).note(card(name, sentence))
 }
 
 /// A 0 to 1 amount shown as 0 to 100 %.
@@ -228,9 +229,7 @@ fn clock_slider(ui: &mut egui::Ui, name: &str, hours: &mut f32, sentence: &str) 
 
 fn preset_button(ui: &mut egui::Ui, selected: bool, label: &str, sentence: &str) -> bool {
     let button = egui::Button::selectable(selected, label).min_size(egui::vec2(120.0, 28.0));
-    ui.add(button)
-        .on_hover_text(card(label, sentence))
-        .clicked()
+    ui.add(button).note(card(label, sentence)).clicked()
 }
 
 fn preset_grid(

@@ -23,6 +23,9 @@ How this doc is laid out:
 
 ## 1. Key words
 
+The app has its own Glossary of about 60 words (F1, or Help > Glossary);
+see docs/HELP-AND-FOCUS.md. These are the words this document uses.
+
 - **Heightmap:** a grid of numbers, one height per point. Terrain is drawn from it.
 - **Brush:** a circle you drag over the scene that changes what is under it.
 - **Scatter:** placing many copies of objects (trees, rocks) by painting.
@@ -65,19 +68,18 @@ already built.
 | Plain words | Figures of speech and jargon are the hard part | "Raise", "Lower", "Smooth", "Flatten"; "Size", "Strength", "Haze". Every control has a one-sentence hover note. |
 | State is always visible | Nothing should rely on memory | The bottom bar always says the current tool, what the mouse buttons do, and the last thing that happened. The message stays until something new happens; it does not fade away. The brush's effect is written under the brush buttons. |
 | A visible history | Showing completed and next steps helps people follow along | History list in the Inspector, with undone steps marked. |
-| Safe to try | Fear of breaking things stops people from exploring | Every terrain change can be undone (50 steps). Replacing the terrain is undoable instead of asking "are you sure?". |
+| Safe to try | Fear of breaking things stops people from exploring | Every terrain change can be undone (50 steps, up to 1 GiB of terrain data). Replacing the terrain is undoable instead of asking "are you sure?". |
 | No interruptions | Switching focus costs a lot | No pop-up dialogs. Nothing steals focus. |
 | Calm look | Busy layouts overwhelm | Muted colours, three themes (calm dark, calm light, high contrast), adjustable text size, "Reduce motion". |
 | Less on screen | Cutting extra material lowers load | "Simple" panels by default; "Full" shows every option. |
 | Say what will happen first | Surprises cause anxiety | Hover notes on big actions say what they replace and whether they can be undone. |
+| Less to remember | Working memory is small | The Glossary (F1) explains the words in any hover note; Ctrl+/ lists every key for the current mode, in the help panel, and it can stay open. |
+| Fewer things at once | Every extra panel pulls attention | Focus mode (F11) hides every panel except the 3D view and the one you last used. |
 
 Planned:
 
 - **Project autosave.** The "Where you left off" card already brings back the mode, the guide step, the last changes and your own note; saving the scene itself comes with project files.
 - **More guides** for long jobs like rigging. The first guide, "Make a new terrain", is built.
-- **Focus mode** that hides every panel except the one in use.
-- **In-app glossary** of key words, opened from any hover note.
-- **Keyboard cheat sheet** panel that can stay open.
 
 ## 4. How the code is organised
 
@@ -168,7 +170,9 @@ Each milestone ends with something you can use. Order can change.
   paint height), material painting with layers (grass, dirt, rock), heightmap
   import, large terrains split into chunks, save and load projects, autosave.
   Built so far: Erode and Ramp brushes, whole-terrain erosion, paint layers
-  with auto paint by slope, heightmap import, layer export, previews. See
+  with auto paint by slope, heightmap import, layer export, previews, and
+  large terrains split into chunks (sizes up to 4097, culling, level of
+  detail with skirts above 1025, undo that stores only changed chunks). See
   docs/TERRAIN.md.
 - **M2 Scene and object drawer:** objects with move/rotate/scale handles,
   glTF import, a drawer of placeable objects with thumbnails.
@@ -233,6 +237,9 @@ Each milestone ends with something you can use. Order can change.
   USD, each with the ground, its paint layers and every placed object. Next:
   plants, water and characters in these exports, reusing the glTF scene
   export once it lands. See docs/ENGINE-EXPORTS.md.
+- **Interface helpers (across milestones):** *Built:* the Glossary (F1,
+  opened at the words in any hover note), the Keyboard shortcuts list
+  (Ctrl+/) and Focus mode (F11). See docs/HELP-AND-FOCUS.md.
 - **M8 Low-poly modelling:** make and edit simple meshes in the app
   (extrude, bevel, loop cut, vertex colours), with the same calm interface.
 
@@ -258,8 +265,9 @@ the ground.
 - Wind for plants: `state.wind_at(position)` in Rust, or `wind_at()` in
   WGSL. Both give the same gusting wind in metres per second.
 - Shaders prepend `tf_weather::WGSL` and bind `WeatherUniforms` at group 0,
-  binding 1. That gives `wind_at`, `fog_amount`, `cloud_shadow` and
-  `apply_wet_and_snow`.
+  binding 1. That gives `wind_at`, `fog_amount`, `cloud_shadow`,
+  `apply_wet_and_snow` and `snow_mask`. `snow_mask` is 0 when there is no
+  snow on the ground, so bare ground never shows specks of white.
 - When Reduce motion is on, the weather clock stops, so anything driven by
   `seconds` holds still without extra code.
 

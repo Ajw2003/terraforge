@@ -89,9 +89,10 @@ here are the same pick as in Scene mode's Select tool.
 Moving a placed object up or down changes how far it sits above or into the
 ground. Placed objects and the character turn only around up and resize
 only evenly. Turning a bone here changes the character's pose, the same pose
-Characters mode shows. While a clip is showing in Characters mode, a bone
-drag here says "A clip is showing. Press Use this frame as the pose, or pick
-No clip, to pose by hand." and changes nothing. In World space, a turned
+Characters mode shows. While a clip is being edited in Characters mode (the
+Play and edit clips step), a bone drag or the bone's angle sliders here key
+that clip at the play head instead, as posing in Characters mode does, and
+the History line ends "(keyed at ... s)". In World space, a turned
 model shows only the middle Resize square (see [GIZMOS.md](GIZMOS.md)).
 
 ### Bringing models in

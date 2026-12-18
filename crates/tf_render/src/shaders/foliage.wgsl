@@ -61,7 +61,7 @@ fn plant_color(in: PlantOut, front: bool) -> vec3<f32> {
     let top = smoothstep(0.35, 0.85, n.y);
     let blotch = value_noise(in.world.xz * 0.9 + vec2<f32>(in.world.y * 0.7));
     let amount = snow_cover * (top * 1.1 + in.bend * 0.35);
-    let snowy = smoothstep(blotch - 0.08, blotch + 0.08, amount);
+    let snowy = snow_mask(amount, blotch, 0.08);
     albedo = mix(albedo, vec3<f32>(0.90, 0.92, 0.95), snowy);
 
     let l = normalize(weather.light_dir.xyz);

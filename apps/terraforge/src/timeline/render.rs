@@ -3,6 +3,7 @@
 
 use super::{CHARACTER, camera_from_pose, secs};
 use crate::app::EditorApp;
+use crate::help::Note;
 use eframe::egui::{self, RichText};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -108,7 +109,7 @@ impl EditorApp {
             ui.label(RichText::new(format!("Saving to {}", job.path.display())).weak());
             if ui
                 .button("Stop rendering")
-                .on_hover_text("Stops now. A video stops at the frames made so far; pictures already saved stay.")
+                .note("Stops now. A video stops at the frames made so far; pictures already saved stay.")
                 .clicked()
             {
                 self.stop_render(true);
@@ -141,7 +142,7 @@ impl EditorApp {
                     f.label().to_string()
                 },
             )
-            .on_hover_text(f.help());
+            .note(f.help());
         }
         if r.format == Format::Mp4 && r.ffmpeg.is_none() {
             ui.label(
@@ -174,7 +175,7 @@ impl EditorApp {
             can,
             egui::Button::new(RichText::new("Render movie").strong()),
         );
-        let b = b.on_hover_text(format!(
+        let b = b.note(format!(
             "Makes {frames} frames at {} frames per second, seen through the shot camera, into {}. The editor keeps working while it renders.",
             self.tl.seq.fps,
             path.display()
@@ -367,7 +368,10 @@ impl EditorApp {
             None => base,
         };
         let weather = self.weather_at(t);
-        let settings = self.scene_frame(&cam, &weather, t, w as f32 / h as f32, false);
+        let mut settings = self.scene_frame(&cam, &weather, t, w as f32 / h as f32, false);
+        settings.picture_height = h;
+        // Terrain detail for this frame's camera.
+        self.sync_terrain(renderer, device, queue, &settings);
         let rgba = renderer.render_image(device, queue, &settings, w, h)?;
         let job = self.tl.job.as_mut().ok_or("the render was stopped")?;
         job.writer

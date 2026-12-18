@@ -8,10 +8,11 @@ The layout itself is built in `apps/terraforge/src/layout.rs`.
 - Left edge: Tool shelf (tools for the current mode, icon + name).
 - Left column: Scene list (top), Library drawer of placeable objects (bottom).
 - Centre: Viewport, with a one-row tool options strip on top.
-- Right column: Guide (top, one line when idle), Inspector (below).
+- Right column: help panel (top: Guide, Glossary and Keyboard shortcuts tabs; one line when idle), Inspector (below).
 - Bottom: Timeline (Animate mode; can shrink to one row), then Status bar (selection, tool hint, Notices count).
 - Modes change what is inside the Tool shelf and Inspector, never panel positions.
 - Each mode shows only the regions it needs (see "Panels each mode shows" below). A region the mode does not use is left out and the Viewport and Inspector grow into its space; regions never swap places. Settings > "Show every panel in every mode" keeps every region on screen instead.
+- Focus mode (F11, View > Focus mode) hides every region except the Top bar, tool options strip, Viewport, Status bar and the region last clicked. It hides; it never moves. See docs/HELP-AND-FOCUS.md.
 - Materials mode shows its node graph in the Viewport region and its material list in the Library region; the regions stay where they are.
 - Effects mode shows its stage in the Viewport region; presets, emitters and their settings are in the Inspector.
 
@@ -19,17 +20,45 @@ The layout itself is built in `apps/terraforge/src/layout.rs`.
 1. Uses the fixed regions only: tools in the Tool shelf, settings in the Inspector, no new floating window.
 2. Switching to its mode moves no panel.
 3. Every tool and setting has a plain name that says what it does ("Raise ground", not "Sculpt: Draw").
-4. Every control has a hover card: name, one sentence, shortcut.
-5. Technical words are defined in the hover card and listed in the Glossary.
+4. Every control has a hover card: name, one sentence, shortcut. Write it with `.note("...")` from `crate::help::Note`, never egui's `on_hover_text` (clippy warns).
+5. Technical words are defined in the hover card and listed in the Glossary (`help/glossary.rs`); the hover card then gets its "In the Glossary" line by itself. New keyboard shortcuts go in `help/keys.rs`.
 6. Every icon has a text label.
 7. Every number shows its unit.
-8. Inspector section works in Simple view with 3 to 6 settings; the rest sits under Advanced.
+8. Inspector follows "Inspector sections" below: what you need now at the top, the rest in closed sections with an icon, a colour and a one-line summary.
 9. Every change goes into the one undo list, with a plain History line ("Spread 120 pine trees").
 10. Changes to more than one object, or that replace data, show a preview (ghost + count + "You can undo this") first and a Status bar line after.
 11. No pop-up over the work. Notices go to the Notices list.
 12. Theme colours only; colour plus a word for every state; no motion when Reduce motion is on.
 
 A job with more than three steps also gets a guide in the Guide panel (steps marked done/current/next, Next step and Back).
+
+## Inspector sections (the standard for every mode)
+
+Goal: clear at a glance what you need right now, with everything else tucked away in labelled sections.
+Code: `apps/terraforge/src/ui_kit.rs`.
+
+1. **Top: what you need now.** One `ui_kit::heading` row and at most 3 to 5 controls for the most common job in this mode (for Effects: Play, Start again, Moment). No scrolling to reach it.
+2. **Everything else in sections.** Use `ui_kit::Sections::new("mode-name")` and `sections.show(ui, key, Kind, title, summary, |ui| ...)`. Only one section is open at a time, and it stays open when you come back. Pick a sensible first open section with `.first_open(key)`.
+3. **Each section has:** a `Kind` (gives its icon and colour), a plain title ("How they move"), and a summary that says the current state when closed ("3.0 to 6.0 m/s, gravity 1.0"). The summary must change when the settings change.
+4. **Same sort of setting, same Kind, in every mode.** Colours mean the same thing everywhere:
+
+| Kind | Colour | Use it for |
+|---|---|---|
+| Start | blue | presets, quick start |
+| Play | teal | preview, playback, whole-item timing |
+| Parts | sand | lists of parts (emitters, layers, bones, objects) |
+| Amount | green | when and how many, counts, density |
+| Shape | indigo | where it is, shape, size, placement |
+| Motion | orange | movement, forces, speed |
+| Look | purple | colour, material, appearance |
+| World | cyan | surroundings, water, wind, stage |
+| Links | pink | links to other items |
+| Files | grey | open, save, export |
+| More | dark grey | rarely used settings |
+
+5. **Sizes.** Section rows are 46 px tall: 15 px title over a 12.5 px summary, 18 px icon, 4 px colour bar on the left. Settings inside use normal 15 px text.
+6. **Picked item.** When the mode has a picked part (an emitter, a layer), show a `ui_kit::heading` with its name, then that part's own sections under it.
+7. Icons are painted (no emoji font), and each always has its word next to it. Help > "What the section colours mean" shows the legend.
 
 ## Theme (dark)
 Background #1E2126, panel #262A30, raised #2E333A, border #3A4048, text #E6E8EB, second text #A9B0B8,
@@ -52,7 +81,7 @@ The rest is declared per mode in `Mode::panels` in `apps/terraforge/src/mode_pan
 | Effects | | | | | |
 | Animate | yes | | | | yes |
 
-A guide started from Help > Guides shows in every mode until it is stopped.
+A guide started from Help > Guides shows in every mode until it is stopped. The Glossary (F1) and Keyboard shortcuts (Ctrl+/) bring the Guide region in the same way until they are closed.
 
 ### Adding a mode, or a panel to a mode
 1. Add the mode's row to `Mode::panels`. Leave out every region it does not use (`..none`).

@@ -1,0 +1,42 @@
+{
+  "crease_lines": 0.0,
+  "enabled": true,
+  "format": "terraforge.look",
+  "grain": 0.0,
+  "grain_size": 3.0,
+  "hatch_angle": 45.0,
+  "hatch_light": 0.44999998807907104,
+  "hatch_spacing": 7.0,
+  "hatch_width": 0.3499999940395355,
+  "hatching": 0.0,
+  "ink": [
+    0.010979337617754936,
+    0.013782559894025326,
+    0.04359860345721245
+  ],
+  "light_steps": 0,
+  "light_tint": [
+    1.1200000047683716,
+    1.0,
+    0.800000011920929
+  ],
+  "name": "Flat and golden",
+  "outline_amount": 0.0,
+  "outline_width": 0.0,
+  "paper": [
+    1.0,
+    0.9222199320793152,
+    0.7834604978561401
+  ],
+  "paper_tint": 0.0,
+  "saturation": 1.149999976158142,
+  "shadow_tint": [
+    0.699999988079071,
+    0.7799999713897705,
+    1.0
+  ],
+  "sky_wash": 0.0,
+  "step_softness": 0.10000000149011612,
+  "tint_amount": 0.550000011920929,
+  "version": 1
+}

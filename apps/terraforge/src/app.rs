@@ -21,11 +21,11 @@ use tf_foliage::{FoliageCache, FoliageMap, StrokeRecord};
 use tf_look::{LookPreset, LookSettings};
 use tf_render::ViewportRenderer;
 use tf_select::{Clipboard, Selection};
-use tf_terrain::{Brush, Heightmap, PaintBrush, PaintLayers, TerrainMesh};
+use tf_terrain::{Brush, Heightmap, PaintBrush, PaintLayers};
 use tf_weather::WeatherSettings;
 
 /// Point counts offered for new terrains. Unity needs 2^n + 1.
-pub const TERRAIN_SIZES: [usize; 4] = [129, 257, 513, 1025];
+pub const TERRAIN_SIZES: [usize; 6] = [129, 257, 513, 1025, 2049, 4097];
 pub const HILL_HEIGHT: f32 = 30.0;
 
 const LEFT_OFF_KEY: &str = "where_you_left_off";
@@ -192,7 +192,8 @@ pub struct PlantStroke {
 
 /// A sculpt or paint stroke in progress: from mouse press to release.
 pub struct Stroke {
-    pub before: crate::history::Snapshot,
+    /// Heights and paint of the chunks the stroke has touched, as they were.
+    pub patch: tf_terrain::TerrainPatch,
     pub flatten_to: f32,
     pub label: String,
     pub changed: bool,
@@ -205,11 +206,8 @@ pub struct EditorApp {
     pub terrain: Heightmap,
     /// Which ground material covers each point. Always the same size as `terrain`.
     pub paint: PaintLayers,
-    pub mesh: TerrainMesh,
-    /// Whole mesh must be re-sent to the GPU (new size, undo, new terrain).
-    pub mesh_rebuild: bool,
-    /// Heights changed while sculpting; only vertex data needs re-sending.
-    pub vertices_dirty: bool,
+    /// Which terrain chunks the GPU holds and which must be sent again.
+    pub terrain_view: crate::terrain_view::TerrainView,
     pub history: History,
     /// Characters and Rigging mode.
     pub chars: CharacterState,
@@ -246,6 +244,8 @@ pub struct EditorApp {
     pub notices_open: bool,
     /// Messages that did not need to interrupt, oldest first.
     pub notices: Vec<String>,
+    /// Checking for, downloading and installing a newer TerraForge.
+    pub updater: crate::updater::Updater,
     /// The note from the last session, shown on the "where you left off" card.
     pub left_off_saved: LeftOff,
     pub left_off_open: bool,
@@ -295,6 +295,8 @@ pub struct EditorApp {
     pub art: crate::render_art::ArtState,
     /// The scene file, its save state and autosave.
     pub project: crate::project::ProjectState,
+    /// The Glossary, the Keyboard shortcuts list and Focus mode.
+    pub help: crate::help::HelpState,
 }
 
 impl EditorApp {
@@ -311,6 +313,11 @@ impl EditorApp {
             layout_state,
             unity_project,
         );
+        // Debug builds are for working on TerraForge itself, so they only
+        // check when asked (Help > Check for updates).
+        if app.settings.check_updates_on_start && !cfg!(debug_assertions) {
+            app.updater.check(&cc.egui_ctx, true);
+        }
         // A scene or model file given on the command line (or by "Open
         // with" on Windows) is opened straight away.
         if let Some(path) = std::env::args_os().nth(1) {
@@ -347,11 +354,9 @@ impl EditorApp {
             settings,
             applied_settings: None,
             camera,
-            mesh: tf_terrain::build_mesh(&terrain, &paint),
+            terrain_view: crate::terrain_view::TerrainView::new(terrain.width(), terrain.depth()),
             terrain,
             paint,
-            mesh_rebuild: true,
-            vertices_dirty: false,
             history: History::default(),
             chars: CharacterState::default(),
             tl: TimelineState::default(),
@@ -376,6 +381,7 @@ impl EditorApp {
             settings_open: false,
             notices_open: false,
             notices: Vec::new(),
+            updater: Default::default(),
             left_off_saved,
             left_off_open,
             new_size: 257,
@@ -406,13 +412,14 @@ impl EditorApp {
             texpaint: Default::default(),
             art: Default::default(),
             project: crate::project::ProjectState::new(work_dir),
+            help: Default::default(),
         }
     }
 
-    /// Rebuild the whole mesh from what is shown (the preview, if any).
+    /// Send the whole terrain again, as shown (the preview, if any).
     pub fn terrain_changed_shape(&mut self) {
-        self.mesh = tf_terrain::build_mesh(self.shown_heights(), self.shown_paint());
-        self.mesh_rebuild = true;
+        let (h, _) = crate::terrain_tools::shown(&self.terrain, &self.paint, &self.preview);
+        self.terrain_view.mark_all(h.width(), h.depth());
         // Plants follow the ground. The plant map only grows, so plants
         // outside a smaller terrain come back when it is undone.
         self.foliage.ensure_covers(self.terrain.size());
@@ -544,9 +551,23 @@ impl EditorApp {
         self.message = format!("{verb}: {label}.");
     }
 
+    /// The terrain changed only in `area` (`paint`: its paint did): send
+    /// those chunks again and refresh the plants there.
+    pub(crate) fn terrain_changed_in(&mut self, area: crate::terrain_tools::Area, paint: bool) {
+        self.terrain_view.mark_area(area, paint);
+        let (x0, z0, x1, z1) = area;
+        let step = self.terrain.spacing();
+        let lo = tf_core::glam::Vec2::new(x0 as f32, z0 as f32) * step;
+        let hi = tf_core::glam::Vec2::new(x1 as f32, z1 as f32) * step;
+        self.foliage_cache.mark_rect(lo - step, hi + step);
+    }
+
     pub(crate) fn after_history_step(&mut self, changed: Changed) {
         if changed.heights || changed.paint {
-            self.terrain_changed_shape();
+            match changed.terrain_area {
+                Some(a) => self.terrain_changed_in(a, changed.paint),
+                None => self.terrain_changed_shape(),
+            }
         }
         if changed.heights || changed.objects {
             // Objects sit on the ground, so new heights move them too.
@@ -902,8 +923,12 @@ impl EditorApp {
         if n {
             self.new_scene();
         }
+        // F1 Glossary, F11 Focus mode, Ctrl+/ Keyboard shortcuts (help/mod.rs).
+        self.help_shortcuts(ctx);
         if self.mode == Mode::Model {
             self.model_shortcuts(ctx);
+        } else if self.mode == Mode::Characters && self.clip_shortcuts(ctx) {
+            // Copy, paste and delete of clip keys.
         } else if self.mode != Mode::Materials {
             // Copy and paste of scene things; the material graph has its own keys.
             self.select_shortcuts(ctx);
@@ -1087,7 +1112,14 @@ impl eframe::App for EditorApp {
         }
         // The Look panel sets this again while a look is under the mouse.
         self.look_hover = None;
+        self.help.take_hovered_terms(ui.ctx());
         self.handle_shortcuts(ui.ctx());
+        self.updater.poll(ui.ctx());
+        if let Some(version) = self.updater.found_at_start.take() {
+            self.notices.push(format!(
+                "TerraForge {version} is ready to install: Settings > Updates."
+            ));
+        }
         self.handle_dropped_scene(ui.ctx());
         self.handle_dropped_models(ui.ctx());
 

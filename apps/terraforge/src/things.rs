@@ -324,6 +324,27 @@ impl EditorApp {
             .unwrap_or_else(|| Pose::rest(skel))
     }
 
+    /// The pose a bone change outside Animate mode starts from in `doc`:
+    /// the clip being edited at the play head, else `base_pose`.
+    pub(crate) fn pose_to_change(&self, doc: &CharacterDoc, skel: &Skeleton) -> Pose {
+        if let Some(i) = self.edit_clip_index()
+            && let Some(clip) = doc.character.as_ref().and_then(|c| c.clips.get(i))
+        {
+            return clip.sample(skel, &Pose::rest(skel), self.key_time());
+        }
+        Self::base_pose(doc, skel)
+    }
+
+    /// Put a bone change made from `base` where Characters mode's posing
+    /// puts it: keys at the play head in the clip being edited, for the
+    /// bones that changed, else the edited pose.
+    pub(crate) fn put_bone_pose(&mut self, base: &Pose, pose: Pose) {
+        let changed: Vec<usize> = (0..pose.local.len())
+            .filter(|&i| base.local.get(i) != Some(&pose.local[i]))
+            .collect();
+        self.set_shown_pose(pose, &changed);
+    }
+
     pub fn thing_exists(&self, t: Thing) -> bool {
         match t {
             Thing::Model(id) => self.models.doc.list.get(id).is_some(),
@@ -433,7 +454,8 @@ impl EditorApp {
                 };
                 let skel = skel.clone();
                 let placement = self.character_placement();
-                let mut pose = Self::base_pose(&self.chars.doc, &skel);
+                let base = self.pose_to_change(&self.chars.doc, &skel);
+                let mut pose = base.clone();
                 let (axis, angle) = (p.turn * old.turn.inverse()).normalize().to_axis_angle();
                 if angle.abs() > 1e-6 {
                     change_bone(&skel, &mut pose, b, placement, Change::Turn { axis, angle });
@@ -442,7 +464,7 @@ impl EditorApp {
                 if d.length_squared() > 0.0 {
                     change_bone(&skel, &mut pose, b, placement, Change::Move(d));
                 }
-                self.chars.doc.pose = Some(pose);
+                self.put_bone_pose(&base, pose);
             }
         }
     }
@@ -1017,12 +1039,16 @@ impl EditorApp {
                     let Some(start) = &drag.characters else {
                         continue;
                     };
-                    let Some(skel) = start.skeleton().filter(|s| b < s.len()) else {
+                    let Some(skel) = start.skeleton().filter(|s| b < s.len()).cloned() else {
                         continue;
                     };
-                    let mut pose = Self::base_pose(start, skel);
-                    change_bone(skel, &mut pose, b, drag.placement, change);
-                    self.chars.doc.pose = Some(pose);
+                    let base = self.pose_to_change(start, &skel);
+                    let mut pose = base.clone();
+                    change_bone(&skel, &mut pose, b, drag.placement, change);
+                    self.chars.doc = start.clone();
+                    if pose != base {
+                        self.put_bone_pose(&base, pose);
+                    }
                 }
             }
         }
@@ -1205,7 +1231,13 @@ impl EditorApp {
         if !(models_changed || objects_changed || characters_changed) {
             return;
         }
-        let label = format!("{verb} {}", self.describe_things(&drag.things));
+        let mut label = format!("{verb} {}", self.describe_things(&drag.things));
+        if characters_changed
+            && matches!(drag.things[..], [Thing::Bone(_)])
+            && self.edit_clip_index().is_some()
+        {
+            label.push_str(&format!(" (keyed at {})", secs(self.key_time())));
+        }
         let has_models = drag
             .things
             .iter()
@@ -1636,7 +1668,7 @@ mod tests {
     }
 
     #[test]
-    fn bone_drags_wait_while_a_clip_shows() {
+    fn bone_drags_key_the_clip_being_edited() {
         let mut a = editor("clip_bone");
         rigged_person(&mut a);
         let skel = a.chars.doc.skeleton().unwrap().clone();
@@ -1644,18 +1676,32 @@ mod tests {
             tf_anim::library::starter_clips(&skel, tf_anim::BodyType::TwoLegs);
         a.chars.doc.step = crate::characters::RigStep::Play;
         a.chars.clip = Some(0);
-        assert!(a.chars.active_clip().is_some());
+        a.chars.time = 0.5;
+        assert!(a.edit_clip_index().is_some());
+        let pose_before = a.chars.doc.pose.clone();
+        let clip_before = a.chars.doc.character.as_ref().unwrap().clips[0].clone();
         let b = skel.find("LeftUpperArm").unwrap();
         a.pick_thing(Some(Thing::Bone(b)), false, false);
-        a.tool = Tool::Turn;
-        let rect = egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
-        let screen = a.model_screen(rect, 800.0 / 600.0);
-        a.model_drag_begin(Pos2::new(2.0, 2.0), &screen, 800.0 / 600.0);
-        assert!(a.models.drag.is_none());
-        assert_eq!(a.message, crate::characters::CLIP_SHOWING);
-        a.chars.clip = None;
-        a.model_drag_begin(Pos2::new(2.0, 2.0), &screen, 800.0 / 600.0);
-        assert!(a.models.drag.is_some());
+        let steps = a.history.recent().count();
+        drag(
+            &mut a,
+            Tool::Turn,
+            Change::Turn {
+                axis: Vec3::X,
+                angle: 30f32.to_radians(),
+            },
+        );
+        assert_eq!(
+            a.chars.doc.pose, pose_before,
+            "the edited pose is unchanged"
+        );
+        let clip = &a.chars.doc.character.as_ref().unwrap().clips[0];
+        assert_ne!(*clip, clip_before, "the clip got a key");
+        let shown = clip.sample(&skel, &Pose::rest(&skel), a.key_time());
+        let was = clip_before.sample(&skel, &Pose::rest(&skel), a.key_time());
+        assert!(shown.local[b].rotation.angle_between(was.local[b].rotation) > 0.1);
+        assert_eq!(a.history.recent().count(), steps + 1);
+        assert!(a.message.contains("(keyed at"), "{}", a.message);
     }
 
     /// Drag what is picked by `c` with the tool `tool`, pressed away from

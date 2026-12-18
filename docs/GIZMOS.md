@@ -68,13 +68,14 @@ Pick the root, a hand or a foot to move it."
 - **Model mode** is where you set up the scene. Click a model, a placed
   object or the character to pick it; Shift+click adds. The list on the left
   is called **In the scene**: Models, Objects, Character (with its bones
-  under it once it is picked) and Ground. Bone drags wait while a clip is
-  showing in Characters mode, with the same message as there: "A clip is
-  showing. Press Use this frame as the pose, or pick No clip, to pose by
-  hand." See [MODELING.md](MODELING.md).
+  under it once it is picked) and Ground. While a clip is being edited in
+  Characters mode, bone drags key that clip at the play head, as posing
+  there does. See [MODELING.md](MODELING.md).
 - **Characters mode**, Pose tool: click a bone to pick it and show its
   handles. The handles follow the bone's joint while you drag. Dragging a
-  bone line still makes an arm or leg reach, as before. See
+  bone line still makes an arm or leg reach, as before. While a clip is
+  being edited, a handle drag keys it at the play head, like a bone-line
+  drag. See
   [CHARACTERS.md](CHARACTERS.md).
 - **Animate mode** has a Tool shelf now: Look, Select, Move, Turn and Resize
   (keys 1 to 5, and G, R, S with no Ctrl, Shift or Alt). Moving, turning or

@@ -3,6 +3,7 @@
 //! before anything changes. Changes are recorded in the one undo list by
 //! `EditorApp::commit_look_change` once the mouse is let go.
 
+use crate::help::Note;
 use crate::settings::Detail;
 use eframe::egui::{self, RichText};
 use tf_look::{LookPreset, LookSettings};
@@ -37,7 +38,7 @@ pub fn look_panel(
             for (i, p) in LookPreset::ALL.into_iter().enumerate() {
                 let button = egui::Button::selectable(current == Some(p), p.label())
                     .min_size(egui::vec2(120.0, 28.0));
-                let r = ui.add(button).on_hover_text(card(p.label(), p.help()));
+                let r = ui.add(button).note(card(p.label(), p.help()));
                 if r.hovered() && current != Some(p) {
                     out.hovered = Some(p);
                 }
@@ -61,13 +62,12 @@ pub fn look_panel(
     // Before and after: only changes the view, so it is not in the History.
     ui.horizontal(|ui| {
         ui.label("Show");
-        ui.selectable_value(show_before, true, "Before")
-            .on_hover_text(card(
-                "Before",
-                "Shows the scene without the look, so you can compare. Nothing is changed.",
-            ));
+        ui.selectable_value(show_before, true, "Before").note(card(
+            "Before",
+            "Shows the scene without the look, so you can compare. Nothing is changed.",
+        ));
         ui.selectable_value(show_before, false, "After")
-            .on_hover_text(card("After", "Shows the scene with the look."));
+            .note(card("After", "Shows the scene with the look."));
     });
     if *show_before {
         ui.label(RichText::new("Showing the scene without the look.").italics());
@@ -151,11 +151,10 @@ pub fn look_panel(
 }
 
 fn advanced(ui: &mut egui::Ui, look: &mut LookSettings) {
-    ui.checkbox(&mut look.enabled, "Look on")
-        .on_hover_text(card(
-            "Look on",
-            "Off shows the scene as it is lit, but keeps these settings.",
-        ));
+    ui.checkbox(&mut look.enabled, "Look on").note(card(
+        "Look on",
+        "Off shows the scene as it is lit, but keeps these settings.",
+    ));
 
     ui.add_space(4.0);
     ui.label(RichText::new("Light and colour").strong());
@@ -261,7 +260,7 @@ fn card(name: &str, sentence: &str) -> String {
 /// Name on its own line, then the slider, so long names never get cut off.
 fn slider(ui: &mut egui::Ui, name: &str, s: egui::Slider<'_>, sentence: &str) -> egui::Response {
     ui.label(name);
-    ui.add(s).on_hover_text(card(name, sentence))
+    ui.add(s).note(card(name, sentence))
 }
 
 /// A 0 to 1 amount shown as 0 to 100 %.
@@ -284,8 +283,7 @@ fn percent_slider(ui: &mut egui::Ui, name: &str, value: &mut f32, sentence: &str
 /// A colour well. Colours are kept as linear light, as the shaders use them.
 fn colour(ui: &mut egui::Ui, name: &str, value: &mut [f32; 3], sentence: &str) {
     ui.horizontal(|ui| {
-        ui.color_edit_button_rgb(value)
-            .on_hover_text(card(name, sentence));
+        ui.color_edit_button_rgb(value).note(card(name, sentence));
         ui.label(name);
     });
 }

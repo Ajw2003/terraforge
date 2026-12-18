@@ -4,7 +4,8 @@
 
 2026-12-18, by the Implementation agent, branch `shared-gizmos` (from main 7fd16ba). Steps 1 to 8
 are committed, and so are the six fixes after the final review (decisions log, "Fixes after the
-final review").
+final review"). origin/main (6ee36e4) is merged in (decisions log, "Merging main into shared
+gizmos").
 
 ## Goal
 
@@ -32,6 +33,9 @@ Unattended (Eden typed "unattended on").
   bone drags wait while a clip shows; a typed Inspector number is one History line; undoing a
   character bring-in puts back the body type and Characters view (`Snapshot.character_view`); the
   bottom-bar hint names the strip above the view.
+- Merged origin/main: Pose-tool handle drags and Model-mode bone changes key the clip being edited
+  at the play head through main's `set_shown_pose`, instead of waiting while a clip shows; the
+  Keyboard shortcuts list and Glossary include the new tools, keys and handles.
 
 ## In progress
 
@@ -39,7 +43,7 @@ Nothing.
 
 ## Next step
 
-The Manager decides what comes next (merge into main).
+The Manager decides what comes next (open the pull request into main; nothing is pushed).
 
 ## Waiting on the user
 
@@ -60,6 +64,8 @@ design's success example end to end).
 
 - Number keys come from fixed strings in `Tool::key` (app.rs), not shelf order;
   `Mode::tool_for_key` finds the tool for a key.
+- Hover notes go through `.note(...)` (crate::help::Note); clippy.toml forbids `on_hover_text`.
+- A new shortcut needs a row in `help/keys.rs`; its tests check tool keys per mode.
 - `ui_scale` is already egui's zoom; do not multiply gizmo sizes by it again.
 - The turn readout names world axes only, so a Local ring not lined up with the world reads
   "around the view".

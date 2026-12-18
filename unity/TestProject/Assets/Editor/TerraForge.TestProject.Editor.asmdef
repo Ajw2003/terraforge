@@ -1,0 +1,14 @@
+{
+    "name": "TerraForge.TestProject.Editor",
+    "rootNamespace": "TerraForge.TestProject",
+    "references": [
+        "TerraForge.Companion",
+        "TerraForge.Companion.Editor",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime"
+    ],
+    "includePlatforms": ["Editor"],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "autoReferenced": false
+}

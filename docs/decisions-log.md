@@ -1,6 +1,19 @@
 # Decisions log
 
-Choices made while building Terra Forge, newest first. Each entry says who decided and why, so later work can follow or undo it on purpose.
+Choices made while building Terra Forge and while writing its specs, newest first. Each entry says who decided and why, so later work can follow or undo it on purpose. Entries marked "Documentation agent proposal - needs the user's approval" are not approved yet.
+
+## 2026-12-18 - Merging main into shared gizmos
+
+- Mode: unattended
+- Decided by: the Manager
+- Decision: bring origin/main (clip editor, interface extras, terrain chunks, Unity checks, updater) into `shared-gizmos` with one merge commit, keeping both sides' behaviour:
+  - Main's behaviour wins where the two meet; the shared gizmos features sit on top of it.
+  - Characters mode Pose tool: gizmo bone turns and moves go through main's pose-change path (`set_shown_pose`), so while a clip is being edited a gizmo drag keys the clip at the play head, as a bone-line drag does, with the same "Keyed the ... at ... s" History line.
+  - History snapshots keep every slot from both sides.
+  - Number keys and tools keep main's shortcuts and ours; the Keyboard shortcuts list gains Animate's 2 to 5 (Select, Move, Turn, Resize), G / R / S and Shift / Ctrl + click, and Ctrl + drag snapping in Model, Characters (Pose handles) and Animate; the Glossary gains "Handles".
+  - Timeline keeps main's changes and `TrackKind::Pose`; every match covers both.
+- Adjustment made because of these rules: main's clip editor lets you pose while a clip shows, to key it, so the shared gizmos "block bone drags while a clip is showing" rule is gone in both modes. In Characters mode the Pose tool never blocks. In Model mode a bone drag, and the picked bone's angle sliders and Reset, key the clip being edited at the play head (History line ends "(keyed at ... s)"), and change the pose as before when no clip is edited. The `CLIP_SHOWING` message and its test were replaced by tests that check the keying. The Keyboard shortcuts test now skips a tool with no number key in its mode (Sculpt ground in Model mode, decision Q3).
+- Why: the Manager's merge rules; posing over a clip is how main's clip editor makes keys, so blocking it would undo main's feature.
 
 ## 2026-12-18 - Fixes after the final review
 
@@ -107,3 +120,57 @@ Design: docs/design/2026-12-18-shared-gizmos-design.md. Mode: unattended (Eden t
 | 13 | Unity export skips Pose tracks with a note; scene glTF export bakes them if it already samples per frame, else skips with a note. | Keeps exports working without guessing their formats. |
 | 14 | Model-mode models are not pickable in Animate. | They are not Timeline targets yet. |
 | 15 | Left for later: more than one character, textures from imported glTF in the view, editing a rigged character's shape, models on the Timeline, handles in Scene mode, patrol paths. | Each is its own sizeable piece; none blocks the asked workflow. |
+
+## 2026-12-18: terrain chunks (docs/systems/terrain-chunks.md)
+
+Each entry below is a **Documentation agent proposal - needs the user's
+approval**. The design (docs/design/2026-12-18-terrain-chunks-design.md)
+left these open or did not mention them.
+
+1. **No CPU copy of chunk meshes.** Chunk meshes are built when they must be
+   sent and then dropped; the GPU holds the only copy. Why: a full-detail
+   copy of every chunk at 4097 would take about 830 MB of memory. A 65 x 65
+   chunk builds quickly. (Spec 3.1, 3.2.)
+2. **One vertex buffer and one index buffer per chunk, `u32` indices.** The
+   design left shared index buffers open. Per-chunk buffers are simpler
+   because edge chunks differ in size and skirts differ by chunk. Same-size
+   re-sends reuse the buffers. (Spec 2.3.)
+3. **Skirts drawn from both sides** (two windings per strip). Why: the gap a
+   skirt must hide can be seen from either chunk's side, and the terrain
+   pipeline culls back faces (`crates/tf_render/src/lib.rs:544`). (Spec 1.4.)
+4. **Hysteresis on.** A chunk gets finer at once, and coarser only when the
+   coarser step fits in 2.4 pixels (3 x 0.8). This never breaks the 3-pixel
+   rule. (Spec 1.5.)
+5. **`FrameSettings` gains `fov_y` and `picture_height`.** `picture_height`
+   0 means "not known", which gives full detail. Each drawing path (editor
+   view, movie frame, render-art picture) sets it right before sending
+   chunks. (Spec 2.1, 3.7.)
+6. **Hidden dirty chunks are dropped from the GPU**, not rebuilt, and are
+   built again when seen. Why: no chunk is ever left on the GPU with old
+   heights, so culling boxes always match. (Spec 3.1.)
+7. **Ground material cover is re-sent only when paint changes**, not on
+   sculpt frames. Cover depends only on paint
+   (`apps/terraforge/src/material_uses.rs:233-237`). (Spec 3.7.)
+8. **The Erode brush's changed area includes the reach of its drops**
+   (kernel reach plus 2 cells). Used to mark chunks and store undo. Today
+   the view refreshes only the circle, which can miss Erode's outer
+   changes. (Spec 1.6.)
+9. **`update_terrain_vertices` is kept** for single-mesh users, writing into
+   chunk 0 and recomputing its box. It now takes `&mut self`. (Spec 2.3.)
+10. **Undo patches store each chunk's own points only** (no shared edge
+    points), so a stroke that reaches a neighbour chunk later still undoes
+    exactly. (Spec 1.8.)
+11. **History terrain cap counts undo and redo entries, and always keeps the
+    newest step.** `Changed` gains `terrain_area`, so undoing a patch
+    re-sends only its chunks. (Spec 3.8.)
+12. **Ground material layers are drawn layer by layer over all visible
+    chunks**, not chunk by chunk. Same picture, fewer pipeline switches.
+    (Spec 2.4.)
+13. **Stroke work moves into `stroke_frame`**, a method with no window
+    input, so stroke and undo tests run headless. (Spec 3.4.)
+14. **The LOD distance uses the chunk box with skirts included.** This only
+    ever makes a chunk count as nearer, so it gets the same or more detail.
+    (Spec 1.3, 1.5.)
+15. **No cap on chunk rebuilds per frame.** A cap would show the wrong
+    detail for a few frames; listed as a known gap instead. (Spec, Known
+    gaps 4.)

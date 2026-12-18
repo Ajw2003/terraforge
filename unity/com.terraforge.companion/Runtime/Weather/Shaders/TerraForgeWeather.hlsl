@@ -134,6 +134,15 @@ float cloud_shadow(float3 world)
     return 1.0 - 0.65 * cloud_density(xz);
 }
 
+// How much snow shows (0..1) where `amount` of snow meets a patch of noise
+// `blotch` (0..1), with a soft edge `soft` wide. None at all when `amount`
+// is 0, so the low spots of the noise do not turn white on bare ground.
+// Same as snow_mask in TerraForge's weather.wgsl.
+float snow_mask(float amount, float blotch, float soft)
+{
+    return smoothstep(max(blotch - soft, 0.0), blotch + soft, amount);
+}
+
 // Darker when wet, white on up-facing ground when snowy, in patches.
 float3 apply_wet_and_snow(float3 albedo, float3 n, float3 world)
 {
@@ -141,7 +150,7 @@ float3 apply_wet_and_snow(float3 albedo, float3 n, float3 world)
     float up = smoothstep(0.5, 0.85, n.y);
     float blotch = value_noise(world.xz * 0.12);
     float amount = precip.w * up * 1.15;
-    float snow = smoothstep(blotch - 0.06, blotch + 0.06, amount);
+    float snow = snow_mask(amount, blotch, 0.06);
     return lerp(col, float3(0.90, 0.92, 0.95), snow);
 }
 

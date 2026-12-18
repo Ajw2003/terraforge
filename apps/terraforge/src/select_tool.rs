@@ -6,6 +6,7 @@
 //! `item_sources_mut` below (see docs/SELECTION.md).
 
 use crate::app::{EditorApp, Tool};
+use crate::help::Note;
 use crate::history::Snapshot;
 use crate::layout::Mode;
 use eframe::egui::{self, PointerButton, Pos2, RichText, Stroke};
@@ -14,7 +15,30 @@ use tf_select::{
     Clipboard, Combine, ItemId, ItemKind, PasteHeights, PasteOptions, SceneItems, ScreenBox,
     Segment, Selection,
 };
-use tf_terrain::{Heightmap, PaintLayers};
+use tf_terrain::{Heightmap, PaintLayers, TerrainPatch};
+
+/// The grid points a paste of `g` with its middle at `at` may change: the
+/// smallest rectangle around the copy's points that fall inside the terrain.
+fn paste_rect(
+    g: &tf_select::GroundCopy,
+    terrain: &Heightmap,
+    at: Vec2,
+) -> Option<crate::terrain_tools::Area> {
+    let s = terrain.spacing();
+    let (w, d) = (terrain.width() as i64, terrain.depth() as i64);
+    let mut rect: Option<(i64, i64, i64, i64)> = None;
+    for p in g.points_at(s, at) {
+        let (x, z) = ((p.x / s).round() as i64, (p.y / s).round() as i64);
+        if x < 0 || z < 0 || x >= w || z >= d {
+            continue;
+        }
+        rect = Some(match rect {
+            None => (x, z, x, z),
+            Some((x0, z0, x1, z1)) => (x0.min(x), z0.min(z), x1.max(x), z1.max(z)),
+        });
+    }
+    rect.map(|(x0, z0, x1, z1)| (x0 as usize, z0 as usize, x1 as usize, z1 as usize))
+}
 
 /// Clicks closer than this (share of the view's width) to a thing select it.
 const CLICK_RADIUS: f32 = 0.012;
@@ -91,11 +115,17 @@ impl EditorApp {
 
     /// One undo snapshot of everything a paste can change. Systems with
     /// pasteable things add their own part here.
-    fn snapshot_for_paste(&self, clip: &Clipboard) -> Snapshot {
+    /// `at` is where the copy's middle goes; only the chunks the pasted
+    /// ground covers are kept.
+    fn snapshot_for_paste(&self, clip: &Clipboard, at: Vec2) -> Snapshot {
         let mut before = Snapshot::selection(self.selection.clone());
-        if clip.ground.is_some() {
-            before.heights = Some(self.terrain.clone());
-            before.paint = Some(self.paint.clone());
+        if let Some(g) = &clip.ground {
+            let mut patch = TerrainPatch::new(&self.terrain, &self.paint);
+            if let Some(rect) = paste_rect(g, &self.terrain, at) {
+                patch.capture_heights(&self.terrain, rect);
+                patch.capture_paint(&self.paint, rect);
+            }
+            before.terrain = Some(patch);
         }
         if !clip.items.is_empty() {
             before.objects = Some(self.scatter.placements.clone());
@@ -202,7 +232,11 @@ impl EditorApp {
         let Some(clip) = self.clipboard.clone() else {
             return;
         };
-        let before = self.snapshot_for_paste(&clip);
+        let before = self.snapshot_for_paste(&clip, at);
+        let rect = clip
+            .ground
+            .as_ref()
+            .and_then(|g| paste_rect(g, &self.terrain, at));
         let opts = self.select.paste_options;
         let result = self.item_sources_mut(|terrain, paint, sources| {
             clip.paste(at, terrain, Some(paint), sources, opts)
@@ -211,8 +245,9 @@ impl EditorApp {
         self.selection = result.selection;
         self.history.push(format!("Pasted {what}"), before);
         if clip.ground.is_some() {
-            tf_terrain::update_vertices(&self.terrain, &self.paint, &mut self.mesh.vertices);
-            self.vertices_dirty = true;
+            if let Some(rect) = rect {
+                self.terrain_view.mark_area(rect, true);
+            }
             // Plants stand on the ground, so they follow the pasted heights.
             self.foliage_cache.mark_all();
         }
@@ -455,12 +490,11 @@ impl EditorApp {
                 .italics(),
         );
         ui.add_space(4.0);
-        ui.label("Drag selects").on_hover_text(
-            "Choose what a box picks. You only get what you can see inside the box.",
-        );
+        ui.label("Drag selects")
+            .note("Choose what a box picks. You only get what you can see inside the box.");
         for p in PickWhat::ALL {
             ui.radio_value(&mut self.select.pick, p, p.label())
-                .on_hover_text(p.help());
+                .note(p.help());
         }
 
         ui.add_space(4.0);
@@ -468,21 +502,21 @@ impl EditorApp {
             let has_sel = !self.selection.is_empty();
             if ui
                 .add_enabled(has_sel, egui::Button::new("Copy"))
-                .on_hover_text("Copy: takes a copy of what is selected. Key: Ctrl+C")
+                .note("Copy: takes a copy of what is selected. Key: Ctrl+C")
                 .clicked()
             {
                 self.copy_selection(ui.ctx());
             }
             if ui
                 .add_enabled(self.clipboard.is_some() && !self.select.pasting, egui::Button::new("Paste"))
-                .on_hover_text("Paste: shows the copy under the mouse; click the ground to place it. Key: Ctrl+V")
+                .note("Paste: shows the copy under the mouse; click the ground to place it. Key: Ctrl+V")
                 .clicked()
             {
                 self.start_paste();
             }
             if ui
                 .add_enabled(has_sel, egui::Button::new("Select nothing"))
-                .on_hover_text("Select nothing: clears the selection. You can undo this. Key: Esc")
+                .note("Select nothing: clears the selection. You can undo this. Key: Esc")
                 .clicked()
             {
                 self.select_nothing();
@@ -504,7 +538,7 @@ impl EditorApp {
             );
             if ui
                 .button("Stop pasting")
-                .on_hover_text("Stop pasting: nothing changes. Key: Esc")
+                .note("Stop pasting: nothing changes. Key: Esc")
                 .clicked()
             {
                 self.cancel_paste();
@@ -513,14 +547,14 @@ impl EditorApp {
         if has_ground {
             ui.add_space(4.0);
             ui.label("Pasted ground height")
-                .on_hover_text("How high the pasted ground sits where you put it.");
+                .note("How high the pasted ground sits where you put it.");
             for h in PasteHeights::ALL {
                 ui.radio_value(&mut self.select.paste_options.heights, h, h.label())
-                    .on_hover_text(h.help());
+                    .note(h.help());
             }
             ui.label("Soft edge (m)");
             ui.add(egui::Slider::new(&mut self.select.paste_options.soft_edge_m, 0.0..=20.0))
-                .on_hover_text("Soft edge: how many metres in from the edge the pasted ground fades into the ground that was there. 0 = a hard edge.");
+                .note("Soft edge: how many metres in from the edge the pasted ground fades into the ground that was there. 0 = a hard edge.");
         }
     }
 
@@ -584,4 +618,36 @@ fn of_kind(positions: &[(ItemId, Vec3)], kind: tf_select::ItemKind) -> Vec<(u64,
         .filter(|(i, _)| i.kind == kind)
         .map(|(i, p)| (i.id, *p))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::terrain_view::tests::{editor, set_terrain};
+
+    #[test]
+    fn paste_undo_stores_only_touched_chunks() {
+        let mut a = editor("paste_bytes");
+        set_terrain(&mut a, Heightmap::flat(2049, 2049, 1.0));
+        // A bump: the edge of the copied area stays at 0.
+        for z in 102..108 {
+            for x in 102..108 {
+                a.terrain.set(x, z, 5.0);
+            }
+        }
+        a.selection = Selection {
+            ground: Some(tf_select::GroundArea::rect(100, 100, 10, 10, 1.0)),
+            ..Default::default()
+        };
+        a.clipboard = Clipboard::copy(&a.selection, &a.terrain, Some(&a.paint), &a.item_sources());
+        assert!(a.clipboard.is_some());
+        let (h0, p0) = (a.terrain.clone(), a.paint.clone());
+        let before = a.history.terrain_bytes();
+        a.place_paste(Vec2::new(1000.0, 1000.0));
+        assert!(a.terrain != h0, "the paste changed the ground");
+        assert_eq!(a.history.terrain_bytes() - before, 49_152);
+        a.undo();
+        assert!(a.terrain == h0, "undo gives the ground back");
+        assert!(a.paint == p0, "undo gives the paint back");
+    }
 }

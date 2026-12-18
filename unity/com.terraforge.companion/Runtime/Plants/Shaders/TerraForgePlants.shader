@@ -145,7 +145,7 @@ Shader "TerraForge/Plants"
                 float top = smoothstep(0.35, 0.85, n.y);
                 float blotch = value_noise(i.worldTF.xz * 0.9 + i.worldTF.y * 0.7);
                 float amount = snowCover * (top * 1.1 + i.bend * 0.35);
-                float snowy = smoothstep(blotch - 0.08, blotch + 0.08, amount);
+                float snowy = snow_mask(amount, blotch, 0.08);
                 albedo = lerp(albedo, float3(0.90, 0.92, 0.95), snowy);
 
                 float3 l = normalize(light_dir.xyz);

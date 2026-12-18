@@ -30,7 +30,9 @@ Shader "TerraForge/Look Lit"
         Pass
         {
             Name "ForwardLit"
-            Tags { "LightMode" = "UniversalForward" }
+            // Forward-only, like URP's Unlit and Complex Lit: it has no G-buffer pass, and URP's
+            // Deferred renderer draws only "UniversalForwardOnly" for such shaders.
+            Tags { "LightMode" = "UniversalForwardOnly" }
             Cull [_Cull]
 
             HLSLPROGRAM
@@ -170,6 +172,27 @@ Shader "TerraForge/Look Lit"
             }
 
             half depthFrag() : SV_Target { return 0; }
+            ENDHLSL
+        }
+
+        // Depth and normals for URP's depth-normals prepass, which replaces the depth-only one when
+        // SSAO, decals or the Deferred renderer are on. Without it these objects would be missing
+        // from the depth texture and get no outlines. URP's own pass (DepthNormalsPass.hlsl), as
+        // Unlit uses it: "DepthNormalsOnly" because this shader is forward-only.
+        Pass
+        {
+            Name "DepthNormalsOnly"
+            Tags { "LightMode" = "DepthNormalsOnly" }
+            ZWrite On
+            Cull [_Cull]
+
+            HLSLPROGRAM
+            #pragma vertex DepthNormalsVertex
+            #pragma fragment DepthNormalsFragment
+            #pragma multi_compile_instancing
+            #pragma multi_compile_fragment _ _GBUFFER_NORMALS_OCT
+            #pragma multi_compile_fragment _ _WRITE_RENDERING_LAYERS
+            #include "Packages/com.unity.render-pipelines.universal/Shaders/DepthNormalsPass.hlsl"
             ENDHLSL
         }
     }

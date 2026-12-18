@@ -1,7 +1,7 @@
 //! The character in the 3D view: sending the model to the GPU, drawing the
 //! joint markers and bones over it, and dragging them with the mouse.
 
-use super::{CLIP_SHOWING, CharacterState, Drag, DragWhat, PoseGizmoDrag, Preview, RigStep};
+use super::{CharacterState, Drag, DragWhat, PoseGizmoDrag, Preview, RigStep};
 use crate::app::{EditorApp, Tool};
 use crate::gizmo::{self, Allowed, Change, DragStart, Handle, Screen, Space};
 use crate::history::Snapshot;
@@ -12,6 +12,10 @@ use tf_anim::{Character, Pose, Skeleton, ik};
 use tf_core::FlyCamera;
 use tf_core::glam::{Mat4, Quat, Vec2, Vec3};
 use tf_render::{MaterialMeshVertex, ModelVertex, SceneMaterial, ViewportRenderer, wgpu};
+
+/// Ghost colours, always explained in words on screen.
+const GHOST_BEFORE: Color32 = Color32::from_rgb(225, 110, 105);
+const GHOST_AFTER: Color32 = Color32::from_rgb(120, 200, 130);
 
 /// How close, in screen points, the mouse must be to pick a dot or bone.
 const PICK_RADIUS: f32 = 12.0;
@@ -595,17 +599,15 @@ impl EditorApp {
         if let Some(handle) = self.pose_gizmo_hit(screen, aspect, at)
             && let Some((b, pivot, orientation, _)) = self.pose_gizmo()
         {
-            if self.chars.active_clip().is_some() {
-                self.message = CLIP_SHOWING.into();
-                return;
-            }
             let verb = match handle {
                 Handle::MoveAxis(_) | Handle::MoveFree => "Moved",
                 _ => "Turned",
             };
+            let bone = skel.bones[b].label.to_lowercase();
+            let label = self.pose_drag_label(verb, &bone);
             self.chars.drag = Some(Drag {
                 before: self.chars.doc.clone(),
-                label: format!("{verb} the {}", skel.bones[b].label.to_lowercase()),
+                label,
                 what: DragWhat::Bone(b),
                 moved: false,
             });
@@ -621,18 +623,28 @@ impl EditorApp {
             return;
         }
         let Some(b) = nearest else { return };
-        let label = format!("Posed the {}", skel.bones[b].label.to_lowercase());
+        let bone = skel.bones[b].label.to_lowercase();
         self.pick_bone_quietly(Some(b));
-        if self.chars.active_clip().is_some() {
-            self.message = CLIP_SHOWING.into();
-            return;
-        }
+        let label = self.pose_drag_label("Posed", &bone);
         self.chars.drag = Some(Drag {
             before: self.chars.doc.clone(),
             label,
             what: DragWhat::Bone(b),
             moved: false,
         });
+    }
+
+    /// The History line for a Pose-tool drag on `bone`. While a clip is
+    /// edited the drag keys it at the play head, on a whole frame, so
+    /// playback stops there first.
+    fn pose_drag_label(&mut self, verb: &str, bone: &str) -> String {
+        if self.edit_clip_index().is_some() {
+            self.chars.playing = false;
+            self.chars.time = self.key_time();
+            format!("Keyed the {bone} at {:.2} s", self.chars.time)
+        } else {
+            format!("{verb} the {bone}")
+        }
     }
 
     /// Carry on a gizmo drag with the mouse at `at`. `ctrl` snaps.
@@ -655,23 +667,33 @@ impl EditorApp {
         self.pose_gizmo_apply(change);
     }
 
-    /// Put `change` onto the dragged bone, from the pose at the drag's
-    /// start, as Model mode does for bones, and say it in the status bar.
+    /// Put `change` onto the dragged bone, from the pose shown at the
+    /// drag's start, as Model mode does for bones, and say it in the status
+    /// bar. Like a bone-line drag it keys the edited clip at the play head,
+    /// else changes the pose.
     pub(crate) fn pose_gizmo_apply(&mut self, change: Change) {
         let Some(g) = self.chars.pose_gizmo else {
             return;
         };
-        let Some(drag) = &mut self.chars.drag else {
+        let Some(drag) = &self.chars.drag else {
             return;
         };
         let DragWhat::Bone(b) = drag.what else { return };
-        let Some(skel) = drag.before.skeleton().filter(|s| b < s.len()) else {
+        let start = drag.before.clone();
+        let Some(skel) = start.skeleton().filter(|s| b < s.len()).cloned() else {
             return;
         };
-        let mut pose = Self::base_pose(&drag.before, skel);
-        change_bone(skel, &mut pose, b, g.placement, change);
-        drag.moved = drag.before.pose.as_ref() != Some(&pose);
-        self.chars.doc.pose = Some(pose);
+        let base = self.pose_to_change(&start, &skel);
+        let mut pose = base.clone();
+        change_bone(&skel, &mut pose, b, g.placement, change);
+        let moved = pose != base;
+        self.chars.doc = start;
+        if moved {
+            self.put_bone_pose(&base, pose);
+        }
+        if let Some(drag) = &mut self.chars.drag {
+            drag.moved = moved;
+        }
         self.message = change.readout();
     }
 
@@ -695,10 +717,20 @@ impl EditorApp {
         let DragWhat::Bone(b) = drag.what else {
             return false;
         };
+        drag.moved = true;
         let segments = shown.bone_segments(skel);
         let mut pose = shown;
         let (joint, tip) = segments[b];
-        match reach_of(skel, b) {
+        let mut reach = reach_of(skel, b);
+        if reach == Reach::Limb && !self.chars.anim.reach {
+            reach = Reach::Point;
+        }
+        let keyed = match &reach {
+            Reach::Limb => ik::chain_to(skel, b, 3),
+            Reach::Chain(chain) => chain.clone(),
+            Reach::Shift | Reach::Point => vec![b],
+        };
+        match reach {
             Reach::Shift => {
                 if let Some(hit) = view.on_facing_plane(pointer, to_world(joint)) {
                     pose.local[b].translation += to_model(hit) - joint;
@@ -720,8 +752,7 @@ impl EditorApp {
                 }
             }
         }
-        self.chars.doc.pose = Some(pose);
-        drag.moved = true;
+        self.set_shown_pose(pose, &keyed);
         true
     }
 
@@ -790,7 +821,7 @@ impl EditorApp {
                     }
                 }
             }
-            None => {
+            None | Some(Preview::Clip { .. }) => {
                 let editing_markers = self.tool == Tool::Markers
                     || matches!(self.chars.doc.step, RigStep::Body | RigStep::Markers);
                 if let Some(m) = &self.chars.doc.markers
@@ -847,6 +878,55 @@ impl EditorApp {
             }
         }
 
+        // Ghosts before and after the play head, and pinned hands and feet.
+        if let (Some(s), Some(clip)) = (&ch.skeleton, self.chars.active_clip())
+            && self.chars.anim.onion
+            && !self.chars.playing
+        {
+            let rest = Pose::rest(s);
+            let gap = self.chars.anim.onion_gap as f32 / super::clip_edit::FPS;
+            let count = self.chars.anim.onion_count;
+            for (sign, colour) in [(-1.0, GHOST_BEFORE), (1.0, GHOST_AFTER)] {
+                for k in 1..=count {
+                    let mut t = self.chars.time + sign * gap * k as f32;
+                    if clip.looping && clip.length > 0.0 {
+                        t = t.rem_euclid(clip.length);
+                    } else if t < 0.0 || t > clip.length {
+                        continue;
+                    }
+                    let fade = 0.75 / k as f32;
+                    let stroke = Stroke::new(1.5, colour.gamma_multiply(fade));
+                    for (a, b) in clip.sample(s, &rest, t).bone_segments(s) {
+                        line(a, b, stroke);
+                    }
+                }
+            }
+            painter.text(
+                rect.left_bottom() + egui::vec2(12.0, -12.0),
+                Align2::LEFT_BOTTOM,
+                "Ghosts: red lines are before the play head, green lines after.",
+                FontId::proportional(13.0),
+                weak,
+            );
+        }
+        for pin in &self.chars.anim.pins {
+            if let Some(p) = screen(pin.target) {
+                painter.rect_stroke(
+                    Rect::from_center_size(p, egui::vec2(12.0, 12.0)),
+                    2.0,
+                    Stroke::new(2.0, accent),
+                    egui::StrokeKind::Middle,
+                );
+                painter.text(
+                    p + egui::vec2(9.0, 0.0),
+                    Align2::LEFT_CENTER,
+                    "Pinned",
+                    FontId::proportional(12.0),
+                    strong,
+                );
+            }
+        }
+
         // Name of whatever is under the mouse, in a box next to it.
         if self.chars.show_labels
             && let (Some(text), Some(pos)) = (&self.chars.hovered, ui.ctx().pointer_hover_pos())
@@ -858,14 +938,22 @@ impl EditorApp {
             painter.galley(at, galley, strong);
         }
 
+        // Short notes in the top left corner, on a dark box so they read over a bright sky.
+        let mut notes = Vec::new();
         if self.chars.playing {
-            painter.text(
-                rect.left_top() + egui::vec2(12.0, 12.0),
-                Align2::LEFT_TOP,
-                format!("Playing  {:.1} s", self.chars.time),
-                FontId::proportional(14.0),
-                Color32::from_rgb(230, 232, 235),
-            );
+            notes.push(format!("Playing  {:.1} s", self.chars.time));
+        }
+        if matches!(self.chars.preview, Some(Preview::Clip { .. })) {
+            notes.push("Preview: not kept yet".to_owned());
+        }
+        let mut at = rect.left_top() + egui::vec2(12.0, 12.0);
+        for note in notes {
+            let galley = painter.layout_no_wrap(note, FontId::proportional(14.0), strong);
+            let bg = Rect::from_min_size(at, galley.size()).expand(4.0);
+            painter.rect_filled(bg, 4.0, visuals.window_fill);
+            let height = galley.size().y;
+            painter.galley(at, galley, strong);
+            at.y += height + 10.0;
         }
     }
 }
@@ -1011,6 +1099,52 @@ mod tests {
         a.undo();
         let back = a.chars.doc.pose.clone().unwrap().local[b].rotation;
         assert!(back.abs_diff_eq(before, 1e-6));
+    }
+
+    #[test]
+    fn gizmo_turn_keys_the_clip_being_edited() {
+        let mut a = posing_editor("turn_clip");
+        let skel = a.chars.doc.skeleton().unwrap().clone();
+        a.chars.doc.character_mut().unwrap().clips =
+            tf_anim::library::starter_clips(&skel, tf_anim::BodyType::TwoLegs);
+        a.chars.doc.step = RigStep::Play;
+        a.chars.clip = Some(0);
+        a.chars.time = 0.5;
+        a.chars.playing = true;
+        assert!(a.edit_clip_index().is_some());
+        let b = bone(&a, "LeftUpperArm");
+        a.chars.selected_bone = Some(b);
+        let pivot = joint_world(&a, b);
+        look_at(&mut a, pivot);
+        let screen = a.model_screen(RECT, aspect());
+        let len = gizmo::SIZE * screen.metres_per_point(pivot, a.camera.fov_y);
+        let on_ring = pivot + (Vec3::Y + Vec3::Z).normalize() * len;
+        let at = screen.project(on_ring).unwrap();
+        let pose_before = a.chars.doc.pose.clone();
+        let clip_before = a.chars.doc.character.as_ref().unwrap().clips[0].clone();
+        let steps = a.history.recent().count();
+        a.pose_drag_begin(at, None, &screen, aspect());
+        assert!(
+            a.chars.pose_gizmo.is_some(),
+            "no block while a clip is edited"
+        );
+        assert!(!a.chars.playing, "keying stops playback");
+        a.pose_gizmo_apply(Change::Turn {
+            axis: Vec3::X,
+            angle: 30f32.to_radians(),
+        });
+        a.finish_drag();
+        assert_eq!(
+            a.chars.doc.pose, pose_before,
+            "the edited pose is unchanged"
+        );
+        let clip = &a.chars.doc.character.as_ref().unwrap().clips[0];
+        let t = a.key_time();
+        let now = clip.sample(&skel, &Pose::rest(&skel), t).local[b].rotation;
+        let was = clip_before.sample(&skel, &Pose::rest(&skel), t).local[b].rotation;
+        assert!((now.angle_between(was).to_degrees() - 30.0).abs() < 1e-1);
+        assert_eq!(a.history.recent().count(), steps + 1);
+        assert!(a.message.starts_with("Keyed the"), "{}", a.message);
     }
 
     #[test]
