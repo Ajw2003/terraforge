@@ -155,7 +155,7 @@ deprecated it and Unity 6 removed it).
   the package's C# is compiled with Unity's own compiler and DLLs for Unity 2022.3 and
   Unity 6, and every TerraForge shader is compiled with FXC against the URP shader library
   that ships with each of those Unity versions (URP 14 and URP 17).
-- **In the Unity test project** (`unity/TestProject`, Unity 2022.3 with URP 14): open it in
+- **In the Unity test project** (`unity/TestProject`, Unity 6 with URP 17): open it in
   Unity and choose **TerraForge > Run water and look check**. It sets up URP, builds a scene
   with the sample ground and water, checks every TerraForge shader for errors, and saves
   pictures and `report.txt` to `unity/TestProject/CheckResults`. The sample `water.json` is

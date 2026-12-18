@@ -9,7 +9,7 @@ Everything is in one window: **Window > TerraForge**.
 
 ## What you need
 
-- Unity 2022.3 with the Universal Render Pipeline (URP 14).
+- Unity 6 with the Universal Render Pipeline (URP 17), or Unity 2022.3 with URP 14.
 - Player settings: Color Space set to **Linear**.
 - No tonemapping, bloom or colour grading on the camera's post-processing, so colours match TerraForge.
 - Timeline (com.unity.timeline 1.7). The Package Manager adds it with this package.
@@ -154,7 +154,7 @@ repository.
 
 CI compiles the package's C# with Unity's own compiler for Unity 2022.3 and Unity 6, and its
 shaders against URP 14 and URP 17. To see water and looks in Unity, open `unity/TestProject` from
-this repository in Unity 2022.3 and choose **TerraForge > Run water and look check**. It writes
+this repository in Unity 6 and choose **TerraForge > Run water and look check**. It writes
 `report.txt` and seven pictures (one per look, plus ink water) to `unity/TestProject/CheckResults`.
 
 ## Left and right
