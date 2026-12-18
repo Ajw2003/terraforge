@@ -1,6 +1,7 @@
 //! The 3D view: camera controls, sculpting, and showing the rendered image.
 
 use crate::app::{EditorApp, PlantStroke, Stroke, Tool};
+use crate::help::Note;
 use crate::history::Snapshot;
 use crate::material_uses::character_key;
 use crate::settings::WeatherView;
@@ -192,11 +193,11 @@ impl EditorApp {
                 } else {
                     apply = ui
                         .button("Apply")
-                        .on_hover_text("Makes the change. Key: Enter. You can undo it with Ctrl+Z.")
+                        .note("Makes the change. Key: Enter. You can undo it with Ctrl+Z.")
                         .clicked();
                     cancel = ui
                         .button("Cancel")
-                        .on_hover_text("Drops the preview. Nothing changes. Key: Esc.")
+                        .note("Drops the preview. Nothing changes. Key: Esc.")
                         .clicked();
                     let blue = if tints { " Blue shows what changes." } else { "" };
                     ui.label(format!("{summary}{blue} You can undo this."));

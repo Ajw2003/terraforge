@@ -10,7 +10,11 @@
 //!
 //! Settings > "Show every panel in every mode" turns all of this off and
 //! shows every region, for people who prefer a layout that never changes.
-//! A guide started from Help > Guides always shows, whatever the mode.
+//! A guide started from Help > Guides always shows, whatever the mode, and
+//! so do the Glossary and the Keyboard shortcuts list once opened.
+//!
+//! Focus mode (help/mod.rs) then narrows what [`EditorApp::shown_panels`]
+//! gives down to one region; the layout asks [`EditorApp::visible_regions`].
 //!
 //! To add a mode: add its row to [`Mode::panels`] and, for its File menu
 //! items, list the mode in their [`EditorApp::file_menu_shows`] call. The
@@ -29,7 +33,8 @@ pub struct Panels {
     /// The bottom of the left column: the Library, or the material and texture
     /// lists in Materials mode.
     pub library: bool,
-    /// The Guide above the Inspector (a running guide always shows).
+    /// The Guide above the Inspector, also called the Help slot. A running
+    /// guide, the Glossary and the Keyboard shortcuts list always show it.
     pub guide: bool,
     /// The Timeline above the Status bar.
     pub timeline: bool,
@@ -46,7 +51,7 @@ impl Panels {
     };
 
     /// Only the regions every mode has.
-    const NONE: Panels = Panels {
+    pub const NONE: Panels = Panels {
         tool_shelf: false,
         scene_list: false,
         library: false,
@@ -121,7 +126,7 @@ impl EditorApp {
             return Panels::EVERY;
         }
         let mut panels = self.mode.panels();
-        if self.guide.is_some() {
+        if self.guide.is_some() || self.help.glossary_open || self.help.keys_open {
             panels.guide = true;
         }
         panels

@@ -3,6 +3,7 @@
 
 use super::LookThrough;
 use crate::app::EditorApp;
+use crate::help::Note;
 use crate::layout::Mode;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Stroke};
 use tf_core::glam::Vec3;
@@ -112,13 +113,11 @@ impl EditorApp {
                     );
                     key = ui
                         .button("Key camera")
-                        .on_hover_text(
-                            "Keeps this view as a key at the play head. Key: K. You can undo it.",
-                        )
+                        .note("Keeps this view as a key at the play head. Key: K. You can undo it.")
                         .clicked();
                     back = ui
                         .button("Back to the shot")
-                        .on_hover_text("Puts the view back to what the keys say. Nothing changes.")
+                        .note("Puts the view back to what the keys say. Nothing changes.")
                         .clicked();
                     ui.label(format!(
                         "You moved {}. The movie still shows the keyed view.",

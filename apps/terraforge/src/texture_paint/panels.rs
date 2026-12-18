@@ -10,12 +10,13 @@ use tf_paint::{
 
 use super::{PaintTool, has_uvs};
 use crate::app::EditorApp;
+use crate::help::Note;
 use crate::settings::Detail;
 
 /// A full-width button with a hover note.
 fn wide_button(ui: &mut egui::Ui, label: &str, help: &str) -> bool {
     ui.add_sized([ui.available_width(), 26.0], egui::Button::new(label))
-        .on_hover_text(help)
+        .note(help)
         .clicked()
 }
 
@@ -33,29 +34,29 @@ fn colour_edit(ui: &mut egui::Ui, linear: &mut [f32; 3]) -> bool {
 fn values_ui(ui: &mut egui::Ui, values: &mut Values, on: impl Fn(Channel) -> bool) {
     egui::Grid::new(ui.next_auto_id()).num_columns(2).show(ui, |ui| {
         if on(Channel::BaseColour) {
-            ui.label("Base colour").on_hover_text(Channel::BaseColour.help());
+            ui.label("Base colour").note(Channel::BaseColour.help());
             colour_edit(ui, &mut values.base_colour);
             ui.end_row();
         }
         if on(Channel::Roughness) {
-            ui.label("Roughness").on_hover_text(Channel::Roughness.help());
+            ui.label("Roughness").note(Channel::Roughness.help());
             ui.add(egui::Slider::new(&mut values.roughness, 0.0..=1.0));
             ui.end_row();
         }
         if on(Channel::Metallic) {
-            ui.label("Metallic").on_hover_text(Channel::Metallic.help());
+            ui.label("Metallic").note(Channel::Metallic.help());
             ui.add(egui::Slider::new(&mut values.metallic, 0.0..=1.0));
             ui.end_row();
         }
         if on(Channel::Height) {
-            ui.label("Height").on_hover_text(
+            ui.label("Height").note(
                 "0.5 leaves the surface flat. Higher raises bumps, lower carves grooves. Unity reads it through the normal map.",
             );
             ui.add(egui::Slider::new(&mut values.height, 0.0..=1.0));
             ui.end_row();
         }
         if on(Channel::Emissive) {
-            ui.label("Glow").on_hover_text(Channel::Emissive.help());
+            ui.label("Glow").note(Channel::Emissive.help());
             colour_edit(ui, &mut values.emissive);
             ui.end_row();
         }
@@ -67,11 +68,7 @@ fn channel_ticks(ui: &mut egui::Ui, set: &mut tf_paint::channel::ChannelSet) {
     ui.horizontal_wrapped(|ui| {
         for c in Channel::PAINTABLE {
             let mut on = set.has(c);
-            if ui
-                .checkbox(&mut on, c.label())
-                .on_hover_text(c.help())
-                .changed()
-            {
+            if ui.checkbox(&mut on, c.label()).note(c.help()).changed() {
                 set.set(c, on);
             }
         }
@@ -83,7 +80,7 @@ impl EditorApp {
     pub fn paint_tool_options(&mut self, ui: &mut egui::Ui) {
         for t in PaintTool::ALL {
             ui.selectable_value(&mut self.texpaint.tool, t, t.label())
-                .on_hover_text(t.help());
+                .note(t.help());
         }
         ui.separator();
         if self.texpaint.tool != PaintTool::Project {
@@ -93,7 +90,7 @@ impl EditorApp {
                     .logarithmic(true)
                     .suffix(" m"),
             )
-            .on_hover_text("Brush radius in metres. Keys: [ and ]");
+            .note("Brush radius in metres. Keys: [ and ]");
         }
         let hint = match self.texpaint.tool {
             PaintTool::Clone => "Alt+click to set the source, then paint.",
@@ -167,7 +164,7 @@ impl EditorApp {
             return;
         }
         ui.horizontal(|ui| {
-            ui.label("Picture size").on_hover_text(
+            ui.label("Picture size").note(
                 "Texels across each map. 2048 suits a prop seen up close; 1024 is fine for small things. Bigger takes more memory.",
             );
             for r in RESOLUTIONS {
@@ -197,7 +194,7 @@ impl EditorApp {
                 let on = self.texpaint.brush_choice == Some(i);
                 if ui
                     .add(egui::Button::selectable(on, p.name))
-                    .on_hover_text(p.help)
+                    .note(p.help)
                     .clicked()
                 {
                     let radius = self.texpaint.brush.radius;
@@ -211,7 +208,7 @@ impl EditorApp {
             ui.label("Tool");
             for t in PaintTool::ALL {
                 ui.selectable_value(&mut self.texpaint.tool, t, t.label())
-                    .on_hover_text(t.help());
+                    .note(t.help());
             }
         });
         let before = self.texpaint.brush.clone();
@@ -221,7 +218,7 @@ impl EditorApp {
             .num_columns(2)
             .show(ui, |ui| {
                 ui.label("Size")
-                    .on_hover_text("Brush radius in metres. Keys: [ and ]");
+                    .note("Brush radius in metres. Keys: [ and ]");
                 ui.add(
                     egui::Slider::new(&mut b.radius, 0.002..=5.0)
                         .logarithmic(true)
@@ -229,15 +226,15 @@ impl EditorApp {
                 );
                 ui.end_row();
                 ui.label("Hardness")
-                    .on_hover_text("0 fades softly to the edge; 1 is a crisp edge.");
+                    .note("0 fades softly to the edge; 1 is a crisp edge.");
                 ui.add(egui::Slider::new(&mut b.hardness, 0.0..=1.0));
                 ui.end_row();
                 ui.label("Flow")
-                    .on_hover_text("How much each dab lays down. Low flow builds up slowly.");
+                    .note("How much each dab lays down. Low flow builds up slowly.");
                 ui.add(egui::Slider::new(&mut b.flow, 0.01..=1.0));
                 ui.end_row();
                 if full {
-                    ui.label("Spacing").on_hover_text(
+                    ui.label("Spacing").note(
                         "Gap between dabs, as a share of the size. Small gaps make smooth lines.",
                     );
                     ui.add(egui::Slider::new(&mut b.spacing, 0.02..=2.0));
@@ -249,7 +246,7 @@ impl EditorApp {
         let channels = b.channels;
         values_ui(ui, &mut b.values, |c| channels.has(c));
         ui.horizontal(|ui| {
-            ui.label("Mirror").on_hover_text(
+            ui.label("Mirror").note(
                 "Paints the same stroke on the other side of the model, across its own middle.",
             );
             ui.checkbox(&mut b.symmetry.x, "Left-right");
@@ -258,7 +255,7 @@ impl EditorApp {
         });
         if full {
             ui.checkbox(&mut b.front_only, "Only paint what faces me")
-                .on_hover_text("Leaves the back of thin parts alone when painting through.");
+                .note("Leaves the back of thin parts alone when painting through.");
         }
         if *b != before {
             self.texpaint.brush_choice = None;
@@ -277,7 +274,7 @@ impl EditorApp {
             None => {
                 if ui
                     .button("Add a stencil picture…")
-                    .on_hover_text("The brush only paints where the picture is light, like spraying through a cut-out. It stays put on screen.")
+                    .note("The brush only paints where the picture is light, like spraying through a cut-out. It stays put on screen.")
                     .clicked()
                 {
                     self.load_paint_picture(&ctx, true);
@@ -364,7 +361,7 @@ impl EditorApp {
                 let eye = if shown { "Shown" } else { "Hidden" };
                 if ui
                     .small_button(eye)
-                    .on_hover_text("Show or hide this layer.")
+                    .note("Show or hide this layer.")
                     .clicked()
                 {
                     self.paint_step(
@@ -391,7 +388,7 @@ impl EditorApp {
                     .min_size(egui::vec2(ui.available_width(), 22.0));
                 if ui
                     .add(row)
-                    .on_hover_text("Click to paint on this layer and change its settings.")
+                    .note("Click to paint on this layer and change its settings.")
                     .clicked()
                 {
                     self.paint_step(&format!("Picked layer {name}"), |doc| {
@@ -406,7 +403,7 @@ impl EditorApp {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .button("Add paint layer")
-                .on_hover_text("An empty layer to paint on, above the picked one.")
+                .note("An empty layer to paint on, above the picked one.")
                 .clicked()
             {
                 self.paint_step("Added a paint layer", |doc| {
@@ -420,7 +417,7 @@ impl EditorApp {
             if let Some(lid) = active {
                 if ui
                     .button("Copy")
-                    .on_hover_text("Duplicates the picked layer.")
+                    .note("Duplicates the picked layer.")
                     .clicked()
                 {
                     self.paint_step("Duplicated a layer", |doc| {
@@ -431,7 +428,7 @@ impl EditorApp {
                 }
                 if ui
                     .button("Up")
-                    .on_hover_text("Moves the picked layer over the one above it.")
+                    .note("Moves the picked layer over the one above it.")
                     .clicked()
                 {
                     self.paint_step("Moved a layer up", |doc| {
@@ -442,7 +439,7 @@ impl EditorApp {
                 }
                 if ui
                     .button("Down")
-                    .on_hover_text("Moves the picked layer under the one below it.")
+                    .note("Moves the picked layer under the one below it.")
                     .clicked()
                 {
                     self.paint_step("Moved a layer down", |doc| {
@@ -453,7 +450,7 @@ impl EditorApp {
                 }
                 if ui
                     .button("Delete")
-                    .on_hover_text("Removes the picked layer. You can undo this.")
+                    .note("Removes the picked layer. You can undo this.")
                     .clicked()
                 {
                     self.paint_step("Deleted a layer", |doc| {
@@ -475,12 +472,12 @@ impl EditorApp {
                 .show_ui(ui, |ui| {
                     for (i, m) in smart.iter().enumerate() {
                         ui.selectable_value(&mut self.texpaint.smart_choice, i, m.name)
-                            .on_hover_text(m.help);
+                            .note(m.help);
                     }
                 });
             if ui
                 .button("Add smart material")
-                .on_hover_text(smart[pick].help)
+                .note(smart[pick].help)
                 .clicked()
             {
                 let layers = smart[pick].layers.clone();
@@ -504,9 +501,7 @@ impl EditorApp {
         let mut chosen: Option<(String, FillSource)> = None;
         if ui
             .button("Plain colour")
-            .on_hover_text(
-                "One colour, roughness and metallic over the whole model; shape it with a mask.",
-            )
+            .note("One colour, roughness and metallic over the whole model; shape it with a mask.")
             .clicked()
         {
             chosen = Some(("Fill".into(), FillSource::Plain));
@@ -579,7 +574,7 @@ impl EditorApp {
                 ui.text_edit_singleline(&mut layer.name);
                 ui.end_row();
                 ui.label("Opacity")
-                    .on_hover_text("How strongly the layer covers the ones under it.");
+                    .note("How strongly the layer covers the ones under it.");
                 let mut pct = layer.opacity * 100.0;
                 if ui
                     .add(egui::Slider::new(&mut pct, 0.0..=100.0).suffix(" %"))
@@ -589,7 +584,7 @@ impl EditorApp {
                 }
                 ui.end_row();
                 ui.label("Blend")
-                    .on_hover_text("How the layer mixes with the ones under it.");
+                    .note("How the layer mixes with the ones under it.");
                 egui::ComboBox::from_id_salt("paint-blend")
                     .selected_text(layer.blend.label())
                     .show_ui(ui, |ui| {
@@ -608,13 +603,12 @@ impl EditorApp {
                 values_ui(ui, &mut fill.values, |c| channels.has(c));
             } else {
                 egui::Grid::new("paint-fill").num_columns(2).show(ui, |ui| {
-                    ui.label("Repeat").on_hover_text(
-                        "How many times the picture repeats across the model's UV layout.",
-                    );
+                    ui.label("Repeat")
+                        .note("How many times the picture repeats across the model's UV layout.");
                     ui.add(egui::Slider::new(&mut fill.repeat, 0.25..=32.0).logarithmic(true));
                     ui.end_row();
                     ui.label("Tint")
-                        .on_hover_text("Multiplies the base colour. White keeps it as it is.");
+                        .note("Multiplies the base colour. White keeps it as it is.");
                     colour_edit(ui, &mut fill.tint);
                     ui.end_row();
                 });
@@ -625,7 +619,7 @@ impl EditorApp {
             None => {
                 ui.menu_button("Add mask", |ui| {
                     for (name, help, base) in tf_paint::presets::masks() {
-                        if ui.button(name).on_hover_text(help).clicked() {
+                        if ui.button(name).note(help).clicked() {
                             layer.mask = Some(Mask::new(base));
                             ui.close();
                         }
@@ -633,12 +627,11 @@ impl EditorApp {
                 });
             }
             Some(mask) => {
-                ui.label(RichText::new("Mask").strong()).on_hover_text(
-                    "Says where the layer shows. Paint on it to show or hide parts by hand.",
-                );
+                ui.label(RichText::new("Mask").strong())
+                    .note("Says where the layer shows. Paint on it to show or hide parts by hand.");
                 if let MaskBase::Smart(sm) = &mut mask.base {
                     ui.label(RichText::new(sm.kind.label()).weak())
-                        .on_hover_text(sm.kind.help());
+                        .note(sm.kind.help());
                     egui::Grid::new("paint-smart-mask")
                         .num_columns(2)
                         .show(ui, |ui| {
@@ -648,7 +641,7 @@ impl EditorApp {
                             ui.label("Softness");
                             ui.add(egui::Slider::new(&mut sm.softness, 0.0..=1.0));
                             ui.end_row();
-                            ui.label("Breakup").on_hover_text(
+                            ui.label("Breakup").note(
                                 "Roughens the mask's edge with noise so it looks worn, not drawn.",
                             );
                             ui.add(egui::Slider::new(&mut sm.breakup, 0.0..=1.0));
@@ -661,18 +654,16 @@ impl EditorApp {
                                         .suffix(" m"),
                                 );
                                 ui.end_row();
-                                ui.label("Seed")
-                                    .on_hover_text("Another pattern of the same kind.");
+                                ui.label("Seed").note("Another pattern of the same kind.");
                                 ui.add(egui::DragValue::new(&mut sm.seed));
                                 ui.end_row();
                             }
                         });
                 }
-                ui.checkbox(&mut mask.invert, "Invert").on_hover_text(
-                    "Shows the layer where it was hidden and hides it where it showed.",
-                );
+                ui.checkbox(&mut mask.invert, "Invert")
+                    .note("Shows the layer where it was hidden and hides it where it showed.");
                 ui.checkbox(&mut on_mask, "Paint on the mask")
-                    .on_hover_text("Brush strokes show (white) or hide (black) this layer instead of painting colour.");
+                    .note("Brush strokes show (white) or hide (black) this layer instead of painting colour.");
                 let mut remove = false;
                 ui.horizontal(|ui| {
                     if on_mask {
@@ -715,14 +706,14 @@ impl EditorApp {
         ui.horizontal(|ui| {
             if ui
                 .button("Save painting")
-                .on_hover_text("Keeps the layers in the paintings folder, to carry on later.")
+                .note("Keeps the layers in the paintings folder, to carry on later.")
                 .clicked()
             {
                 self.save_painting(id);
             }
             if ui
                 .button("Open saved painting")
-                .on_hover_text("Replaces these layers with the saved ones. You can undo this.")
+                .note("Replaces these layers with the saved ones. You can undo this.")
                 .clicked()
             {
                 self.open_painting(id);
@@ -737,7 +728,7 @@ impl EditorApp {
         settings_ui(ui, project);
         if ui
             .button("Stop painting this model")
-            .on_hover_text(
+            .note(
                 "Removes the layers; the model goes back to its plain colours. You can undo this.",
             )
             .clicked()
@@ -755,7 +746,7 @@ fn settings_ui(ui: &mut egui::Ui, project: &mut Project) {
         .num_columns(2)
         .show(ui, |ui| {
             ui.label("Picture size")
-                .on_hover_text("Texels across each map. Changing it resizes what you painted.");
+                .note("Texels across each map. Changing it resizes what you painted.");
             egui::ComboBox::from_id_salt("paint-res")
                 .selected_text(format!("{}", project.resolution))
                 .show_ui(ui, |ui| {
@@ -770,11 +761,11 @@ fn settings_ui(ui: &mut egui::Ui, project: &mut Project) {
                 });
             ui.end_row();
             ui.label("Bump depth")
-                .on_hover_text("How deep height painting looks in the normal map.");
+                .note("How deep height painting looks in the normal map.");
             ui.add(egui::Slider::new(&mut project.bump_depth, 0.0..=4.0));
             ui.end_row();
             ui.label("Edge width")
-                .on_hover_text("How wide the worn-edge and dirt masks reach from edges.");
+                .note("How wide the worn-edge and dirt masks reach from edges.");
             ui.add(
                 egui::Slider::new(&mut project.bake.edge_width, 0.002..=0.2)
                     .logarithmic(true)
@@ -782,7 +773,7 @@ fn settings_ui(ui: &mut egui::Ui, project: &mut Project) {
             );
             ui.end_row();
             ui.label("Shade reach")
-                .on_hover_text("How far away parts still shade each other for the shadowed mask.");
+                .note("How far away parts still shade each other for the shadowed mask.");
             ui.add(
                 egui::Slider::new(&mut project.bake.occlusion_distance, 0.05..=5.0)
                     .logarithmic(true)

@@ -10,6 +10,7 @@ mod export_objects;
 mod export_scene;
 mod graph_view;
 mod guide;
+mod help;
 mod history;
 mod layout;
 mod left_off;

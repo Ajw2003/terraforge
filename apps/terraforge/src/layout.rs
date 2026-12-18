@@ -12,10 +12,13 @@
 //! Changing mode changes what is inside the Tool shelf and the Inspector,
 //! never where the regions are. Only the user resizes a region, by dragging
 //! its edge, and View > Reset layout puts every size back.
+//! Focus mode (F11) draws only one region besides the Top bar, the tool
+//! options strip, the Viewport and the Status bar; see help/mod.rs.
 //! The rules behind this are in docs/UI-RULES.md.
 
 use crate::app::{EditorApp, SceneItem, Tool};
 use crate::guide::{self, StepState};
+use crate::help::{HelpTab, Note, Region};
 use crate::settings::{Detail, GuidePacing, HoverSpeed, Settings, Theme, WeatherView};
 use eframe::egui::{self, Align, Align2, Layout, RichText};
 use serde::{Deserialize, Serialize};
@@ -158,15 +161,19 @@ impl EditorApp {
     pub fn layout(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let g = self.layout_state.generation;
 
-        egui::Panel::top("top_bar")
+        let r = egui::Panel::top("top_bar")
             .exact_size(TOP_BAR_HEIGHT)
             .show(ui, |ui| self.top_bar(ui));
-        egui::Panel::bottom("status_bar")
+        self.help.drawn(None, r.response.rect);
+        let r = egui::Panel::bottom("status_bar")
             .exact_size(STATUS_HEIGHT)
             .show(ui, |ui| self.status_bar(ui));
+        self.help.drawn(None, r.response.rect);
 
-        // Each mode shows only the regions it needs (mode_panels.rs).
-        let shown = self.shown_panels();
+        // Each mode shows only the regions it needs (mode_panels.rs), and
+        // Focus mode only the one in use (help/mod.rs).
+        let visible = self.visible_regions();
+        let shown = visible.panels;
         if shown.timeline {
             let timeline = egui::Panel::bottom(format!("timeline_{g}"));
             let timeline = if self.layout_state.timeline_small {
@@ -177,29 +184,34 @@ impl EditorApp {
                     .default_size(190.0)
                     .size_range(80.0..=400.0)
             };
-            timeline.show(ui, |ui| self.timeline(ui));
+            let r = timeline.show(ui, |ui| self.timeline(ui));
+            self.help.drawn(Some(Region::Timeline), r.response.rect);
         }
 
         if shown.tool_shelf {
-            egui::Panel::left("tool_shelf")
+            let r = egui::Panel::left("tool_shelf")
                 .exact_size(SHELF_WIDTH)
                 .show(ui, |ui| self.tool_shelf(ui));
+            self.help.drawn(Some(Region::ToolShelf), r.response.rect);
         }
         if shown.left_column() {
-            egui::Panel::left(format!("left_column_{g}"))
+            let r = egui::Panel::left(format!("left_column_{g}"))
                 .resizable(true)
                 .default_size(230.0)
                 .size_range(180.0..=420.0)
                 .show(ui, |ui| self.left_column(ui));
+            self.help.drawn(Some(Region::LeftColumn), r.response.rect);
         }
-        egui::Panel::right(format!("right_column_{g}"))
-            .resizable(true)
-            .default_size(320.0)
-            .size_range(260.0..=520.0)
-            .show(ui, |ui| self.right_column(ui, frame));
+        if shown.guide || visible.inspector {
+            egui::Panel::right(format!("right_column_{g}"))
+                .resizable(true)
+                .default_size(320.0)
+                .size_range(260.0..=520.0)
+                .show(ui, |ui| self.right_column(ui, frame));
+        }
 
         egui::CentralPanel::no_frame().show(ui, |ui| {
-            egui::Panel::top("tool_options")
+            let r = egui::Panel::top("tool_options")
                 .exact_size(TOP_BAR_HEIGHT)
                 .show(ui, |ui| {
                     if self.mode == Mode::Materials && self.textures.open {
@@ -210,7 +222,8 @@ impl EditorApp {
                         self.tool_options(ui);
                     }
                 });
-            egui::CentralPanel::no_frame().show(ui, |ui| {
+            self.help.drawn(None, r.response.rect);
+            let r = egui::CentralPanel::no_frame().show(ui, |ui| {
                 // Materials mode shows its node graph where the 3D view is.
                 if self.mode == Mode::Materials && self.textures.open {
                     self.texture_canvas(ui);
@@ -220,11 +233,14 @@ impl EditorApp {
                     self.viewport(ui, frame);
                 }
             });
+            self.help.drawn(Some(Region::Viewport), r.response.rect);
         });
 
         self.settings_window(ui.ctx());
         self.notices_window(ui.ctx());
         self.left_off_card(ui.ctx());
+        // Remember the region a press landed in, for Focus mode.
+        self.help.finish_frame(ui.ctx());
     }
 
     // ---- Top bar ----------------------------------------------------------
@@ -235,14 +251,14 @@ impl EditorApp {
             ui.separator();
             for mode in Mode::ALL {
                 let button = egui::Button::selectable(self.mode == mode, mode.label());
-                if ui.add(button).on_hover_text(mode.help()).clicked() {
+                if ui.add(button).note(mode.help()).clicked() {
                     self.set_mode(mode);
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
                     .button("Settings")
-                    .on_hover_text("Theme, text size, motion, detail level, mouse and autosave.")
+                    .note("Theme, text size, motion, detail level, mouse and autosave.")
                     .clicked()
                 {
                     self.settings_open = true;
@@ -250,14 +266,14 @@ impl EditorApp {
                 self.save_state_button(ui);
                 if ui
                     .add_enabled(self.history.can_redo(), egui::Button::new("Redo"))
-                    .on_hover_text("Do the last undone change again. Ctrl+Y")
+                    .note("Do the last undone change again. Ctrl+Y")
                     .clicked()
                 {
                     self.redo();
                 }
                 if ui
                     .add_enabled(self.history.can_undo(), egui::Button::new("Undo"))
-                    .on_hover_text("Take back the last change. Ctrl+Z")
+                    .note("Take back the last change. Ctrl+Z")
                     .clicked()
                 {
                     self.undo();
@@ -298,7 +314,7 @@ impl EditorApp {
             )),
         }
         let button = egui::Button::new(RichText::new(text).color(colour)).frame(false);
-        if ui.add(button).on_hover_text(hover).clicked() {
+        if ui.add(button).note(hover).clicked() {
             self.save_scene();
         }
     }
@@ -310,35 +326,35 @@ impl EditorApp {
             ui.menu_button("File", |ui| {
                 if ui
                     .button("New scene  (Ctrl+N)")
-                    .on_hover_text("A fresh terrain and an empty scene. Changes not saved yet go to the autosave first.")
+                    .note("A fresh terrain and an empty scene. Changes not saved yet go to the autosave first.")
                     .clicked()
                 {
                     self.new_scene();
                 }
                 if ui
                     .button("Open scene...  (Ctrl+O)")
-                    .on_hover_text("A .tfscene file: terrain, objects, plants, water, weather, characters, models, effect, timeline and camera.")
+                    .note("A .tfscene file: terrain, objects, plants, water, weather, characters, models, effect, timeline and camera.")
                     .clicked()
                 {
                     self.open_scene_dialog();
                 }
                 if ui
                     .button("Save scene  (Ctrl+S)")
-                    .on_hover_text("Saves everything in the scene to its .tfscene file. The first time, asks where.")
+                    .note("Saves everything in the scene to its .tfscene file. The first time, asks where.")
                     .clicked()
                 {
                     self.save_scene();
                 }
                 if ui
                     .button("Save scene as...  (Ctrl+Shift+S)")
-                    .on_hover_text("Saves the scene to a new file. Ctrl+S saves there from then on.")
+                    .note("Saves the scene to a new file. Ctrl+S saves there from then on.")
                     .clicked()
                 {
                     self.save_scene_as();
                 }
                 if ui
                     .button("Open an autosave...")
-                    .on_hover_text(format!(
+                    .note(format!(
                         "Copies TerraForge keeps in the {} folder while you work, and when it closes with changes not saved.",
                         crate::project::AUTOSAVE_DIR
                     ))
@@ -349,7 +365,7 @@ impl EditorApp {
                 ui.separator();
                 if ui
                     .button("Open a model...")
-                    .on_hover_text("Bring in a character or object: .glb, .gltf, .fbx or .obj.")
+                    .note("Bring in a character or object: .glb, .gltf, .fbx or .obj.")
                     .clicked()
                 {
                     self.open_model_dialog();
@@ -358,7 +374,7 @@ impl EditorApp {
                     ui.separator();
                     if ui
                         .button("Export whole scene (.glb)")
-                        .on_hover_text(
+                        .note(
                             "The ground, water, objects, plants, character, cameras, sun and the timeline's animation in one glTF file, for Blender, Godot, Unreal or Unity.",
                         )
                         .clicked()
@@ -371,7 +387,7 @@ impl EditorApp {
                     ui.separator();
                     if ui
                         .button("Import heightmap (.raw or .png)")
-                        .on_hover_text("Shows the file as a preview first. You can undo it.")
+                        .note("Shows the file as a preview first. You can undo it.")
                         .clicked()
                         && let Some(path) = rfd::FileDialog::new()
                             .add_filter("Heightmap", &["raw", "r16", "png"])
@@ -381,7 +397,7 @@ impl EditorApp {
                     }
                     if ui
                         .button("Export terrain for Unity")
-                        .on_hover_text("Heightmap, paint layers and a note with the Unity settings.")
+                        .note("Heightmap, paint layers and a note with the Unity settings.")
                         .clicked()
                     {
                         self.export_terrain();
@@ -391,7 +407,7 @@ impl EditorApp {
                     ui.separator();
                     if ui
                         .button("Export water for Unity (water.json)")
-                        .on_hover_text(
+                        .note(
                             "Lakes and rivers with their looks, for the TerraForge package in Unity.",
                         )
                         .clicked()
@@ -403,7 +419,7 @@ impl EditorApp {
                     ui.separator();
                     if ui
                         .button("Export weather for Unity (weather.json)")
-                        .on_hover_text(
+                        .note(
                             "Time of day, sky and weather, for the TerraForge package in Unity.",
                         )
                         .clicked()
@@ -412,7 +428,7 @@ impl EditorApp {
                     }
                     if ui
                         .button("Load weather (weather.json)")
-                        .on_hover_text("For example weather changed in Unity. You can undo it.")
+                        .note("For example weather changed in Unity. You can undo it.")
                         .clicked()
                         && let Some(path) = rfd::FileDialog::new()
                             .add_filter("Weather", &["json"])
@@ -425,7 +441,7 @@ impl EditorApp {
                     ui.separator();
                     if ui
                         .button("Export look for Unity (look.json)")
-                        .on_hover_text(
+                        .note(
                             "The scene look (outlines, hatching, paper, light bands), for the TerraForge package in Unity.",
                         )
                         .clicked()
@@ -434,7 +450,7 @@ impl EditorApp {
                     }
                     if ui
                         .button("Load look (look.json)")
-                        .on_hover_text("A look saved from TerraForge or Unity. You can undo it.")
+                        .note("A look saved from TerraForge or Unity. You can undo it.")
                         .clicked()
                         && let Some(path) = rfd::FileDialog::new()
                             .add_filter("Look", &["json"])
@@ -447,7 +463,7 @@ impl EditorApp {
                     ui.separator();
                     if ui
                         .button("Export placed objects for Unity")
-                        .on_hover_text(
+                        .note(
                             "Saves every placed object, its model and your pools to the exports/unity_objects folder.",
                         )
                         .clicked()
@@ -456,7 +472,7 @@ impl EditorApp {
                     }
                     if ui
                         .button("Export plants for Unity (plants.json)")
-                        .on_hover_text(
+                        .note(
                             "Saves every plant's mesh, place, size and sway to exports/plants.json.",
                         )
                         .clicked()
@@ -469,7 +485,7 @@ impl EditorApp {
                     for engine in crate::engine_exports::Engine::ALL {
                         if ui
                             .button(engine.menu_label())
-                            .on_hover_text(engine.hover())
+                            .note(engine.hover())
                             .clicked()
                         {
                             self.export_for_engine(engine);
@@ -483,7 +499,7 @@ impl EditorApp {
                             self.chars.doc.character.is_some(),
                             egui::Button::new("Export character for Unity (.glb)"),
                         )
-                        .on_hover_text("Saves the model, skeleton and clips as a .glb file.")
+                        .note("Saves the model, skeleton and clips as a .glb file.")
                         .clicked()
                     {
                         self.export_character();
@@ -496,7 +512,7 @@ impl EditorApp {
                             !self.models.doc.list.models.is_empty(),
                             egui::Button::new("Export models for Unity (.fbx)"),
                         )
-                        .on_hover_text(
+                        .note(
                             "Saves the picked models (or all) from Model mode, with modifiers applied.",
                         )
                         .clicked()
@@ -508,14 +524,14 @@ impl EditorApp {
                     ui.separator();
                     if ui
                         .button("Export timeline for Unity")
-                        .on_hover_text("Saves timeline.json and the character, for the TerraForge Unity tools to build a Timeline.")
+                        .note("Saves timeline.json and the character, for the TerraForge Unity tools to build a Timeline.")
                         .clicked()
                     {
                         self.export_timeline();
                     }
                     if ui
                         .add_enabled(self.tl.job.is_none(), egui::Button::new("Render movie"))
-                        .on_hover_text("Renders the shot with the settings under Render out in Animate mode.")
+                        .note("Renders the shot with the settings under Render out in Animate mode.")
                         .clicked()
                     {
                         self.start_render();
@@ -525,21 +541,21 @@ impl EditorApp {
                     ui.separator();
                     if ui
                         .button("Open effect...")
-                        .on_hover_text("A TerraForge effect file. Shown first; you can undo it.")
+                        .note("A TerraForge effect file. Shown first; you can undo it.")
                         .clicked()
                     {
                         self.open_effect_dialog();
                     }
                     if ui
                         .button("Save effect...")
-                        .on_hover_text("The effect from Effects mode, as a .tfx.json file.")
+                        .note("The effect from Effects mode, as a .tfx.json file.")
                         .clicked()
                     {
                         self.save_effect_dialog();
                     }
                     if ui
                         .button("Export effect for Unity")
-                        .on_hover_text(
+                        .note(
                             "Unity Particle Systems, with pictures and shapes, in the exports/unity_effects folder.",
                         )
                         .clicked()
@@ -549,7 +565,7 @@ impl EditorApp {
                 }
                 if !self.settings.show_every_panel {
                     ui.label(RichText::new("Other modes list their own exports here.").weak())
-                        .on_hover_text(
+                        .note(
                             "Switch to a mode to see its exports, or turn on Settings > Show every panel in every mode.",
                         );
                 }
@@ -573,6 +589,15 @@ impl EditorApp {
                 }
             });
             ui.menu_button("View", |ui| {
+                let mut focus = self.help.focus.is_some();
+                if ui
+                    .checkbox(&mut focus, "Focus mode   F11")
+                    .note("Hides every panel except the 3D view and the one you last clicked in. F11 shows them all again.")
+                    .changed()
+                {
+                    self.toggle_focus();
+                }
+                ui.separator();
                 if self.mode == Mode::Model && ui.button("Show picked models   F").clicked() {
                     self.frame_models();
                 }
@@ -590,7 +615,7 @@ impl EditorApp {
                 }
                 if ui
                     .button("Reset layout")
-                    .on_hover_text("Puts every panel back to its starting size.")
+                    .note("Puts every panel back to its starting size.")
                     .clicked()
                 {
                     self.layout_state = LayoutState {
@@ -603,9 +628,24 @@ impl EditorApp {
             ui.menu_button("Help", |ui| {
                 ui.label(RichText::new("Guides").strong());
                 for def in guide::ALL {
-                    if ui.button(def.title).on_hover_text(def.result).clicked() {
+                    if ui.button(def.title).note(def.result).clicked() {
                         self.start_guide(def);
                     }
+                }
+                ui.separator();
+                if ui
+                    .button("Glossary   F1")
+                    .note("Key words in plain language, at the top of the right column.")
+                    .clicked()
+                {
+                    self.open_glossary(Vec::new());
+                }
+                if ui
+                    .button("Keyboard shortcuts   Ctrl+/")
+                    .note("Every key for this mode, at the top of the right column. Stays open until you close it.")
+                    .clicked()
+                {
+                    self.open_keys();
                 }
             });
         }
@@ -629,7 +669,7 @@ impl EditorApp {
                 .min_size(egui::vec2(ui.available_width(), 34.0));
             if ui
                 .add(button)
-                .on_hover_text(format!("{} Key: {}", tool.help(), tool.key()))
+                .note(format!("{} Key: {}", tool.help(), tool.key()))
                 .clicked()
             {
                 self.tool = tool;
@@ -677,7 +717,7 @@ impl EditorApp {
         for item in SceneItem::ALL {
             let row = egui::Button::selectable(self.selected == item, item.label())
                 .min_size(egui::vec2(ui.available_width(), 28.0));
-            if ui.add(row).on_hover_text(item.help()).clicked() {
+            if ui.add(row).note(item.help()).clicked() {
                 self.selected = item;
             }
         }
@@ -692,7 +732,7 @@ impl EditorApp {
             let item = SceneItem::Water(id);
             let row = egui::Button::selectable(self.selected == item, name)
                 .min_size(egui::vec2(ui.available_width(), 28.0));
-            if ui.add(row).on_hover_text(item.help()).clicked() {
+            if ui.add(row).note(item.help()).clicked() {
                 self.selected = item;
             }
         }
@@ -755,32 +795,51 @@ impl EditorApp {
 
     fn right_column(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         // The Guide keeps its place in both states: one line when idle,
-        // room for the steps while a guide runs.
-        let guide_height = if self.guide.is_some() || self.mode == Mode::Characters {
+        // room for the steps while a guide, the Glossary or the Keyboard
+        // shortcuts list is open.
+        let guide_height = if self.guide.is_some()
+            || self.mode == Mode::Characters
+            || self.help.glossary_open
+            || self.help.keys_open
+        {
             GUIDE_RUNNING
         } else {
             GUIDE_IDLE
         };
-        if self.shown_panels().guide {
-            egui::Panel::top("guide")
-                .exact_size(guide_height)
-                .show(ui, |ui| {
-                    egui::ScrollArea::vertical()
-                        .auto_shrink(false)
-                        .show(ui, |ui| {
-                            if self.mode == Mode::Characters {
-                                self.character_guide(ui);
-                            } else {
-                                self.guide_panel(ui);
-                            }
-                        });
-                });
+        let visible = self.visible_regions();
+        if visible.panels.guide && !visible.inspector {
+            // Focus mode keeps the Help slot: it takes the whole column.
+            let r = egui::CentralPanel::default_margins().show(ui, |ui| self.help_slot(ui));
+            self.help.drawn(Some(Region::HelpSlot), r.response.rect);
+            return;
         }
-        egui::CentralPanel::default_margins().show(ui, |ui| {
+        if visible.panels.guide {
+            let r = egui::Panel::top("guide")
+                .exact_size(guide_height)
+                .show(ui, |ui| self.help_slot(ui));
+            self.help.drawn(Some(Region::HelpSlot), r.response.rect);
+        }
+        let r = egui::CentralPanel::default_margins().show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .auto_shrink(false)
                 .show(ui, |ui| self.inspector(ui, frame));
         });
+        self.help.drawn(Some(Region::Inspector), r.response.rect);
+    }
+
+    /// The Help slot: Guide (or Rigging steps), Glossary and Keyboard
+    /// shortcuts, with tabs when more than one is open.
+    fn help_slot(&mut self, ui: &mut egui::Ui) {
+        let tab = self.help_tabs(ui);
+        egui::ScrollArea::vertical()
+            .id_salt(("help_slot", tab))
+            .auto_shrink(false)
+            .show(ui, |ui| match tab {
+                HelpTab::Guide if self.mode == Mode::Characters => self.character_guide(ui),
+                HelpTab::Guide => self.guide_panel(ui),
+                HelpTab::Glossary => self.glossary_panel(ui),
+                HelpTab::Keys => self.keys_panel(ui),
+            });
     }
 
     fn guide_panel(&mut self, ui: &mut egui::Ui) {
@@ -844,7 +903,7 @@ impl EditorApp {
             }
             if ui
                 .button("Stop guide")
-                .on_hover_text("Closes the guide. Nothing you made is changed.")
+                .note("Closes the guide. Nothing you made is changed.")
                 .clicked()
             {
                 self.guide = None;
@@ -931,6 +990,11 @@ impl EditorApp {
     fn status_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_centered(|ui| {
             ui.label(RichText::new(self.status_tool_name()).strong());
+            if let Some(focus) = self.help.focus_status() {
+                ui.separator();
+                let accent = ui.visuals().selection.bg_fill;
+                ui.label(RichText::new(focus).strong().color(accent));
+            }
             if self.settings.show_hints {
                 ui.separator();
                 ui.label(self.status_hint());
@@ -949,7 +1013,7 @@ impl EditorApp {
                 let label = format!("Notices: {}", self.notices.len());
                 if ui
                     .button(label)
-                    .on_hover_text("Messages that did not need to interrupt you.")
+                    .note("Messages that did not need to interrupt you.")
                     .clicked()
                 {
                     self.notices_open = !self.notices_open;
@@ -1029,7 +1093,7 @@ impl EditorApp {
                             } else {
                                 "Goes back to the same mode and guide step."
                             };
-                            continue_pressed = ui.button("Continue").on_hover_text(hover).clicked();
+                            continue_pressed = ui.button("Continue").note(hover).clicked();
                             close = ui.button("Close").clicked();
                         });
                     });
@@ -1086,14 +1150,12 @@ fn settings_contents(ui: &mut egui::Ui, s: &mut Settings, fly_speed: &mut f32) {
         }
     });
     ui.checkbox(&mut s.reduce_motion, "Reduce motion")
-        .on_hover_text(
-            "Turns off menu and panel animations, and holds rain, snow and clouds still.",
-        );
+        .note("Turns off menu and panel animations, and holds rain, snow and clouds still.");
     ui.horizontal(|ui| {
         ui.label("Rain and snow in the view");
         for v in WeatherView::ALL {
             ui.selectable_value(&mut s.weather_view, v, v.label())
-                .on_hover_text(v.help());
+                .note(v.help());
         }
     });
     let note = if s.reduce_motion && s.weather_view == WeatherView::Moving {
@@ -1121,7 +1183,7 @@ fn settings_contents(ui: &mut egui::Ui, s: &mut Settings, fly_speed: &mut f32) {
         }
     })
     .response
-    .on_hover_text("How long to rest the mouse on a control before its note appears.");
+    .note("How long to rest the mouse on a control before its note appears.");
     ui.horizontal(|ui| {
         ui.label("Guides");
         for p in GuidePacing::ALL {
@@ -1133,11 +1195,11 @@ fn settings_contents(ui: &mut egui::Ui, s: &mut Settings, fly_speed: &mut f32) {
         "Show \"Where you left off\" when TerraForge opens",
     );
     ui.checkbox(&mut s.show_every_panel, "Show every panel in every mode")
-        .on_hover_text(
+        .note(
             "Off: each mode shows only the panels it needs. On: every panel stays on screen in every mode.",
         );
     ui.checkbox(&mut s.show_hints, "Control hints in the bottom bar");
-    ui.label("Autosave every (minutes)").on_hover_text(
+    ui.label("Autosave every (minutes)").note(
         "While a scene has changes not saved, TerraForge keeps a copy in the autosave folder this often. 0 turns it off. Ctrl+S always saves the scene itself.",
     );
     ui.add(egui::Slider::new(&mut s.autosave_minutes, 0..=30).suffix(" min"));
@@ -1149,13 +1211,13 @@ fn settings_contents(ui: &mut egui::Ui, s: &mut Settings, fly_speed: &mut f32) {
     ui.add(egui::Slider::new(&mut s.look_speed, 0.2..=3.0));
     ui.checkbox(&mut s.invert_y, "Invert up and down");
     ui.label("Fly speed (m/s)")
-        .on_hover_text("The mouse wheel also changes this while you hold the right mouse button.");
+        .note("The mouse wheel also changes this while you hold the right mouse button.");
     ui.add(egui::Slider::new(fly_speed, 2.0..=500.0).logarithmic(true));
 
     ui.separator();
     if ui
         .button("Reset settings")
-        .on_hover_text("Puts every setting in this window back to how it started.")
+        .note("Puts every setting in this window back to how it started.")
         .clicked()
     {
         *s = Settings::default();

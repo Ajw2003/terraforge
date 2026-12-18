@@ -4,6 +4,7 @@
 
 use super::Orbit;
 use crate::app::EditorApp;
+use crate::help::Note;
 use eframe::egui::{self, Color32, Mesh, PointerButton, Pos2, Rect, Sense, Shape, Stroke};
 use tf_core::glam::{Mat4, Quat, Vec3};
 use tf_fx::art::{Image, Shape3d};
@@ -400,21 +401,19 @@ impl EditorApp {
                     ui.label(egui::RichText::new("Preview").strong());
                     apply = ui
                         .button("Apply")
-                        .on_hover_text(
-                            "Uses this in place of your effect. Key: Enter. You can undo it.",
-                        )
+                        .note("Uses this in place of your effect. Key: Enter. You can undo it.")
                         .clicked();
                     if can_add {
                         add = ui
                             .button("Add to my effect")
-                            .on_hover_text(
+                            .note(
                                 "Keeps your effect and adds these emitters to it. You can undo it.",
                             )
                             .clicked();
                     }
                     cancel = ui
                         .button("Cancel")
-                        .on_hover_text("Drops the preview. Nothing changes. Key: Esc.")
+                        .note("Drops the preview. Nothing changes. Key: Esc.")
                         .clicked();
                     ui.label(format!("{summary} You can undo this."));
                 });

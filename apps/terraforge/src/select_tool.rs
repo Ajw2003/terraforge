@@ -6,6 +6,7 @@
 //! `item_sources_mut` below (see docs/SELECTION.md).
 
 use crate::app::{EditorApp, Tool};
+use crate::help::Note;
 use crate::history::Snapshot;
 use crate::layout::Mode;
 use eframe::egui::{self, PointerButton, Pos2, RichText, Stroke};
@@ -455,12 +456,11 @@ impl EditorApp {
                 .italics(),
         );
         ui.add_space(4.0);
-        ui.label("Drag selects").on_hover_text(
-            "Choose what a box picks. You only get what you can see inside the box.",
-        );
+        ui.label("Drag selects")
+            .note("Choose what a box picks. You only get what you can see inside the box.");
         for p in PickWhat::ALL {
             ui.radio_value(&mut self.select.pick, p, p.label())
-                .on_hover_text(p.help());
+                .note(p.help());
         }
 
         ui.add_space(4.0);
@@ -468,21 +468,21 @@ impl EditorApp {
             let has_sel = !self.selection.is_empty();
             if ui
                 .add_enabled(has_sel, egui::Button::new("Copy"))
-                .on_hover_text("Copy: takes a copy of what is selected. Key: Ctrl+C")
+                .note("Copy: takes a copy of what is selected. Key: Ctrl+C")
                 .clicked()
             {
                 self.copy_selection(ui.ctx());
             }
             if ui
                 .add_enabled(self.clipboard.is_some() && !self.select.pasting, egui::Button::new("Paste"))
-                .on_hover_text("Paste: shows the copy under the mouse; click the ground to place it. Key: Ctrl+V")
+                .note("Paste: shows the copy under the mouse; click the ground to place it. Key: Ctrl+V")
                 .clicked()
             {
                 self.start_paste();
             }
             if ui
                 .add_enabled(has_sel, egui::Button::new("Select nothing"))
-                .on_hover_text("Select nothing: clears the selection. You can undo this. Key: Esc")
+                .note("Select nothing: clears the selection. You can undo this. Key: Esc")
                 .clicked()
             {
                 self.select_nothing();
@@ -504,7 +504,7 @@ impl EditorApp {
             );
             if ui
                 .button("Stop pasting")
-                .on_hover_text("Stop pasting: nothing changes. Key: Esc")
+                .note("Stop pasting: nothing changes. Key: Esc")
                 .clicked()
             {
                 self.cancel_paste();
@@ -513,14 +513,14 @@ impl EditorApp {
         if has_ground {
             ui.add_space(4.0);
             ui.label("Pasted ground height")
-                .on_hover_text("How high the pasted ground sits where you put it.");
+                .note("How high the pasted ground sits where you put it.");
             for h in PasteHeights::ALL {
                 ui.radio_value(&mut self.select.paste_options.heights, h, h.label())
-                    .on_hover_text(h.help());
+                    .note(h.help());
             }
             ui.label("Soft edge (m)");
             ui.add(egui::Slider::new(&mut self.select.paste_options.soft_edge_m, 0.0..=20.0))
-                .on_hover_text("Soft edge: how many metres in from the edge the pasted ground fades into the ground that was there. 0 = a hard edge.");
+                .note("Soft edge: how many metres in from the edge the pasted ground fades into the ground that was there. 0 = a hard edge.");
         }
     }
 

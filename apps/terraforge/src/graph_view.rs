@@ -10,6 +10,7 @@
 //! - drag empty space to move the view; mouse wheel to zoom
 //! - Delete removes the picked nodes
 
+use crate::help::Note;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
 use std::collections::BTreeSet;
 use tf_graph::{Graph, InPin, NodeId, NodeKind, OutPin};
@@ -248,7 +249,7 @@ impl GraphView {
                     ui.scope_id().with(("node_header", id)),
                     Sense::click_and_drag(),
                 )
-                .on_hover_text(format!("{title}\n{help}\nDrag the title to move it."));
+                .note(format!("{title}\n{help}\nDrag the title to move it."));
             if body.clicked() || header.clicked() || header.drag_started() {
                 if shift {
                     if !self.selected.remove(&id) || header.drag_started() {
@@ -345,7 +346,7 @@ impl GraphView {
                 );
                 let resp = ui
                     .interact(hit, ui.scope_id().with(("in", id, i)), Sense::drag())
-                    .on_hover_text(format!(
+                    .note(format!(
                         "{} ({})\n{}\n{}",
                         pin.name,
                         pin.kind_word,
@@ -384,7 +385,7 @@ impl GraphView {
                 );
                 let resp = ui
                     .interact(hit, ui.scope_id().with(("out", id, i)), Sense::drag())
-                    .on_hover_text(format!(
+                    .note(format!(
                         "{} ({})\n{}\nDrag from this dot to an input dot to link them.",
                         pin.name, pin.kind_word, pin.help
                     ));

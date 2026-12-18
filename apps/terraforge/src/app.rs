@@ -291,6 +291,8 @@ pub struct EditorApp {
     pub art: crate::render_art::ArtState,
     /// The scene file, its save state and autosave.
     pub project: crate::project::ProjectState,
+    /// The Glossary, the Keyboard shortcuts list and Focus mode.
+    pub help: crate::help::HelpState,
 }
 
 impl EditorApp {
@@ -401,6 +403,7 @@ impl EditorApp {
             texpaint: Default::default(),
             art: Default::default(),
             project: crate::project::ProjectState::new(work_dir),
+            help: Default::default(),
         }
     }
 
@@ -880,6 +883,8 @@ impl EditorApp {
         if n {
             self.new_scene();
         }
+        // F1 Glossary, F11 Focus mode, Ctrl+/ Keyboard shortcuts (help/mod.rs).
+        self.help_shortcuts(ctx);
         if self.mode == Mode::Model {
             self.model_shortcuts(ctx);
         } else if self.mode != Mode::Materials {
@@ -1054,6 +1059,7 @@ impl eframe::App for EditorApp {
         }
         // The Look panel sets this again while a look is under the mouse.
         self.look_hover = None;
+        self.help.take_hovered_terms(ui.ctx());
         self.handle_shortcuts(ui.ctx());
         self.handle_dropped_scene(ui.ctx());
         self.handle_dropped_models(ui.ctx());

@@ -3,6 +3,7 @@
 
 use super::{LookThrough, Picked, secs};
 use crate::app::EditorApp;
+use crate::help::Note;
 use crate::layout::Mode;
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontId, Layout, Pos2, Rect, RichText, Sense, Shape,
@@ -64,7 +65,7 @@ impl EditorApp {
                 );
                 if ui
                     .button("Go to Animate mode")
-                    .on_hover_text("Shows the Animate tools. Nothing changes in the scene.")
+                    .note("Shows the Animate tools. Nothing changes in the scene.")
                     .clicked()
                 {
                     self.set_mode(Mode::Animate);
@@ -79,7 +80,7 @@ impl EditorApp {
                         "Shrinks the Timeline to one row. It stays in the same place.",
                     )
                 };
-                if ui.button(label).on_hover_text(help).clicked() {
+                if ui.button(label).note(help).clicked() {
                     *small = !*small;
                 }
             });
@@ -101,14 +102,14 @@ impl EditorApp {
         ui.separator();
         if ui
             .button("Back to start")
-            .on_hover_text("Moves the play head to 0 s. Key: Home.")
+            .note("Moves the play head to 0 s. Key: Home.")
             .clicked()
         {
             self.seek(0.0);
         }
         if ui
             .button("Previous frame")
-            .on_hover_text("One frame back. Key: Left arrow.")
+            .note("One frame back. Key: Left arrow.")
             .clicked()
         {
             self.step_frames(-1);
@@ -117,19 +118,19 @@ impl EditorApp {
         let label = if playing { "Pause" } else { "Play" };
         let play = ui
             .add(egui::Button::new(RichText::new(label).strong()).min_size(Vec2::new(64.0, 0.0)))
-            .on_hover_text("Plays the shot from the play head. Key: Space.");
+            .note("Plays the shot from the play head. Key: Space.");
         if play.clicked() {
             self.toggle_play();
         }
         if ui
             .button("Next frame")
-            .on_hover_text("One frame on. Key: Right arrow.")
+            .note("One frame on. Key: Right arrow.")
             .clicked()
         {
             self.step_frames(1);
         }
         ui.checkbox(&mut self.tl.play.looping, "Loop")
-            .on_hover_text("Starts again from 0 s at the end. Off: stops at the end.");
+            .note("Starts again from 0 s at the end. Off: stops at the end.");
         let seq = &self.tl.seq;
         let frame = (self.tl.play.time * seq.fps as f32).round() as u32;
         ui.label(
@@ -151,7 +152,7 @@ impl EditorApp {
         let free = self.tl.free_camera.is_some() && look == LookThrough::FreeView;
         if ui
             .selectable_label(look == LookThrough::FreeView && !free, "Free view")
-            .on_hover_text("The camera you fly with. Camera tracks show as markers in the 3D view.")
+            .note("The camera you fly with. Camera tracks show as markers in the 3D view.")
             .clicked()
         {
             self.set_look_through(LookThrough::FreeView);
@@ -159,9 +160,7 @@ impl EditorApp {
         }
         if ui
             .selectable_label(look == LookThrough::ShotCamera, "Shot camera")
-            .on_hover_text(
-                "What the movie shows: the camera the camera cuts pick at the play head.",
-            )
+            .note("What the movie shows: the camera the camera cuts pick at the play head.")
             .clicked()
         {
             self.set_look_through(LookThrough::ShotCamera);
@@ -192,7 +191,7 @@ impl EditorApp {
         );
         let r = ui
             .interact(ruler, ui.scope_id().with("ruler"), Sense::click_and_drag())
-            .on_hover_text("Click or drag here to move the play head. It snaps to whole frames.");
+            .note("Click or drag here to move the play head. It snaps to whole frames.");
         if (r.clicked() || r.dragged())
             && let Some(p) = r.interact_pointer_pos()
         {
@@ -321,12 +320,10 @@ impl EditorApp {
                 .track(cut.camera)
                 .map(|t| t.name.clone())
                 .unwrap_or_default();
-            let r = ui
-                .interact(hit, id, Sense::click_and_drag())
-                .on_hover_text(format!(
-                    "Cut to {name} at {}. Drag to move it. Delete removes it.",
-                    secs(cut.time)
-                ));
+            let r = ui.interact(hit, id, Sense::click_and_drag()).note(format!(
+                "Cut to {name} at {}. Drag to move it. Delete removes it.",
+                secs(cut.time)
+            ));
             let picked = self.tl.picked == Some(Picked::Cut(i));
             let colour = if picked {
                 Color32::WHITE
@@ -404,7 +401,7 @@ impl EditorApp {
                 name_rect,
                 egui::Button::selectable(picked_track, label).truncate(),
             )
-            .on_hover_text(track_help(&track.kind));
+            .note(track_help(&track.kind));
         if r.clicked() {
             self.tl.picked = Some(Picked::Track(id));
         }
@@ -504,7 +501,7 @@ impl EditorApp {
                             ui.scope_id().with(("strip", id, i)),
                             Sense::click_and_drag(),
                         )
-                        .on_hover_text(format!(
+                        .note(format!(
                             "{} from {} to {}. Drag to move it. Delete removes it.",
                             s.clip,
                             secs(s.start),
@@ -555,7 +552,7 @@ impl EditorApp {
                             ui.scope_id().with(("key", id, i)),
                             Sense::click_and_drag(),
                         )
-                        .on_hover_text(format!(
+                        .note(format!(
                             "Key at {}, {ease}. Drag to move it. Delete removes it.",
                             secs(t)
                         ));
