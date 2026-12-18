@@ -320,22 +320,17 @@ namespace TerraForge.EditorTools
 
         static string PutObjectsOnGround(TerraForgeScene scene)
         {
-            Terrain t = scene.terrain;
-            var objects = scene.GetComponentsInChildren<TerraForgeObject>();
-            if (objects.Length == 0) return "This scene has no TerraForge objects to move.";
+            var objects = SaveBack.Objects(scene).ToList();
+            if (objects.Count == 0) return "This scene has no TerraForge objects to move.";
             Undo.RecordObjects(objects.Select(o => (UnityEngine.Object)o.transform).ToArray(), "Put objects on the ground");
-            int moved = 0;
             foreach (var o in objects)
             {
-                Vector3 at = o.transform.position;
-                float ground = t.SampleHeight(at) + t.transform.position.y;
-                if (Mathf.Abs(ground - at.y) > 0.001f)
-                {
-                    o.transform.position = new Vector3(at.x, ground, at.z);
-                    moved++;
-                }
+                ObjectInfo info = o.ToInfo(scene);
+                info.ground_offset = 0f;
+                o.Apply(info, scene);
             }
-            return moved == 0 ? "Every object already sits on the ground." : $"Moved {moved} {(moved == 1 ? "object" : "objects")} onto the ground. You can undo this.";
+            Undo.SetCurrentGroupName("Put objects on the ground");
+            return $"Put {objects.Count} {(objects.Count == 1 ? "object" : "objects")} on the ground. You can undo this.";
         }
 
         string ImportHeightmap(TerraForgeScene scene, string path)
