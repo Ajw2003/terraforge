@@ -748,8 +748,13 @@ impl EditorApp {
                 self.chars.time = 0.0;
                 self.chars.playing = false;
             }
+            // `ch` was read before the buttons above. New clip from the pose
+            // adds a clip in this frame and picks it, so read the clip from
+            // the character as it is now, not from `ch`.
             let Some(i) = self.edit_clip_index() else { return };
-            let clip = ch.clips[i].clone();
+            let Some(clip) = self.edit_clip().cloned() else {
+                return;
+            };
             if ui
                 .button("Copy this clip")
                 .note("Adds a copy to change, so the original stays as it is.")
@@ -781,10 +786,10 @@ impl EditorApp {
                 self.chars.anim.picked.clear();
             }
         });
-        let Some(i) = self.edit_clip_index() else {
+        // Read the clip as it is now: a button above may have added one.
+        let Some(name) = self.edit_clip().map(|c| c.name.clone()) else {
             return;
         };
-        let name = ch.clips[i].name.clone();
         ui.horizontal_wrapped(|ui| {
             ui.label("Name");
             if self.chars.anim.rename.is_empty() {

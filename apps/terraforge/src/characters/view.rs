@@ -1232,4 +1232,56 @@ mod tests {
         assert_eq!(a.chars.selected_bone, None);
         assert_eq!(a.models.doc.picked_bone, None);
     }
+
+    /// Press and let go of the left mouse button at `at`, over two frames
+    /// of the clip list's buttons, as a person clicks.
+    fn click_clip_list(a: &mut EditorApp, ctx: &egui::Context, at: Pos2) {
+        let frame = |a: &mut EditorApp, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(RECT),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| a.clip_list_tools(ui));
+            out.textures_delta.clear();
+        };
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(a, Vec::new());
+        frame(a, vec![egui::Event::PointerMoved(at), button(true)]);
+        frame(a, vec![button(false)]);
+        frame(a, Vec::new());
+    }
+
+    /// Clicking New clip from the pose used to crash: the clip list kept
+    /// using the clips it read before the click, then looked up the new
+    /// clip in that older list. It must make the clip and keep going,
+    /// both with no clips yet and with clips already there.
+    #[test]
+    fn new_clip_from_the_pose_does_not_crash() {
+        for starter in [false, true] {
+            let mut a = posing_editor("new_clip");
+            let skel = a.chars.doc.skeleton().unwrap().clone();
+            if starter {
+                a.chars.doc.character_mut().unwrap().clips =
+                    tf_anim::library::starter_clips(&skel, tf_anim::BodyType::TwoLegs);
+            } else {
+                a.chars.doc.character_mut().unwrap().clips.clear();
+            }
+            a.chars.doc.step = RigStep::Play;
+            let before = a.chars.doc.character.as_ref().unwrap().clips.len();
+            let ctx = egui::Context::default();
+            // The first button in the list is New clip from the pose.
+            click_clip_list(&mut a, &ctx, Pos2::new(12.0, 10.0));
+            let clips = &a.chars.doc.character.as_ref().unwrap().clips;
+            assert_eq!(clips.len(), before + 1, "the click made a clip");
+            assert_eq!(a.chars.clip, Some(before), "the new clip is picked");
+            assert_eq!(clips[before].name, "New clip");
+            assert_eq!(a.history.recent().next(), Some("Made the clip New clip"));
+        }
+    }
 }
