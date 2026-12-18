@@ -244,6 +244,8 @@ pub struct EditorApp {
     pub notices_open: bool,
     /// Messages that did not need to interrupt, oldest first.
     pub notices: Vec<String>,
+    /// Checking for, downloading and installing a newer TerraForge.
+    pub updater: crate::updater::Updater,
     /// The note from the last session, shown on the "where you left off" card.
     pub left_off_saved: LeftOff,
     pub left_off_open: bool,
@@ -307,6 +309,11 @@ impl EditorApp {
             layout_state,
             unity_project,
         );
+        // Debug builds are for working on TerraForge itself, so they only
+        // check when asked (Help > Check for updates).
+        if app.settings.check_updates_on_start && !cfg!(debug_assertions) {
+            app.updater.check(&cc.egui_ctx, true);
+        }
         // A scene or model file given on the command line (or by "Open
         // with" on Windows) is opened straight away.
         if let Some(path) = std::env::args_os().nth(1) {
@@ -372,6 +379,7 @@ impl EditorApp {
             settings_open: false,
             notices_open: false,
             notices: Vec::new(),
+            updater: Default::default(),
             left_off_saved,
             left_off_open,
             new_size: 257,
@@ -1055,6 +1063,12 @@ impl eframe::App for EditorApp {
         // The Look panel sets this again while a look is under the mouse.
         self.look_hover = None;
         self.handle_shortcuts(ui.ctx());
+        self.updater.poll(ui.ctx());
+        if let Some(version) = self.updater.found_at_start.take() {
+            self.notices.push(format!(
+                "TerraForge {version} is ready to install: Settings > Updates."
+            ));
+        }
         self.handle_dropped_scene(ui.ctx());
         self.handle_dropped_models(ui.ctx());
 

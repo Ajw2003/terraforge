@@ -26,6 +26,13 @@ and roadmap are in [docs/DESIGN.md](docs/DESIGN.md).
 4. To update, run the newer installer over the old one. To remove it, use
    **Settings > Apps**. Your `Documents\TerraForge` folder is left alone.
 
+TerraForge updates itself from version 0.2.0 on. When it opens it looks for
+a newer release (Settings > Updates can turn that off, and Help > Check for
+updates checks any time). When one is ready, the top bar shows
+**Update ... ready**: press it, then **Install and restart**. TerraForge
+closes, keeping changes not saved in the autosave, installs the new version
+and opens it again.
+
 ### Make a new release
 
 1. Change `version` under `[workspace.package]` in `Cargo.toml` (for
@@ -40,7 +47,9 @@ and roadmap are in [docs/DESIGN.md](docs/DESIGN.md).
 3. The **Windows release** workflow on the Actions tab builds the app,
    builds the installer, checks that it installs and uninstalls, and
    publishes it as a new release. If the tag and `Cargo.toml` disagree, it
-   stops and says so. To build an installer without publishing, use
+   stops and says so. About 20 minutes after the release appears, copies of
+   TerraForge already installed offer it as an update.
+   To build an installer without publishing, use
    **Run workflow** on that workflow's page; the installer is kept as a
    download on the run's page, as long as the account has GitHub Actions
    storage left.
