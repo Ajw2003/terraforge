@@ -8,8 +8,9 @@ namespace TerraForge
     /// drawn with the TerraForge/Water shader. Wind, rain, sky, fog and the clock come from
     /// TerraForgeWeather, so the water reacts to the weather as it does in TerraForge.
     ///
-    /// URP setup: turn on Depth Texture and Opaque Texture in the URP asset (the water looks
-    /// through itself with them). See docs/WATER.md, "Unity".
+    /// URP setup: TerraForge > Set up URP for TerraForge turns on Depth Texture and Opaque Texture
+    /// and makes the renderer copy depth after opaques, so the water can look through itself.
+    /// See docs/WATER.md, "Unity".
     /// </summary>
     [ExecuteAlways]
     [AddComponentMenu("TerraForge/TerraForge Water")]
@@ -37,7 +38,64 @@ namespace TerraForge
                 Build();
         }
 
-        void Update() => TerraForgeRipples.Apply();
+        void Update()
+        {
+            TerraForgeRipples.Apply();
+#if UNITY_EDITOR
+            WarnIfDepthUnavailable(this);
+#endif
+        }
+
+        /// <summary>Destroy a mesh or material made in code, never an asset from the project.</summary>
+        static void DestroyGenerated(Object obj)
+        {
+            if (obj == null) return;
+#if UNITY_EDITOR
+            if (UnityEditor.EditorUtility.IsPersistent(obj)) return;
+#else
+            // Objects made at run time have negative ids; loaded assets have positive ones.
+            if (obj.GetInstanceID() > 0) return;
+#endif
+            if (Application.isPlaying) Destroy(obj);
+            else DestroyImmediate(obj);
+        }
+
+#if UNITY_EDITOR
+        static bool warned;
+
+        /// <summary>
+        /// The water needs the scene's depth before it draws. Says so once per editor session when
+        /// the active URP renderer gives no depth texture, or copies depth only after transparents
+        /// (the default for new renderers), where the water would look flat in the Game view.
+        /// </summary>
+        static void WarnIfDepthUnavailable(Object context)
+        {
+            if (warned) return;
+            string problem = DepthProblem();
+            if (problem == null) return;
+            warned = true;
+            Debug.LogWarning($"TerraForge Water: {problem} The water will look flat in the Game view. " +
+                             "Use TerraForge > Set up URP for TerraForge to fix it.", context);
+        }
+
+        /// <summary>What stops the water reading depth, or null when all is well.</summary>
+        internal static string DepthProblem()
+        {
+            var asset = GraphicsSettings.currentRenderPipeline as UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset;
+            if (asset == null) return "the project does not use URP.";
+            if (!asset.supportsCameraDepthTexture) return "Depth Texture is off in the URP asset.";
+            if (!asset.supportsCameraOpaqueTexture) return "Opaque Texture is off in the URP asset.";
+            var so = new UnityEditor.SerializedObject(asset);
+            var list = so.FindProperty("m_RendererDataList");
+            var index = so.FindProperty("m_DefaultRendererIndex");
+            if (list == null || index == null || index.intValue < 0 || index.intValue >= list.arraySize) return null;
+            var data = list.GetArrayElementAtIndex(index.intValue).objectReferenceValue
+                as UnityEngine.Rendering.Universal.UniversalRendererData;
+            if (data != null && data.copyDepthMode == UnityEngine.Rendering.Universal.CopyDepthMode.AfterTransparents)
+                return $"the renderer {data.name} copies depth after transparents.";
+            return null;
+        }
+#endif
 
         /// <summary>Remove the old water and build it again from the file.</summary>
         [ContextMenu("Build water from file")]
@@ -57,7 +115,14 @@ namespace TerraForge
             FindShader();
             var file = WaterFile.FromJson(json);
             foreach (var old in GetComponentsInChildren<TerraForgeWaterBody>(true))
+            {
+                // The mesh and material were made by an earlier build; free them with the object.
+                var filter = old.GetComponent<MeshFilter>();
+                if (filter != null) DestroyGenerated(filter.sharedMesh);
+                var oldRenderer = old.GetComponent<MeshRenderer>();
+                if (oldRenderer != null) DestroyGenerated(oldRenderer.sharedMaterial);
                 DestroyImmediate(old.gameObject);
+            }
             foreach (var body in file.bodies)
             {
                 var go = new GameObject(string.IsNullOrEmpty(body.name) ? "Water" : body.name);
