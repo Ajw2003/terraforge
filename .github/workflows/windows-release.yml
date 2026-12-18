@@ -34,22 +34,17 @@ jobs:
           }
           "version=$version" >> $env:GITHUB_OUTPUT
 
-      - name: Build TerraForge
-        run: cargo build --release --locked -p terraforge
-
       - name: Install Inno Setup if needed
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
           if (-not (Test-Path $iscc)) { throw "Inno Setup was not found after installing it" }
-          "ISCC=$iscc" >> $env:GITHUB_ENV
 
-      - name: Build the installer
+      # The same script you run to build the installer on your own PC.
+      - name: Build TerraForge and the installer
         shell: pwsh
-        run: |
-          & $env:ISCC "/DAppVersion=${{ steps.version.outputs.version }}" packaging\windows\terraforge.iss
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+        run: packaging\windows\build-installer.ps1
 
       - name: Check the installer installs
         shell: pwsh
@@ -95,6 +90,7 @@ jobs:
         if: github.ref_type != 'tag'
         continue-on-error: true
         with:
+          retention-days: 3
           name: TerraForge-${{ steps.version.outputs.version }}-windows-installer
           path: target/installer/*.exe
           if-no-files-found: error

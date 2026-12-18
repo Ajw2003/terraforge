@@ -46,6 +46,33 @@ and roadmap are in [docs/DESIGN.md](docs/DESIGN.md).
    storage left.
 
 The installer script is `packaging/windows/terraforge.iss` (Inno Setup).
+Tagged builds attach the installer straight to the release, so they do not
+use your GitHub Actions artifact storage.
+
+### Build the installer on your own PC
+
+1. Install [Rust](https://rustup.rs) (let it install the Visual Studio C++
+   build tools when it asks), [Git](https://git-scm.com/download/win) and
+   Inno Setup 6:
+
+   ```
+   winget install JRSoftware.InnoSetup
+   ```
+
+   Open a new terminal afterwards so it finds them.
+2. Get the code and build:
+
+   ```
+   git clone https://github.com/Ajw2003/terraforge.git
+   cd terraforge
+   powershell -ExecutionPolicy Bypass -File packaging\windows\build-installer.ps1
+   ```
+
+   The first build takes a while. When it is done it prints where the
+   installer is: `target\installer\TerraForge-<version>-windows-x64-setup.exe`.
+3. Run that file to install, or upload it to a release by hand: on the
+   release's page, **Edit**, drag the file into the assets box, then
+   **Update release**.
 
 ## Build and run from source on Windows
 
