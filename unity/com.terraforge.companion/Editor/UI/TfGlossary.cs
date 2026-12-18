@@ -1,0 +1,108 @@
+using System.Collections.Generic;
+
+namespace TerraForge.EditorTools
+{
+    /// <summary>
+    /// The Glossary page (F1): key words in plain language. The first part is TerraForge's own
+    /// Glossary (apps/terraforge/src/help/glossary.rs), copied word for word so the app and Unity
+    /// say the same thing; a Rust test checks that every word of the app is here. The words that
+    /// only matter in Unity are marked Unity.
+    /// </summary>
+    public static class TfGlossary
+    {
+        public struct Term
+        {
+            public string word;
+            public string meaning;
+            public bool unityOnly;
+        }
+
+        static Term T(string word, string meaning, bool unityOnly = false) => new Term { word = word, meaning = meaning, unityOnly = unityOnly };
+
+        /// <summary>Every word, in alphabetical order.</summary>
+        public static readonly IReadOnlyList<Term> Words = new[]
+        {
+            T("Ambient occlusion", "Darkening where light hardly reaches, such as the gaps between bricks."),
+            T("Asset", "A file in the Project window, such as a model, a picture or a material.", true),
+            T("Autosave", "A copy of the scene TerraForge keeps every few minutes while there are changes, so little is lost if it closes."),
+            T("Base colour", "The colour of a surface with no light or shadow on it."),
+            T("Bevel", "Rounds or cuts off edges, with a width and a number of steps."),
+            T("Bone", "One stiff part of a skeleton that moves the part of the model around it."),
+            T("Brush", "A circle you drag over the scene that changes what is under it."),
+            T("Camera cut", "A jump from one camera to another at a moment in the shot."),
+            T("Clip", "A recorded animation, such as a walk, that can be played on a character."),
+            T("Colour space", "How Unity mixes colours. TerraForge needs Linear, so colours match the app.", true),
+            T("Depth texture", "A picture of how far away everything is, which URP makes so water can see the ground under it.", true),
+            T("Detail levels (LOD)", "Simpler copies of a model that a game draws when the model is small on screen."),
+            T("Easing", "How a value speeds up or slows down between two keyframes, such as a smooth start."),
+            T("Emitter", "The part of an effect that makes one kind of particle."),
+            T("Erosion", "Wearing the ground down the way rain and crumbling rock do."),
+            T("Extrude", "Pulls faces, edges or points out, making new sides."),
+            T("FBX", "A 3D file format. TerraForge reads only the shape from it and writes models without animation."),
+            T("Field of view", "How wide the camera sees, in degrees. A wider lens sees more."),
+            T("Glow (emission)", "Light a surface gives off by itself."),
+            T("glTF (.glb)", "An open 3D file format that Unity, Godot, Blender and Unreal read. It keeps skeletons and clips."),
+            T("Handles", "The arrows, rings and dot shown on what is picked; drag one to move, turn or resize it."),
+            T("Hatching", "Drawing shadows with fine lines, as in an ink sketch."),
+            T("Heightmap", "A grid of numbers, one height for each point. The terrain is drawn from it."),
+            T("Hierarchy", "Unity's window that lists every object in the open scene.", true),
+            T("Inset", "Makes a smaller face inside a face."),
+            T("Inspector", "Unity's window that shows the settings of what you have selected. In TerraForge it is the panel on the right."),
+            T("Keyframe", "A saved value at one moment on the Timeline. Between keyframes the value changes smoothly."),
+            T("Library", "The panel of models you can place in the scene, sorted into folders and tags."),
+            T("Light bands", "A toon look where light falls in a few flat steps instead of a smooth fade."),
+            T("Loop cut", "Cuts a ring of new edges around a model."),
+            T("Low-poly", "A model built from few faces, for a simple, stylised look."),
+            T("Mask map", "One picture that packs several surface settings together, the way Unity wants them."),
+            T("Material", "Everything about how a surface looks: colour, shine and bumps."),
+            T("Mesh", "The surface of a model, made of points, edges and faces."),
+            T("Mirror", "A modifier that builds one half of a model and copies it to the other side."),
+            T("Modifier", "A change laid over a model, such as Mirror or Bevel, that changes nothing for good until it is applied."),
+            T("n-gon", "A face with more than four corners."),
+            T("Node", "A box in a graph that does one step. Linked nodes build up a material or texture."),
+            T("Normal map", "Bumps stored as colours (flat is blue-purple). Unity uses it as the Normal Map."),
+            T("OBJ", "A simple 3D file format that holds only the shape."),
+            T("Outline", "A drawn line around the edges of shapes, part of a look."),
+            T("Package", "An add-on for a Unity project, added with the Package Manager (Window > Package Manager).", true),
+            T("Paint layer", "A ground material painted on the terrain. A splat map stores where each layer is."),
+            T("Particle", "One of the tiny pieces, such as sparks or drops, that make up an effect."),
+            T("Play head", "The line on the Timeline that marks the moment you are looking at."),
+            T("Points, edges and faces", "A corner, a line between two corners, and a flat piece of surface."),
+            T("Pose", "One position of all a character's bones."),
+            T("Prefab", "A saved object, with its parts and settings, that can be placed many times in Unity scenes.", true),
+            T("Preset", "A ready-made set of settings to start from."),
+            T("Ramp", "A sculpt brush that makes a straight slope between two clicks."),
+            T("Renderer feature", "An extra drawing step added to URP's renderer, such as the TerraForge Look feature.", true),
+            T("Rig", "The hidden skeleton inside a character that lets it bend. Rigging is the job of adding it."),
+            T("Roughness and metallic", "Whether a surface is shiny or matte, and whether it is bare metal."),
+            T("Scatter", "Placing many copies of objects, such as trees and rocks, by painting them on."),
+            T("Scene view", "Unity's window where you look around the scene and work on it with the mouse.", true),
+            T("Seam", "An edge where an unwrap cuts the surface open so it can lie flat."),
+            T("Shader", "The small program the graphics card runs to draw a surface."),
+            T("Skeleton", "The set of linked bones inside a character."),
+            T("Skinning", "Joining a model to its skeleton so the surface bends with the bones."),
+            T("Smooth shading", "Light makes a surface look rounded. A hard edge is where that rounding stops."),
+            T("Sprite sheet", "The frames of an animation laid out in a grid in one picture, for 2D games."),
+            T("Stencil", "A picture that limits paint to where the picture is light."),
+            T("Sway", "How plants bend and move in the wind. Gusts are short, stronger pushes."),
+            T("Terrain tile", "One square piece of Unity terrain. A big terrain is made of tiles that join without seams, like TerraForge's chunks.", true),
+            T("Texture", "A picture that gives a surface its colour or bumps."),
+            T("Timeline", "A strip of time where you set what happens when."),
+            T("Track", "One row on the Timeline for one thing, such as the camera, a character or the weather."),
+            T("Triangulate", "Cuts faces into triangles, the smallest faces there are."),
+            T("URP", "Unity's Universal Render Pipeline, the Unity setup TerraForge exports to."),
+            T("UV map", "How a model's surface is laid out flat, so a picture can be wrapped onto it."),
+        };
+
+        /// <summary>Words whose name or meaning holds the search text, any case.</summary>
+        public static IEnumerable<Term> Find(string search)
+        {
+            search = (search ?? "").Trim();
+            foreach (var t in Words)
+                if (search.Length == 0
+                    || t.word.IndexOf(search, System.StringComparison.OrdinalIgnoreCase) >= 0
+                    || t.meaning.IndexOf(search, System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    yield return t;
+        }
+    }
+}

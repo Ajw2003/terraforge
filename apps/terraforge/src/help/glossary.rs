@@ -511,4 +511,20 @@ mod tests {
         assert!(matches_search(heightmap, "  "));
         assert!(!matches_search(heightmap, "particle"));
     }
+
+    /// The Unity Companion's window has its own Glossary page (TfGlossary.cs). Every word here
+    /// has to be there too, so the two glossaries never drift apart.
+    #[test]
+    fn the_unity_glossary_has_every_word() {
+        let unity =
+            include_str!("../../../../unity/com.terraforge.companion/Editor/UI/TfGlossary.cs");
+        for term in GLOSSARY {
+            let entry = format!("T(\"{}\", ", term.word);
+            assert!(
+                unity.contains(&entry),
+                "{} is missing from the Unity glossary (TfGlossary.cs)",
+                term.word
+            );
+        }
+    }
 }

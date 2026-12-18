@@ -174,3 +174,24 @@ left these open or did not mention them.
 15. **No cap on chunk rebuilds per frame.** A cap would show the wrong
     detail for a few frames; listed as a known gap instead. (Spec, Known
     gaps 4.)
+
+## 2026-12-18: Unity window parity, piece 1 (docs/design/2026-12-18-unity-parity-design.md)
+
+Eden asked for everything the TerraForge app does to be editable in Unity, with a good-looking
+window. Design calls made without asking:
+
+1. **The window frame is UI Toolkit, styled from C# code, not USS files.** Why: CI compiles
+   every C# file on 2022.3, 6.0, 6.3 and 6.6, but cannot check a style sheet, so a typo in USS
+   would only show up in Eden's editor.
+2. **Three themes copied from the app (calm dark, calm light, high contrast), with Follow Unity
+   as the default.** Unity's own fields keep Unity's skin, so the default never fights it.
+3. **Pages not rebuilt yet run their old controls inside the new frame** (an IMGUI box), so
+   nothing is lost while the rest are rebuilt piece by piece.
+4. **Unity's own tools do the heavy lifting** in later pieces (Terrain, Timeline, Animation
+   Rigging, Humanoid avatars, ProBuilder where installed), wrapped in TerraForge pages, rather
+   than copies of the app's editors. Why: they already save, undo and build with Unity.
+5. **The Unity Glossary repeats every app word**, with Unity meanings where they differ
+   (Inspector) and Unity-only words added. A Rust test fails if an app word is missing.
+6. **Keys follow the app where Unity has no meaning for them:** F1 Glossary, Ctrl+/ shortcuts,
+   F11 Focus mode, Esc stops a brush. Unity's own W/E/R, F and fly keys are left alone.
+

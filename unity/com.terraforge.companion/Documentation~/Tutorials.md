@@ -265,10 +265,23 @@ Models from TerraForge's Library become prefabs with detail levels (a LOD Group)
 
 ## Settings
 
-1. Open the **Settings** page.
-2. Tick **Reduce motion** to hold clouds, rain, snow and plant sway still in the Scene view.
+1. Open the **Settings** page (under **Help** at the bottom of the page list).
+2. Pick a **Theme**: **Follow Unity** (calm dark with Unity's Dark skin, calm light with its
+   Light skin), **Calm dark**, **Calm light** or **High contrast**. These are the same themes
+   as TerraForge's own Settings.
+3. Tick **Reduce motion** to hold clouds, rain, snow and plant sway still in the Scene view.
+4. Untick **Show step by step** to fold these steps away on every page.
+5. Tick **Focus mode** to hide the page list and the steps, so only the page shows.
+   **F11** turns it on and off.
 
 Settings are kept for every Unity project on this computer.
+
+### Look up a word or a key
+
+1. Press **Glossary** at the top of the window, or **F1** while the window has focus.
+   Type part of a word to find it. Words marked **Unity** matter in Unity only.
+2. Press **Shortcuts** at the top, or **Ctrl + /** (**Cmd + /** on a Mac), to see every key
+   the window and the Scene view use.
 
 ### Check that water and looks look right
 
