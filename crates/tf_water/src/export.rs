@@ -150,9 +150,13 @@ mod unity_samples {
 
     fn sample_water(ink: bool) -> (WaterDoc, Heightmap) {
         let mut hm = sample_ground();
-        let lake_look = preset(if ink { "Stylised ink water" } else { "Calm lake" })
-            .expect("preset")
-            .look();
+        let lake_look = preset(if ink {
+            "Stylised ink water"
+        } else {
+            "Calm lake"
+        })
+        .expect("preset")
+        .look();
         let river_look = preset(if ink { "Stylised ink water" } else { "River" })
             .expect("preset")
             .look();
