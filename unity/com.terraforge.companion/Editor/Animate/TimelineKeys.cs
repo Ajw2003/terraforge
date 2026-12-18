@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
+using TerraForge.Weather;
 using UnityEngine;
 using UnityEngine.Playables;
 using UnityEngine.Timeline;
@@ -23,6 +24,7 @@ namespace TerraForge.EditorTools
         const string MovesSuffix = " moves";
         const string ClipsSuffix = " clips";
         const string PoseSuffix = " pose keys";
+        const string WeatherTrack = "Sky and weather";
 
         public static string Label(KeyEase e)
         {
@@ -73,6 +75,12 @@ namespace TerraForge.EditorTools
 
         static TimelineAsset Asset(PlayableDirector d) => d.playableAsset as TimelineAsset;
 
+        static bool IsKeyTrack(TrackAsset t) => t.name.EndsWith(MovesSuffix) || t.name.EndsWith(PoseSuffix) || t.name == WeatherTrack;
+
+        /// <summary>
+        /// Makes the timeline at least this long, and stretches the key clips to the end with it, so
+        /// keyed things hold their last key instead of jumping back when their clip runs out.
+        /// </summary>
         static void Grow(PlayableDirector director, double until)
         {
             var asset = Asset(director);
@@ -81,6 +89,10 @@ namespace TerraForge.EditorTools
                 Undo.RecordObject(asset, "Make timeline longer");
                 asset.fixedDuration = until;
             }
+            double end = Math.Max(until, asset.duration);
+            foreach (var track in asset.GetOutputTracks().Where(IsKeyTrack))
+                foreach (var c in track.GetClips())
+                    if (c.animationClip != null && c.start <= 1e-6 && c.end < end) c.duration = end - c.start;
         }
 
         // ---------- tracks ----------
@@ -130,8 +142,7 @@ namespace TerraForge.EditorTools
             tc.displayName = label;
             tc.start = 0;
             tc.duration = Math.Max(asset.duration, 1.0);
-            tc.postExtrapolationMode = TimelineClip.ClipExtrapolation.Hold;
-            tc.preExtrapolationMode = TimelineClip.ClipExtrapolation.Hold;
+            Grow(director, tc.end);
             return (clip, tc);
         }
 
@@ -303,8 +314,8 @@ namespace TerraForge.EditorTools
             if (track == null)
             {
                 Undo.RecordObject(Asset(director), "Add weather track");
-                track = Asset(director).CreateTrack<AnimationTrack>(null, "Sky and weather");
-                track.name = "Sky and weather";
+                track = Asset(director).CreateTrack<AnimationTrack>(null, WeatherTrack);
+                track.name = WeatherTrack;
                 Undo.RecordObject(director, "Add weather track");
                 director.SetGenericBinding(track, animator);
             }
@@ -336,7 +347,7 @@ namespace TerraForge.EditorTools
             var animators = candidates.Select(c => c.GetComponentInChildren<Animator>()).Where(a => a != null).Distinct().ToList();
             foreach (var track in Asset(director).GetOutputTracks().OfType<AnimationTrack>())
             {
-                if (!(track.name.EndsWith(MovesSuffix) || track.name.EndsWith(PoseSuffix) || track.name == "Sky and weather")) continue;
+                if (!(track.name.EndsWith(MovesSuffix) || track.name.EndsWith(PoseSuffix) || track.name == WeatherTrack)) continue;
                 var owner = track.isSubTrack ? track.parent as TrackAsset : track;
                 if (!(director.GetGenericBinding(owner) is Animator a) || !animators.Contains(a)) continue;
                 foreach (var tc in track.GetClips().Where(c => c.animationClip != null)) yield return (tc, track);
