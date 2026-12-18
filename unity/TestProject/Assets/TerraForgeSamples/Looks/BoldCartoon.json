@@ -1,0 +1,42 @@
+{
+  "crease_lines": 0.6000000238418579,
+  "enabled": true,
+  "format": "terraforge.look",
+  "grain": 0.0,
+  "grain_size": 3.0,
+  "hatch_angle": 45.0,
+  "hatch_light": 0.44999998807907104,
+  "hatch_spacing": 7.0,
+  "hatch_width": 0.3499999940395355,
+  "hatching": 0.0,
+  "ink": [
+    0.009999999776482582,
+    0.009999999776482582,
+    0.012000000104308128
+  ],
+  "light_steps": 2,
+  "light_tint": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "name": "Bold cartoon",
+  "outline_amount": 1.0,
+  "outline_width": 3.0,
+  "paper": [
+    1.0,
+    0.9222199320793152,
+    0.7834604978561401
+  ],
+  "paper_tint": 0.0,
+  "saturation": 1.25,
+  "shadow_tint": [
+    0.75,
+    0.75,
+    0.949999988079071
+  ],
+  "sky_wash": 0.0,
+  "step_softness": 0.03999999910593033,
+  "tint_amount": 0.30000001192092896,
+  "version": 1
+}

@@ -3,9 +3,10 @@
 // TerraForge space, like the other TerraForge shaders: positions come in through tf_from_unity
 // and go back out through tf_to_unity.
 //
-// Needs Depth Texture and Opaque Texture turned on in the URP asset. The water draws after
-// everything solid (Transparent-10), reads that picture and its depth, and writes no depth,
-// the same way TerraForge draws it.
+// Needs Depth Texture and Opaque Texture turned on in the URP asset, and the renderer's Depth
+// Texture Mode set to After Opaques (TerraForge > Set up URP for TerraForge does both). The water
+// draws after everything solid (Transparent-10), reads that picture and its depth, and writes no
+// depth, the same way TerraForge draws it.
 //
 // TerraForgeWaterBody sets the body values each frame (waves follow the weather's wind);
 // TerraForgeRipples sets tf_ripples; TerraForgeWeather sets the weather values.
@@ -247,9 +248,14 @@ Shader "TerraForge/Water"
                 return o;
             }
 
-            // TerraForge-space position of what was drawn at screen uv with raw depth z.
+            // TerraForge-space position of what was drawn at screen uv with raw depth z (as read
+            // from the depth texture). OpenGL keeps depth in 0..1 but its clip space runs -1..1,
+            // so it is remapped first, as in URP's "Reconstruct the world space positions" guide.
             float3 world_at(float2 uv, float z)
             {
+            #if !UNITY_REVERSED_Z
+                z = lerp(UNITY_NEAR_CLIP_VALUE, 1.0, z);
+            #endif
                 return tf_from_unity(ComputeWorldSpacePosition(uv, z, UNITY_MATRIX_I_VP));
             }
 

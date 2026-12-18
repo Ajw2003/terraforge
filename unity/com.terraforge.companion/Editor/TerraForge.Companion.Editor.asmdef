@@ -1,7 +1,13 @@
 {
     "name": "TerraForge.Companion.Editor",
     "rootNamespace": "TerraForge.EditorTools",
-    "references": ["TerraForge.Companion", "Unity.Timeline", "Unity.2D.Sprite.Editor"],
+    "references": [
+        "TerraForge.Companion",
+        "Unity.Timeline",
+        "Unity.2D.Sprite.Editor",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime"
+    ],
     "includePlatforms": ["Editor"],
     "excludePlatforms": [],
     "allowUnsafeCode": false,
