@@ -8,10 +8,11 @@ The layout itself is built in `apps/terraforge/src/layout.rs`.
 - Left edge: Tool shelf (tools for the current mode, icon + name).
 - Left column: Scene list (top), Library drawer of placeable objects (bottom).
 - Centre: Viewport, with a one-row tool options strip on top.
-- Right column: Guide (top, one line when idle), Inspector (below).
+- Right column: help panel (top: Guide, Glossary and Keyboard shortcuts tabs; one line when idle), Inspector (below).
 - Bottom: Timeline (Animate mode; can shrink to one row), then Status bar (selection, tool hint, Notices count).
 - Modes change what is inside the Tool shelf and Inspector, never panel positions.
 - Each mode shows only the regions it needs (see "Panels each mode shows" below). A region the mode does not use is left out and the Viewport and Inspector grow into its space; regions never swap places. Settings > "Show every panel in every mode" keeps every region on screen instead.
+- Focus mode (F11, View > Focus mode) hides every region except the Top bar, tool options strip, Viewport, Status bar and the region last clicked. It hides; it never moves. See docs/HELP-AND-FOCUS.md.
 - Materials mode shows its node graph in the Viewport region and its material list in the Library region; the regions stay where they are.
 - Effects mode shows its stage in the Viewport region; presets, emitters and their settings are in the Inspector.
 
@@ -19,8 +20,8 @@ The layout itself is built in `apps/terraforge/src/layout.rs`.
 1. Uses the fixed regions only: tools in the Tool shelf, settings in the Inspector, no new floating window.
 2. Switching to its mode moves no panel.
 3. Every tool and setting has a plain name that says what it does ("Raise ground", not "Sculpt: Draw").
-4. Every control has a hover card: name, one sentence, shortcut.
-5. Technical words are defined in the hover card and listed in the Glossary.
+4. Every control has a hover card: name, one sentence, shortcut. Write it with `.note("...")` from `crate::help::Note`, never egui's `on_hover_text` (clippy warns).
+5. Technical words are defined in the hover card and listed in the Glossary (`help/glossary.rs`); the hover card then gets its "In the Glossary" line by itself. New keyboard shortcuts go in `help/keys.rs`.
 6. Every icon has a text label.
 7. Every number shows its unit.
 8. Inspector section works in Simple view with 3 to 6 settings; the rest sits under Advanced.
@@ -52,7 +53,7 @@ The rest is declared per mode in `Mode::panels` in `apps/terraforge/src/mode_pan
 | Effects | | | | | |
 | Animate | | | | | yes |
 
-A guide started from Help > Guides shows in every mode until it is stopped.
+A guide started from Help > Guides shows in every mode until it is stopped. The Glossary (F1) and Keyboard shortcuts (Ctrl+/) bring the Guide region in the same way until they are closed.
 
 ### Adding a mode, or a panel to a mode
 1. Add the mode's row to `Mode::panels`. Leave out every region it does not use (`..none`).

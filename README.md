@@ -113,8 +113,13 @@ then run again.
 | Apply or cancel a preview | Enter / Esc |
 | Undo / redo | Ctrl+Z / Ctrl+Y |
 | Save / save as / open / new scene | Ctrl+S / Ctrl+Shift+S / Ctrl+O / Ctrl+N |
+| Explain a word in a hover note | F1 (opens the Glossary) |
+| Every keyboard shortcut | Ctrl+/ |
+| Hide every panel but the one in use | F11 (Focus mode) |
 
 The bottom bar always shows what the mouse does with the current tool.
+Press Ctrl+/ in the app for the full list of keys for the mode you are in.
+See docs/HELP-AND-FOCUS.md for the Glossary, the shortcut list and Focus mode.
 
 ## Saving scenes
 

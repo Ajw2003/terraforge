@@ -23,6 +23,9 @@ How this doc is laid out:
 
 ## 1. Key words
 
+The app has its own Glossary of about 60 words (F1, or Help > Glossary);
+see docs/HELP-AND-FOCUS.md. These are the words this document uses.
+
 - **Heightmap:** a grid of numbers, one height per point. Terrain is drawn from it.
 - **Brush:** a circle you drag over the scene that changes what is under it.
 - **Scatter:** placing many copies of objects (trees, rocks) by painting.
@@ -70,14 +73,13 @@ already built.
 | Calm look | Busy layouts overwhelm | Muted colours, three themes (calm dark, calm light, high contrast), adjustable text size, "Reduce motion". |
 | Less on screen | Cutting extra material lowers load | "Simple" panels by default; "Full" shows every option. |
 | Say what will happen first | Surprises cause anxiety | Hover notes on big actions say what they replace and whether they can be undone. |
+| Less to remember | Working memory is small | The Glossary (F1) explains the words in any hover note; Ctrl+/ lists every key for the current mode, in the help panel, and it can stay open. |
+| Fewer things at once | Every extra panel pulls attention | Focus mode (F11) hides every panel except the 3D view and the one you last used. |
 
 Planned:
 
 - **Project autosave.** The "Where you left off" card already brings back the mode, the guide step, the last changes and your own note; saving the scene itself comes with project files.
 - **More guides** for long jobs like rigging. The first guide, "Make a new terrain", is built.
-- **Focus mode** that hides every panel except the one in use.
-- **In-app glossary** of key words, opened from any hover note.
-- **Keyboard cheat sheet** panel that can stay open.
 
 ## 4. How the code is organised
 
@@ -212,6 +214,9 @@ Each milestone ends with something you can use. Order can change.
   USD, each with the ground, its paint layers and every placed object. Next:
   plants, water and characters in these exports, reusing the glTF scene
   export once it lands. See docs/ENGINE-EXPORTS.md.
+- **Interface helpers (across milestones):** *Built:* the Glossary (F1,
+  opened at the words in any hover note), the Keyboard shortcuts list
+  (Ctrl+/) and Focus mode (F11). See docs/HELP-AND-FOCUS.md.
 - **M8 Low-poly modelling:** make and edit simple meshes in the app
   (extrude, bevel, loop cut, vertex colours), with the same calm interface.
 
