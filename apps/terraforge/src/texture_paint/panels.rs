@@ -120,7 +120,7 @@ impl EditorApp {
             return;
         }
         if self.texpaint.baking(id) {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.spinner();
                 ui.label("Working out the model's edges, gaps and shade for painting…");
             });
@@ -163,7 +163,7 @@ impl EditorApp {
             }
             return;
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Picture size").note(
                 "Texels across each map. 2048 suits a prop seen up close; 1024 is fine for small things. Bigger takes more memory.",
             );
@@ -204,7 +204,7 @@ impl EditorApp {
                 }
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Tool");
             for t in PaintTool::ALL {
                 ui.selectable_value(&mut self.texpaint.tool, t, t.label())
@@ -245,7 +245,7 @@ impl EditorApp {
         channel_ticks(ui, &mut b.channels);
         let channels = b.channels;
         values_ui(ui, &mut b.values, |c| channels.has(c));
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Mirror").note(
                 "Paints the same stroke on the other side of the model, across its own middle.",
             );
@@ -285,7 +285,7 @@ impl EditorApp {
                 place_ui(ui, &mut s.place.center, &mut s.place.size, &mut s.place.angle);
                 ui.checkbox(&mut s.invert, "Paint where it is dark instead");
                 let mut remove = false;
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui.button("Use another picture…").clicked() {
                         self.load_paint_picture(&ctx, true);
                     }
@@ -461,7 +461,7 @@ impl EditorApp {
                 }
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let smart = tf_paint::presets::smart_materials();
             let pick = self
                 .texpaint
@@ -665,7 +665,7 @@ impl EditorApp {
                 ui.checkbox(&mut on_mask, "Paint on the mask")
                     .note("Brush strokes show (white) or hide (black) this layer instead of painting colour.");
                 let mut remove = false;
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if on_mask {
                         ui.selectable_value(
                             &mut self.texpaint.brush.mask_white,
@@ -703,7 +703,7 @@ impl EditorApp {
             ))
             .weak(),
         );
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui
                 .button("Save painting")
                 .note("Keeps the layers in the paintings folder, to carry on later.")

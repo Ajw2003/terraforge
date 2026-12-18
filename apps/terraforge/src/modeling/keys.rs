@@ -234,6 +234,9 @@ impl EditorApp {
                 "Drag a handle, or drag anywhere   Ctrl: snap   Strip above the view: keep to X, Y or Z   G / R / S: move, turn, resize"
             }
             (Tool::Knife, _) => "Click: add a cut point   Enter: cut   Esc: drop the cut",
+            (Tool::PaintTexture, _) => {
+                "Left drag: paint   [ ]: brush size   Ctrl+drag: move the picture   Alt+click: clone from   Right mouse + W A S D: fly"
+            }
             _ => "Right mouse + W A S D: fly",
         }
     }
