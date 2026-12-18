@@ -194,8 +194,13 @@ pub struct Drag {
     /// World point everything moves, turns and sizes around.
     pub pivot: Vec3,
     pub total: Vec2,
-    /// The gizmo handle the drag started on; None for a drag anywhere.
+    /// Where the mouse was pressed.
+    pub pressed: eframe::egui::Pos2,
+    /// The gizmo handle the drag is on now; None for a drag anywhere.
+    /// X, Y or Z during the drag swap it.
     pub start: Option<crate::gizmo::DragStart>,
+    /// The handle the drag started on, to go back to.
+    pub first: Option<crate::gizmo::Handle>,
     /// Whole models: the picked things and their parts as they were at the
     /// start. None in Edit shape.
     pub things: Option<crate::things::ThingsDrag>,

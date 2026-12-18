@@ -11,7 +11,7 @@
 
 use crate::app::{EditorApp, Tool};
 use crate::characters::{CharacterDoc, CharacterPlace, Reach, reach_of};
-use crate::gizmo::{Allowed, Change, Screen, Space};
+use crate::gizmo::{Allowed, Change, HandlePlace, Screen, Space};
 use crate::history::Snapshot;
 use crate::layout::Mode;
 use crate::modeling::{ModelDoc, plural};
@@ -178,6 +178,10 @@ fn ray_box(o: Vec3, d: Vec3, lo: Vec3, hi: Vec3) -> Option<f32> {
     }
     Some(near)
 }
+
+/// What G says now that W picks Move.
+pub const OLD_MOVE_KEY: &str =
+    "G does nothing here. W moves, E turns, R resizes and T does all three.";
 
 /// Nearest triangle hit along a ray, over positions and three indices each.
 fn ray_triangles(o: Vec3, d: Vec3, positions: &[Vec3], indices: &[u32]) -> Option<f32> {
@@ -845,8 +849,14 @@ impl EditorApp {
 
     // ---- Changing picked things ---------------------------------------------
 
-    /// What Move, Turn and Resize act around: the mean place of the picked things.
+    /// What Move, Turn and Resize act around: the mean place of the picked
+    /// things, or with Origin (Z) the place of the thing picked last.
     pub fn things_pivot(&self) -> Option<Vec3> {
+        if self.gizmo.place == HandlePlace::Origin
+            && let Some(p) = self.active_thing().and_then(|t| self.thing_place(t))
+        {
+            return Some(p.position);
+        }
         let places: Vec<Vec3> = self
             .picked_things()
             .into_iter()
@@ -892,6 +902,7 @@ impl EditorApp {
         let allowed = match tool {
             Tool::Move => Allowed {
                 move_axes: all(|m| m.moves),
+                move_planes: all(|m| m.moves),
                 move_free: all(|m| m.moves),
                 ..Default::default()
             },
@@ -900,8 +911,16 @@ impl EditorApp {
                 Allowed {
                     turn_axes: [free, true, free],
                     turn_view: free,
+                    turn_free: free,
                     ..Default::default()
                 }
+            }
+            // Every handle of the three, but inside the rings stays a move.
+            Tool::Transform => {
+                let of = |t| self.things_allowed(t).unwrap_or_default();
+                let mut all = of(Tool::Move).with(of(Tool::Turn)).with(of(Tool::Resize));
+                all.turn_free = false;
+                all
             }
             Tool::Resize => Allowed {
                 // A model stores its size along its own axes, so in World
@@ -1178,6 +1197,47 @@ impl EditorApp {
         }
         self.tl.seq = seq;
         note
+    }
+
+    /// X: the handles follow the world, or the turn of the thing picked last.
+    pub fn toggle_handle_space(&mut self) {
+        self.gizmo.space = self.gizmo.space.other();
+        self.message = match self.gizmo.space {
+            Space::World => "Handles follow the world (X swaps).",
+            Space::Local => "Handles follow the picked thing's own turn (X swaps).",
+        }
+        .into();
+    }
+
+    /// Z: the handles sit in the middle of what is picked, or on the origin
+    /// of the thing picked last.
+    pub fn toggle_handle_place(&mut self) {
+        self.gizmo.place = self.gizmo.place.other();
+        self.message = match self.gizmo.place {
+            HandlePlace::Middle => "Handles sit in the middle of what is picked (Z swaps).",
+            HandlePlace::Origin => "Handles sit on the origin of the thing picked last (Z swaps).",
+        }
+        .into();
+    }
+
+    /// Put the things of `drag` back as they were when it started (Esc or
+    /// a right click during the drag). Nothing goes into the History.
+    pub fn cancel_things_drag(&mut self, before: ModelDoc, drag: ThingsDrag) {
+        if let Some(keys) = drag.keys {
+            if keys.seq != self.tl.seq {
+                self.tl.seq = keys.seq;
+                self.timeline_restored();
+            }
+            return;
+        }
+        self.models.doc = before;
+        if let Some(objects) = drag.objects {
+            self.scatter.placements = objects;
+            self.scatter.objects_dirty = true;
+        }
+        if let Some(characters) = drag.characters {
+            self.chars.doc = characters;
+        }
     }
 
     /// End a drag on picked things: one History line holding every part
@@ -1734,7 +1794,8 @@ mod tests {
                 Tool::Select,
                 Tool::Move,
                 Tool::Turn,
-                Tool::Resize
+                Tool::Resize,
+                Tool::Transform
             ]
         );
         assert!(Mode::Animate.panels().tool_shelf);

@@ -27,6 +27,12 @@ enum Action {
     Connect,
     Triangulate,
     PointOutside,
+    /// X: handles follow the world or the picked thing.
+    Space,
+    /// Z: handles on the middle or the origin of the thing picked last.
+    Place,
+    /// G used to pick Move. Say where Move went.
+    OldMove,
 }
 
 /// In Model mode Tab switches between whole models and editing the shape,
@@ -63,6 +69,9 @@ impl EditorApp {
         if ctx.egui_wants_keyboard_input() || ctx.input(|i| i.pointer.secondary_down()) {
             return; // typing in a field, or flying with W A S D
         }
+        if self.models.drag.is_some() {
+            return; // Esc, X, Y and Z belong to the drag
+        }
         let editing = self.models.doc.editing;
         let actions = ctx.input_mut(|i| {
             let mut out = Vec::new();
@@ -91,20 +100,25 @@ impl EditorApp {
             shortcut(Modifiers::COMMAND, Key::I, Action::Invert);
             shortcut(Modifiers::COMMAND, Key::L, Action::Linked);
             shortcut(Modifiers::COMMAND, Key::T, Action::Triangulate);
+            shortcut(Modifiers::COMMAND, Key::E, Action::Op(OpKind::Extrude));
             shortcut(Modifiers::ALT, Key::A, Action::None);
             shortcut(Modifiers::SHIFT, Key::D, Action::Duplicate);
             shortcut(Modifiers::SHIFT, Key::N, Action::PointOutside);
             let plain = [
                 (Key::Enter, Action::Apply),
                 (Key::Escape, Action::Cancel),
-                (Key::G, Action::Tool(Tool::Move)),
-                (Key::R, Action::Tool(Tool::Turn)),
-                (Key::S, Action::Tool(Tool::Resize)),
+                // Tools as in Unity: Q W E R T.
+                (Key::Q, Action::Tool(Tool::Select)),
+                (Key::W, Action::Tool(Tool::Move)),
+                (Key::E, Action::Tool(Tool::Turn)),
+                (Key::R, Action::Tool(Tool::Resize)),
+                (Key::T, Action::Tool(Tool::Transform)),
+                (Key::G, Action::OldMove),
+                (Key::X, Action::Space),
+                (Key::Z, Action::Place),
                 (Key::K, Action::Tool(Tool::Knife)),
                 (Key::A, Action::All),
-                (Key::X, Action::Delete),
                 (Key::Delete, Action::Delete),
-                (Key::E, Action::Op(OpKind::Extrude)),
                 (Key::I, Action::Op(OpKind::Inset)),
                 (Key::M, Action::Merge),
                 (Key::J, Action::Connect),
@@ -212,6 +226,9 @@ impl EditorApp {
                 ops::recalculate_outside(m, only);
                 Ok(s.clone())
             }),
+            Action::Space => self.toggle_handle_space(),
+            Action::Place => self.toggle_handle_place(),
+            Action::OldMove => self.message = crate::things::OLD_MOVE_KEY.into(),
         }
     }
 
@@ -228,10 +245,10 @@ impl EditorApp {
                 "Click: pick a model   Shift: add   Drag: box   Tab: edit shape   Ctrl+C / Ctrl+V: copy, paste"
             }
             (Tool::Select, true) => {
-                "Click or drag: pick   Shift: add   Ctrl: take away   A: all   E: extrude   Tab: whole models"
+                "Click or drag: pick   Shift: add   Ctrl: take away   A: all   Ctrl+E: extrude   Tab: whole models"
             }
-            (Tool::Move | Tool::Turn | Tool::Resize, _) => {
-                "Drag a handle, or drag anywhere   Ctrl: snap   Strip above the view: keep to X, Y or Z   G / R / S: move, turn, resize"
+            (Tool::Move | Tool::Turn | Tool::Resize | Tool::Transform, _) => {
+                "Drag a handle or anywhere   Ctrl: steps   Shift: fine   X / Y / Z while dragging: keep to an axis   Esc: put back   W E R T: tools"
             }
             (Tool::Knife, _) => "Click: add a cut point   Enter: cut   Esc: drop the cut",
             _ => "Right mouse + W A S D: fly",
