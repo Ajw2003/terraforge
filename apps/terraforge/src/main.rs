@@ -30,6 +30,7 @@ mod texture_paint;
 mod textures;
 mod theme;
 mod timeline;
+mod ui_kit;
 mod viewport;
 mod water_ui;
 mod weather_ui;

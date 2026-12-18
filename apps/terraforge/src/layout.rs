@@ -607,6 +607,8 @@ impl EditorApp {
                         self.start_guide(def);
                     }
                 }
+                ui.separator();
+                ui.menu_button("What the section colours mean", crate::ui_kit::legend);
             });
         }
     }
