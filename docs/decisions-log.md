@@ -252,3 +252,19 @@ window. Design calls made without asking:
    the page points to it instead of a copy.
 5. **Use on the selection remembers the material for a TerraForge object's whole kind**, through
    the same record the Objects page uses, so new objects the brush places get it too.
+
+## 2026-12-18: Unity window parity, piece 6 (Characters)
+
+1. **The skeleton guess and the skin weights are ported from tf_anim to C#** (body types,
+   joint dots, crotch and arm finding, weights by distance to bones with side limits and
+   smoothing), because Unity has no tool that rigs a model with no skeleton. The work runs in
+   TerraForge's space and is mirrored into Unity's, where a character's left is -X.
+2. **Bones are plain Unity transforms and the mesh becomes a Skinned Mesh Renderer**, with the
+   skinned mesh saved in Assets/TerraForge/Characters, so the result works with every Unity tool.
+3. **Humanoid uses Unity's own avatar system**: the model file's Rig setting for imported
+   models, AvatarBuilder for skeletons made here. This stands in for the app's clip retargeting.
+4. **Ready-made poses, dragging hands and feet, and starter clips are ported**; Humanoid
+   characters get Humanoid clips (body muscles and root), others get clips that turn bones.
+   Clips preview in the Scene view with Unity's Animation Mode.
+5. **Pinned hands and feet in Play mode and Timeline use Unity's Animation Rigging** (optional
+   package, set up by name so the companion builds without it).
