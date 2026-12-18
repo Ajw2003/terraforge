@@ -79,8 +79,9 @@ skeleton and every clip (`extras.loop`, `extras.length`), plus a clip named `exp
 
 ### Posing with handles
 
-In Characters mode's **Pose** tool, click a bone to pick it (this is not a History line). Handles
-show on it ([GIZMOS.md](GIZMOS.md)): rings turn any bone; arrows and the centre dot also show on the
+In Characters mode's **Pose** tool, click a bone to pick it (this is not a History line). It is the
+same bone pick as in Model mode, so an undo there keeps the two in step. A click on a handle
+without dragging keeps the bone picked; a click on empty space picks no bone. Handles show on it ([GIZMOS.md](GIZMOS.md)): rings turn any bone; arrows and the centre dot also show on the
 root (moves the whole skeleton) and on hands and feet (the arm or leg follows, using
 `ik::reach_two_bone`). Pointing at a handle names it in the status bar. The handles follow the
 bone's joint while you drag. **Space: World / Local** in the strip above the view sets which way
@@ -92,14 +93,17 @@ and only the pose changes; the rig's rest pose never does. While a clip is showi
 as before: "A clip is showing. Press Use this frame as the pose, or pick No clip, to pose by hand."
 
 The same bones can be picked, turned and moved in Model mode (the character must be picked first;
-there the pick is a History line and changes the same pose) and in Animate mode, where turning or
-moving a bone keys the character's Pose track instead (docs/TIMELINE.md).
+there the pick is a History line and changes the same pose; while a clip is showing, a bone drag
+there waits with the same message) and in Animate mode, where turning or moving a bone keys the
+character's Pose track instead (docs/TIMELINE.md).
 
 ### Bringing a character in from Model mode
 
 **File > Bring in a model...** in Model mode, or dropping a file there, makes a file with a skeleton
 the character, without leaving Model mode. It takes the old character's place, keeps the timeline
-tracks, and is one History step. **File > Open a model...** still works in every mode as before. See
+tracks, and is one History step. Ctrl+Z on that step also puts back the body type picked here and
+what was showing (the clip, its time and the import notes); `Snapshot.character_view` holds them
+(`CharacterState::view`). **File > Open a model...** still works in every mode as before. See
 docs/MODELING.md.
 
 ## Not done yet

@@ -176,7 +176,10 @@ impl EditorApp {
     }
 
     pub fn model_inspector(&mut self, ui: &mut egui::Ui) {
-        self.finish_thing_row_drag(ui.input(|i| i.pointer.any_down()));
+        self.finish_thing_row_drag(
+            ui.input(|i| i.pointer.any_down()),
+            ui.memory(|m| m.focused()),
+        );
         if self.tool == Tool::PaintTexture && self.models.pending.is_none() {
             self.paint_inspector(ui);
             return;

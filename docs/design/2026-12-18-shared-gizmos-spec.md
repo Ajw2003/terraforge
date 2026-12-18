@@ -290,6 +290,8 @@ Files: `modeling/mod.rs`, `modeling/view.rs`, `modeling/panels.rs`, `modeling/ke
    uses the picked thing's own turn.").
 9. **Hint.** `model_hint` (`modeling/keys.rs:240-242`): Move/Turn/Resize text becomes
    "Drag a handle, or drag anywhere   Ctrl: snap   Inspector: keep to X, Y or Z   G / R / S: move, turn, resize".
+   (Changed after the final review: the part "Inspector: keep to X, Y or Z" now reads
+   "Strip above the view: keep to X, Y or Z"; see docs/decisions-log.md.)
 
 Tests (in `modeling/view.rs` tests, plus one app test):
 - `gizmo_drag_is_one_history_step`: an `EditorApp` with one cube picked, tool Move; start a

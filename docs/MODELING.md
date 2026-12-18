@@ -38,9 +38,11 @@ a whole prop step by step.
   - a bone: its three angle sliders;
   - the ground: a note and a **Sculpt ground** button.
 
-  For a placed object or the character, each drag of a number, or each
-  typed number, is one History line. Size goes from 0.01 to 1000. Turn has
-  no limit and does not jump back when it passes half a turn.
+  For a placed object, the character or a bone, each drag of a number is
+  one History line, and so is each typed number: the line is made when you
+  press Enter or leave the box, not at every key. A model's place, turn and
+  size boxes also wait until you stop typing. Size goes from 0.01 to 1000.
+  Turn has no limit and does not jump back when it passes half a turn.
 - **Previews:** Extrude, Inset, Bevel, Loop cut, Subdivide and Merge touching
   show the result first. Change the amounts, then **Apply** (Enter) or
   **Cancel** (Esc).
@@ -87,7 +89,10 @@ here are the same pick as in Scene mode's Select tool.
 Moving a placed object up or down changes how far it sits above or into the
 ground. Placed objects and the character turn only around up and resize
 only evenly. Turning a bone here changes the character's pose, the same pose
-Characters mode shows.
+Characters mode shows. While a clip is showing in Characters mode, a bone
+drag here says "A clip is showing. Press Use this frame as the pose, or pick
+No clip, to pose by hand." and changes nothing. In World space, a turned
+model shows only the middle Resize square (see [GIZMOS.md](GIZMOS.md)).
 
 ### Bringing models in
 
@@ -112,7 +117,9 @@ own step).
 - **File > Bring in as a shape only...** always makes a model, even from a
   file with a skeleton, and leaves the character as it is.
 
-Each bring-in is one step in History. A file that cannot be read gives
+Each bring-in is one step in History. Undoing a character bring-in also
+puts back the body type picked in Characters mode and what it was showing
+(the clip and its time). A file that cannot be read gives
 "Could not open {file}: {reason}." in the status bar and in Notices.
 
 The shaded view draws every shown model with its modifiers in all modes;

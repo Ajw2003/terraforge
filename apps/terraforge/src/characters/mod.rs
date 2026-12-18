@@ -239,6 +239,29 @@ pub enum DragWhat {
     Slider,
 }
 
+/// Said when a bone is dragged while a clip is showing (Characters and
+/// Model mode).
+pub(crate) const CLIP_SHOWING: &str =
+    "A clip is showing. Press Use this frame as the pose, or pick No clip, to pose by hand.";
+
+/// What Characters mode shows that is not part of the character itself:
+/// the body type picked and the clip on show. Bringing in a character
+/// resets it, so undoing that puts it back.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CharacterView {
+    pub body_choice: BodyType,
+    pub clip: Option<usize>,
+    pub playing: bool,
+    pub time: f32,
+    pub notes: Vec<String>,
+}
+
+impl Default for CharacterView {
+    fn default() -> Self {
+        CharacterState::default().view()
+    }
+}
+
 /// Everything in Characters mode, undoable or not.
 pub struct CharacterState {
     pub doc: CharacterDoc,
@@ -316,6 +339,26 @@ impl Default for CharacterState {
 }
 
 impl CharacterState {
+    /// The body type picked and the clip on show, for undo.
+    pub fn view(&self) -> CharacterView {
+        CharacterView {
+            body_choice: self.body_choice,
+            clip: self.clip,
+            playing: self.playing,
+            time: self.time,
+            notes: self.notes.clone(),
+        }
+    }
+
+    /// Put back what `view` took.
+    pub fn set_view(&mut self, v: CharacterView) {
+        self.body_choice = v.body_choice;
+        self.clip = v.clip;
+        self.playing = v.playing;
+        self.time = v.time;
+        self.notes = v.notes;
+    }
+
     /// Call after `doc` was replaced or edited.
     pub fn touched(&mut self) {
         self.generation = self.generation.wrapping_add(1);

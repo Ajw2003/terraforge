@@ -122,13 +122,16 @@ pub struct KeyDrag {
     pub bone: Option<(usize, Pose)>,
 }
 
-/// An Inspector number drag on an object or the character: one History
-/// line when the mouse is let go.
+/// An Inspector number edit on an object, the character or a bone: one
+/// History line when the mouse is let go after a drag, or when typing
+/// leaves the number box (Enter, Tab or a click elsewhere).
 #[derive(Clone, Debug)]
 pub struct RowEdit {
     pub before: Snapshot,
     pub label: String,
     pub moved: bool,
+    /// The number box being typed in; None for a drag.
+    pub typing: Option<egui::Id>,
 }
 
 /// Distance along the ray `o + t*d` to the triangle, if it hits.
@@ -647,6 +650,38 @@ impl EditorApp {
         });
     }
 
+    /// Characters mode's Pose tool picked bone `b` (None: no bone). Model
+    /// mode's bone pick follows it, as picking it there would, so undo keeps
+    /// the two in step. Not a History line.
+    pub(crate) fn pick_bone_quietly(&mut self, b: Option<usize>) {
+        self.chars.selected_bone = b;
+        let before = self.models.doc.clone();
+        let doc = &mut self.models.doc;
+        match b {
+            Some(b) => {
+                set_picked(doc, &mut self.selection.items, Thing::Bone(b), true);
+                doc.active_thing = Some(Thing::Bone(b));
+            }
+            None => {
+                doc.picked_bone = None;
+                if matches!(doc.active_thing, Some(Thing::Bone(_))) {
+                    doc.active_thing = None;
+                }
+            }
+        }
+        if doc.active != before.active {
+            doc.editing = false;
+            doc.sel = tf_model::MeshSelection::default();
+        }
+        if self.models.doc != before {
+            // Not an Inspector edit, so commit_model_edits must not record it.
+            if before == self.models.committed {
+                self.models.committed = self.models.doc.clone();
+            }
+            self.models.touch();
+        }
+    }
+
     /// Esc and Alt+A in whole models: nothing of any kind is picked.
     pub fn pick_nothing(&mut self) {
         if self.anything_picked() {
@@ -806,6 +841,19 @@ impl EditorApp {
             .any(|t| self.thing_moves(t).yaw_only())
     }
 
+    /// Whether any picked model is turned at all.
+    fn picked_model_turned(&self) -> bool {
+        self.picked_things().into_iter().any(|t| match t {
+            Thing::Model(id) => self
+                .models
+                .doc
+                .list
+                .get(id)
+                .is_some_and(|m| m.transform.rotation.angle_between(Quat::IDENTITY) > 1e-4),
+            _ => false,
+        })
+    }
+
     /// The handles `tool` shows for what is picked: only what every picked
     /// thing can do. None when nothing is picked, the tool has no handles,
     /// or the picked things can't do what the tool does.
@@ -834,7 +882,10 @@ impl EditorApp {
                 }
             }
             Tool::Resize => Allowed {
-                resize_axes: all(|m| m.resizes_per_axis),
+                // A model stores its size along its own axes, so in World
+                // space a turned model shows only the even-resize square.
+                resize_axes: all(|m| m.resizes_per_axis)
+                    && !(self.gizmo.space == Space::World && self.picked_model_turned()),
                 resize_all: all(|m| m.resizes),
                 ..Default::default()
             },
@@ -1175,7 +1226,7 @@ impl EditorApp {
 
     // ---- Inspector number rows ----------------------------------------------
 
-    /// One History line per number drag (or per typed value) on an
+    /// One History line per number drag, or per typed edit, on an
     /// Inspector row. Call before making the change.
     pub fn thing_row_drag(&mut self, r: &egui::Response, label: &str, part: UndoPart) {
         let snapshot = |app: &EditorApp| match part {
@@ -1189,24 +1240,56 @@ impl EditorApp {
                 before: snapshot(self),
                 label: label.to_string(),
                 moved: false,
+                typing: None,
             });
         }
-        if r.changed() {
-            match &mut self.models.row_edit {
-                Some(e) => e.moved = true,
-                None => {
-                    self.history.push(label, snapshot(self));
-                    self.message = format!("{label}. Ctrl+Z undoes it.");
-                }
+        if !r.changed() {
+            return;
+        }
+        // Typing in another box ends the edit in the one before.
+        if self
+            .models
+            .row_edit
+            .as_ref()
+            .is_some_and(|e| e.typing.is_some_and(|id| id != r.id))
+        {
+            self.end_row_edit();
+        }
+        match &mut self.models.row_edit {
+            Some(e) => e.moved = true,
+            // Typing: every key changes the value, so the edit runs until
+            // the box loses focus.
+            None if r.has_focus() => {
+                self.models.row_edit = Some(RowEdit {
+                    before: snapshot(self),
+                    label: label.to_string(),
+                    moved: true,
+                    typing: Some(r.id),
+                });
+            }
+            None => {
+                self.history.push(label, snapshot(self));
+                self.message = format!("{label}. Ctrl+Z undoes it.");
             }
         }
     }
 
-    /// Ends a row drag started with `thing_row_drag` (call every frame).
-    pub fn finish_thing_row_drag(&mut self, still_dragging: bool) {
-        if still_dragging {
-            return;
+    /// Ends a row edit started with `thing_row_drag` once the mouse is up
+    /// (a drag) or the box it types in no longer has `focused` (call every
+    /// frame).
+    pub fn finish_thing_row_drag(&mut self, pointer_down: bool, focused: Option<egui::Id>) {
+        let done = match self.models.row_edit.as_ref().map(|e| e.typing) {
+            None => return,
+            Some(Some(id)) => focused != Some(id),
+            Some(None) => !pointer_down,
+        };
+        if done {
+            self.end_row_edit();
         }
+    }
+
+    /// One History line for the running row edit, if it changed anything.
+    pub(crate) fn end_row_edit(&mut self) {
         if let Some(e) = self.models.row_edit.take()
             && e.moved
         {
@@ -1361,6 +1444,91 @@ mod tests {
     }
 
     #[test]
+    fn world_resize_on_a_turned_model_is_even_only() {
+        let mut a = editor("turned_resize");
+        a.add_shape("Cube", tf_model::Primitive::Cube { size: 1.0 });
+        let id = a.models.doc.active.unwrap();
+        a.pick_thing(Some(Thing::Model(id)), false, false);
+        let every = Some(Allowed {
+            resize_axes: true,
+            resize_all: true,
+            ..Default::default()
+        });
+        assert_eq!(a.things_allowed(Tool::Resize), every);
+        a.models.doc.list.get_mut(id).unwrap().transform.rotation = Quat::from_rotation_y(0.5);
+        assert_eq!(
+            a.things_allowed(Tool::Resize),
+            Some(Allowed {
+                resize_all: true,
+                ..Default::default()
+            })
+        );
+        a.gizmo.space = Space::Local;
+        assert_eq!(a.things_allowed(Tool::Resize), every);
+    }
+
+    /// One Inspector frame: a number box for the tree's x, as the object
+    /// rows make it. `focus` puts the keyboard in the box.
+    fn x_box_frame(
+        a: &mut EditorApp,
+        ctx: &egui::Context,
+        id: u64,
+        events: Vec<egui::Event>,
+        focus: bool,
+    ) {
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            a.finish_thing_row_drag(
+                ui.input(|i| i.pointer.any_down()),
+                ui.memory(|m| m.focused()),
+            );
+            let mut x = a.scatter.placements.get(id).unwrap().x;
+            let r = ui.add(egui::DragValue::new(&mut x));
+            a.thing_row_drag(&r, "Moved the tree", UndoPart::Objects);
+            if r.changed() {
+                a.scatter.placements.get_mut(id).unwrap().x = x;
+            }
+            if focus {
+                ui.memory_mut(|m| m.request_focus(r.id));
+            }
+        });
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn typing_a_number_is_one_history_line() {
+        let mut a = editor("typing");
+        let id = place(&mut a, 20.0, 20.0);
+        let ctx = egui::Context::default();
+        let steps = a.history.recent().count();
+        let text = |t: &str| vec![egui::Event::Text(t.into())];
+        x_box_frame(&mut a, &ctx, id, Vec::new(), true);
+        x_box_frame(&mut a, &ctx, id, Vec::new(), false);
+        // Each key changes the number: 20, then 203, then 2031.
+        x_box_frame(&mut a, &ctx, id, text("3"), false);
+        assert_eq!(a.scatter.placements.get(id).unwrap().x, 203.0);
+        x_box_frame(&mut a, &ctx, id, text("1"), false);
+        assert_eq!(a.scatter.placements.get(id).unwrap().x, 2031.0);
+        assert_eq!(a.history.recent().count(), steps, "still typing");
+        let enter = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        x_box_frame(&mut a, &ctx, id, vec![enter], false);
+        x_box_frame(&mut a, &ctx, id, Vec::new(), false);
+        assert_eq!(a.history.recent().count(), steps + 1);
+        assert_eq!(a.history.recent().next(), Some("Moved the tree"));
+        a.undo();
+        assert_eq!(a.scatter.placements.get(id).unwrap().x, 20.0);
+    }
+
+    #[test]
     fn group_turns_around_the_mean() {
         let mut a = editor("group");
         let p = place(&mut a, 20.0, 20.0);
@@ -1465,6 +1633,29 @@ mod tests {
         assert!(after.angle_between(before) > 0.1, "the bone turned");
         assert_eq!(a.chars.doc.skeleton().unwrap().bones[b].rest, rest);
         assert_eq!(a.history.recent().count(), steps + 1);
+    }
+
+    #[test]
+    fn bone_drags_wait_while_a_clip_shows() {
+        let mut a = editor("clip_bone");
+        rigged_person(&mut a);
+        let skel = a.chars.doc.skeleton().unwrap().clone();
+        a.chars.doc.character_mut().unwrap().clips =
+            tf_anim::library::starter_clips(&skel, tf_anim::BodyType::TwoLegs);
+        a.chars.doc.step = crate::characters::RigStep::Play;
+        a.chars.clip = Some(0);
+        assert!(a.chars.active_clip().is_some());
+        let b = skel.find("LeftUpperArm").unwrap();
+        a.pick_thing(Some(Thing::Bone(b)), false, false);
+        a.tool = Tool::Turn;
+        let rect = egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let screen = a.model_screen(rect, 800.0 / 600.0);
+        a.model_drag_begin(Pos2::new(2.0, 2.0), &screen, 800.0 / 600.0);
+        assert!(a.models.drag.is_none());
+        assert_eq!(a.message, crate::characters::CLIP_SHOWING);
+        a.chars.clip = None;
+        a.model_drag_begin(Pos2::new(2.0, 2.0), &screen, 800.0 / 600.0);
+        assert!(a.models.drag.is_some());
     }
 
     /// Drag what is picked by `c` with the tool `tool`, pressed away from

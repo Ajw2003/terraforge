@@ -489,13 +489,17 @@ impl EditorApp {
         self.flush_material_edits();
         self.flush_texture_edits();
         self.flush_paint_edits();
+        self.end_row_edit();
+        self.flush_model_edits();
         let mut doc = std::mem::take(&mut self.chars.doc);
+        let mut view = self.chars.view();
         let parts = SceneParts {
             heights: &mut self.terrain,
             paint: &mut self.paint,
             objects: &mut self.scatter.placements,
             pools: &mut self.scatter.pools,
             characters: &mut doc,
+            character_view: &mut view,
             weather: &mut self.weather,
             look: &mut self.look,
             plants: &mut self.foliage,
@@ -527,6 +531,9 @@ impl EditorApp {
             .into();
             return;
         };
+        if changed.character_view {
+            self.chars.set_view(view);
+        }
         if changed.characters {
             self.restore_characters(doc);
         } else {

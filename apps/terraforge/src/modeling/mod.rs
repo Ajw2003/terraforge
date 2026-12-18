@@ -436,11 +436,20 @@ impl EditorApp {
         }
     }
 
-    /// Record Inspector edits (names, settings, modifier sliders) once the
-    /// mouse is let go, so one slider drag is one undo step.
+    /// Record Inspector edits (names, settings, modifier sliders, number
+    /// boxes) once the mouse is let go and no box is being typed in, so one
+    /// slider drag or one typed value is one undo step.
     pub fn commit_model_edits(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.pointer.any_down()) || ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        self.flush_model_edits();
+    }
+
+    /// Record Inspector edits on the models not yet in History, right now.
+    pub fn flush_model_edits(&mut self) {
         let s = &mut self.models;
-        if s.pending.is_some() || s.drag.is_some() || ctx.input(|i| i.pointer.any_down()) {
+        if s.pending.is_some() || s.drag.is_some() {
             return;
         }
         if s.doc != s.committed {
@@ -618,6 +627,7 @@ impl EditorApp {
                 size: 1.0,
             }
         });
+        let view = self.chars.view();
         if let Some(body) = ch.body {
             self.chars.body_choice = body;
         }
@@ -625,6 +635,7 @@ impl EditorApp {
         doc.place = Some(place);
         let before = Snapshot {
             characters: Some(Box::new(self.chars.doc.clone())),
+            character_view: Some(view),
             models: Some(Box::new(self.models.doc.clone())),
             selection: Some(self.selection.clone()),
             ..Default::default()
@@ -1424,6 +1435,71 @@ mod tests {
         assert!(a.message.contains("is now the character"), "{}", a.message);
         a.undo();
         assert_eq!(a.chars.doc, old, "one Ctrl+Z brings back the old character");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn undo_bring_in_restores_the_character_view() {
+        let (mut a, dir) = editor("view_back");
+        old_character(&mut a);
+        a.chars.body_choice = tf_anim::BodyType::Chain;
+        a.chars.time = 1.5;
+        a.chars.notes = vec!["Old note.".into()];
+        let view = a.chars.view();
+        let mut ch = tf_anim::samples::Sample::Person.build();
+        let markers = tf_anim::rig::fit_markers(
+            &ch.mesh,
+            tf_anim::BodyType::TwoLegs,
+            tf_anim::rig::FitOptions::default(),
+        );
+        ch.rig(&markers, tf_anim::weights::WeightOptions::default());
+        ch.body = Some(tf_anim::BodyType::TwoLegs);
+        a.bring_in_character(ch, vec!["New note.".into()]);
+        assert_eq!(a.chars.body_choice, tf_anim::BodyType::TwoLegs);
+        assert_eq!(a.chars.time, 0.0);
+        assert_ne!(a.chars.view(), view);
+        let after = a.chars.view();
+        a.undo();
+        assert_eq!(a.chars.view(), view);
+        a.redo();
+        assert_eq!(a.chars.view(), after);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn model_edits_wait_while_typing() {
+        let (mut a, dir) = editor("typing_models");
+        a.add_shape("Cube", tf_model::Primitive::Cube { size: 1.0 });
+        let id = a.models.doc.active.unwrap();
+        let steps = a.history.recent().count();
+        let ctx = egui::Context::default();
+        let frame = |a: &mut EditorApp, focus: bool| {
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                let mut text = String::new();
+                let r = ui.text_edit_singleline(&mut text);
+                if focus {
+                    r.request_focus();
+                } else {
+                    r.surrender_focus();
+                }
+                a.models
+                    .doc
+                    .list
+                    .get_mut(id)
+                    .unwrap()
+                    .transform
+                    .translation
+                    .x += 1.0;
+                a.commit_model_edits(ui.ctx());
+            });
+            out.textures_delta.clear();
+        };
+        frame(&mut a, true);
+        frame(&mut a, true);
+        frame(&mut a, true);
+        assert_eq!(a.history.recent().count(), steps, "still typing");
+        frame(&mut a, false);
+        assert_eq!(a.history.recent().count(), steps + 1);
         let _ = std::fs::remove_dir_all(dir);
     }
 

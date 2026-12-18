@@ -534,6 +534,15 @@ impl EditorApp {
                 "This bone can only be turned. Pick the root, a hand or a foot to move it.".into();
             return;
         }
+        // The bones show the clip, but a drag changes the stored pose.
+        if !editing
+            && self.mode != Mode::Animate
+            && matches!(self.picked_things()[..], [Thing::Bone(_)])
+            && self.chars.active_clip().is_some()
+        {
+            self.message = crate::characters::CLIP_SHOWING.into();
+            return;
+        }
         let start = self
             .model_gizmo_hit(screen, aspect, at)
             .map(|handle| DragStart {

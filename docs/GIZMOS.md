@@ -15,7 +15,7 @@ docs/design/2026-12-18-shared-gizmos-design.md.
 |---|---|
 | Pick something, then **Move** (key **G**) | Coloured arrows show: red X, green Y, blue Z. Drag an arrow to move along it. Drag the grey dot in the middle to move on the view's flat plane. |
 | **Turn** (key **R**) | Rings show. Drag a ring to turn around its axis. The grey outer ring turns around the view. |
-| **Resize** (key **S**) | Squares show at the arrow tips. Drag one to resize along that axis. Drag the middle square left or right to resize evenly. |
+| **Resize** (key **S**) | Squares show at the arrow tips. Drag one to resize along that axis. Drag the middle square left or right to resize evenly. In World space, a turned model shows only the middle square, because a model resizes along its own axes. |
 | Hold **Ctrl** while dragging | Snaps: 0.1 m, 15° or 10 %. This works for handles and for dragging anywhere. |
 | Drag anywhere that is not a handle | Works as before: Move, Turn or Resize, kept to X, Y or Z if you chose one in **Keep to**. |
 | **Space: World / Local** in the strip above the view | World lines the handles up with the scene. Local lines them up with the picked thing's own turn. It starts at World each time you open the editor. |
@@ -33,13 +33,15 @@ handles overlap, the middle one wins, then arrows and squares, then rings.
 
 Every drag is one line in History, and Ctrl+Z undoes it. In Model and
 Animate mode, picking is a line in History too. In Characters mode,
-clicking a bone to pick it is not a History line.
+clicking a bone to pick it is not a History line, but it is the same bone
+pick as Model mode's, so an undo there keeps them in step. Clicking a handle
+without dragging keeps the bone picked.
 
 ## What each thing can do
 
 | Thing | Move | Turn | Resize |
 |---|---|---|---|
-| Model (Model mode) | yes | around any axis | along any axis or evenly |
+| Model (Model mode) | yes | around any axis | along any axis or evenly (evenly only in World space once it is turned) |
 | Placed object | yes; moving up or down sets how far it sits above or in the ground | around up (Y) only | evenly only |
 | The character | yes | around up (Y) only | evenly only |
 | A bone | only the root (moves the whole skeleton) and hands and feet (the arm or leg follows) | around any axis | no |
@@ -66,7 +68,10 @@ Pick the root, a hand or a foot to move it."
 - **Model mode** is where you set up the scene. Click a model, a placed
   object or the character to pick it; Shift+click adds. The list on the left
   is called **In the scene**: Models, Objects, Character (with its bones
-  under it once it is picked) and Ground. See [MODELING.md](MODELING.md).
+  under it once it is picked) and Ground. Bone drags wait while a clip is
+  showing in Characters mode, with the same message as there: "A clip is
+  showing. Press Use this frame as the pose, or pick No clip, to pose by
+  hand." See [MODELING.md](MODELING.md).
 - **Characters mode**, Pose tool: click a bone to pick it and show its
   handles. The handles follow the bone's joint while you drag. Dragging a
   bone line still makes an arm or leg reach, as before. See

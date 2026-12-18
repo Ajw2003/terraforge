@@ -1,7 +1,7 @@
 //! The character in the 3D view: sending the model to the GPU, drawing the
 //! joint markers and bones over it, and dragging them with the mouse.
 
-use super::{CharacterState, Drag, DragWhat, PoseGizmoDrag, Preview, RigStep};
+use super::{CLIP_SHOWING, CharacterState, Drag, DragWhat, PoseGizmoDrag, Preview, RigStep};
 use crate::app::{EditorApp, Tool};
 use crate::gizmo::{self, Allowed, Change, DragStart, Handle, Screen, Space};
 use crate::history::Snapshot;
@@ -15,10 +15,6 @@ use tf_render::{MaterialMeshVertex, ModelVertex, SceneMaterial, ViewportRenderer
 
 /// How close, in screen points, the mouse must be to pick a dot or bone.
 const PICK_RADIUS: f32 = 12.0;
-
-/// Said when a bone is dragged while a clip is showing.
-const CLIP_SHOWING: &str =
-    "A clip is showing. Press Use this frame as the pose, or pick No clip, to pose by hand.";
 
 /// Where to look for a handle: where the press began on the frame a drag
 /// starts (the pointer has moved a few pixels by then), else the pointer.
@@ -481,7 +477,7 @@ impl EditorApp {
                 self.pose_drag_begin(at, nearest, &screen, view.aspect);
             }
         } else if response.clicked_by(PointerButton::Primary) {
-            self.chars.selected_bone = nearest;
+            self.pose_click(at, nearest, &screen, view.aspect);
         }
 
         let Some(pointer) = response.interact_pointer_pos() else {
@@ -568,6 +564,22 @@ impl EditorApp {
         gizmo::hit(&view, at)
     }
 
+    /// A Pose-tool click at `at` with no drag: a click on a handle keeps
+    /// the bone picked (handles win over bone lines, as for a drag); else
+    /// it picks the bone line `nearest`, or no bone.
+    pub(crate) fn pose_click(
+        &mut self,
+        at: Option<Pos2>,
+        nearest: Option<usize>,
+        screen: &Screen,
+        aspect: f32,
+    ) {
+        if at.is_some_and(|p| self.pose_gizmo_hit(screen, aspect, p).is_some()) {
+            return;
+        }
+        self.pick_bone_quietly(nearest);
+    }
+
     /// A Pose-tool drag pressed at `at`: on a gizmo handle when one is
     /// there, else today's drag of the bone line `nearest`.
     pub(crate) fn pose_drag_begin(
@@ -609,14 +621,15 @@ impl EditorApp {
             return;
         }
         let Some(b) = nearest else { return };
-        self.chars.selected_bone = Some(b);
+        let label = format!("Posed the {}", skel.bones[b].label.to_lowercase());
+        self.pick_bone_quietly(Some(b));
         if self.chars.active_clip().is_some() {
             self.message = CLIP_SHOWING.into();
             return;
         }
         self.chars.drag = Some(Drag {
             before: self.chars.doc.clone(),
-            label: format!("Posed the {}", skel.bones[b].label.to_lowercase()),
+            label,
             what: DragWhat::Bone(b),
             moved: false,
         });
@@ -1038,5 +1051,51 @@ mod tests {
         );
         assert_eq!(a.chars.doc.pose, Some(expected));
         a.finish_drag();
+    }
+
+    #[test]
+    fn pose_pick_keeps_model_mode_in_step() {
+        let mut a = posing_editor("pick_in_step");
+        let b = bone(&a, "LeftUpperArm");
+        let screen = a.model_screen(RECT, aspect());
+        let steps = a.history.recent().count();
+        a.pose_click(None, Some(b), &screen, aspect());
+        assert_eq!(a.chars.selected_bone, Some(b));
+        assert_eq!(a.models.doc.picked_bone, Some(b));
+        assert_eq!(a.picked_things(), vec![Thing::Bone(b)]);
+        assert_eq!(
+            a.history.recent().count(),
+            steps,
+            "a bone pick here is no History line"
+        );
+        // A Model-mode step and its undo leave the bone picked.
+        a.set_mode(Mode::Model);
+        a.add_shape("Cube", tf_model::Primitive::Cube { size: 1.0 });
+        a.undo();
+        assert_eq!(a.models.doc.picked_bone, Some(b));
+        assert_eq!(a.chars.selected_bone, Some(b));
+    }
+
+    #[test]
+    fn clicking_a_handle_keeps_the_bone() {
+        let mut a = posing_editor("click_handle");
+        let b = bone(&a, "LeftUpperArm");
+        let screen = a.model_screen(RECT, aspect());
+        a.pose_click(None, Some(b), &screen, aspect());
+        let pivot = joint_world(&a, b);
+        look_at(&mut a, pivot);
+        let screen = a.model_screen(RECT, aspect());
+        let len = gizmo::SIZE * screen.metres_per_point(pivot, a.camera.fov_y);
+        let on_ring = screen
+            .project(pivot + (Vec3::Y + Vec3::Z).normalize() * len)
+            .unwrap();
+        assert!(a.pose_gizmo_hit(&screen, aspect(), on_ring).is_some());
+        a.pose_click(Some(on_ring), None, &screen, aspect());
+        assert_eq!(a.chars.selected_bone, Some(b));
+        assert_eq!(a.models.doc.picked_bone, Some(b));
+        // A click on nothing picks no bone.
+        a.pose_click(Some(Pos2::new(2.0, 2.0)), None, &screen, aspect());
+        assert_eq!(a.chars.selected_bone, None);
+        assert_eq!(a.models.doc.picked_bone, None);
     }
 }

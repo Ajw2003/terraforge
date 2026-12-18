@@ -2,8 +2,9 @@
 
 ## Last updated
 
-2026-12-18, by the Documentation agent, branch `shared-gizmos` (from main 7fd16ba). Code steps 1 to
-7 are committed (latest ee90113). The step 8 doc changes are not committed yet; the Manager commits.
+2026-12-18, by the Implementation agent, branch `shared-gizmos` (from main 7fd16ba). Steps 1 to 8
+are committed, and so are the six fixes after the final review (decisions log, "Fixes after the
+final review").
 
 ## Goal
 
@@ -26,6 +27,11 @@ Unattended (Eden typed "unattended on").
   CHANGELOG.md, this file.
 - Decisions: P1 to P14 and Q1 to Q3 accepted by the Manager; builder choices for steps 3 to 7
   logged in docs/decisions-log.md.
+- Fixes after the final review: World-space Resize on a turned model shows only the middle square;
+  a Pose-tool bone pick also sets Model mode's bone pick (a click on a handle keeps it); Model-mode
+  bone drags wait while a clip shows; a typed Inspector number is one History line; undoing a
+  character bring-in puts back the body type and Characters view (`Snapshot.character_view`); the
+  bottom-bar hint names the strip above the view.
 
 ## In progress
 
@@ -33,7 +39,7 @@ Nothing.
 
 ## Next step
 
-The Manager commits the step 8 docs and decides what comes next (review, merge into main).
+The Manager decides what comes next (merge into main).
 
 ## Waiting on the user
 
@@ -55,7 +61,5 @@ design's success example end to end).
 - Number keys come from fixed strings in `Tool::key` (app.rs), not shelf order;
   `Mode::tool_for_key` finds the tool for a key.
 - `ui_scale` is already egui's zoom; do not multiply gizmo sizes by it again.
-- The Move/Turn/Resize hint in the bottom bar (`modeling/keys.rs`) says "Inspector: keep to X, Y or
-  Z", but **Keep to** is in the tool options strip above the view, not the Inspector.
 - The turn readout names world axes only, so a Local ring not lined up with the world reads
   "around the view".

@@ -1,4 +1,4 @@
-use crate::characters::CharacterDoc;
+use crate::characters::{CharacterDoc, CharacterView};
 use crate::material_uses::MaterialUses;
 use crate::materials::MaterialEntry;
 use crate::modeling::ModelDoc;
@@ -31,6 +31,9 @@ pub struct Snapshot {
     /// Characters mode. The model itself is shared (`Arc`), so a pose
     /// change does not copy the mesh.
     pub characters: Option<Box<CharacterDoc>>,
+    /// Characters mode's body type choice and the clip on show (kept when
+    /// bringing in a character replaces them).
+    pub character_view: Option<CharacterView>,
     /// Sky and weather settings.
     pub weather: Option<WeatherSettings>,
     /// The scene look (Ink on paper, Soft toon...).
@@ -213,6 +216,7 @@ impl Snapshot {
             objects: self.objects.is_some(),
             pools: self.pools.is_some(),
             characters: self.characters.is_some(),
+            character_view: self.character_view.is_some(),
             weather: self.weather.is_some(),
             look: self.look.is_some(),
             plants: self.plants.is_some(),
@@ -245,6 +249,9 @@ impl Snapshot {
             characters: self
                 .characters
                 .map(|c| Box::new(std::mem::replace(scene.characters, *c))),
+            character_view: self
+                .character_view
+                .map(|v| std::mem::replace(scene.character_view, v)),
             weather: self.weather.map(|w| std::mem::replace(scene.weather, w)),
             look: self.look.map(|l| std::mem::replace(scene.look, l)),
             plants: self.plants.map(|diff| {
@@ -294,6 +301,7 @@ pub struct SceneParts<'a> {
     pub objects: &'a mut Placements,
     pub pools: &'a mut Vec<Pool>,
     pub characters: &'a mut CharacterDoc,
+    pub character_view: &'a mut CharacterView,
     pub weather: &'a mut WeatherSettings,
     pub look: &'a mut LookSettings,
     pub plants: &'a mut FoliageMap,
@@ -321,6 +329,8 @@ pub struct Changed {
     pub pools: bool,
     /// Characters mode changed.
     pub characters: bool,
+    /// Characters mode's body type choice or clip on show changed.
+    pub character_view: bool,
     /// Sky and weather changed.
     pub weather: bool,
     /// The scene look changed.
@@ -358,6 +368,8 @@ impl Changed {
             objects: true,
             pools: true,
             characters: true,
+            // What Characters mode shows is not part of a scene.
+            character_view: false,
             weather: true,
             look: true,
             plants: true,
@@ -484,6 +496,7 @@ mod tests {
         o: Placements,
         pools: Vec<Pool>,
         c: CharacterDoc,
+        cv: CharacterView,
         w: WeatherSettings,
         look: LookSettings,
         plants: FoliageMap,
@@ -509,6 +522,7 @@ mod tests {
                 o: Placements::default(),
                 pools: Vec::new(),
                 c: CharacterDoc::default(),
+                cv: CharacterView::default(),
                 w: WeatherSettings::default(),
                 look: LookSettings::default(),
                 plants: FoliageMap::default(),
@@ -534,6 +548,7 @@ mod tests {
                 objects: &mut self.o,
                 pools: &mut self.pools,
                 characters: &mut self.c,
+                character_view: &mut self.cv,
                 weather: &mut self.w,
                 look: &mut self.look,
                 plants: &mut self.plants,
