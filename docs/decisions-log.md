@@ -209,3 +209,17 @@ window. Design calls made without asking:
 5. **Heightmaps save as 16-bit RAW, little-endian by default**, the format Unity, World
    Machine and Gaea all read. Import also takes PNG, resampled to the grid.
 
+## 2026-12-18: Unity window parity, piece 3 (Paint and Scatter)
+
+1. **Ground paint ports the app's paint kinds and limits** (Paint, Remove, Blend, Patches,
+   Speckles; slope and height bands with the same soft edges), so a stroke in Unity gives the
+   same ground as in TerraForge.
+2. **Layers added in Unity get their own file names** (`terrain/unity_layer_N.u8`), so Save
+   back can never write two layers into one file after a rename, copy or reorder.
+3. **Copy splits a layer half and half, and Remove hands its ground to a layer you pick**,
+   as the app does, so the ground looks the same right after either.
+4. **Objects gain Steepest ground and Sink; plants gain Leave bare ground steeper than.** Sink
+   is stored as TerraForge's ground offset, so it survives Save back.
+5. **Plant settings change every plant of that kind** and are undoable; the coverage brush is
+   unchanged.
+
