@@ -1,0 +1,42 @@
+{
+  "crease_lines": 0.20000000298023224,
+  "enabled": true,
+  "format": "terraforge.look",
+  "grain": 0.05000000074505806,
+  "grain_size": 3.0,
+  "hatch_angle": 45.0,
+  "hatch_light": 0.44999998807907104,
+  "hatch_spacing": 7.0,
+  "hatch_width": 0.3499999940395355,
+  "hatching": 0.0,
+  "ink": [
+    0.010979337617754936,
+    0.013782559894025326,
+    0.04359860345721245
+  ],
+  "light_steps": 3,
+  "light_tint": [
+    1.0800000429153442,
+    1.0,
+    0.8799999952316284
+  ],
+  "name": "Soft toon",
+  "outline_amount": 0.699999988079071,
+  "outline_width": 1.5,
+  "paper": [
+    1.0,
+    0.9222199320793152,
+    0.7834604978561401
+  ],
+  "paper_tint": 0.0,
+  "saturation": 1.2000000476837158,
+  "shadow_tint": [
+    0.699999988079071,
+    0.7200000286102295,
+    0.949999988079071
+  ],
+  "sky_wash": 0.0,
+  "step_softness": 0.3499999940395355,
+  "tint_amount": 0.6000000238418579,
+  "version": 1
+}

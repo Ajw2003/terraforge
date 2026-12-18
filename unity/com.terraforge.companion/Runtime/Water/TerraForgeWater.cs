@@ -79,7 +79,7 @@ namespace TerraForge
         }
 
         /// <summary>What stops the water reading depth, or null when all is well.</summary>
-        internal static string DepthProblem()
+        public static string DepthProblem()
         {
             var asset = GraphicsSettings.currentRenderPipeline as UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset;
             if (asset == null) return "the project does not use URP.";

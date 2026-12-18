@@ -46,7 +46,7 @@ jobs:
           done
           docker cp "$id:$src/MonoBleedingEdge/lib/mono/4.7.1-api" "$RUNNER_TEMP/unity/Data/MonoBleedingEdge/lib/mono/4.7.1-api"
           docker cp "$id:$src/Resources/PackageManager/ProjectTemplates/libcache" "$RUNNER_TEMP/unity/Data/Resources/PackageManager/ProjectTemplates/libcache" || echo "No libcache in this image"
-          for p in core universal; do
+          for p in core universal universal-config; do
             docker cp "$id:$src/Resources/PackageManager/BuiltInPackages/com.unity.render-pipelines.$p" "$RUNNER_TEMP/rp-$p"
           done
           docker rm "$id" > /dev/null
@@ -54,7 +54,7 @@ jobs:
 
       - name: Keep URP's shader library for the shader job
         run: |
-          python3 unity/tools/ci/compile_shaders.py --collect shader-library --urp "$RUNNER_TEMP/rp-universal" --core "$RUNNER_TEMP/rp-core"
+          python3 unity/tools/ci/compile_shaders.py --collect shader-library --urp "$RUNNER_TEMP/rp-universal" --core "$RUNNER_TEMP/rp-core" --config "$RUNNER_TEMP/rp-universal-config"
           grep '"version"' "$RUNNER_TEMP/rp-universal/package.json"
 
       - name: Save URP's shader library

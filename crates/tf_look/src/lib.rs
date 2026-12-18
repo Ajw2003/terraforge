@@ -177,6 +177,31 @@ mod tests {
         );
     }
 
+    /// The Unity test project (unity/TestProject) has one look.json per
+    /// preset, as TerraForge exports them. After changing a preset or the
+    /// file, run `TF_UPDATE_UNITY=1 cargo test -p tf_look` to write them again.
+    #[test]
+    fn unity_test_project_looks_match() {
+        let dir = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../unity/TestProject/Assets/TerraForgeSamples/Looks"
+        );
+        for p in LookPreset::ALL {
+            let path = format!("{dir}/{p:?}.json");
+            let want = look_json(&p.settings());
+            if std::env::var_os("TF_UPDATE_UNITY").is_some() {
+                std::fs::create_dir_all(dir).expect("make the Looks folder");
+                std::fs::write(&path, &want).expect("write the look");
+            }
+            let have = std::fs::read_to_string(&path).unwrap_or_default();
+            let ok = from_look_json(&have).is_ok_and(|s| s.same_as(&p.settings()));
+            assert!(
+                ok,
+                "{path} is out of date: run TF_UPDATE_UNITY=1 cargo test -p tf_look"
+            );
+        }
+    }
+
     /// The Unity look shaders (TerraForgeLook.hlsl, TerraForgeLookPass.hlsl)
     /// compile with glslang's HLSL reader when it is installed
     /// (`apt install glslang-tools`). Unity's own names are stubbed.
