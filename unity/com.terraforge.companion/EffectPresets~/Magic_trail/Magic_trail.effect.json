@@ -1,0 +1,379 @@
+{
+  "format": "terraforge.unity_effect",
+  "version": 1,
+  "name": "Magic trail",
+  "rotation": [
+    0.0,
+    -0.0,
+    -0.0,
+    1.0
+  ],
+  "systems": [
+    {
+      "name": "Ribbon",
+      "enabled": true,
+      "startOn": "Always",
+      "parent": -1,
+      "duration": 3.0,
+      "looping": true,
+      "startLifetime": [
+        3.0,
+        3.0
+      ],
+      "startSpeed": [
+        0.0,
+        0.0
+      ],
+      "startSize": [
+        0.18,
+        0.18
+      ],
+      "startRotation": [
+        -0.0,
+        -0.0
+      ],
+      "rotation3d": false,
+      "startColorA": [
+        0.9019608,
+        0.84705883,
+        1.0,
+        1.0
+      ],
+      "startColorB": [
+        0.9019608,
+        0.84705883,
+        1.0,
+        1.0
+      ],
+      "gravityModifier": 0.0,
+      "worldSpace": false,
+      "maxParticles": 1,
+      "rateOverTime": 0.0,
+      "rateOverDistance": 0.0,
+      "bursts": [
+        {
+          "time": 0.0,
+          "minCount": 1,
+          "maxCount": 1,
+          "cycleCount": 0,
+          "repeatInterval": 3.0
+        }
+      ],
+      "shapeType": "Sphere",
+      "radius": 0.001,
+      "radiusThickness": 1.0,
+      "angle": 0.0,
+      "boxSize": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "shapeRotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "drag": 0.0,
+      "windMultiplier": 0.0,
+      "noiseStrength": 0.0,
+      "noiseFrequency": 1.0,
+      "orbitalY": -0.0,
+      "hasForceField": false,
+      "forceFieldPosition": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "forceFieldGravity": 0.0,
+      "forceFieldRange": 0.0,
+      "colorKeys": [
+        {
+          "time": 0.0,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "time": 1.0,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      ],
+      "sizeKeys": [
+        {
+          "time": 0.0,
+          "value": 1.0,
+          "inTangent": 0.0,
+          "outTangent": 0.0
+        },
+        {
+          "time": 1.0,
+          "value": 1.0,
+          "inTangent": 0.0,
+          "outTangent": 0.0
+        }
+      ],
+      "spinMinKeys": [
+        {
+          "time": 0.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        },
+        {
+          "time": 1.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        }
+      ],
+      "spinMaxKeys": [
+        {
+          "time": 0.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        },
+        {
+          "time": 1.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        }
+      ],
+      "sheetEnabled": false,
+      "tilesX": 1,
+      "tilesY": 1,
+      "sheetCycles": 0.0,
+      "randomStartFrame": false,
+      "renderMode": "Billboard",
+      "lengthScale": 1.0,
+      "velocityScale": 0.0,
+      "texture": "tf_soft_dot.png",
+      "mesh": "",
+      "blend": "Additive",
+      "material": "",
+      "trailsEnabled": true,
+      "trailRatio": 0.2,
+      "trailMinVertexDistance": 0.04,
+      "trailWidth": 1.0,
+      "trailKeys": [
+        {
+          "time": 0.0,
+          "color": [
+            0.8509804,
+            0.7764706,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "time": 0.5,
+          "color": [
+            0.56078434,
+            0.4862745,
+            1.0,
+            0.6
+          ]
+        },
+        {
+          "time": 1.0,
+          "color": [
+            0.43529412,
+            0.65882355,
+            0.8627451,
+            0.0
+          ]
+        }
+      ],
+      "collisionEnabled": false,
+      "collisionBounce": 0.3,
+      "collisionLifetimeLoss": 1.0,
+      "rippleStrength": 0.0,
+      "rippleRadius": 0.0,
+      "subEmitters": [],
+      "inheritVelocity": 0.0
+    },
+    {
+      "name": "Twinkles",
+      "enabled": true,
+      "startOn": "Always",
+      "parent": -1,
+      "duration": 3.0,
+      "looping": true,
+      "startLifetime": [
+        0.6,
+        1.0
+      ],
+      "startSpeed": [
+        0.1,
+        0.4
+      ],
+      "startSize": [
+        0.05,
+        0.1
+      ],
+      "startRotation": [
+        -6.2831855,
+        -0.0
+      ],
+      "rotation3d": false,
+      "startColorA": [
+        0.7254902,
+        0.54901963,
+        1.0,
+        1.0
+      ],
+      "startColorB": [
+        0.49803922,
+        0.81960785,
+        1.0,
+        1.0
+      ],
+      "gravityModifier": -0.05,
+      "worldSpace": true,
+      "maxParticles": 1000,
+      "rateOverTime": 6.0,
+      "rateOverDistance": 12.0,
+      "bursts": [],
+      "shapeType": "Sphere",
+      "radius": 0.08,
+      "radiusThickness": 1.0,
+      "angle": 0.0,
+      "boxSize": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "shapeRotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "drag": 0.0,
+      "windMultiplier": 0.0,
+      "noiseStrength": 0.3,
+      "noiseFrequency": 2.0,
+      "orbitalY": -0.0,
+      "hasForceField": false,
+      "forceFieldPosition": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "forceFieldGravity": 0.0,
+      "forceFieldRange": 0.0,
+      "colorKeys": [
+        {
+          "time": 0.0,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "time": 0.5,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "time": 1.0,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            0.0
+          ]
+        }
+      ],
+      "sizeKeys": [
+        {
+          "time": 0.0,
+          "value": 1.0,
+          "inTangent": 0.0,
+          "outTangent": -1.0
+        },
+        {
+          "time": 1.0,
+          "value": 0.0,
+          "inTangent": -1.0,
+          "outTangent": 0.0
+        }
+      ],
+      "spinMinKeys": [
+        {
+          "time": 0.0,
+          "value": -1.5707964,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        },
+        {
+          "time": 1.0,
+          "value": -1.5707964,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        }
+      ],
+      "spinMaxKeys": [
+        {
+          "time": 0.0,
+          "value": 1.5707964,
+          "inTangent": 0.0,
+          "outTangent": 0.0
+        },
+        {
+          "time": 1.0,
+          "value": 1.5707964,
+          "inTangent": 0.0,
+          "outTangent": 0.0
+        }
+      ],
+      "sheetEnabled": false,
+      "tilesX": 1,
+      "tilesY": 1,
+      "sheetCycles": 0.0,
+      "randomStartFrame": false,
+      "renderMode": "Billboard",
+      "lengthScale": 1.0,
+      "velocityScale": 0.0,
+      "texture": "tf_star.png",
+      "mesh": "",
+      "blend": "Additive",
+      "material": "",
+      "trailsEnabled": false,
+      "trailRatio": 0.0,
+      "trailMinVertexDistance": 0.0,
+      "trailWidth": 0.0,
+      "trailKeys": [],
+      "collisionEnabled": false,
+      "collisionBounce": 0.3,
+      "collisionLifetimeLoss": 1.0,
+      "rippleStrength": 0.0,
+      "rippleRadius": 0.0,
+      "subEmitters": [],
+      "inheritVelocity": 0.0
+    }
+  ],
+  "textures": [
+    "tf_soft_dot.png",
+    "tf_star.png"
+  ],
+  "meshes": [],
+  "notes": [
+    "Exported as Unity Particle Systems, not VFX Graph. Particle Systems work in URP on every platform with no extra package, and each TerraForge setting has a matching module. VFX Graph needs compute shaders (not on some phones and WebGL), its graphs cannot be built reliably from a script, and sub-emitters, water hits and ripple messages would need GPU events. Rebuild an effect in VFX Graph by hand if it needs hundreds of thousands of particles.",
+    "Twinkles: wandering uses Unity's Noise module, which moves in a similar but not identical pattern."
+  ]
+}

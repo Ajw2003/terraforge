@@ -127,7 +127,7 @@ namespace TerraForge.EditorTools
             Job(Page.Objects, "Spread trees and rocks", "A brush that places objects on the ground.");
             Job(Page.Plants, "Paint grass and plants", "A brush that paints how thick plants grow.");
             Job(Page.GroundPaint, "Paint the ground", "A brush for grass, dirt and rock colours.");
-            Job(Page.Effects, "Build a particle effect", "Splashes, smoke and sparks from the Effects tab.");
+            Job(Page.Effects, "Make a particle effect", "Sparks, smoke and splashes, ready-made or from the Effects tab.");
             Job(Page.Pictures, "Bring in pictures and sprite sheets", "From TerraForge's Render images tool.");
             Job(Page.Library, "Bring in models from the Library", "Prefabs with detail levels, from Send to Unity.");
             page.Add(jobs);

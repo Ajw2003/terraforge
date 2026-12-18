@@ -1,0 +1,721 @@
+{
+  "format": "terraforge.unity_effect",
+  "version": 1,
+  "name": "Skipping stone",
+  "rotation": [
+    0.0,
+    -0.0,
+    -0.0,
+    1.0
+  ],
+  "systems": [
+    {
+      "name": "Ink trail",
+      "enabled": true,
+      "startOn": "Always",
+      "parent": -1,
+      "duration": 3.0,
+      "looping": true,
+      "startLifetime": [
+        3.0,
+        3.0
+      ],
+      "startSpeed": [
+        0.0,
+        0.0
+      ],
+      "startSize": [
+        0.1,
+        0.1
+      ],
+      "startRotation": [
+        -0.0,
+        -0.0
+      ],
+      "rotation3d": false,
+      "startColorA": [
+        0.13725491,
+        0.14901961,
+        0.18039216,
+        0.0
+      ],
+      "startColorB": [
+        0.13725491,
+        0.14901961,
+        0.18039216,
+        0.0
+      ],
+      "gravityModifier": 0.0,
+      "worldSpace": false,
+      "maxParticles": 1,
+      "rateOverTime": 0.0,
+      "rateOverDistance": 0.0,
+      "bursts": [
+        {
+          "time": 0.0,
+          "minCount": 1,
+          "maxCount": 1,
+          "cycleCount": 1,
+          "repeatInterval": 1.0
+        }
+      ],
+      "shapeType": "Sphere",
+      "radius": 0.001,
+      "radiusThickness": 1.0,
+      "angle": 0.0,
+      "boxSize": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "shapeRotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "drag": 0.0,
+      "windMultiplier": 0.0,
+      "noiseStrength": 0.0,
+      "noiseFrequency": 1.0,
+      "orbitalY": -0.0,
+      "hasForceField": false,
+      "forceFieldPosition": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "forceFieldGravity": 0.0,
+      "forceFieldRange": 0.0,
+      "colorKeys": [
+        {
+          "time": 0.0,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "time": 1.0,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      ],
+      "sizeKeys": [
+        {
+          "time": 0.0,
+          "value": 1.0,
+          "inTangent": 0.0,
+          "outTangent": 0.0
+        },
+        {
+          "time": 1.0,
+          "value": 1.0,
+          "inTangent": 0.0,
+          "outTangent": 0.0
+        }
+      ],
+      "spinMinKeys": [
+        {
+          "time": 0.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        },
+        {
+          "time": 1.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        }
+      ],
+      "spinMaxKeys": [
+        {
+          "time": 0.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        },
+        {
+          "time": 1.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        }
+      ],
+      "sheetEnabled": false,
+      "tilesX": 1,
+      "tilesY": 1,
+      "sheetCycles": 0.0,
+      "randomStartFrame": false,
+      "renderMode": "Billboard",
+      "lengthScale": 1.0,
+      "velocityScale": 0.0,
+      "texture": "tf_soft_dot.png",
+      "mesh": "",
+      "blend": "Alpha",
+      "material": "",
+      "trailsEnabled": true,
+      "trailRatio": 0.11666667,
+      "trailMinVertexDistance": 0.05,
+      "trailWidth": 0.8,
+      "trailKeys": [
+        {
+          "time": 0.0,
+          "color": [
+            0.13725491,
+            0.14901961,
+            0.18039216,
+            0.9
+          ]
+        },
+        {
+          "time": 1.0,
+          "color": [
+            0.22745098,
+            0.24705882,
+            0.30980393,
+            0.0
+          ]
+        }
+      ],
+      "collisionEnabled": false,
+      "collisionBounce": 0.3,
+      "collisionLifetimeLoss": 1.0,
+      "rippleStrength": 0.0,
+      "rippleRadius": 0.0,
+      "subEmitters": [],
+      "inheritVelocity": 0.0
+    },
+    {
+      "name": "Skip splash",
+      "enabled": true,
+      "startOn": "TouchWater",
+      "parent": -1,
+      "duration": 0.1,
+      "looping": false,
+      "startLifetime": [
+        0.5,
+        0.8
+      ],
+      "startSpeed": [
+        1.2,
+        2.5
+      ],
+      "startSize": [
+        0.05,
+        0.1
+      ],
+      "startRotation": [
+        -6.2831855,
+        -0.0
+      ],
+      "rotation3d": false,
+      "startColorA": [
+        0.13725491,
+        0.14901961,
+        0.18039216,
+        1.0
+      ],
+      "startColorB": [
+        0.22745098,
+        0.24705882,
+        0.30980393,
+        1.0
+      ],
+      "gravityModifier": 1.0,
+      "worldSpace": true,
+      "maxParticles": 1000,
+      "rateOverTime": 0.0,
+      "rateOverDistance": 0.0,
+      "bursts": [
+        {
+          "time": 0.0,
+          "minCount": 8,
+          "maxCount": 12,
+          "cycleCount": 1,
+          "repeatInterval": 0.5
+        }
+      ],
+      "shapeType": "Cone",
+      "radius": 0.15,
+      "radiusThickness": 1.0,
+      "angle": 30.0,
+      "boxSize": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "shapeRotation": [
+        -90.0,
+        0.0,
+        0.0
+      ],
+      "drag": 0.2,
+      "windMultiplier": 0.0,
+      "noiseStrength": 0.0,
+      "noiseFrequency": 1.0,
+      "orbitalY": -0.0,
+      "hasForceField": false,
+      "forceFieldPosition": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "forceFieldGravity": 0.0,
+      "forceFieldRange": 0.0,
+      "colorKeys": [
+        {
+          "time": 0.0,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "time": 1.0,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      ],
+      "sizeKeys": [
+        {
+          "time": 0.0,
+          "value": 1.0,
+          "inTangent": 0.0,
+          "outTangent": 0.0
+        },
+        {
+          "time": 1.0,
+          "value": 1.0,
+          "inTangent": 0.0,
+          "outTangent": 0.0
+        }
+      ],
+      "spinMinKeys": [
+        {
+          "time": 0.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        },
+        {
+          "time": 1.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        }
+      ],
+      "spinMaxKeys": [
+        {
+          "time": 0.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        },
+        {
+          "time": 1.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        }
+      ],
+      "sheetEnabled": true,
+      "tilesX": 2,
+      "tilesY": 2,
+      "sheetCycles": 0.0,
+      "randomStartFrame": true,
+      "renderMode": "Billboard",
+      "lengthScale": 1.0,
+      "velocityScale": 0.0,
+      "texture": "tf_ink_blots.png",
+      "mesh": "",
+      "blend": "Alpha",
+      "material": "",
+      "trailsEnabled": false,
+      "trailRatio": 0.0,
+      "trailMinVertexDistance": 0.0,
+      "trailWidth": 0.0,
+      "trailKeys": [],
+      "collisionEnabled": true,
+      "collisionBounce": 0.0,
+      "collisionLifetimeLoss": 1.0,
+      "rippleStrength": 0.2,
+      "rippleRadius": 0.15,
+      "subEmitters": [
+        {
+          "type": "Collision",
+          "system": 2,
+          "probability": 0.6
+        }
+      ],
+      "inheritVelocity": 0.0
+    },
+    {
+      "name": "Splats",
+      "enabled": true,
+      "startOn": "FromOtherEmitter",
+      "parent": 1,
+      "duration": 0.1,
+      "looping": false,
+      "startLifetime": [
+        0.8,
+        1.2
+      ],
+      "startSpeed": [
+        0.0,
+        0.0
+      ],
+      "startSize": [
+        0.08,
+        0.16
+      ],
+      "startRotation": [
+        -6.2831855,
+        -0.0
+      ],
+      "rotation3d": false,
+      "startColorA": [
+        0.13725491,
+        0.14901961,
+        0.18039216,
+        0.95
+      ],
+      "startColorB": [
+        0.22745098,
+        0.24705882,
+        0.30980393,
+        0.9
+      ],
+      "gravityModifier": 0.0,
+      "worldSpace": true,
+      "maxParticles": 1000,
+      "rateOverTime": 0.0,
+      "rateOverDistance": 0.0,
+      "bursts": [
+        {
+          "time": 0.0,
+          "minCount": 1,
+          "maxCount": 1,
+          "cycleCount": 1,
+          "repeatInterval": 0.5
+        }
+      ],
+      "shapeType": "Sphere",
+      "radius": 0.001,
+      "radiusThickness": 1.0,
+      "angle": 0.0,
+      "boxSize": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "shapeRotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "drag": 0.0,
+      "windMultiplier": 0.0,
+      "noiseStrength": 0.0,
+      "noiseFrequency": 1.0,
+      "orbitalY": -0.0,
+      "hasForceField": false,
+      "forceFieldPosition": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "forceFieldGravity": 0.0,
+      "forceFieldRange": 0.0,
+      "colorKeys": [
+        {
+          "time": 0.0,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "time": 0.75,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "time": 1.0,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            0.0
+          ]
+        }
+      ],
+      "sizeKeys": [
+        {
+          "time": 0.0,
+          "value": 0.4,
+          "inTangent": 0.0,
+          "outTangent": 7.5000005
+        },
+        {
+          "time": 0.08,
+          "value": 1.0,
+          "inTangent": 7.5000005,
+          "outTangent": 0.054347772
+        },
+        {
+          "time": 1.0,
+          "value": 1.05,
+          "inTangent": 0.054347772,
+          "outTangent": 0.0
+        }
+      ],
+      "spinMinKeys": [
+        {
+          "time": 0.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        },
+        {
+          "time": 1.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        }
+      ],
+      "spinMaxKeys": [
+        {
+          "time": 0.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        },
+        {
+          "time": 1.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        }
+      ],
+      "sheetEnabled": true,
+      "tilesX": 2,
+      "tilesY": 2,
+      "sheetCycles": 0.0,
+      "randomStartFrame": true,
+      "renderMode": "HorizontalBillboard",
+      "lengthScale": 1.0,
+      "velocityScale": 0.0,
+      "texture": "tf_ink_blots.png",
+      "mesh": "",
+      "blend": "Alpha",
+      "material": "",
+      "trailsEnabled": false,
+      "trailRatio": 0.0,
+      "trailMinVertexDistance": 0.0,
+      "trailWidth": 0.0,
+      "trailKeys": [],
+      "collisionEnabled": false,
+      "collisionBounce": 0.3,
+      "collisionLifetimeLoss": 1.0,
+      "rippleStrength": 0.0,
+      "rippleRadius": 0.0,
+      "subEmitters": [],
+      "inheritVelocity": 0.0
+    },
+    {
+      "name": "Skip ripple",
+      "enabled": true,
+      "startOn": "TouchWater",
+      "parent": -1,
+      "duration": 0.1,
+      "looping": false,
+      "startLifetime": [
+        1.2,
+        1.2
+      ],
+      "startSpeed": [
+        0.0,
+        0.0
+      ],
+      "startSize": [
+        0.4,
+        0.4
+      ],
+      "startRotation": [
+        -6.2831855,
+        -0.0
+      ],
+      "rotation3d": false,
+      "startColorA": [
+        0.13725491,
+        0.14901961,
+        0.18039216,
+        0.7
+      ],
+      "startColorB": [
+        0.13725491,
+        0.14901961,
+        0.18039216,
+        0.7
+      ],
+      "gravityModifier": 0.0,
+      "worldSpace": true,
+      "maxParticles": 1000,
+      "rateOverTime": 0.0,
+      "rateOverDistance": 0.0,
+      "bursts": [
+        {
+          "time": 0.0,
+          "minCount": 1,
+          "maxCount": 1,
+          "cycleCount": 1,
+          "repeatInterval": 0.5
+        }
+      ],
+      "shapeType": "Sphere",
+      "radius": 0.001,
+      "radiusThickness": 1.0,
+      "angle": 0.0,
+      "boxSize": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "shapeRotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "drag": 0.0,
+      "windMultiplier": 0.0,
+      "noiseStrength": 0.0,
+      "noiseFrequency": 1.0,
+      "orbitalY": -0.0,
+      "hasForceField": false,
+      "forceFieldPosition": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "forceFieldGravity": 0.0,
+      "forceFieldRange": 0.0,
+      "colorKeys": [
+        {
+          "time": 0.0,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "time": 1.0,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            0.0
+          ]
+        }
+      ],
+      "sizeKeys": [
+        {
+          "time": 0.0,
+          "value": 1.0,
+          "inTangent": 0.0,
+          "outTangent": 4.0
+        },
+        {
+          "time": 1.0,
+          "value": 5.0,
+          "inTangent": 4.0,
+          "outTangent": 0.0
+        }
+      ],
+      "spinMinKeys": [
+        {
+          "time": 0.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        },
+        {
+          "time": 1.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        }
+      ],
+      "spinMaxKeys": [
+        {
+          "time": 0.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        },
+        {
+          "time": 1.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        }
+      ],
+      "sheetEnabled": false,
+      "tilesX": 1,
+      "tilesY": 1,
+      "sheetCycles": 0.0,
+      "randomStartFrame": false,
+      "renderMode": "HorizontalBillboard",
+      "lengthScale": 1.0,
+      "velocityScale": 0.0,
+      "texture": "tf_ring.png",
+      "mesh": "",
+      "blend": "Alpha",
+      "material": "",
+      "trailsEnabled": false,
+      "trailRatio": 0.0,
+      "trailMinVertexDistance": 0.0,
+      "trailWidth": 0.0,
+      "trailKeys": [],
+      "collisionEnabled": false,
+      "collisionBounce": 0.3,
+      "collisionLifetimeLoss": 1.0,
+      "rippleStrength": 0.0,
+      "rippleRadius": 0.0,
+      "subEmitters": [],
+      "inheritVelocity": 0.0
+    }
+  ],
+  "textures": [
+    "tf_soft_dot.png",
+    "tf_ink_blots.png",
+    "tf_ring.png"
+  ],
+  "meshes": [],
+  "notes": [
+    "Exported as Unity Particle Systems, not VFX Graph. Particle Systems work in URP on every platform with no extra package, and each TerraForge setting has a matching module. VFX Graph needs compute shaders (not on some phones and WebGL), its graphs cannot be built reliably from a script, and sub-emitters, water hits and ripple messages would need GPU events. Rebuild an effect in VFX Graph by hand if it needs hundreds of thousands of particles.",
+    "Skip splash: starts each time the effect touches water. The TerraForge Effect component does this when its object dips below Water height, or call TouchedWater() yourself.",
+    "Skip splash: asks for a ripple where its particles reach the water: TerraForgeEffect.RippleRequested is raised, and the TerraForge water (TerraForgeRipples) gets the ripple when it is in the project.",
+    "Skip ripple: starts each time the effect touches water. The TerraForge Effect component does this when its object dips below Water height, or call TouchedWater() yourself."
+  ]
+}

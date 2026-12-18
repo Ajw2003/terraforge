@@ -1,0 +1,187 @@
+{
+  "format": "terraforge.unity_effect",
+  "version": 1,
+  "name": "Smoke",
+  "rotation": [
+    0.0,
+    -0.0,
+    -0.0,
+    1.0
+  ],
+  "systems": [
+    {
+      "name": "Smoke",
+      "enabled": true,
+      "startOn": "Always",
+      "parent": -1,
+      "duration": 4.0,
+      "looping": true,
+      "startLifetime": [
+        3.0,
+        4.0
+      ],
+      "startSpeed": [
+        0.4,
+        0.8
+      ],
+      "startSize": [
+        0.6,
+        0.9
+      ],
+      "startRotation": [
+        -6.2831855,
+        -0.0
+      ],
+      "rotation3d": false,
+      "startColorA": [
+        0.5411765,
+        0.5529412,
+        0.57254905,
+        0.6
+      ],
+      "startColorB": [
+        0.43137255,
+        0.44705883,
+        0.47058824,
+        0.5
+      ],
+      "gravityModifier": -0.03,
+      "worldSpace": true,
+      "maxParticles": 300,
+      "rateOverTime": 10.0,
+      "rateOverDistance": 0.0,
+      "bursts": [],
+      "shapeType": "Cone",
+      "radius": 0.3,
+      "radiusThickness": 1.0,
+      "angle": 15.0,
+      "boxSize": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "shapeRotation": [
+        -90.0,
+        0.0,
+        0.0
+      ],
+      "drag": 0.3,
+      "windMultiplier": 0.6,
+      "noiseStrength": 0.175,
+      "noiseFrequency": 0.6666667,
+      "orbitalY": -0.0,
+      "hasForceField": false,
+      "forceFieldPosition": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "forceFieldGravity": 0.0,
+      "forceFieldRange": 0.0,
+      "colorKeys": [
+        {
+          "time": 0.0,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            0.0
+          ]
+        },
+        {
+          "time": 0.15,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "time": 1.0,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            0.0
+          ]
+        }
+      ],
+      "sizeKeys": [
+        {
+          "time": 0.0,
+          "value": 0.5,
+          "inTangent": 0.0,
+          "outTangent": 1.3
+        },
+        {
+          "time": 1.0,
+          "value": 1.8,
+          "inTangent": 1.3,
+          "outTangent": 0.0
+        }
+      ],
+      "spinMinKeys": [
+        {
+          "time": 0.0,
+          "value": -0.34906584,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        },
+        {
+          "time": 1.0,
+          "value": -0.34906584,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        }
+      ],
+      "spinMaxKeys": [
+        {
+          "time": 0.0,
+          "value": 0.34906584,
+          "inTangent": 0.0,
+          "outTangent": 0.0
+        },
+        {
+          "time": 1.0,
+          "value": 0.34906584,
+          "inTangent": 0.0,
+          "outTangent": 0.0
+        }
+      ],
+      "sheetEnabled": true,
+      "tilesX": 2,
+      "tilesY": 2,
+      "sheetCycles": 0.0,
+      "randomStartFrame": true,
+      "renderMode": "Billboard",
+      "lengthScale": 1.0,
+      "velocityScale": 0.0,
+      "texture": "tf_smoke_sheet.png",
+      "mesh": "",
+      "blend": "Alpha",
+      "material": "",
+      "trailsEnabled": false,
+      "trailRatio": 0.0,
+      "trailMinVertexDistance": 0.0,
+      "trailWidth": 0.0,
+      "trailKeys": [],
+      "collisionEnabled": false,
+      "collisionBounce": 0.3,
+      "collisionLifetimeLoss": 1.0,
+      "rippleStrength": 0.0,
+      "rippleRadius": 0.0,
+      "subEmitters": [],
+      "inheritVelocity": 0.0
+    }
+  ],
+  "textures": [
+    "tf_smoke_sheet.png"
+  ],
+  "meshes": [],
+  "notes": [
+    "Exported as Unity Particle Systems, not VFX Graph. Particle Systems work in URP on every platform with no extra package, and each TerraForge setting has a matching module. VFX Graph needs compute shaders (not on some phones and WebGL), its graphs cannot be built reliably from a script, and sub-emitters, water hits and ripple messages would need GPU events. Rebuild an effect in VFX Graph by hand if it needs hundreds of thousands of particles.",
+    "Smoke: wind needs a Wind Zone in the Unity scene (the TerraForge Weather component can make one).",
+    "Smoke: wandering uses Unity's Noise module, which moves in a similar but not identical pattern."
+  ]
+}

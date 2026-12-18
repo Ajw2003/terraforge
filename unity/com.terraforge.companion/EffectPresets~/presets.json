@@ -1,0 +1,52 @@
+{
+  "presets": [
+    {
+      "file": "Sparks.effect.json",
+      "folder": "Sparks",
+      "help": "Hot sparks that fly up, fall and bounce once on the ground.",
+      "label": "Sparks"
+    },
+    {
+      "file": "Smoke.effect.json",
+      "folder": "Smoke",
+      "help": "Soft grey smoke that rises slowly and drifts with the wind.",
+      "label": "Smoke"
+    },
+    {
+      "file": "Splash.effect.json",
+      "folder": "Splash",
+      "help": "Water drops thrown up that fall back and ripple where they land.",
+      "label": "Splash"
+    },
+    {
+      "file": "Ripple_ring.effect.json",
+      "folder": "Ripple_ring",
+      "help": "Rings that spread out flat on the water and fade.",
+      "label": "Ripple ring"
+    },
+    {
+      "file": "Magic_trail.effect.json",
+      "folder": "Magic_trail",
+      "help": "A glowing ribbon with twinkles, for a spell flying through the air.",
+      "label": "Magic trail"
+    },
+    {
+      "file": "Portal_swirl.effect.json",
+      "folder": "Portal_swirl",
+      "help": "A standing ring of light that swirls and pulls sparkles into its middle.",
+      "label": "Portal swirl"
+    },
+    {
+      "file": "Ink_splatter.effect.json",
+      "folder": "Ink_splatter",
+      "help": "Ink drops that fly out and leave flat blots where they land, for an ink-on-paper look.",
+      "label": "Ink splatter"
+    },
+    {
+      "file": "Skipping_stone.effect.json",
+      "folder": "Skipping_stone",
+      "help": "A stone's ink trail, with a splash and a ripple each time it skips.",
+      "label": "Skipping stone"
+    }
+  ]
+}

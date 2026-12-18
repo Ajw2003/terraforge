@@ -219,35 +219,6 @@ namespace TerraForge.EditorTools
 
         // ---------- Particle effects ----------
 
-        void EffectsPage()
-        {
-            effectFile = (TextAsset)EditorGUILayout.ObjectField(new GUIContent("Effect file",
-                "The <name>.effect.json from TerraForge's File > Export effect for Unity. Copy the whole exported folder into Assets first."),
-                effectFile, typeof(TextAsset), false);
-            string path = effectFile != null ? AssetDatabase.GetAssetPath(effectFile) : null;
-            bool valid = path != null && path.EndsWith(EffectFile.Extension, StringComparison.OrdinalIgnoreCase);
-            if (effectFile != null && !valid)
-                Warning("That file is not a TerraForge effect. Pick the one ending in " + EffectFile.Extension + ".");
-            using (new EditorGUI.DisabledScope(!valid))
-            {
-                if (GUILayout.Button(new GUIContent("Build the particle effect", "Makes a prefab of Particle Systems next to the file. Building again replaces it."), GUILayout.Height(26)))
-                {
-                    try
-                    {
-                        var prefab = EffectImportMenu.Build(path);
-                        Selection.activeObject = prefab;
-                        EditorGUIUtility.PingObject(prefab);
-                        status = $"Built {prefab.name}. Drag it into the scene to see it.";
-                    }
-                    catch (Exception e)
-                    {
-                        status = "The effect could not be built: " + e.Message;
-                    }
-                }
-            }
-            EditorGUILayout.LabelField("You can also right-click the file in the Project window and choose TerraForge > Build particle effect.", EditorStyles.wordWrappedMiniLabel);
-        }
-
         // ---------- Pictures ----------
 
         void PicturesPage()

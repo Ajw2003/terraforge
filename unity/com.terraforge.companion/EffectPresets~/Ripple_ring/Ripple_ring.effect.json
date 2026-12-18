@@ -1,0 +1,184 @@
+{
+  "format": "terraforge.unity_effect",
+  "version": 1,
+  "name": "Ripple ring",
+  "rotation": [
+    0.0,
+    -0.0,
+    -0.0,
+    1.0
+  ],
+  "systems": [
+    {
+      "name": "Rings",
+      "enabled": true,
+      "startOn": "Always",
+      "parent": -1,
+      "duration": 2.4,
+      "looping": true,
+      "startLifetime": [
+        1.6,
+        1.6
+      ],
+      "startSpeed": [
+        0.0,
+        0.0
+      ],
+      "startSize": [
+        0.4,
+        0.4
+      ],
+      "startRotation": [
+        -6.2831855,
+        -0.0
+      ],
+      "rotation3d": false,
+      "startColorA": [
+        0.9098039,
+        0.95686275,
+        1.0,
+        0.8
+      ],
+      "startColorB": [
+        0.9098039,
+        0.95686275,
+        1.0,
+        0.8
+      ],
+      "gravityModifier": 0.0,
+      "worldSpace": true,
+      "maxParticles": 1000,
+      "rateOverTime": 0.0,
+      "rateOverDistance": 0.0,
+      "bursts": [
+        {
+          "time": 0.0,
+          "minCount": 1,
+          "maxCount": 1,
+          "cycleCount": 3,
+          "repeatInterval": 0.45
+        }
+      ],
+      "shapeType": "Sphere",
+      "radius": 0.001,
+      "radiusThickness": 1.0,
+      "angle": 0.0,
+      "boxSize": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "shapeRotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "drag": 0.0,
+      "windMultiplier": 0.0,
+      "noiseStrength": 0.0,
+      "noiseFrequency": 1.0,
+      "orbitalY": -0.0,
+      "hasForceField": false,
+      "forceFieldPosition": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "forceFieldGravity": 0.0,
+      "forceFieldRange": 0.0,
+      "colorKeys": [
+        {
+          "time": 0.0,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "time": 1.0,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            0.0
+          ]
+        }
+      ],
+      "sizeKeys": [
+        {
+          "time": 0.0,
+          "value": 1.0,
+          "inTangent": 0.0,
+          "outTangent": 5.0
+        },
+        {
+          "time": 1.0,
+          "value": 6.0,
+          "inTangent": 5.0,
+          "outTangent": 0.0
+        }
+      ],
+      "spinMinKeys": [
+        {
+          "time": 0.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        },
+        {
+          "time": 1.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        }
+      ],
+      "spinMaxKeys": [
+        {
+          "time": 0.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        },
+        {
+          "time": 1.0,
+          "value": -0.0,
+          "inTangent": -0.0,
+          "outTangent": -0.0
+        }
+      ],
+      "sheetEnabled": false,
+      "tilesX": 1,
+      "tilesY": 1,
+      "sheetCycles": 0.0,
+      "randomStartFrame": false,
+      "renderMode": "HorizontalBillboard",
+      "lengthScale": 1.0,
+      "velocityScale": 0.0,
+      "texture": "tf_ring.png",
+      "mesh": "",
+      "blend": "Alpha",
+      "material": "",
+      "trailsEnabled": false,
+      "trailRatio": 0.0,
+      "trailMinVertexDistance": 0.0,
+      "trailWidth": 0.0,
+      "trailKeys": [],
+      "collisionEnabled": false,
+      "collisionBounce": 0.3,
+      "collisionLifetimeLoss": 1.0,
+      "rippleStrength": 0.0,
+      "rippleRadius": 0.0,
+      "subEmitters": [],
+      "inheritVelocity": 0.0
+    }
+  ],
+  "textures": [
+    "tf_ring.png"
+  ],
+  "meshes": [],
+  "notes": [
+    "Exported as Unity Particle Systems, not VFX Graph. Particle Systems work in URP on every platform with no extra package, and each TerraForge setting has a matching module. VFX Graph needs compute shaders (not on some phones and WebGL), its graphs cannot be built reliably from a script, and sub-emitters, water hits and ripple messages would need GPU events. Rebuild an effect in VFX Graph by hand if it needs hundreds of thousands of particles."
+  ]
+}

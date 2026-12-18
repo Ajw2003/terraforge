@@ -785,4 +785,48 @@ mod tests {
         missing.dedup();
         assert!(missing.is_empty(), "no C# field for {missing:?}");
     }
+
+    /// The ready-made effects ship inside the Unity companion package (EffectPresets~), so its
+    /// Effects page can make them without TerraForge. This keeps the copies the same as the
+    /// presets here. After changing a preset, write them again with
+    /// `TF_WRITE_UNITY_PRESETS=1 cargo test -p tf_fx shipped_unity_presets`.
+    #[test]
+    fn shipped_unity_presets_match() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../unity/com.terraforge.companion/EffectPresets~");
+        let writing = std::env::var_os("TF_WRITE_UNITY_PRESETS").is_some();
+        let mut index = Vec::new();
+        for p in Preset::ALL {
+            let fx = p.effect();
+            let folder = file_stem(p.label());
+            let dir = root.join(&folder);
+            let stem = file_stem(&fx.name);
+            index.push(serde_json::json!({
+                "label": p.label(),
+                "help": p.help(),
+                "folder": folder,
+                "file": format!("{stem}.effect.json"),
+            }));
+            if writing {
+                write(&fx, &dir).unwrap();
+                continue;
+            }
+            let shipped = std::fs::read_to_string(dir.join(format!("{stem}.effect.json")))
+                .unwrap_or_else(|e| panic!("{folder}: {e}. Write the presets again (see this test)."))
+                .replace("\r\n", "\n");
+            let now = serde_json::to_string_pretty(&describe(&fx)).unwrap();
+            assert_eq!(
+                shipped, now,
+                "The Unity copy of {folder} is out of date. Write the presets again (see this test)."
+            );
+        }
+        let index = serde_json::to_string_pretty(&serde_json::json!({ "presets": index })).unwrap();
+        let index_path = root.join("presets.json");
+        if writing {
+            std::fs::write(&index_path, &index).unwrap();
+        } else {
+            let shipped = std::fs::read_to_string(&index_path).unwrap().replace("\r\n", "\n");
+            assert_eq!(shipped, index, "presets.json is out of date. Write the presets again.");
+        }
+    }
 }

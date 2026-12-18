@@ -447,17 +447,38 @@ Press **Add Unity Recorder** once, then **Open the Recorder window**. Add a Movi
 set Recording Mode to Time Interval from 0 to the timeline's length, and press **Start
 Recording**.
 
-## Build a particle effect
+## Make a particle effect
 
-Effects from TerraForge's Effects tab (splashes, smoke, sparks) become a prefab of Unity
-Particle Systems.
+The **Particle effects** page makes and changes effects like sparks, smoke and splashes, as
+TerraForge's Effects tab does. Each effect is a prefab of Unity Particle Systems.
 
-1. In TerraForge, use **File > Export effect for Unity**.
-2. Copy the whole exported folder into your project's `Assets` folder.
-3. Open the **Particle effects** page.
-4. Drag the file ending in `.effect.json` onto **Effect file**.
-5. Press **Build the particle effect**. The prefab is made next to the file and selected.
-6. Drag the prefab into the scene to see it. Building again replaces the prefab.
+### Start from a ready-made effect
+
+1. Select the object the effect belongs on, like a campfire or a stone, or leave nothing
+   selected to put it where the Scene view looks.
+2. Open **Particle effects** and press one of the ready-made effects, like **Sparks** or
+   **Smoke**. It is copied into `Assets/TerraForge/Effects`, built as a prefab and put in the
+   scene.
+
+### Change it
+
+1. Select the effect in the scene. Its settings show at the top of the page.
+2. Press **Play** to watch it in the Scene view while you change it.
+3. An effect is made of parts, like the sparks and the smoke of a fire. Pick one under
+   **Part**, or turn it off, copy it or remove it.
+4. Change **How many**, **Life, speed and size**, **Colour**, **Forces** (gravity, wind, air
+   drag, wobble, swirl), **Where they come from**, and **Trails and bouncing**. Every change
+   can be undone.
+5. Press **Save changes to its prefab** so every copy changes, or **Save as a new effect**.
+6. **Open in Unity's particle editor** shows every Particle System setting in the Inspector.
+
+### Bring in an effect from TerraForge
+
+1. In TerraForge, use **File > Export effect for Unity**, then copy the whole exported folder
+   into your project's `Assets` folder.
+2. Under **Bring in an effect from TerraForge**, pick the file ending in `.effect.json` and
+   press **Build the effect**. The prefab is made next to the file. Building again replaces it.
+3. Find it under **Effects in this project** and press **Put in the scene**.
 
 You can also right-click the `.effect.json` file in the Project window and choose
 **TerraForge > Build particle effect**.

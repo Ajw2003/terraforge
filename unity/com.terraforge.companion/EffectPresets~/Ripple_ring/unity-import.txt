@@ -1,0 +1,11 @@
+TerraForge effect "Ripple ring" for Unity
+
+1. Put this folder anywhere inside your Unity project's Assets folder.
+2. Install the TerraForge Companion package (unity/com.terraforge.companion).
+3. In Unity, select Ripple_ring.effect.json and choose Assets > TerraForge > Build particle effect.
+   A prefab named Ripple_ring appears next to it. Drag it into a scene, or onto an object such as a stone.
+
+Axes are already turned for Unity (Unity = (-x, y, z)).
+
+Notes:
+- Exported as Unity Particle Systems, not VFX Graph. Particle Systems work in URP on every platform with no extra package, and each TerraForge setting has a matching module. VFX Graph needs compute shaders (not on some phones and WebGL), its graphs cannot be built reliably from a script, and sub-emitters, water hits and ripple messages would need GPU events. Rebuild an effect in VFX Graph by hand if it needs hundreds of thousands of particles.

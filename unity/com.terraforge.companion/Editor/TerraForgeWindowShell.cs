@@ -95,9 +95,9 @@ namespace TerraForge.EditorTools
                 guide = "Add a look to the scene, then pick one of TerraForge's looks or load look.json.",
                 tutorial = "Give the scene a painted look" },
             new PageInfo { page = Page.Effects, group = "Effects", label = "Particle effects", icon = TfIcon.Sparkle, kind = TfKind.Motion,
-                tip = "Turn an effect from TerraForge's Effects tab into a Unity prefab.",
-                guide = "Pick the .effect.json TerraForge exported, then build the prefab.",
-                tutorial = "Build a particle effect" },
+                tip = "Make TerraForge's ready-made effects, bring in effects from the app, and change them: how many, colour, size, forces, shape, trails and bouncing.",
+                guide = "Pick a ready-made effect, or select one in the scene, then change it part by part and press Play to see it.",
+                tutorial = "Make a particle effect" },
             new PageInfo { page = Page.Glossary, group = "Help", label = "Glossary", icon = TfIcon.Glossary, kind = TfKind.More,
                 tip = "Key words in plain language (F1).",
                 guide = "Type a word to find it. The same words as TerraForge's own Glossary, plus a few Unity ones.",
@@ -483,6 +483,7 @@ namespace TerraForge.EditorTools
                 case Page.Materials: return MaterialsPage();
                 case Page.Characters: return CharactersPage();
                 case Page.Animate: return AnimatePage();
+                case Page.Effects: return EffectsPageNative();
                 case Page.Objects: return ObjectsPageNative();
                 case Page.Plants: return PlantsPageNative();
                 case Page.GroundPaint: return GroundPaintPageNative();
@@ -503,7 +504,6 @@ namespace TerraForge.EditorTools
                 {
                     case Page.Scene: SceneTab(scene); break;
                     case Page.Water: WaterPage(); break;
-                    case Page.Effects: EffectsPage(); break;
                     case Page.Pictures: PicturesPage(); break;
                     case Page.Library: LibraryTab(); break;
                 }
@@ -550,6 +550,7 @@ namespace TerraForge.EditorTools
                 case Page.Materials: return MaterialsSignature();
                 case Page.Characters: return CharactersSignature();
                 case Page.Animate: return AnimateSignature();
+                case Page.Effects: return EffectsSignature();
                 case Page.Objects: return ObjectsSignature();
                 case Page.Plants: return PlantsSignature();
                 case Page.GroundPaint: return GroundPaintSignature();
