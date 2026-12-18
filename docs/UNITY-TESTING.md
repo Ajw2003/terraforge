@@ -136,12 +136,13 @@ These are problems:
 
 ## 9. Look around (optional)
 
-The check leaves its scene open (`Assets/WaterLookCheck.unity`).
+The check leaves its scene open (`Assets/WaterLookCheck.unity`). Open a new scene (**File > New Scene**)
+before importing a TerraForge scene, so the check's own ground and water aren't in its way.
 
 - In the **Hierarchy**, select **TerraForge Look**. In the Inspector, open the component's menu
   (the three dots), choose **Look** and pick another one. The Game view changes.
 - Select **TerraForge Weather** and untick **Hold still**, then press **Play**: the waves move.
-- Expand **TerraForge Water**: each lake and river under it has a **TerraForge Water Body**
+- Expand **Water check water**: each lake and river under it has a **TerraForge Water Body**
   component where you can change how it looks.
 
 ## 10. If something looks wrong

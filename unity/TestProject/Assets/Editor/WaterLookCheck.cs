@@ -51,7 +51,8 @@ namespace TerraForge.TestProject
             EditorUtility.DisplayDialog("Water and look check",
                 (ok ? "The check passed." : "The check found problems.") +
                 $"\n\nThe pictures and report.txt are in {folder}. Compare them with the pictures in " +
-                "the Reference folder next to it. The scene stays open to look around.",
+                "the Reference folder next to it. The scene stays open to look around. Open a new scene " +
+                "(File > New Scene) before importing a TerraForge scene, so the check's ground isn't in the way.",
                 "OK");
         }
 
@@ -219,7 +220,7 @@ namespace TerraForge.TestProject
             weather.holdStill = true;
             weather.showRainAndSnow = false;
 
-            var ground = new GameObject("Ground");
+            var ground = new GameObject("Water check ground");
             ground.AddComponent<MeshFilter>().sharedMesh = GroundMesh(out Vector3 centre, out float size);
             // TerraForge/Look Lit, plain colour: lit like a TerraForge object and painted by the look,
             // as in TerraForge's reference pictures (tf_render's unity_reference example).
@@ -228,7 +229,7 @@ namespace TerraForge.TestProject
             groundMat.SetColor("_BaseColor", new Color(0.42f, 0.38f, 0.26f).gamma);
             ground.AddComponent<MeshRenderer>().sharedMaterial = groundMat;
 
-            var waterObj = new GameObject("TerraForge Water");
+            var waterObj = new GameObject("Water check water");
             water = waterObj.AddComponent<TerraForgeWater>();
             water.waterJson = AssetDatabase.LoadAssetAtPath<TextAsset>($"{Samples}/water.json");
             water.Build();

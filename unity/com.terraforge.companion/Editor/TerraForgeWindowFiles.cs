@@ -111,6 +111,11 @@ namespace TerraForge.EditorTools
                 "You can undo this with Ctrl+Z."));
             var go = Wide(TfUi.Button(importPlan.replaces != null ? "Replace with this export" : "Import into this scene", "Makes the ground, objects, plants and weather in the open Unity scene.", () =>
             {
+                if (!GroundOverlap.ConfirmImport(importPlan, out string stopped))
+                {
+                    status = stopped;
+                    return;
+                }
                 var made = SceneImporter.Import(importPlan);
                 status = $"Imported {made.sceneName}. You can undo this.";
                 importPlan = null;
@@ -262,11 +267,14 @@ namespace TerraForge.EditorTools
 
             var waters = TerraForgeFind.All<TerraForgeWater>();
             var add = new TfSection("water", "add", TfKind.World, waters.Length == 0 ? "Add water to this scene" : "Add more water", () => waterFile != null ? waterFile.name : "Pick a water.json", waters.Length == 0);
-            add.Body.Add(TfUi.Hint("A TerraForge scene import adds its water by itself. To add water on its own, use File > Export water for Unity in TerraForge, copy water.json into Assets and pick it here."));
+            add.Body.Add(TfUi.Hint("A TerraForge scene import adds its water by itself. To add water on its own, use File > Export water for Unity in TerraForge, copy water.json into Assets and pick it here. It goes in with the TerraForge scene, when there is one."));
             add.Body.Add(TfUi.Object<TextAsset>("water.json", "The water.json from TerraForge's File > Export water for Unity.", waterFile, f => { waterFile = f; RebuildPage(); }));
             var build = Wide(TfUi.Button("Add this water to the scene", "Makes a TerraForge Water object with one child for each lake and river. Edit > Undo takes it back.", () =>
             {
                 var go = new GameObject("TerraForge Water");
+                // Water made for a TerraForge scene belongs with its ground, objects and plants.
+                var owner = CurrentScene();
+                if (owner != null) go.transform.SetParent(owner.transform, false);
                 Undo.RegisterCreatedObjectUndo(go, "Add TerraForge water");
                 var water = go.AddComponent<TerraForgeWater>();
                 water.waterJson = waterFile;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -476,8 +477,48 @@ namespace TerraForge.EditorTools
             pageScroll.scrollOffset = Vector2.zero;
         }
 
-        /// <summary>The page itself, built in UI Toolkit.</summary>
+        /// <summary>The page itself, built in UI Toolkit, with a warning on top when other ground hides the TerraForge scene.</summary>
         VisualElement BuildPage()
+        {
+            var body = BuildPageBody();
+            if (!ShowsGround(page)) return body;
+            var inTheWay = GroundOverlap.InTheWay();
+            if (inTheWay.Count == 0) return body;
+            var wrap = new VisualElement();
+            string what = inTheWay.Count == 1 ? "is" : "are";
+            wrap.Add(TfUi.Notice($"{GroundOverlap.Names(inTheWay)} {what} not part of the TerraForge scene but sit{(inTheWay.Count == 1 ? "s" : "")} over its ground. "
+                + "Two grounds in one place hide each other: from further away the higher one covers the grass and objects, and from close up it disappears.",
+                TfNotice.Warning,
+                TfUi.Button("Hide them", "Turns those objects off. Nothing is deleted, and Edit > Undo turns them back on.", () =>
+                {
+                    GroundOverlap.Hide(inTheWay);
+                    status = $"Hid {GroundOverlap.Names(inTheWay)}. Edit > Undo shows {(inTheWay.Count == 1 ? "it" : "them")} again.";
+                    RebuildPage();
+                }, TfButtonStyle.Primary, TfIcon.Look)));
+            wrap.Add(TfUi.Space(8));
+            wrap.Add(body);
+            return wrap;
+        }
+
+        /// <summary>Pages about the scene's ground, where ground in the way matters.</summary>
+        static bool ShowsGround(Page p) =>
+            p == Page.Start || p == Page.Scene || p == Page.Ground || p == Page.GroundPaint ||
+            p == Page.Objects || p == Page.Plants || p == Page.Water;
+
+        double overlapCheckedAt = -1;
+        string overlapSignature = "";
+
+        /// <summary>Which objects are in the way, looked for at most once a second.</summary>
+        string OverlapSignature()
+        {
+            double now = EditorApplication.timeSinceStartup;
+            if (now - overlapCheckedAt < 1.0) return overlapSignature;
+            overlapCheckedAt = now;
+            overlapSignature = string.Join(",", GroundOverlap.InTheWay().Select(o => o.GetHashCode()));
+            return overlapSignature;
+        }
+
+        VisualElement BuildPageBody()
         {
             switch (page)
             {
@@ -534,7 +575,10 @@ namespace TerraForge.EditorTools
         /// A short text that changes when what a rebuilt page shows changes (a part added to the
         /// scene, a check fixed). The page is built again when it does.
         /// </summary>
-        string PageSignature()
+        string PageSignature() =>
+            ShowsGround(page) ? PageSignatureBody() + "|overlap:" + OverlapSignature() : PageSignatureBody();
+
+        string PageSignatureBody()
         {
             switch (page)
             {

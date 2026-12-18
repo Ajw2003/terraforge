@@ -519,6 +519,84 @@ namespace TerraForge.EditorTools
             return section;
         }
 
+        /// <summary>
+        /// ProBuilder 6 (Unity 6) has no tool window: editing faces, edges and points is a tool
+        /// context in the Scene view. This finds that context's type, or null on ProBuilder 5.
+        /// </summary>
+        static Type ProBuilderEditContext()
+        {
+            Type found = null;
+            foreach (var t in TypeCache.GetTypesDerivedFrom<UnityEditor.EditorTools.EditorToolContext>())
+            {
+                if (t.IsAbstract || !t.Assembly.GetName().Name.StartsWith("Unity.ProBuilder")) continue;
+                // ProBuilder's main context moves points, edges and faces; prefer it over any other.
+                if (t.Name.Contains("Position")) return t;
+                if (found == null) found = t;
+            }
+            return found;
+        }
+
+        /// <summary>True when Unity's menus have this item, so a missing one never logs an error.</summary>
+        static bool MenuExists(string path)
+        {
+            int slash = path.LastIndexOf('/');
+            if (slash <= 0) return false;
+            string leaf = path.Substring(slash + 1);
+            foreach (var item in Unsupported.GetSubmenus(path.Substring(0, slash)))
+                if (string.Equals(item, path, StringComparison.OrdinalIgnoreCase) ||
+                    item.EndsWith("/" + leaf, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(item, leaf, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            return false;
+        }
+
+        static string RunProBuilderMenu(string path, string what)
+        {
+            if (!MenuExists(path))
+                return $"This ProBuilder version has no {path.Replace("/", " > ")}. Look under Tools > ProBuilder for {what}.";
+            return EditorApplication.ExecuteMenuItem(path)
+                ? $"Opened ProBuilder's {what}."
+                : $"ProBuilder could not open {what} for this selection.";
+        }
+
+        /// <summary>
+        /// Makes the selected meshes ProBuilder meshes when they aren't yet, then turns on ProBuilder's
+        /// editing: the Scene view's ProBuilder tool context on ProBuilder 6, the ProBuilder window on 5.
+        /// </summary>
+        string EditSelectedWithProBuilder()
+        {
+            var meshes = Selection.gameObjects.Where(g => g.GetComponent<MeshFilter>() != null).ToArray();
+            if (meshes.Length == 0)
+                return "Select a model in the Scene view or the Hierarchy first.";
+            if (meshes.Any(g => g.GetComponent<TerraForgeShape>() != null))
+                return "Save the TerraForge shape as a mesh asset first (Selected shape, above), then edit it with ProBuilder.";
+            var pbType = Type.GetType("UnityEngine.ProBuilder.ProBuilderMesh, Unity.ProBuilder");
+            bool made = false;
+            if (pbType != null && meshes.Any(g => g.GetComponent(pbType) == null))
+            {
+                const string builderize = "Tools/ProBuilder/Object/Pro Builderize";
+                if (!MenuExists(builderize) || !EditorApplication.ExecuteMenuItem(builderize))
+                    return "ProBuilder could not turn the selection into ProBuilder meshes. Use Tools > ProBuilder > Object > Pro Builderize.";
+                made = true;
+            }
+            string first = made ? "The selection is now a ProBuilder mesh (Edit > Undo takes that back). " : "";
+            var context = ProBuilderEditContext();
+            if (context != null)
+            {
+                // After Pro Builderize the selection's new components settle on the next editor update.
+                EditorApplication.delayCall += () =>
+                {
+                    if (SceneView.lastActiveSceneView != null) SceneView.lastActiveSceneView.Focus();
+                    UnityEditor.EditorTools.ToolManager.SetActiveContext(context);
+                };
+                return first + "Editing with ProBuilder: pick Vertex, Edge or Face in the Scene view's Tool Settings overlay. Esc goes back.";
+            }
+            const string window = "Tools/ProBuilder/ProBuilder Window";
+            if (MenuExists(window) && EditorApplication.ExecuteMenuItem(window))
+                return first + "Opened the ProBuilder window. Keys 1 to 4 switch between objects, points, edges and faces.";
+            return first + "Use the Tool Context control at the top of the Scene view's Tools overlay to start editing with ProBuilder.";
+        }
+
         // ---------- edit shape ----------
 
         VisualElement EditShapeSection()
@@ -543,24 +621,13 @@ namespace TerraForge.EditorTools
             var row = TfUi.Row();
             row.style.marginTop = 6f;
             TfUi.Add(row,
-                TfUi.Button("Make selected editable", "Turns the selected meshes into ProBuilder meshes, so you can pick faces, edges and points.", () =>
-                {
-                    if (Selection.gameObjects.Any(g => g.GetComponent<TerraForgeShape>() != null))
-                    {
-                        status = "Save the TerraForge shape as a mesh asset first (Selected shape, above), then make it editable.";
-                        return;
-                    }
-                    status = EditorApplication.ExecuteMenuItem("Tools/ProBuilder/Object/Pro Builderize")
-                        ? "The selection can now be edited with ProBuilder. You can undo this."
-                        : "ProBuilder's Pro Builderize command was not found. Use Tools > ProBuilder > Object > Pro Builderize.";
-                }, TfButtonStyle.Primary, TfIcon.Shape),
-                TfUi.Button("Open ProBuilder", "Opens ProBuilder's tool window.", () =>
-                {
-                    if (!EditorApplication.ExecuteMenuItem("Tools/ProBuilder/ProBuilder Window"))
-                        status = "ProBuilder's window was not found. Use Tools > ProBuilder > ProBuilder Window.";
-                }, TfButtonStyle.Normal, TfIcon.Parts));
+                TfUi.Button("Edit faces, edges and points", "Makes the selected meshes ProBuilder meshes if they aren't yet, then turns on ProBuilder's editing in the Scene view.", () => status = EditSelectedWithProBuilder(), TfButtonStyle.Primary, TfIcon.Shape),
+                TfUi.Button("New ProBuilder shape", "Starts ProBuilder's shape tool: drag in the Scene view to draw a box, cylinder, stairs and more.", () => status = RunProBuilderMenu("Tools/ProBuilder/Editors/New Shape", "the shape tool"), TfButtonStyle.Normal, TfIcon.Parts),
+                TfUi.Button("Lay out UVs", "Opens ProBuilder's UV editor for the selected ProBuilder mesh.", () => status = RunProBuilderMenu("Tools/ProBuilder/Editors/Open UV Editor", "the UV editor"), TfButtonStyle.Quiet));
             body.Add(row);
-            body.Add(TfUi.Hint("In ProBuilder, keys 1 to 4 switch between objects, points, edges and faces."));
+            body.Add(TfUi.Hint(ProBuilderEditContext() != null
+                ? "While editing: pick Vertex, Edge or Face in the Tool Settings overlay of the Scene view, or press G to switch. Right-click for extrude, inset, bevel and the rest. Esc goes back to moving objects."
+                : "In ProBuilder, keys 1 to 4 switch between objects, points, edges and faces."));
             return section;
         }
     }

@@ -240,7 +240,13 @@ moves things about with Unity's own handles.
 1. **In the scene** lists shapes, models and TerraForge objects. Type to search, click to
    select, and use **Hide** or **Lock** to keep things out of the way.
 2. **Edit shape** uses Unity's ProBuilder for faces, edges and points. Press
-   **Add ProBuilder** if it isn't in the project, then **Make selected editable**.
+   **Add ProBuilder** if it isn't in the project. Select a model, then press
+   **Edit faces, edges and points**.
+3. In Unity 6, ProBuilder edits in the Scene view instead of a window: pick **Vertex**,
+   **Edge** or **Face** in the **Tool Settings** overlay, or press G to switch. Right-click
+   for extrude, inset, bevel and the rest. Esc goes back to moving whole objects.
+4. **New ProBuilder shape** draws a new box, cylinder, stairs and more. **Lay out UVs**
+   opens ProBuilder's UV editor.
 
 ## Paint textures on a model
 

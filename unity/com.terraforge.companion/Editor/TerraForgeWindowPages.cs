@@ -33,6 +33,8 @@ namespace TerraForge.EditorTools
             var plan = SceneImporter.Plan(folder);
             if (!plan.CanImport)
                 return "The sample scene could not be imported: " + string.Join(" ", plan.problems);
+            if (!GroundOverlap.ConfirmImport(plan, out string stopped))
+                return stopped;
             var made = SceneImporter.Import(plan);
             Selection.activeGameObject = made.gameObject;
             if (SceneView.lastActiveSceneView != null) SceneView.lastActiveSceneView.FrameSelected();
