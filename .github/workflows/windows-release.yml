@@ -76,6 +76,29 @@ jobs:
           "TerraForge was still running after 20 seconds"
           Stop-Process -Id $p.Id -Force
 
+      - name: Check the in-app updater's relaunch
+        # The updater runs the installer with /SILENT /RELAUNCH; it should
+        # install over the top and open TerraForge again.
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          Get-Process terraforge -ErrorAction SilentlyContinue | Stop-Process -Force
+          $setup = (Get-ChildItem target\installer\*.exe | Select-Object -First 1).FullName
+          # Not -Wait: that would also wait for the TerraForge it reopens.
+          $p = Start-Process $setup -ArgumentList '/SILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS','/RELAUNCH' -PassThru
+          if (-not $p.WaitForExit(300000)) { throw "The installer did not finish in 5 minutes" }
+          if ($p.ExitCode -ne 0) { throw "Installer exited with $($p.ExitCode)" }
+          Start-Sleep -Seconds 10
+          $app = Get-Process terraforge -ErrorAction SilentlyContinue
+          if (-not $app) { throw "TerraForge did not open again after the update" }
+          "TerraForge opened again after the update"
+          $app | Stop-Process -Force
+
+      - name: Check the updater can read GitHub Releases
+        continue-on-error: true
+        run: cargo test --release --locked -p terraforge live_check -- --ignored
+
       - name: Check the uninstaller
         shell: pwsh
         run: |

@@ -54,20 +54,26 @@ float3 tf_look_light_surface(float3 albedo, float3 n, float3 world, float wrap, 
 }
 
 // tf_shade (TerraForgeWeather.hlsl) with the scene look: TerraForge's fs_terrain.
+// One return: FXC warns of an uninitialised result (X4000) after an early return here.
 float3 tf_shade_look(float3 albedo, float3 n, float3 world, float3 cam)
 {
+    float3 result;
     if (!tf_look_on())
     {
-        return tf_shade(albedo, n, world, cam);
+        result = tf_shade(albedo, n, world, cam);
     }
-    albedo = apply_wet_and_snow(albedo, n, world);
-    float3 l = normalize(light_dir.xyz);
-    float3 light = light_color.rgb * cloud_shadow(world);
-    float3 col = tf_look_light_surface(albedo, n, world, 0.0, 0.0);
-    float3 view = normalize(cam - world);
-    float shine = pow(max(dot(reflect(-l, n), view), 0.0), 40.0);
-    col += light * shine * precip.z * 0.35;
-    return lerp(col, fog_color.rgb, fog_amount(cam, world));
+    else
+    {
+        albedo = apply_wet_and_snow(albedo, n, world);
+        float3 l = normalize(light_dir.xyz);
+        float3 light = light_color.rgb * cloud_shadow(world);
+        float3 col = tf_look_light_surface(albedo, n, world, 0.0, 0.0);
+        float3 view = normalize(cam - world);
+        float shine = pow(max(dot(reflect(-l, n), view), 0.0), 40.0);
+        col += light * shine * precip.z * 0.35;
+        result = lerp(col, fog_color.rgb, fog_amount(cam, world));
+    }
+    return result;
 }
 
 #endif

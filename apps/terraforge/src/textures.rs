@@ -17,6 +17,7 @@
 
 use crate::app::EditorApp;
 use crate::graph_view::{self, GraphEvent, GraphLook, GraphView, PinLook};
+use crate::help::Note;
 use crate::history::Snapshot;
 use crate::materials::MaterialEntry;
 use crate::settings::Detail;
@@ -800,7 +801,7 @@ fn advanced(ui: &mut egui::Ui, open: bool, add: impl FnOnce(&mut egui::Ui) -> bo
 
 /// A size given as part of the texture's width, shown in per cent.
 fn part_of_width(ui: &mut egui::Ui, name: &str, help: &str, v: &mut f32, max: f32) -> bool {
-    ui.label(name).on_hover_text(help);
+    ui.label(name).note(help);
     let mut pct = *v * 100.0;
     let changed = ui
         .add(
@@ -808,7 +809,7 @@ fn part_of_width(ui: &mut egui::Ui, name: &str, help: &str, v: &mut f32, max: f3
                 .suffix("% of width")
                 .max_decimals(2),
         )
-        .on_hover_text(help)
+        .note(help)
         .changed();
     if changed {
         *v = pct / 100.0;
@@ -823,10 +824,8 @@ fn amount(
     v: &mut f32,
     range: std::ops::RangeInclusive<f32>,
 ) -> bool {
-    ui.label(name).on_hover_text(help);
-    ui.add(egui::Slider::new(v, range))
-        .on_hover_text(help)
-        .changed()
+    ui.label(name).note(help);
+    ui.add(egui::Slider::new(v, range)).note(help).changed()
 }
 
 fn count(
@@ -836,14 +835,12 @@ fn count(
     v: &mut u32,
     range: std::ops::RangeInclusive<u32>,
 ) -> bool {
-    ui.label(name).on_hover_text(help);
-    ui.add(egui::Slider::new(v, range))
-        .on_hover_text(help)
-        .changed()
+    ui.label(name).note(help);
+    ui.add(egui::Slider::new(v, range)).note(help).changed()
 }
 
 fn pair(ui: &mut egui::Ui, name: &str, help: &str, v: &mut [u32; 2], max: u32) -> bool {
-    ui.label(name).on_hover_text(help);
+    ui.label(name).note(help);
     ui.horizontal(|ui| {
         let mut any = false;
         for (x, word) in v.iter_mut().zip(["across", "down"]) {
@@ -853,7 +850,7 @@ fn pair(ui: &mut egui::Ui, name: &str, help: &str, v: &mut [u32; 2], max: u32) -
                         .range(1..=max)
                         .suffix(format!(" {word}")),
                 )
-                .on_hover_text(help)
+                .note(help)
                 .changed();
         }
         any
@@ -864,15 +861,15 @@ fn pair(ui: &mut egui::Ui, name: &str, help: &str, v: &mut [u32; 2], max: u32) -
 /// The number that picks a random layout, with a button to try another.
 fn variation(ui: &mut egui::Ui, v: &mut u32) -> bool {
     let help = "Changes the random layout. Any number works; the same number always gives the same layout.";
-    ui.label("Variation").on_hover_text(help);
+    ui.label("Variation").note(help);
     ui.horizontal(|ui| {
         let mut changed = ui
             .add(egui::DragValue::new(v).range(0..=99_999))
-            .on_hover_text(help)
+            .note(help)
             .changed();
         if ui
             .button("Try another")
-            .on_hover_text("Picks the next variation.")
+            .note("Picks the next variation.")
             .clicked()
         {
             *v = v.wrapping_add(1) % 100_000;
@@ -915,7 +912,7 @@ fn gradient_editor(ui: &mut egui::Ui, stops: &mut Vec<ColourStop>) -> bool {
         ui.horizontal(|ui| {
             changed |= ui
                 .color_edit_button_rgb(&mut s.rgb)
-                .on_hover_text("The colour at this point.")
+                .note("The colour at this point.")
                 .changed();
             let mut pct = s.at * 100.0;
             if ui
@@ -924,7 +921,7 @@ fn gradient_editor(ui: &mut egui::Ui, stops: &mut Vec<ColourStop>) -> bool {
                         .suffix("%")
                         .max_decimals(0),
                 )
-                .on_hover_text("Where along the line from dark to light this colour sits.")
+                .note("Where along the line from dark to light this colour sits.")
                 .changed()
             {
                 s.at = pct / 100.0;
@@ -932,8 +929,8 @@ fn gradient_editor(ui: &mut egui::Ui, stops: &mut Vec<ColourStop>) -> bool {
             }
             if ui
                 .add_enabled(can_remove, egui::Button::new("Remove"))
-                .on_hover_text("Takes this colour out.")
-                .on_disabled_hover_text("A gradient needs at least two colours.")
+                .note("Takes this colour out.")
+                .disabled_note("A gradient needs at least two colours.")
                 .clicked()
             {
                 remove = Some(i);
@@ -946,7 +943,7 @@ fn gradient_editor(ui: &mut egui::Ui, stops: &mut Vec<ColourStop>) -> bool {
     }
     if ui
         .button("Add colour")
-        .on_hover_text("Adds a colour halfway along the widest gap.")
+        .note("Adds a colour halfway along the widest gap.")
         .clicked()
     {
         stops.sort_by(|a, b| a.at.total_cmp(&b.at));
@@ -976,7 +973,7 @@ fn curve_editor(ui: &mut egui::Ui, points: &mut Vec<[f32; 2]>) -> bool {
     let side = ui.available_width().min(200.0);
     let (rect, response) =
         ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::click_and_drag());
-    let response = response.on_hover_text(
+    let response = response.note(
         "Drag a point to move it. Double-click to add a point. Right-click a point to take it out.",
     );
     let painter = ui.painter_at(rect);
@@ -1087,14 +1084,14 @@ impl EditorApp {
         let open = &mut self.textures.open;
         if ui
             .selectable_label(!*open, "Materials")
-            .on_hover_text("Build materials: how a surface looks and shines, for Unity URP.")
+            .note("Build materials: how a surface looks and shines, for Unity URP.")
             .clicked()
         {
             *open = false;
         }
         if ui
             .selectable_label(*open, "Textures")
-            .on_hover_text(
+            .note(
                 "Make tiling textures (stone, wood, grass, paper) from noise and patterns, and bake them to pictures.",
             )
             .clicked()
@@ -1132,7 +1129,7 @@ impl EditorApp {
                         let button = egui::Button::new(c.op.title())
                             .wrap()
                             .min_size(egui::vec2(ui.available_width(), 30.0));
-                        if ui.add(button).on_hover_text(c.op.help()).clicked() {
+                        if ui.add(button).note(c.op.help()).clicked() {
                             self.textures.add_node(c.op.clone());
                         }
                     }
@@ -1150,11 +1147,7 @@ impl EditorApp {
                             "Shows every node, such as scales, curves, edges and painted layers.",
                         )
                     };
-                    if ui
-                        .add(egui::Button::new(label).wrap())
-                        .on_hover_text(help)
-                        .clicked()
-                    {
+                    if ui.add(egui::Button::new(label).wrap()).note(help).clicked() {
                         self.textures.show_more_nodes = !self.textures.show_more_nodes;
                     }
                 }
@@ -1170,7 +1163,7 @@ impl EditorApp {
             for preset in Preset::ALL {
                 if ui
                     .button(preset.label())
-                    .on_hover_text(format!(
+                    .note(format!(
                         "{} Adds a new texture to change; your others stay as they are.",
                         preset.help()
                     ))
@@ -1186,7 +1179,7 @@ impl EditorApp {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .button("Copy")
-                .on_hover_text("Makes a copy of the picked texture to change.")
+                .note("Makes a copy of the picked texture to change.")
                 .clicked()
             {
                 let mut copy = t.doc().clone();
@@ -1197,10 +1190,10 @@ impl EditorApp {
             let can_remove = t.library.len() > 1;
             if ui
                 .add_enabled(can_remove, egui::Button::new("Remove"))
-                .on_hover_text(
+                .note(
                     "Takes the picked texture out of the library. Its file moves to textures/Removed. You can undo this.",
                 )
-                .on_disabled_hover_text("The last texture cannot be removed.")
+                .disabled_note("The last texture cannot be removed.")
                 .clicked()
             {
                 let gone = t.library.remove(t.current);
@@ -1218,7 +1211,7 @@ impl EditorApp {
                         .min_size(egui::vec2(ui.available_width(), 28.0));
                     if ui
                         .add(row)
-                        .on_hover_text(format!("Saved in {}", e.file.display()))
+                        .note(format!("Saved in {}", e.file.display()))
                         .clicked()
                     {
                         pick = Some(i);
@@ -1244,7 +1237,7 @@ impl EditorApp {
             ui.separator();
             if ui
                 .button("Tidy up")
-                .on_hover_text("Puts the nodes in neat columns, flowing left to right into the Texture output. You can undo this.")
+                .note("Puts the nodes in neat columns, flowing left to right into the Texture output. You can undo this.")
                 .clicked()
             {
                 let t = &mut self.textures;
@@ -1261,7 +1254,7 @@ impl EditorApp {
             }
             if ui
                 .button("Show whole graph")
-                .on_hover_text("Fits every node into the view. Key: F")
+                .note("Fits every node into the view. Key: F")
                 .clicked()
             {
                 self.textures.view.fit_next_frame();
@@ -1336,7 +1329,7 @@ impl EditorApp {
         let t = &mut self.textures;
         ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut t.map_view, MapView::Shape, MapView::Shape.label())
-                .on_hover_text(MapView::Shape.help());
+                .note(MapView::Shape.help());
             if t.map_view == MapView::Shape {
                 ui.separator();
                 for shape in PreviewShape::ALL {
@@ -1348,7 +1341,7 @@ impl EditorApp {
                         }
                     };
                     ui.selectable_value(&mut t.preview_view.shape, shape, shape.label())
-                        .on_hover_text(help);
+                        .note(help);
                 }
             }
         });
@@ -1356,7 +1349,7 @@ impl EditorApp {
         let (rect, response) =
             ui.allocate_exact_size(egui::vec2(width, PREVIEW_HEIGHT), egui::Sense::drag());
         if t.map_view == MapView::Shape {
-            let response = response.on_hover_text("Drag to turn the preview.");
+            let response = response.note("Drag to turn the preview.");
             if response.dragged() {
                 let d = response.drag_delta() * 0.01;
                 let v = &mut t.preview_view;
@@ -1412,14 +1405,14 @@ impl EditorApp {
             let side = rect.width().min(rect.height());
             let square = egui::Rect::from_center_size(rect.center(), egui::vec2(side, side));
             let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(2.0, 2.0));
-            let _ = response.on_hover_text(format!(
+            let _ = response.note(format!(
                 "{} Shown twice across and down, so you can check the edges meet.",
                 t.map_view.help()
             ));
             ui.painter().image(pic.id(), square, uv, Color32::WHITE);
         }
         ui.label(RichText::new("Finished maps").weak())
-            .on_hover_text("Click one to see it large. These are the pictures a bake saves.");
+            .note("Click one to see it large. These are the pictures a bake saves.");
         ui.horizontal_wrapped(|ui| {
             for v in MapView::MAPS {
                 if let Some(pic) = t.map_pictures.get(v.label()) {
@@ -1429,7 +1422,7 @@ impl EditorApp {
                             .selected(selected);
                     if ui
                         .add(button)
-                        .on_hover_text(format!("{}: {}", v.label(), v.help()))
+                        .note(format!("{}: {}", v.label(), v.help()))
                         .clicked()
                     {
                         t.map_view = if selected { MapView::Shape } else { v };
@@ -1458,7 +1451,7 @@ impl EditorApp {
             t.edit_label = Some(format!("Renamed {before}"));
         }
         ui.label("Size")
-            .on_hover_text("Pixels across and down when baked. Bigger is sharper up close but takes longer to bake and more memory in the game.");
+            .note("Pixels across and down when baked. Bigger is sharper up close but takes longer to bake and more memory in the game.");
         let doc = t.doc_mut();
         let mut size_changed = false;
         egui::ComboBox::from_id_salt("texture size")
@@ -1477,7 +1470,7 @@ impl EditorApp {
         let layers = t.doc().painted_layers();
         if !layers.is_empty() {
             ui.add_space(4.0);
-            ui.label(RichText::new("Painted layers").weak()).on_hover_text(
+            ui.label(RichText::new("Painted layers").weak()).note(
                 "Painted layer nodes read these pictures. Painting on models will fill them in.",
             );
             let dir = painted_dir(&t.folder, &t.doc().name);
@@ -1526,14 +1519,14 @@ impl EditorApp {
                 roughness,
                 seed,
             } => {
-                ui.label("Kind").on_hover_text("The look of the noise.");
+                ui.label("Kind").note("The look of the noise.");
                 egui::ComboBox::from_id_salt("noise kind")
                     .selected_text(kind.label())
                     .show_ui(ui, |ui| {
                         for k in NoiseKind::ALL {
                             changed |= ui
                                 .selectable_value(kind, k, k.label())
-                                .on_hover_text(k.help())
+                                .note(k.help())
                                 .changed();
                         }
                     });
@@ -1774,8 +1767,7 @@ impl EditorApp {
                         .map(|f| f.to_string_lossy().into_owned())
                         .unwrap_or_else(|| path.clone())
                 };
-                ui.label(RichText::new(shown).strong())
-                    .on_hover_text(path.as_str());
+                ui.label(RichText::new(shown).strong()).note(path.as_str());
                 match t.sources.picture(path) {
                     Some(Ok(p)) => {
                         ui.label(
@@ -1794,17 +1786,17 @@ impl EditorApp {
                 ui.horizontal(|ui| {
                     pick_picture = ui
                         .button("Choose picture")
-                        .on_hover_text("Pick a PNG, JPG, TGA or BMP file. You can also drop a file on the window.")
+                        .note("Pick a PNG, JPG, TGA or BMP file. You can also drop a file on the window.")
                         .clicked();
                     reload = ui
                         .button("Read again")
-                        .on_hover_text("Reads every picture file again, after you change one in another program.")
+                        .note("Reads every picture file again, after you change one in another program.")
                         .clicked();
                 });
             }
             TexOp::PaintedLayer { name } => {
                 ui.label("Layer name")
-                    .on_hover_text("Painting on models fills in the layer with this name.");
+                    .note("Painting on models fills in the layer with this name.");
                 changed |= ui.text_edit_singleline(name).changed();
                 ui.label(
                     RichText::new(
@@ -1815,7 +1807,7 @@ impl EditorApp {
                 );
                 if ui
                     .button("Read again")
-                    .on_hover_text("Reads the painted pictures again.")
+                    .note("Reads the painted pictures again.")
                     .clicked()
                 {
                     reload = true;
@@ -1881,7 +1873,7 @@ impl EditorApp {
                 changed |= curve_editor(ui, points);
                 if ui
                     .button("Straight line")
-                    .on_hover_text("Puts the curve back to a straight line, which changes nothing.")
+                    .note("Puts the curve back to a straight line, which changes nothing.")
                     .clicked()
                 {
                     *points = vec![[0.0, 0.0], [1.0, 1.0]];
@@ -1960,7 +1952,7 @@ impl EditorApp {
                     32,
                 );
                 ui.label("Shift")
-                    .on_hover_text("Slides the picture, as part of its width and height.");
+                    .note("Slides the picture, as part of its width and height.");
                 ui.horizontal(|ui| {
                     for (v, word) in offset.iter_mut().zip(["across", "down"]) {
                         changed |= ui
@@ -1975,15 +1967,14 @@ impl EditorApp {
                 });
             }
             TexOp::Blend { mode, opacity } => {
-                ui.label("Mode")
-                    .on_hover_text("How Top is put over Bottom.");
+                ui.label("Mode").note("How Top is put over Bottom.");
                 egui::ComboBox::from_id_salt("blend mode")
                     .selected_text(mode.label())
                     .show_ui(ui, |ui| {
                         for m in BlendMode::ALL {
                             changed |= ui
                                 .selectable_value(mode, m, m.label())
-                                .on_hover_text(m.help())
+                                .note(m.help())
                                 .changed();
                         }
                     });
@@ -2038,25 +2029,25 @@ impl EditorApp {
             if !header {
                 ui.add_space(4.0);
                 ui.label(RichText::new("Inputs with no line").weak())
-                    .on_hover_text("These values are used until something is linked to the input.");
+                    .note("These values are used until something is linked to the input.");
                 header = true;
             }
             let mut v = node.kind.input_value(i);
             let edited = match info.kind {
                 PinKind::Normal => {
                     ui.label(format!("{}: flat (no bumps)", info.name))
-                        .on_hover_text(info.help);
+                        .note(info.help);
                     false
                 }
                 PinKind::Colour => {
                     ui.horizontal(|ui| {
-                        ui.label(info.name).on_hover_text(info.help);
+                        ui.label(info.name).note(info.help);
                         ui.color_edit_button_rgb(&mut v).changed()
                     })
                     .inner
                 }
                 PinKind::Grey | PinKind::Same => {
-                    ui.label(info.name).on_hover_text(info.help);
+                    ui.label(info.name).note(info.help);
                     let r = ui.add(egui::Slider::new(&mut v[0], 0.0..=1.0)).changed();
                     v = [v[0]; 3];
                     r
@@ -2076,7 +2067,7 @@ impl EditorApp {
             ui.add_space(6.0);
             if ui
                 .button("Remove node")
-                .on_hover_text("Takes this node out of the graph. Key: Delete. You can undo this.")
+                .note("Takes this node out of the graph. Key: Delete. You can undo this.")
                 .clicked()
             {
                 t.doc_mut().graph.remove(id);
@@ -2178,7 +2169,7 @@ impl EditorApp {
         );
         if ui
             .add_enabled(!busy, egui::Button::new("Make a material from this"))
-            .on_hover_text(help_material)
+            .note(help_material)
             .clicked()
         {
             let root = self.textures.folder.clone();
@@ -2186,7 +2177,7 @@ impl EditorApp {
         }
         if ui
             .add_enabled(!busy, egui::Button::new("Export for Unity"))
-            .on_hover_text(
+            .note(
                 "Bakes the maps as PNG files for Unity URP's Lit material into exports/unity_textures. The README in that folder says how to set them up.",
             )
             .clicked()

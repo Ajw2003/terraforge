@@ -3,6 +3,7 @@
 //! need; Full shows everything.
 
 use crate::app::EditorApp;
+use crate::help::Note;
 use crate::settings::Detail;
 use crate::ui_kit::{self, Kind, Sections};
 use eframe::egui::{self, RichText};
@@ -80,9 +81,9 @@ impl EditorApp {
             });
             ui.horizontal_wrapped(|ui| {
                 ui.selectable_value(&mut effect.repeats, false, "Plays once")
-                    .on_hover_text("For hits, splashes and spells that end.");
+                    .note("For hits, splashes and spells that end.");
                 ui.selectable_value(&mut effect.repeats, true, "Repeats")
-                    .on_hover_text("For fires, auras and portals that keep going.");
+                    .note("For fires, auras and portals that keep going.");
             });
             crate::app::labeled(
                 ui,
@@ -113,9 +114,7 @@ impl EditorApp {
                     ui.add(egui::DragValue::new(&mut effect.seed));
                 })
                 .response
-                .on_hover_text(
-                    "The same seed gives the same particles every time, here and in tests.",
-                );
+                .note("The same seed gives the same particles every time, here and in tests.");
             }
         });
 
@@ -130,16 +129,16 @@ impl EditorApp {
             ui.horizontal_wrapped(|ui| {
                 for m in Motion::ALL {
                     ui.selectable_value(&mut effect.preview.motion, m, m.label())
-                        .on_hover_text(m.help());
+                        .note(m.help());
                 }
             });
             ui.checkbox(&mut fx.water, "Water on the stage")
-                .on_hover_text("Particles can land on it, bounce and ask for ripples.");
+                .note("Particles can land on it, bounce and ask for ripples.");
             ui.checkbox(
                 &mut fx.weather_wind,
                 format!("Wind from Sky and Weather ({wind})"),
             )
-            .on_hover_text("Emitters with a Wind setting above 0 are pushed by it.");
+            .note("Emitters with a Wind setting above 0 are pushed by it.");
             if full {
                 crate::app::labeled(
                     ui,
@@ -147,9 +146,7 @@ impl EditorApp {
                     egui::Slider::new(&mut effect.preview.height, 0.0..=5.0),
                 );
                 ui.checkbox(&mut effect.preview.paper, "Show it on paper")
-                    .on_hover_text(
-                        "A paper backdrop, for the painted ink look. Only changes the preview.",
-                    );
+                    .note("A paper backdrop, for the painted ink look. Only changes the preview.");
             }
         });
 
@@ -167,7 +164,7 @@ impl EditorApp {
             for (i, e) in effect.emitters.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
                     ui.checkbox(&mut e.on, "")
-                        .on_hover_text("Off emitters make nothing but keep their settings.");
+                        .note("Off emitters make nothing but keep their settings.");
                     let row = egui::Button::selectable(fx.selected == i, &e.name)
                         .min_size(egui::vec2(ui.available_width(), 24.0));
                     if ui.add(row).clicked() {
@@ -182,7 +179,7 @@ impl EditorApp {
             ui.horizontal_wrapped(|ui| {
                 if ui
                     .button("Add emitter")
-                    .on_hover_text("A plain emitter, to shape yourself.")
+                    .note("A plain emitter, to shape yourself.")
                     .clicked()
                 {
                     let name = effect.free_name("Emitter");
@@ -206,7 +203,7 @@ impl EditorApp {
                         effect.emitters.len() > 1,
                         egui::Button::new("Remove emitter"),
                     )
-                    .on_hover_text("You can undo this.")
+                    .note("You can undo this.")
                     .clicked();
             });
             if remove {
@@ -235,14 +232,14 @@ impl EditorApp {
                 }
                 if ui
                     .button("Open effect...")
-                    .on_hover_text("Shows it first. You can undo it.")
+                    .note("Shows it first. You can undo it.")
                     .clicked()
                 {
                     self.open_effect_dialog();
                 }
                 if ui
                     .button("Export for Unity")
-                    .on_hover_text(
+                    .note(
                         "Unity Particle Systems, with pictures and shapes, for the TerraForge package.",
                     )
                     .clicked()
@@ -259,11 +256,7 @@ impl EditorApp {
     fn preset_buttons(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
             for preset in Preset::ALL {
-                if ui
-                    .button(preset.label())
-                    .on_hover_text(preset.help())
-                    .clicked()
-                {
+                if ui.button(preset.label()).note(preset.help()).clicked() {
                     self.preview_preset(preset);
                 }
             }
@@ -273,7 +266,7 @@ impl EditorApp {
     fn play_controls(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
             let label = if self.fx.playing { "Pause" } else { "Play" };
-            if ui.button(label).on_hover_text("Key: Space").clicked() {
+            if ui.button(label).note("Key: Space").clicked() {
                 self.toggle_effect_playing();
             }
             if ui.button("Start again").clicked() {
@@ -297,7 +290,7 @@ impl EditorApp {
             "Moment (seconds)",
             egui::Slider::new(&mut t, 0.0..=longest).max_decimals(1),
         )
-        .on_hover_text("Drag to see the effect at any moment, as a still picture.")
+        .note("Drag to see the effect at any moment, as a still picture.")
         .changed()
         {
             self.fx.playing = false;
@@ -436,7 +429,7 @@ fn emitter_sections(
                 .show_ui(ui, |ui| {
                     for s in Start::ALL {
                         ui.selectable_value(&mut e.when, s, s.label())
-                            .on_hover_text(s.help());
+                            .note(s.help());
                     }
                 });
             if e.when == Start::Always {
@@ -453,7 +446,7 @@ fn emitter_sections(
                         "Particles for each metre it moves",
                         egui::Slider::new(&mut e.spawn.per_metre, 0.0..=100.0),
                     )
-                    .on_hover_text("Good for trails behind something moving.");
+                    .note("Good for trails behind something moving.");
                 }
             }
             bursts(ui, &mut e.spawn.bursts, full);
@@ -514,7 +507,7 @@ fn emitter_sections(
             "Gravity",
             egui::Slider::new(&mut e.forces.gravity, -2.0..=3.0),
         )
-        .on_hover_text("1 is normal falling. Below 0 floats up, like smoke.");
+        .note("1 is normal falling. Below 0 floats up, like smoke.");
         if full {
             ui.separator();
             forces(ui, e);
@@ -604,9 +597,9 @@ fn emitter_sections(
     sections.show(ui, "more", Kind::More, "More", summary, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut e.space, Space::World, "Stay where made")
-                .on_hover_text("Smoke stays behind a moving torch.");
+                .note("Smoke stays behind a moving torch.");
             ui.selectable_value(&mut e.space, Space::Follow, "Move with the effect")
-                .on_hover_text("An aura moves with its character.");
+                .note("An aura moves with its character.");
         });
         ui.horizontal_wrapped(|ui| {
             ui.label("Most particles at once");
@@ -646,7 +639,7 @@ fn bursts(ui: &mut egui::Ui, list: &mut Vec<Burst>, full: bool) {
             ui.horizontal_wrapped(|ui| {
                 ui.label("Fires");
                 ui.add(egui::DragValue::new(&mut b.repeat).range(0..=100))
-                    .on_hover_text("0 keeps firing for as long as the effect plays.");
+                    .note("0 keeps firing for as long as the effect plays.");
                 ui.label("times, every");
                 ui.add(
                     egui::DragValue::new(&mut b.every)
@@ -662,7 +655,7 @@ fn bursts(ui: &mut egui::Ui, list: &mut Vec<Burst>, full: bool) {
     }
     if ui
         .small_button("Add a burst")
-        .on_hover_text("Many particles at once.")
+        .note("Many particles at once.")
         .clicked()
     {
         list.push(Burst {
@@ -721,17 +714,17 @@ fn shape_size(ui: &mut egui::Ui, shape: &mut Shape, full: bool) {
 fn forces(ui: &mut egui::Ui, e: &mut Emitter) {
     let f = &mut e.forces;
     crate::app::labeled(ui, "Wind", egui::Slider::new(&mut f.wind, 0.0..=2.0))
-        .on_hover_text("How much the Sky and Weather wind pushes these particles. In Unity, a Wind Zone does this.");
+        .note("How much the Sky and Weather wind pushes these particles. In Unity, a Wind Zone does this.");
     crate::app::labeled(ui, "Air drag", egui::Slider::new(&mut f.drag, 0.0..=10.0))
-        .on_hover_text("Slows particles down, like light things in air.");
+        .note("Slows particles down, like light things in air.");
     crate::app::labeled(
         ui,
         "Swirl (degrees/s)",
         egui::Slider::new(&mut f.swirl, -720.0..=720.0),
     )
-    .on_hover_text("Turns particles around the effect's centre, like a portal.");
+    .note("Turns particles around the effect's centre, like a portal.");
     crate::app::labeled(ui, "Wander", egui::Slider::new(&mut f.wander, 0.0..=20.0))
-        .on_hover_text("Smooth random pushes, like smoke drifting.");
+        .note("Smooth random pushes, like smoke drifting.");
     if f.wander > 0.0 {
         crate::app::labeled(
             ui,
@@ -772,7 +765,7 @@ fn forces(ui: &mut egui::Ui, e: &mut Emitter) {
             "Pull strength",
             egui::Slider::new(&mut a.strength, -50.0..=50.0),
         )
-        .on_hover_text("Below 0 pushes away.");
+        .note("Below 0 pushes away.");
         crate::app::labeled(
             ui,
             "Reach (m, 0 = everywhere)",
@@ -825,7 +818,7 @@ fn look(ui: &mut egui::Ui, e: &mut Emitter, me: usize, materials: &[String], ful
     let mut glow = e.look.blend == Blend::Glow;
     if ui
         .checkbox(&mut glow, "Glow")
-        .on_hover_text(
+        .note(
             "Adds light, for fire, sparks and magic. Off covers what is behind, for smoke and ink.",
         )
         .changed()
@@ -897,7 +890,7 @@ fn look(ui: &mut egui::Ui, e: &mut Emitter, me: usize, materials: &[String], ful
             });
     })
     .response
-    .on_hover_text("A material from Materials mode, by name. Unity uses it; the preview here shows the plain look.");
+    .note("A material from Materials mode, by name. Unity uses it; the preview here shows the plain look.");
 }
 
 fn trail(ui: &mut egui::Ui, e: &mut Emitter, id: &str) {
@@ -940,7 +933,7 @@ fn water(ui: &mut egui::Ui, e: &mut Emitter) {
     let mut ripples = w.ripple.is_some();
     if ui
         .checkbox(&mut ripples, "Make ripples where they land")
-        .on_hover_text("Asks the water for a ripple. The stage shows a ring; real water answers in the scene and in Unity.")
+        .note("Asks the water for a ripple. The stage shows a ring; real water answers in the scene and in Unity.")
         .changed()
     {
         w.ripple = ripples.then_some(RippleAsk {

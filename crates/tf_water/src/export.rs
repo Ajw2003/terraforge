@@ -110,3 +110,146 @@ mod tests {
         );
     }
 }
+
+/// The sample lake, river and ground in the Unity test project
+/// (unity/TestProject/Assets/TerraForgeSamples), written by a test so they
+/// always come from TerraForge's own export. After changing the export, run
+///   TF_UPDATE_UNITY=1 cargo test -p tf_water
+/// to write them again.
+#[cfg(test)]
+mod unity_samples {
+    use super::*;
+    use crate::{Lake, River, preset};
+    use tf_core::glam::Vec2;
+
+    const DIR: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../unity/TestProject/Assets/TerraForgeSamples"
+    );
+
+    /// 64 m square: a bowl that holds a lake, and a valley a river runs down.
+    fn sample_ground() -> Heightmap {
+        let n = 65;
+        let mut hm = Heightmap::flat(n, n, 1.0);
+        for z in 0..n {
+            for x in 0..n {
+                let p = Vec2::new(x as f32, z as f32);
+                // Gentle rise towards the far corner, so the river has somewhere to run.
+                let mut h = 3.0 + (x as f32 + z as f32) * 0.02;
+                // The bowl, 2.5 m deep in the middle.
+                let bowl = (p.distance(Vec2::new(22.0, 42.0)) / 14.0).min(1.0);
+                h -= 2.5 * (1.0 - bowl * bowl);
+                // The valley along z = 14.
+                let valley = ((z as f32 - 14.0).abs() / 6.0).min(1.0);
+                h -= 1.2 * (1.0 - valley * valley);
+                hm.set(x, z, (h * 1000.0).round() / 1000.0);
+            }
+        }
+        hm
+    }
+
+    fn sample_water(ink: bool) -> (WaterDoc, Heightmap) {
+        let mut hm = sample_ground();
+        let lake_look = preset(if ink {
+            "Stylised ink water"
+        } else {
+            "Calm lake"
+        })
+        .expect("preset")
+        .look();
+        let river_look = preset(if ink { "Stylised ink water" } else { "River" })
+            .expect("preset")
+            .look();
+        let river = River::fit(
+            &[
+                Vec2::new(60.0, 14.0),
+                Vec2::new(40.0, 15.0),
+                Vec2::new(20.0, 13.0),
+                Vec2::new(4.0, 14.0),
+            ],
+            4.0,
+            0.8,
+            &hm,
+        );
+        river.carve(&mut hm);
+        let mut doc = WaterDoc::default();
+        doc.add(
+            WaterShape::Lake(Lake {
+                level: 3.4,
+                seed: Vec2::new(22.0, 42.0),
+            }),
+            lake_look,
+        );
+        doc.add(WaterShape::River(river), river_look);
+        (doc, hm)
+    }
+
+    fn ground_json(hm: &Heightmap) -> String {
+        let heights: Vec<f32> = hm
+            .heights()
+            .iter()
+            .map(|h| (h * 1000.0).round() / 1000.0)
+            .collect();
+        let root = json!({
+            "format": "terraforge-test-ground",
+            "axes": "TerraForge space, like water.json: point (x, z) is at (x * spacing, height, z * spacing). Unity = (-x, y, z).",
+            "width": hm.width(),
+            "depth": hm.depth(),
+            "spacing": hm.spacing(),
+            "heights": heights,
+        });
+        serde_json::to_string(&root).expect("ground json") + "\n"
+    }
+
+    /// Numbers may differ in the last digits between machines; anything
+    /// else must match exactly.
+    fn same(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+        use serde_json::Value::*;
+        match (a, b) {
+            (Number(x), Number(y)) => {
+                (x.as_f64().unwrap_or(f64::NAN) - y.as_f64().unwrap_or(f64::NAN)).abs() < 1e-3
+            }
+            (Array(x), Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same(p, q)),
+            (Object(x), Object(y)) => {
+                x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same(v, w)))
+            }
+            _ => a == b,
+        }
+    }
+
+    fn check(name: &str, want: &str) {
+        let path = format!("{DIR}/{name}");
+        if std::env::var_os("TF_UPDATE_UNITY").is_some() {
+            std::fs::create_dir_all(DIR).expect("make the samples folder");
+            std::fs::write(&path, want).expect("write the sample");
+        }
+        let have = std::fs::read_to_string(&path).unwrap_or_default();
+        let ok = match (
+            serde_json::from_str::<serde_json::Value>(&have),
+            serde_json::from_str::<serde_json::Value>(want),
+        ) {
+            (Ok(h), Ok(w)) => same(&h, &w),
+            _ => false,
+        };
+        assert!(
+            ok,
+            "unity/TestProject/Assets/TerraForgeSamples/{name} is out of date: run TF_UPDATE_UNITY=1 cargo test -p tf_water"
+        );
+    }
+
+    #[test]
+    fn unity_test_project_samples_match() {
+        let (doc, hm) = sample_water(false);
+        let (water, skipped) = water_json(&doc, &hm);
+        assert!(skipped.is_empty(), "left out: {skipped:?}");
+        let (ink_doc, ink_hm) = sample_water(true);
+        let (ink, skipped) = water_json(&ink_doc, &ink_hm);
+        assert!(skipped.is_empty(), "left out: {skipped:?}");
+        let v: serde_json::Value = serde_json::from_str(&water).unwrap();
+        assert_eq!(v["bodies"].as_array().unwrap().len(), 2);
+        assert_eq!(v["bodies"][1]["kind"], "river");
+        check("water.json", &(water + "\n"));
+        check("water-ink.json", &(ink + "\n"));
+        check("ground.json", &ground_json(&hm));
+    }
+}

@@ -1,0 +1,42 @@
+{
+  "crease_lines": 0.5,
+  "enabled": true,
+  "format": "terraforge.look",
+  "grain": 0.25,
+  "grain_size": 3.0,
+  "hatch_angle": 45.0,
+  "hatch_light": 0.6000000238418579,
+  "hatch_spacing": 9.0,
+  "hatch_width": 0.3499999940395355,
+  "hatching": 0.8500000238418579,
+  "ink": [
+    0.010979337617754936,
+    0.013782559894025326,
+    0.04359860345721245
+  ],
+  "light_steps": 3,
+  "light_tint": [
+    1.0499999523162842,
+    1.0,
+    0.8999999761581421
+  ],
+  "name": "Ink on paper",
+  "outline_amount": 1.0,
+  "outline_width": 2.0,
+  "paper": [
+    1.0,
+    0.9222199320793152,
+    0.7834604978561401
+  ],
+  "paper_tint": 0.6499999761581421,
+  "saturation": 0.550000011920929,
+  "shadow_tint": [
+    0.6200000047683716,
+    0.6600000262260437,
+    0.8999999761581421
+  ],
+  "sky_wash": 0.800000011920929,
+  "step_softness": 0.07999999821186066,
+  "tint_amount": 0.5,
+  "version": 1
+}

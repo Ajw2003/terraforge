@@ -2,6 +2,7 @@
 //! and heightmap and paint layer files.
 
 use crate::app::{EditorApp, Tool, labeled};
+use crate::help::Note;
 use crate::history::Snapshot;
 use crate::settings::Detail;
 use eframe::egui::{self, RichText};
@@ -46,18 +47,16 @@ impl EditorApp {
         shown(&self.terrain, &self.paint, &self.preview).0
     }
 
-    /// The paint the 3D view shows: the preview's, if there is one.
-    pub fn shown_paint(&self) -> &PaintLayers {
-        shown(&self.terrain, &self.paint, &self.preview).1
-    }
-
     /// Show a change in the 3D view without applying it yet.
     pub fn set_preview(&mut self, preview: Preview) {
         debug_assert!(
             preview.paint.is_some() || preview.heights.as_ref().is_none_or(|h| self.paint.fits(h)),
             "a preview that changes the terrain size must bring its own paint"
         );
-        let old = self.preview.replace(preview).map(|p| p.area);
+        let old = self
+            .preview
+            .replace(preview)
+            .map(|p| (p.area, p.paint.is_some()));
         if !self.preview.as_ref().is_some_and(|p| p.from_ramp) {
             let p = self.preview.as_ref().unwrap();
             let blue = if p.heights.is_some() || p.paint.is_some() {
@@ -67,7 +66,8 @@ impl EditorApp {
             };
             self.message = format!("Preview: {}{blue} Enter applies, Esc cancels.", p.summary);
         }
-        self.refresh_mesh_after_preview(old);
+        let (old_area, old_had_paint) = old.map_or((None, false), |(a, p)| (Some(a), p));
+        self.refresh_mesh_after_preview(old_area, old_had_paint);
     }
 
     /// Drop the preview. Nothing changes.
@@ -75,7 +75,7 @@ impl EditorApp {
         if let Some(p) = self.preview.take() {
             self.message = "Cancelled the preview. Nothing changed.".to_string();
             self.drop_water_preview();
-            self.refresh_mesh_after_preview(Some(p.area));
+            self.refresh_mesh_after_preview(Some(p.area), p.paint.is_some());
         }
     }
 
@@ -103,12 +103,11 @@ impl EditorApp {
         self.message = format!("{}. Ctrl+Z undoes it.", p.label);
     }
 
-    /// Bring the mesh in line with what is shown after the preview changed.
-    /// `old_area` is the previous preview's area (`None` = there was none).
-    fn refresh_mesh_after_preview(&mut self, old_area: Option<Option<Area>>) {
+    /// Bring the terrain chunks in line with what is shown after the preview
+    /// changed. `old_area` is the previous preview's area (`None` = there
+    /// was none); `old_had_paint` says whether it changed paint.
+    fn refresh_mesh_after_preview(&mut self, old_area: Option<Option<Area>>, old_had_paint: bool) {
         let new_area = self.preview.as_ref().map(|p| p.area);
-        let (h, p) = shown(&self.terrain, &self.paint, &self.preview);
-        let same_count = self.mesh.vertices.len() == h.width() * h.depth();
         let area = match (old_area, new_area) {
             (Some(None), _) | (_, Some(None)) => None,
             (Some(Some(a)), Some(Some(b))) => Some(union(a, b)),
@@ -125,36 +124,15 @@ impl EditorApp {
             }
             None => self.foliage_cache.mark_all(),
         }
+        let (h, _) = shown(&self.terrain, &self.paint, &self.preview);
+        let same_size = self.terrain_view.grid() == tf_terrain::ChunkGrid::for_heightmap(h);
+        let new_has_paint = self.preview.as_ref().is_some_and(|p| p.paint.is_some());
+        let (w, d) = (h.width(), h.depth());
         match area {
-            Some(a) if same_count => {
-                tf_terrain::update_vertices_in(h, p, &mut self.mesh.vertices, a);
-                self.vertices_dirty = true;
-            }
-            _ => {
-                self.mesh = tf_terrain::build_mesh(h, p);
-                self.mesh_rebuild = true;
-            }
-        }
-        self.highlight_preview(area);
-    }
-
-    /// Tint the points the preview would change.
-    fn highlight_preview(&mut self, area: Option<Area>) {
-        let Some(preview) = &self.preview else { return };
-        let (h, p) = shown(&self.terrain, &self.paint, &self.preview);
-        if h.width() != self.terrain.width() || h.depth() != self.terrain.depth() {
-            return; // a whole new terrain: everything changes, so no tint
-        }
-        let w = h.width();
-        let (x0, z0, x1, z1) = area.unwrap_or((0, 0, w - 1, h.depth() - 1));
-        for z in z0..=z1.min(h.depth() - 1) {
-            for x in x0..=x1.min(w - 1) {
-                let height_moved = preview.heights.is_some()
-                    && (h.get(x, z) - self.terrain.get(x, z)).abs() > 0.01;
-                let repainted = preview.paint.is_some() && p.color(x, z) != self.paint.color(x, z);
-                self.mesh.vertices[z * w + x].color[3] =
-                    if height_moved || repainted { 1.0 } else { 0.0 };
-            }
+            Some(a) if same_size => self
+                .terrain_view
+                .mark_area(a, old_had_paint || new_has_paint),
+            _ => self.terrain_view.mark_all(w, d),
         }
     }
 
@@ -168,7 +146,7 @@ impl EditorApp {
                     let selected = self.brush.mode == mode;
                     let button = egui::Button::selectable(selected, mode.label())
                         .min_size(egui::vec2(110.0, 30.0));
-                    if ui.add(button).on_hover_text(mode_hover(mode)).clicked() {
+                    if ui.add(button).note(mode_hover(mode)).clicked() {
                         self.set_brush_mode(mode);
                     }
                     if i % 2 == 1 {
@@ -204,7 +182,7 @@ impl EditorApp {
             size_label,
             egui::Slider::new(&mut self.brush.radius, 1.0..=128.0).logarithmic(true),
         )
-        .on_hover_text(
+        .note(
             "Width of the circle, from its centre to its edge, in metres. Keys [ and ] change it too.",
         );
         if self.brush.mode != BrushMode::Ramp {
@@ -213,7 +191,7 @@ impl EditorApp {
                 &format!("Strength ({})", self.brush.mode.strength_unit()),
                 egui::Slider::new(&mut self.brush.strength, 0.5..=40.0).logarithmic(true),
             )
-            .on_hover_text("How fast the ground changes while you hold the mouse button.");
+            .note("How fast the ground changes while you hold the mouse button.");
         }
         if self.settings.detail == Detail::Full {
             falloff_row(ui, &mut self.brush.falloff);
@@ -229,74 +207,68 @@ impl EditorApp {
         let full = self.settings.detail == Detail::Full;
         let e = &mut self.brush.erosion;
         ui.label(RichText::new("Erosion settings").strong())
-            .on_hover_text(
-                "Used by the Erode brush and by Erode whole terrain in the Scene panel.",
-            );
+            .note("Used by the Erode brush and by Erode whole terrain in the Scene panel.");
         labeled(
             ui,
             "Rain",
             egui::Slider::new(&mut e.rain, 0.1..=8.0).logarithmic(true),
         )
-        .on_hover_text("How much rain falls. More rain cuts deeper channels. 1 is normal.");
+        .note("How much rain falls. More rain cuts deeper channels. 1 is normal.");
         labeled(
             ui,
             "Channel width (m)",
             egui::Slider::new(&mut e.channel_width, 0.5..=20.0).logarithmic(true),
         )
-        .on_hover_text("How wide each rain channel is. Wider channels look softer.");
+        .note("How wide each rain channel is. Wider channels look softer.");
         labeled(
             ui,
             "Soften after",
             egui::Slider::new(&mut e.soften, 0.0..=1.0),
         )
-        .on_hover_text("Smooths the ground a little after the rain. 0 keeps every detail.");
-        ui.checkbox(&mut e.remove_spikes, "Remove spikes").on_hover_text(
+        .note("Smooths the ground a little after the rain. 0 keeps every detail.");
+        ui.checkbox(&mut e.remove_spikes, "Remove spikes").note(
             "Pulls lone points, and ridges or cracks only one point wide, back in line with their neighbours, so the lighting stays smooth.",
         );
         if full {
             labeled(ui, "Digging", egui::Slider::new(&mut e.digging, 0.0..=1.0))
-                .on_hover_text("How fast running water picks up soil.");
+                .note("How fast running water picks up soil.");
             labeled(ui, "Soil settling", egui::Slider::new(&mut e.settling, 0.0..=1.0))
-                .on_hover_text("How fast water lets soil drop when it slows down. Higher builds bigger fans of soil.");
+                .note("How fast water lets soil drop when it slows down. Higher builds bigger fans of soil.");
             labeled(
                 ui,
                 "Soil carried",
                 egui::Slider::new(&mut e.carry, 0.5..=32.0).logarithmic(true),
             )
-            .on_hover_text("How much soil fast water can carry before it has to drop some.");
+            .note("How much soil fast water can carry before it has to drop some.");
             labeled(
                 ui,
                 "Straight channels",
                 egui::Slider::new(&mut e.straightness, 0.0..=0.95),
             )
-            .on_hover_text(
-                "How much water keeps going the same way. Higher makes straighter channels.",
-            );
+            .note("How much water keeps going the same way. Higher makes straighter channels.");
             labeled(ui, "Drying", egui::Slider::new(&mut e.drying, 0.0..=0.5))
-                .on_hover_text("How fast the water dries up. Higher makes shorter channels.");
+                .note("How fast the water dries up. Higher makes shorter channels.");
             labeled(
                 ui,
                 "Water travel (steps)",
                 egui::Slider::new(&mut e.drop_steps, 5..=200),
             )
-            .on_hover_text(
-                "How far each rain drop can run before it stops, in steps of about one point.",
-            );
+            .note("How far each rain drop can run before it stops, in steps of about one point.");
             labeled(
                 ui,
                 "Crumble slopes steeper than (°)",
                 egui::Slider::new(&mut e.crumble_angle, 10.0..=80.0),
             )
-            .on_hover_text("Loose soil slides off slopes steeper than this angle.");
+            .note("Loose soil slides off slopes steeper than this angle.");
             labeled(
                 ui,
                 "Pattern number",
                 egui::Slider::new(&mut e.seed, 1..=999),
             )
-            .on_hover_text("The same number gives the same rain pattern every time.");
+            .note("The same number gives the same rain pattern every time.");
             if ui
                 .button("Reset erosion settings")
-                .on_hover_text("Puts every erosion setting back to its starting value.")
+                .note("Puts every erosion setting back to its starting value.")
                 .clicked()
             {
                 *e = ErosionSettings::default();
@@ -321,7 +293,7 @@ impl EditorApp {
 
     /// Paint tool settings.
     pub fn paint_panel(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Layers").strong()).on_hover_text(
+        ui.label(RichText::new("Layers").strong()).note(
             "A layer is one ground material, like grass or rock. Each spot can mix several layers.",
         );
         let mut remove = None;
@@ -338,7 +310,7 @@ impl EditorApp {
                 let button = egui::Button::selectable(selected, &name).min_size(egui::vec2(width, 26.0));
                 if ui
                     .add(button)
-                    .on_hover_text(format!("Paint with {name}. Shift + left mouse removes it."))
+                    .note(format!("Paint with {name}. Shift + left mouse removes it."))
                     .clicked()
                 {
                     self.paint_brush.layer = i;
@@ -347,7 +319,7 @@ impl EditorApp {
                     let mut c = self.paint.layers()[i].color;
                     if ui
                         .color_edit_button_srgb(&mut c)
-                        .on_hover_text("Colour of this layer in the 3D view. It does not export.")
+                        .note("Colour of this layer in the 3D view. It does not export.")
                         .changed()
                     {
                         self.paint.layer_mut(i).color = c;
@@ -356,7 +328,7 @@ impl EditorApp {
                     if self.paint.layers().len() > 1
                         && ui
                             .small_button("Remove")
-                            .on_hover_text(format!(
+                            .note(format!(
                                 "Removes {name}. The first layer covers where it was. You can undo this."
                             ))
                             .clicked()
@@ -387,7 +359,7 @@ impl EditorApp {
                 let name = self.tool_state.new_layer_name.trim().to_string();
                 if ui
                     .add_enabled(!name.is_empty(), egui::Button::new("Add layer"))
-                    .on_hover_text(format!("Adds an empty layer. Up to {MAX_LAYERS} layers."))
+                    .note(format!("Adds an empty layer. Up to {MAX_LAYERS} layers."))
                     .clicked()
                 {
                     let before = self.paint.clone();
@@ -413,15 +385,13 @@ impl EditorApp {
             "Size (m)",
             egui::Slider::new(&mut self.paint_brush.radius, 1.0..=128.0).logarithmic(true),
         )
-        .on_hover_text("Width of the circle, from its centre to its edge, in metres. Keys [ and ] change it too.");
+        .note("Width of the circle, from its centre to its edge, in metres. Keys [ and ] change it too.");
         labeled(
             ui,
             "Strength (per second)",
             egui::Slider::new(&mut self.paint_brush.strength, 0.1..=10.0).logarithmic(true),
         )
-        .on_hover_text(
-            "1 covers the centre fully in about one second. Lower values build up slowly.",
-        );
+        .note("1 covers the centre fully in about one second. Lower values build up slowly.");
         if self.settings.detail == Detail::Full {
             falloff_row(ui, &mut self.paint_brush.falloff);
         }
@@ -431,7 +401,7 @@ impl EditorApp {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .button("Auto paint by slope")
-                .on_hover_text(
+                .note(
                     "Grass on flat ground, dirt on gentle slopes, rock on steep slopes, sand in the lowest places. \
                      Uses the first four layers. Shows a preview first.",
                 )
@@ -450,7 +420,7 @@ impl EditorApp {
             }
             if ui
                 .button(format!("Fill with {layer_name}"))
-                .on_hover_text(format!(
+                .note(format!(
                     "Covers the whole terrain with {layer_name}. Shows a preview first."
                 ))
                 .clicked()
@@ -501,7 +471,7 @@ impl EditorApp {
         ui.horizontal(|ui| {
             if ui
                 .button("New flat terrain")
-                .on_hover_text("Replaces the terrain with flat ground. Shows a preview first. You can undo it.")
+                .note("Replaces the terrain with flat ground. Shows a preview first. You can undo it.")
                 .clicked()
             {
                 let hm = Heightmap::flat(new_size, new_size, 1.0);
@@ -509,7 +479,7 @@ impl EditorApp {
             }
             if ui
                 .button("New hilly terrain")
-                .on_hover_text("Replaces the terrain with fresh hills. Shows a preview first. You can undo it.")
+                .note("Replaces the terrain with fresh hills. Shows a preview first. You can undo it.")
                 .clicked()
             {
                 let seed = (ui.input(|i| i.time) * 1000.0) as u32;
@@ -521,15 +491,13 @@ impl EditorApp {
 
         ui.add_space(6.0);
         ui.label(RichText::new("Heightmap files").strong())
-            .on_hover_text(
-                "A heightmap is a greyscale image of the ground: black is low, white is high.",
-            );
+            .note("A heightmap is a greyscale image of the ground: black is low, white is high.");
         labeled(
             ui,
             "Height of white (m)",
             egui::Slider::new(&mut self.tool_state.import.height_range, 1.0..=2000.0).logarithmic(true),
         )
-        .on_hover_text(
+        .note(
             "When importing, the brightest value becomes this height. In Unity this is Terrain Height.",
         );
         if self.settings.detail == Detail::Full {
@@ -538,9 +506,9 @@ impl EditorApp {
                 "Point spacing (m)",
                 egui::Slider::new(&mut self.tool_state.import.spacing, 0.25..=8.0),
             )
-            .on_hover_text("Distance between heightmap points when importing.");
+            .note("Distance between heightmap points when importing.");
             ui.horizontal(|ui| {
-                ui.label("RAW byte order:").on_hover_text(
+                ui.label("RAW byte order:").note(
                     "How 16-bit RAW files store each number. Unity calls these Windows and Mac. Use Windows unless the file came from a Mac setting.",
                 );
                 ui.selectable_value(&mut self.tool_state.import.byte_order, ByteOrder::Windows, "Windows");
@@ -549,7 +517,7 @@ impl EditorApp {
         }
         if ui
             .button("Import heightmap (.raw or .png)")
-            .on_hover_text(
+            .note(
                 "Opens a file and shows it as a preview first. Reads 16-bit RAW and 8 or 16-bit PNG. You can also drop a file on the window.",
             )
             .clicked()
@@ -561,7 +529,7 @@ impl EditorApp {
         }
         if ui
             .button("Export terrain for Unity")
-            .on_hover_text(
+            .note(
                 "Saves the heightmap (16-bit RAW and PNG), the paint layers (splat maps and one mask per layer) and a note with the Unity settings, in the exports folder.",
             )
             .clicked()
@@ -572,7 +540,7 @@ impl EditorApp {
         if self.settings.detail == Detail::Full {
             ui.add_space(6.0);
             ui.label(RichText::new("Erosion").strong())
-                .on_hover_text("Erosion is how rain and loose soil wear land down over time.");
+                .note("Erosion is how rain and loose soil wear land down over time.");
             ui.label(
                 RichText::new(
                     "Uses the erosion settings of the Erode brush (Sculpt ground, Erode).",
@@ -581,9 +549,7 @@ impl EditorApp {
             );
             if ui
                 .button("Erode whole terrain")
-                .on_hover_text(
-                    "Runs rain over the whole terrain. Shows a preview first. You can undo it.",
-                )
+                .note("Runs rain over the whole terrain. Shows a preview first. You can undo it.")
                 .clicked()
             {
                 let mut hm = self.terrain.clone();
@@ -1115,7 +1081,7 @@ fn json_str(s: &str) -> String {
 fn falloff_row(ui: &mut egui::Ui, falloff: &mut Falloff) {
     ui.horizontal(|ui| {
         ui.label("Edge:")
-            .on_hover_text("How the effect fades toward the edge of the circle.");
+            .note("How the effect fades toward the edge of the circle.");
         for f in Falloff::ALL {
             ui.selectable_value(falloff, f, f.label());
         }
@@ -1130,6 +1096,29 @@ fn mode_hover(mode: BrushMode) -> String {
         _ => "",
     };
     format!("{}\n{} {key}", mode.label(), mode.help())
+}
+
+/// Which points the preview would change, for tinting them in the 3D view.
+/// `None` when there is no preview, it changes neither heights nor paint, or
+/// it makes a whole new terrain of another size (everything changes, so no tint).
+pub(crate) fn preview_tint<'a>(
+    terrain: &'a Heightmap,
+    paint: &'a PaintLayers,
+    preview: &'a Option<Preview>,
+) -> Option<Box<dyn Fn(usize, usize) -> bool + 'a>> {
+    let p = preview.as_ref()?;
+    if p.heights.is_none() && p.paint.is_none() {
+        return None;
+    }
+    let (h, shown_paint) = shown(terrain, paint, preview);
+    if h.width() != terrain.width() || h.depth() != terrain.depth() {
+        return None;
+    }
+    let (heights, repaint) = (p.heights.is_some(), p.paint.is_some());
+    Some(Box::new(move |x, z| {
+        (heights && (h.get(x, z) - terrain.get(x, z)).abs() > 0.01)
+            || (repaint && shown_paint.color(x, z) != paint.color(x, z))
+    }))
 }
 
 pub(crate) fn shown<'a>(
@@ -1181,6 +1170,50 @@ pub fn dropped_heightmap(ctx: &egui::Context) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn size_menu_offers_big_terrains() {
+        assert_eq!(crate::app::TERRAIN_SIZES, [129, 257, 513, 1025, 2049, 4097]);
+    }
+
+    #[test]
+    fn preview_tint_marks_only_changed_points() {
+        let hm = Heightmap::flat(33, 33, 1.0);
+        let paint = PaintLayers::for_heightmap(&hm);
+        let raised = |by: f32| {
+            let mut h = hm.clone();
+            h.set(5, 7, by);
+            Some(Preview {
+                label: "Raised".into(),
+                summary: "Raises one point.".into(),
+                heights: Some(h),
+                paint: None,
+                area: Some((5, 7, 5, 7)),
+                from_ramp: false,
+            })
+        };
+        let preview = raised(1.0);
+        let tint = preview_tint(&hm, &paint, &preview).unwrap();
+        for z in 0..33 {
+            for x in 0..33 {
+                assert_eq!(tint(x, z), (x, z) == (5, 7), "({x}, {z})");
+            }
+        }
+        let preview = raised(0.005);
+        let tint = preview_tint(&hm, &paint, &preview).unwrap();
+        assert!(!tint(5, 7));
+
+        let bigger = Heightmap::flat(65, 65, 1.0);
+        let preview = Some(Preview {
+            label: "New terrain".into(),
+            summary: "Makes a new terrain.".into(),
+            paint: Some(PaintLayers::for_heightmap(&bigger)),
+            heights: Some(bigger),
+            area: None,
+            from_ramp: false,
+        });
+        assert!(preview_tint(&hm, &paint, &preview).is_none());
+    }
 
     #[test]
     fn export_writes_every_file() {

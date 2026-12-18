@@ -78,7 +78,8 @@ as they are, so your nodes decide light and shade. A typical toon material: Ligh
 Set-up, files, global names and known differences are in the shared export notes
 ("Painted and stylised looks in Unity"). In short:
 
-1. Add the **TerraForge Look** renderer feature to the URP Renderer once.
+1. Add the **TerraForge Look** renderer feature to the URP Renderer once
+   (**TerraForge > Set up URP for TerraForge** does it).
 2. Add **TerraForge > TerraForge Look** to the scene, then pick a look from its menu (the
    three dots) or **Load look.json from TerraForge...**.
 3. TerraForge's ground and plant shaders take the light bands. For your own characters and
@@ -88,6 +89,11 @@ Set-up, files, global names and known differences are in the shared export notes
 `LookPresets.cs` is written by a test in `tf_look`. After changing a preset, run
 `TF_UPDATE_UNITY=1 cargo test -p tf_look`.
 
-Not yet opened in Unity. The Unity shaders compile with glslang's HLSL reader
-(`cargo test -p tf_look`, with `glslang-tools` installed), and the look's C# compiles outside
-Unity; the renderer feature needs Unity to check.
+**TerraForge/Look Lit** takes its light and sky colour from **TerraForge Weather**: add that to
+the scene too, or Look Lit objects are dark. OpenGL ES 2 is not supported.
+
+On every pull request, CI compiles the look's C# with Unity's own compiler for Unity 2022.3
+and Unity 6, and its shaders with FXC against URP 14 and URP 17 (docs/WATER.md, "What is
+checked"). The Unity test project's **TerraForge > Run water and look check** saves one
+picture per preset. Its sample looks are written by a test here; after changing a preset,
+`TF_UPDATE_UNITY=1 cargo test -p tf_look` updates them with `LookPresets.cs`.

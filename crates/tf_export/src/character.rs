@@ -148,15 +148,19 @@ pub fn clip_animations(ch: &Character, nodes: &CharacterNodes, prefix: &str) -> 
     }
     let mut out = Vec::new();
     for clip in &ch.clips {
+        // Layers merged in, and Smooth or Ease shapes written as many
+        // straight-line keys, as the character's own .glb export does.
+        let (clip, shapes) = tf_anim::bake::for_gltf(clip, skel);
         let mut channels = Vec::new();
-        for track in &clip.tracks {
+        for (track, &shape) in clip.tracks.iter().zip(&shapes) {
             let Some(bone) = skel.find(&track.bone) else {
                 continue;
             };
             let node = nodes.bones[bone];
-            let interpolation = match track.interpolation {
-                tf_anim::Interpolation::Linear => Interpolation::Linear,
-                tf_anim::Interpolation::Step => Interpolation::Step,
+            let interpolation = if shape == "STEP" {
+                Interpolation::Step
+            } else {
+                Interpolation::Linear
             };
             let mut add = |times: Vec<f32>, values: Values| {
                 if let Some((times, values)) = rising(times, values) {

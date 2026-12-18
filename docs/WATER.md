@@ -120,13 +120,18 @@ every ripple ring.
 
 ## Unity
 
-1. In the URP asset, turn on **Depth Texture** and **Opaque Texture**. The water looks
-   through itself with them; without them it shows only its own colour.
+1. Choose **TerraForge > Set up URP for TerraForge**. It turns on **Depth Texture** and
+   **Opaque Texture** in every URP asset the project uses (and makes one if there is none),
+   and adds the TerraForge Look feature to their renderers. It can be undone. By hand: turn
+   both on in the URP asset. The water looks through itself with them; without them it shows
+   only its own colour.
 2. Put `water.json` in `Assets`, add an empty GameObject with **TerraForge Water**, and
    set **Water Json**. It builds one child per lake or river (or use the component's menu,
    **Build water from file**, after a new export).
 3. Add **TerraForge Weather** to the scene for wind, rain, sky and the clock. Its
-   **Hold still** freezes waves and shows rings frozen, like Reduce motion.
+   **Hold still** freezes waves and shows rings frozen, like Reduce motion. The water takes
+   its light, sky colour and wind from it: without TerraForge Weather in the scene the water
+   is dark and its waves still.
 4. Each child has **TerraForge Water Body**: change its look there.
 
 For rock skips and splashes in game code:
@@ -140,6 +145,19 @@ float lift = TerraForgeRipples.HeightAt(floatPosition); // for things that bob o
 
 All positions and directions there are Unity space.
 
-Not yet tested in Unity: the C# was compile-checked against a small stand-in of Unity's API,
-and the shader has not been compiled. A player build needs `TerraForge/Water` under Project
-Settings > Graphics > Always Included Shaders, like the other TerraForge shaders.
+A player build needs `TerraForge/Water` under Project Settings > Graphics > Always Included
+Shaders, like the other TerraForge shaders. OpenGL ES 2 is not supported (Unity 2022.3
+deprecated it and Unity 6 removed it).
+
+### What is checked
+
+- **On every pull request** (`.github/workflows/unity-check.yml`, no Unity licence needed):
+  the package's C# is compiled with Unity's own compiler and DLLs for Unity 2022.3 and
+  Unity 6, and every TerraForge shader is compiled with FXC against the URP shader library
+  that ships with each of those Unity versions (URP 14 and URP 17).
+- **In the Unity test project** (`unity/TestProject`, Unity 6 with URP 17): open it in
+  Unity and choose **TerraForge > Run water and look check**. It sets up URP, builds a scene
+  with the sample ground and water, checks every TerraForge shader for errors, and saves
+  pictures and `report.txt` to `unity/TestProject/CheckResults`. The sample `water.json` is
+  written by a test in `tf_water`; after changing the exporter, run
+  `TF_UPDATE_UNITY=1 cargo test -p tf_water unity_test_project`.

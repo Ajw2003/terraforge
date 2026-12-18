@@ -2,6 +2,7 @@
 
 use super::{Axis, ExportFormat, OpKind};
 use crate::app::{EditorApp, Tool};
+use crate::help::Note;
 use crate::settings::Detail;
 use eframe::egui::{self, Color32, RichText};
 use tf_core::glam::{EulerRot, Quat, Vec3};
@@ -14,7 +15,7 @@ use tf_model::{ElementMode, MaterialSlot, MeshSelection, Primitive};
 /// A full-width button with a hover note.
 fn tool_button(ui: &mut egui::Ui, label: &str, help: &str) -> bool {
     ui.add_sized([ui.available_width(), 26.0], egui::Button::new(label))
-        .on_hover_text(help)
+        .note(help)
         .clicked()
 }
 
@@ -40,7 +41,7 @@ impl EditorApp {
                 let eye = if shown { "Shown" } else { "Hidden" };
                 if ui
                     .small_button(eye)
-                    .on_hover_text("Show or hide this model in the 3D view. Hidden models are not exported unless picked.")
+                    .note("Show or hide this model in the 3D view. Hidden models are not exported unless picked.")
                     .clicked()
                 {
                     self.model_step(if shown { "Hid a model" } else { "Showed a model" }, |doc| {
@@ -52,7 +53,7 @@ impl EditorApp {
                 }
                 let text = if self.models.doc.active == Some(id) { RichText::new(&name).strong() } else { RichText::new(&name) };
                 let row = egui::Button::selectable(picked, text).min_size(egui::vec2(ui.available_width(), 24.0));
-                if ui.add(row).on_hover_text("Click to pick. Shift+click adds to the picked models.").clicked() {
+                if ui.add(row).note("Click to pick. Shift+click adds to the picked models.").clicked() {
                     let shift = ui.input(|i| i.modifiers.shift);
                     self.model_step(&format!("Picked {name}"), |doc| {
                         if !shift {
@@ -92,7 +93,7 @@ impl EditorApp {
             Tool::Select => {
                 ui.label("Click or drag a box. Shift adds, Ctrl takes away.");
                 ui.checkbox(&mut self.models.see_through, "See through")
-                    .on_hover_text("Also picks points and faces on the far side of the model.");
+                    .note("Also picks points and faces on the far side of the model.");
             }
             _ => {
                 ui.label("Left drag turns around the models. Right drag and W A S D fly.");
@@ -125,7 +126,7 @@ impl EditorApp {
             let editing = self.models.doc.editing;
             if ui
                 .add(egui::Button::selectable(!editing, "Whole models"))
-                .on_hover_text("Move, turn and resize whole models, and set their modifiers and materials. Key: Tab")
+                .note("Move, turn and resize whole models, and set their modifiers and materials. Key: Tab")
                 .clicked()
                 && editing
             {
@@ -133,7 +134,7 @@ impl EditorApp {
             }
             if ui
                 .add(egui::Button::selectable(editing, "Edit shape"))
-                .on_hover_text("Change the model's points, edges and faces. Key: Tab")
+                .note("Change the model's points, edges and faces. Key: Tab")
                 .clicked()
                 && !editing
             {
@@ -201,14 +202,14 @@ impl EditorApp {
         ui.horizontal(|ui| {
             if ui
                 .button("Apply")
-                .on_hover_text("Makes the change. Key: Enter. Ctrl+Z undoes it.")
+                .note("Makes the change. Key: Enter. Ctrl+Z undoes it.")
                 .clicked()
             {
                 self.apply_model_op();
             }
             if ui
                 .button("Cancel")
-                .on_hover_text("Drops the preview. Nothing changes. Key: Esc.")
+                .note("Drops the preview. Nothing changes. Key: Esc.")
                 .clicked()
             {
                 self.cancel_model_op();
@@ -230,9 +231,7 @@ impl EditorApp {
                 });
             if ui
                 .button("Add")
-                .on_hover_text(
-                    "Puts the shape on the ground in the middle of the view. Ctrl+Z undoes it.",
-                )
+                .note("Puts the shape on the ground in the middle of the view. Ctrl+Z undoes it.")
                 .clicked()
             {
                 let (name, shape) = presets[self.models.shape_choice.min(presets.len() - 1)];
@@ -245,7 +244,7 @@ impl EditorApp {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .button("Copy")
-                .on_hover_text("Copies the picked models, or picked parts in Edit shape. Ctrl+C")
+                .note("Copies the picked models, or picked parts in Edit shape. Ctrl+C")
                 .clicked()
             {
                 self.model_copy(&ui.ctx().clone());
@@ -256,7 +255,7 @@ impl EditorApp {
             };
             if ui
                 .add_enabled(self.models.doc.clip.is_some(), egui::Button::new("Paste"))
-                .on_hover_text(paste_help)
+                .note(paste_help)
                 .clicked()
             {
                 self.model_paste();
@@ -351,7 +350,7 @@ impl EditorApp {
             ui.horizontal_wrapped(|ui| {
                 if ui
                     .button("Smooth")
-                    .on_hover_text("Shades every face smoothly.")
+                    .note("Shades every face smoothly.")
                     .clicked()
                 {
                     for f in &mut m.mesh.faces {
@@ -360,7 +359,7 @@ impl EditorApp {
                 }
                 if ui
                     .button("Flat")
-                    .on_hover_text("Shades every face flat, like cut stone.")
+                    .note("Shades every face flat, like cut stone.")
                     .clicked()
                 {
                     for f in &mut m.mesh.faces {
@@ -377,9 +376,7 @@ impl EditorApp {
             );
             if ui
                 .button("Auto smooth")
-                .on_hover_text(
-                    "Smooth shading, with hard edges where faces meet at more than this angle.",
-                )
+                .note("Smooth shading, with hard edges where faces meet at more than this angle.")
                 .clicked()
             {
                 let a = self.models.auto_smooth_angle;
@@ -445,7 +442,7 @@ impl EditorApp {
                 ui.horizontal(|ui| {
                     if ui
                         .button("Copy settings")
-                        .on_hover_text("Takes the ticked settings from the active model.")
+                        .note("Takes the ticked settings from the active model.")
                         .clicked()
                     {
                         self.copy_settings();
@@ -456,7 +453,7 @@ impl EditorApp {
                     );
                     if ui
                         .add_enabled(can, egui::Button::new("Paste settings"))
-                        .on_hover_text("Puts the copied settings onto every picked model.")
+                        .note("Puts the copied settings onto every picked model.")
                         .clicked()
                     {
                         self.paste_settings();
@@ -466,23 +463,23 @@ impl EditorApp {
         ui.separator();
         ui.label(RichText::new("Export").strong());
         ui.checkbox(&mut self.models.export_to_origin, "Put it at 0 0 0 in the file")
-            .on_hover_text("Moves the export so the middle of its base sits at 0 0 0, so a prop arrives in Unity ready to place. Your scene is not changed.");
+            .note("Moves the export so the middle of its base sits at 0 0 0, so a prop arrives in Unity ready to place. Your scene is not changed.");
         ui.horizontal_wrapped(|ui| {
             if ui
                 .button("Export for Unity (.fbx)")
-                .on_hover_text("Saves the picked models (or all) with modifiers applied to the exports folder. Unity opens .fbx on its own.")
+                .note("Saves the picked models (or all) with modifiers applied to the exports folder. Unity opens .fbx on its own.")
                 .clicked()
             {
                 self.export_models(ExportFormat::Fbx);
             }
             if ui
                 .button("Export .glb")
-                .on_hover_text("glTF: for Unity with the glTFast package, Godot, Blender and the web.")
+                .note("glTF: for Unity with the glTFast package, Godot, Blender and the web.")
                 .clicked()
             {
                 self.export_models(ExportFormat::Glb);
             }
-            if full && ui.button("Export .obj").on_hover_text("Plain shapes, UVs and colours for other tools.").clicked() {
+            if full && ui.button("Export .obj").note("Plain shapes, UVs and colours for other tools.").clicked() {
                 self.export_models(ExportFormat::Obj);
             }
         });
@@ -492,7 +489,7 @@ impl EditorApp {
 
     fn modifier_section(&mut self, ui: &mut egui::Ui, id: u64, others: &[(u64, String)]) {
         ui.label(RichText::new("Modifiers").strong())
-            .on_hover_text("Changes that run on a copy of the shape, top to bottom. The shape itself stays as you built it until you apply them.");
+            .note("Changes that run on a copy of the shape, top to bottom. The shape itself stays as you built it until you apply them.");
         let mut add: Option<Modifier> = None;
         egui::ComboBox::from_id_salt("add_modifier")
             .selected_text("Add a modifier...")
@@ -501,7 +498,7 @@ impl EditorApp {
                 for m in Modifier::all_defaults() {
                     if ui
                         .selectable_label(false, m.label())
-                        .on_hover_text(m.help())
+                        .note(m.help())
                         .clicked()
                     {
                         add = Some(m);
@@ -527,8 +524,8 @@ impl EditorApp {
         for (i, slot) in model.modifiers.iter_mut().enumerate() {
             egui::Frame::group(ui.style()).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.checkbox(&mut slot.enabled, "").on_hover_text("Switch this modifier on or off.");
-                    ui.label(RichText::new(slot.modifier.label()).strong()).on_hover_text(slot.modifier.help());
+                    ui.checkbox(&mut slot.enabled, "").note("Switch this modifier on or off.");
+                    ui.label(RichText::new(slot.modifier.label()).strong()).note(slot.modifier.help());
                 });
                 modifier_settings(ui, &mut slot.modifier, others);
                 ui.horizontal(|ui| {
@@ -540,7 +537,7 @@ impl EditorApp {
                     }
                     if ui
                         .add_enabled(i == 0, egui::Button::new("Apply"))
-                        .on_hover_text("Bakes this modifier into the shape. Only the top one can be applied, as in Blender.")
+                        .note("Bakes this modifier into the shape. Only the top one can be applied, as in Blender.")
                         .clicked()
                     {
                         action = Some((i, "apply"));
@@ -602,7 +599,7 @@ impl EditorApp {
 
     fn material_section(&mut self, ui: &mut egui::Ui, id: u64) {
         ui.label(RichText::new("Materials").strong())
-            .on_hover_text("Each slot becomes one material in Unity, in this order.");
+            .note("Each slot becomes one material in Unity, in this order.");
         let Some(m) = self.models.doc.list.get_mut(id) else {
             return;
         };
@@ -647,8 +644,9 @@ impl EditorApp {
     }
 
     fn check_section(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Check for problems").strong())
-            .on_hover_text("Finds things that look wrong in game engines: holes, flipped faces, doubled points.");
+        ui.label(RichText::new("Check for problems").strong()).note(
+            "Finds things that look wrong in game engines: holes, flipped faces, doubled points.",
+        );
         if ui.button("Check this model").clicked() {
             let found = self
                 .models
@@ -738,7 +736,7 @@ impl EditorApp {
                 if open.len() == 1 { "is the edge of" } else { "are the edges of" }
             ));
             ui.horizontal_wrapped(|ui| {
-                if ui.button("Show").on_hover_text("Picks the edges around the holes.").clicked() {
+                if ui.button("Show").note("Picks the edges around the holes.").clicked() {
                     // Picking changes no shape, so the list stays up.
                     let keep = self.models.findings.clone();
                     if !self.models.doc.editing {
@@ -751,7 +749,7 @@ impl EditorApp {
                 }
                 if ui
                     .button("Fill the holes")
-                    .on_hover_text("Puts one face across each hole.")
+                    .note("Puts one face across each hole.")
                     .clicked()
                 {
                     self.model_step("Filled holes", |doc| {
@@ -783,7 +781,7 @@ impl EditorApp {
                         self.models.doc.element == mode,
                         mode.label(),
                     ))
-                    .on_hover_text(match mode {
+                    .note(match mode {
                         ElementMode::Vertex => "Pick single points (corners).",
                         ElementMode::Edge => "Pick edges between points.",
                         ElementMode::Face => "Pick whole faces.",
@@ -1054,7 +1052,7 @@ impl EditorApp {
 
     fn uv_section(&mut self, ui: &mut egui::Ui) {
         ui.label(RichText::new("UV map").strong())
-            .on_hover_text("How a flat picture (texture) wraps onto the model.");
+            .note("How a flat picture (texture) wraps onto the model.");
         ui.columns(2, |c| {
             if tool_button(&mut c[0], "Mark seam", "UV unwrapping cuts the map open along the picked edges. Shown red.") {
                 self.model_edit("Marked seams", |m, s| {
@@ -1185,9 +1183,9 @@ fn modifier_settings(ui: &mut egui::Ui, m: &mut Modifier, others: &[(u64, String
                 ui.checkbox(z, "Z");
             });
             ui.checkbox(merge, "Join the middle")
-                .on_hover_text("Merges points on the mirror line, so the halves are one piece.");
+                .note("Merges points on the mirror line, so the halves are one piece.");
             ui.checkbox(clip, "Keep points from crossing")
-                .on_hover_text("Points on the mirror line stay on it.");
+                .note("Points on the mirror line stay on it.");
         }
         Modifier::Array {
             count,
@@ -1221,7 +1219,7 @@ fn modifier_settings(ui: &mut egui::Ui, m: &mut Modifier, others: &[(u64, String
             ui.label("Levels (each has 4 times the faces)");
             ui.add(egui::Slider::new(levels, 1..=4));
             ui.checkbox(smooth, "Round the shape")
-                .on_hover_text("Off: cut faces without rounding (Simple).");
+                .note("Off: cut faces without rounding (Simple).");
         }
         Modifier::Solidify { thickness, rim, .. } => {
             ui.label("Thickness (m)");

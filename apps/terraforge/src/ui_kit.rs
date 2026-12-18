@@ -13,6 +13,7 @@
 //! Use the same [`Kind`] for the same sort of setting in every mode, so a
 //! colour and an icon always mean the same thing.
 
+use crate::help::Note;
 use eframe::egui::{
     self, Color32, CornerRadius, Pos2, Rect, Sense, Shape, Stroke, Vec2, pos2, vec2,
 };
@@ -207,7 +208,7 @@ pub fn heading(ui: &mut egui::Ui, kind: Kind, title: &str) {
         let (rect, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
         kind.paint_icon(ui.painter(), rect, colour);
         ui.label(egui::RichText::new(title).strong().color(colour))
-            .on_hover_text(kind.word());
+            .note(kind.word());
     });
 }
 
@@ -305,7 +306,7 @@ fn header(ui: &mut egui::Ui, kind: Kind, title: &str, summary: &str, open: bool)
     } else {
         format!("{title}: {summary}\n{}", kind.word())
     };
-    let response = response.on_hover_text(hover);
+    let response = response.note(hover);
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::DisclosureTriangle, true, open, title)
     });

@@ -9,7 +9,7 @@ Everything is in one window: **Window > TerraForge**.
 
 ## What you need
 
-- Unity 2022.3 with the Universal Render Pipeline (URP 14).
+- Unity 6 with the Universal Render Pipeline (URP 17), or Unity 2022.3 with URP 14.
 - Player settings: Color Space set to **Linear**.
 - No tonemapping, bloom or colour grading on the camera's post-processing, so colours match TerraForge.
 - Timeline (com.unity.timeline 1.7). The Package Manager adds it with this package.
@@ -17,6 +17,9 @@ Everything is in one window: **Window > TerraForge**.
   (com.unity.cloud.gltfast), and the export folder somewhere inside `Assets`.
   Without it you get simple stand-in shapes in the right places.
 - For water: **Depth Texture** and **Opaque Texture** turned on in your URP settings asset.
+  **TerraForge > Set up URP for TerraForge** does this, and adds the TerraForge Look renderer
+  feature. It can be undone.
+- Not supported: OpenGL ES 2.
 
 ## Try it (about five minutes)
 
@@ -118,7 +121,7 @@ exported folder inside `Assets`, select `<name>.effect.json` and choose
 **Assets > TerraForge > Build particle effect**. You get a prefab of ordinary Particle Systems
 with a **TerraForge Effect** component (water height, splash on touching water, ripples, hold
 still). Details and what does not carry over exactly: `docs/EFFECTS.md` in the TerraForge
-repository. Like the rest of this package, it has not been opened in Unity yet.
+repository. It has not been opened in Unity yet.
 
 ## Pictures from TerraForge
 
@@ -134,8 +137,9 @@ that picture again. Details are in the shared export notes, "Unity PNG import se
 
 TerraForge's Look panel (Ink on paper, Soft toon, Watercolour and others) comes over too:
 
-1. Add the **TerraForge Look** renderer feature to your URP Renderer once (select the Universal
-   Renderer Data asset, press **Add Renderer Feature**, choose **TerraForge Look**). It draws the
+1. Add the **TerraForge Look** renderer feature to your URP Renderer once (**TerraForge > Set up
+   URP for TerraForge**, or select the Universal Renderer Data asset, press **Add Renderer
+   Feature** and choose **TerraForge Look**). It draws the
    ink outlines, hatching and paper over the picture, and does nothing while no look needs it.
 2. Add **TerraForge > TerraForge Look** to the scene. Pick a look from the component's menu (the
    three dots), or choose **Load look.json from TerraForge...** for a file from TerraForge's
@@ -144,7 +148,14 @@ TerraForge's Look panel (Ink on paper, Soft toon, Watercolour and others) comes 
    the **TerraForge/Look Lit** shader to get them too. Outlines and hatching reach everything.
 
 Works with URP 14 (Unity 2022.3) and URP 17 (Unity 6). Details: `docs/LOOKS.md` in the TerraForge
-repository. Like the rest of this package, it has not been opened in Unity yet.
+repository.
+
+## Checking the package
+
+CI compiles the package's C# with Unity's own compiler for Unity 2022.3 and Unity 6, and its
+shaders against URP 14 and URP 17. To see water and looks in Unity, open `unity/TestProject` from
+this repository in Unity 6 and choose **TerraForge > Run water and look check**. It writes
+`report.txt` and seven pictures (one per look, plus ink water) to `unity/TestProject/CheckResults`.
 
 ## Left and right
 
