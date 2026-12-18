@@ -276,6 +276,45 @@ words and puts them on objects.
 3. For node materials, use Unity's Shader Graph: **Assets > Create > Shader Graph > URP >
    Lit Shader Graph**.
 
+## Give a character a skeleton
+
+The **Characters** page gives a model a skeleton, poses it and makes clips for it, as
+TerraForge's Characters mode does.
+
+### Make a skeleton
+
+1. Select a model, or one part of it, that has no skeleton. A shape from **Shapes and
+   models** works too.
+2. Open **Characters**, and under **What kind of body is it?** pick **Two legs**,
+   **Four legs**, **Bendy chain** or **One piece**. A person works best standing up, facing
+   forward (+Z), with the arms out to the sides.
+3. Press **Guess the joints**. Dots appear on the joints in the Scene view: blue on the
+   character's left, orange on its right.
+4. Drag any dot that is off. With **Move both sides together** ticked, the other side follows.
+5. Set **Bend softness**, then press **Make the skeleton**. The bones and the skinned mesh
+   are made, and the skinned mesh is saved in `Assets/TerraForge/Characters`.
+
+A model that already has bones, like a Mixamo or FBX character, needs no skeleton: press
+**Use as a character** instead.
+
+### Pose it
+
+1. Press a ready-made pose, like **Arms down** or **Walking step**.
+2. Tick **Drag hands and feet**, then drag the handles in the Scene view. The arm or leg bends
+   to follow.
+3. To turn one bone, pick it under **Pick a bone** and drag Unity's turn handles.
+4. **Back to rest** undoes the whole pose. **Left to right** copies one side onto the other.
+
+### Humanoid, clips and controls
+
+1. Under **Humanoid**, press **Make it Humanoid** for a two-legged character, so it can share
+   clips with other Humanoid characters, like Mixamo's.
+2. Under **Clips**, press **Make the starter clips**, pick one and press **Preview** to see it
+   play in the Scene view. **Play it in Play mode** plays it when you press Play.
+3. Under **Hand and foot controls for Play mode**, press **Add Animation Rigging** if needed,
+   then **Add hand and foot controls**. In Play mode or Timeline, move a target and the hand or
+   foot reaches for it.
+
 ## Spread objects with a brush
 
 The Objects brush places TerraForge objects (trees, rocks, bushes) on the ground. Import a
