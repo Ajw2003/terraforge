@@ -39,6 +39,7 @@ jobs:
           set -euo pipefail
           docker pull --quiet "$IMAGE"
           id=$(docker create "$IMAGE")
+          docker run --rm --entrypoint sh "$IMAGE" -c 'ls /opt/unity/Editor/Data; find /opt/unity/Editor/Data -maxdepth 5 \( -name "csc.dll" -o -name "netstandard.dll" -o -name "dotnet" -o -name "UnityEngine.CoreModule.dll" -o -name "ScriptAssemblies" \) | head -40' || true
           mkdir -p "$RUNNER_TEMP/unity/Data/MonoBleedingEdge/lib/mono" "$RUNNER_TEMP/unity/Data/Resources/PackageManager/ProjectTemplates"
           src=/opt/unity/Editor/Data
           for d in Managed NetStandard DotNetSdkRoslyn NetCoreRuntime; do
