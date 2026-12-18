@@ -98,7 +98,6 @@ impl EditorApp {
     }
 
     pub fn render_section(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Render out").strong());
         if let Some(job) = &self.tl.job {
             let done = job.next - job.first;
             let total = job.last - job.first + 1;
