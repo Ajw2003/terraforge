@@ -127,12 +127,14 @@ impl EditorApp {
         if chains.is_empty() {
             return;
         }
-        ui.label(RichText::new("Arms, legs and back").strong())
-            .note(
+        ui.label(
+            RichText::new(
                 "IK: drag the square at the hand or foot and the arm or leg bends to reach it; \
                  the diamond sets which way the elbow or knee points. \
                  FK: turn each bone on its own by dragging it. Switching keeps the pose.",
-            );
+            )
+            .weak(),
+        );
         for chain in chains {
             ui.horizontal(|ui| {
                 ui.add_sized([90.0, 20.0], egui::Label::new(chain.label()));

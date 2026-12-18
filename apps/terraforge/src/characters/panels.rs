@@ -7,6 +7,7 @@ use crate::guide::StepState;
 use crate::help::Note;
 use crate::history::Snapshot;
 use crate::settings::{Detail, GuidePacing};
+use crate::ui_kit::{self, Kind, Sections};
 use eframe::egui::{self, RichText};
 use tf_anim::character::SavedPose;
 use tf_anim::samples::Sample;
@@ -136,7 +137,7 @@ impl EditorApp {
         self.preview_box(ui);
         match &self.chars.doc.character {
             Some(ch) => {
-                ui.label(RichText::new(&ch.name).strong());
+                ui_kit::heading(ui, Kind::Start, &ch.name);
                 ui.label(RichText::new(ch.summary()).weak());
             }
             None => {
@@ -386,87 +387,114 @@ impl EditorApp {
         };
         let current = self.chars.view_pose().unwrap_or_else(|| Pose::rest(skel));
 
-        ui.label(RichText::new("Ready-made poses").strong());
-        ui.horizontal_wrapped(|ui| {
-            for recipe in library::poses(body) {
-                if ui.button(recipe.name).note(recipe.help).clicked() {
-                    let pose = library::apply_pose(skel, &Pose::rest(skel), body, &recipe);
-                    self.preview_pose(recipe.name.to_string(), pose);
-                }
-            }
-        });
-        ui.horizontal(|ui| {
-            if ui
-                .button("Reset whole pose")
-                .note("Puts every bone back how it was when the skeleton was made.")
-                .clicked()
-            {
-                self.character_change("Reset the pose", |d| d.pose = Some(Pose::rest(skel)));
-            }
-            if ui
-                .button("Mirror the pose")
-                .note("Swaps left and right, so a raised left arm becomes a raised right arm.")
-                .clicked()
-            {
-                let mirrored = current.mirrored(skel);
-                self.character_change("Mirrored the pose", |d| d.pose = Some(mirrored));
-            }
-        });
-
-        if self.has_rig_controls() {
-            ui.separator();
-            self.chain_modes_ui(ui);
-        }
-
-        ui.separator();
-        ui.label(RichText::new("Picked bone").strong());
+        // What you need right now: the bone you picked.
+        ui_kit::heading(ui, Kind::Start, "Picked bone");
         match self.chars.selected_bone {
             None => {
                 ui.label(RichText::new("Pick Pose bones (key 3) and click a bone.").weak());
             }
             Some(b) => self.picked_bone_section(ui, skel, &current, b),
         }
+        ui.add_space(6.0);
 
-        ui.separator();
-        ui.label(RichText::new("Your poses").strong());
-        ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.chars.new_pose_name)
-                    .hint_text("Name, such as Jumping")
-                    .desired_width(150.0),
-            );
-            let name = self.chars.new_pose_name.trim().to_string();
-            if ui
-                .add_enabled(!name.is_empty(), egui::Button::new("Save this pose"))
-                .note("Keeps the pose under this name, so you can use it again.")
-                .disabled_note("Type a name first.")
-                .clicked()
-            {
-                let saved = SavedPose::capture(&name, skel, &current);
-                self.character_change(format!("Saved the pose {name}"), |d| {
-                    if let Some(ch) = d.character_mut() {
-                        ch.saved_poses.retain(|p| p.name != name);
-                        ch.saved_poses.push(saved);
+        let sections = Sections::new("pose").first_open("ready");
+        sections.show(
+            ui,
+            "ready",
+            Kind::Parts,
+            "Ready-made poses",
+            "Pick one, reset or mirror",
+            |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    for recipe in library::poses(body) {
+                        if ui.button(recipe.name).note(recipe.help).clicked() {
+                            let pose = library::apply_pose(skel, &Pose::rest(skel), body, &recipe);
+                            self.preview_pose(recipe.name.to_string(), pose);
+                        }
                     }
                 });
-                self.chars.new_pose_name.clear();
+                ui.horizontal(|ui| {
+                    if ui
+                        .button("Reset whole pose")
+                        .note("Puts every bone back how it was when the skeleton was made.")
+                        .clicked()
+                    {
+                        self.character_change("Reset the pose", |d| {
+                            d.pose = Some(Pose::rest(skel))
+                        });
+                    }
+                    if ui
+                    .button("Mirror the pose")
+                    .note("Swaps left and right, so a raised left arm becomes a raised right arm.")
+                    .clicked()
+                {
+                    let mirrored = current.mirrored(skel);
+                    self.character_change("Mirrored the pose", |d| d.pose = Some(mirrored));
+                }
+                });
+            },
+        );
+        if self.has_rig_controls() {
+            sections.show(
+                ui,
+                "chains",
+                Kind::Motion,
+                "Arms, legs and back",
+                "IK or FK for each limb",
+                |ui| self.chain_modes_ui(ui),
+            );
+        }
+        let summary = match ch.saved_poses.len() {
+            0 => "None saved yet".to_string(),
+            1 => "1 saved pose".to_string(),
+            n => format!("{n} saved poses"),
+        };
+        sections.show(ui, "saved", Kind::Files, "Your poses", summary, |ui| {
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.chars.new_pose_name)
+                        .hint_text("Name, such as Jumping")
+                        .desired_width(150.0),
+                );
+                let name = self.chars.new_pose_name.trim().to_string();
+                if ui
+                    .add_enabled(!name.is_empty(), egui::Button::new("Save this pose"))
+                    .note("Keeps the pose under this name, so you can use it again.")
+                    .disabled_note("Type a name first.")
+                    .clicked()
+                {
+                    let saved = SavedPose::capture(&name, skel, &current);
+                    self.character_change(format!("Saved the pose {name}"), |d| {
+                        if let Some(ch) = d.character_mut() {
+                            ch.saved_poses.retain(|p| p.name != name);
+                            ch.saved_poses.push(saved);
+                        }
+                    });
+                    self.chars.new_pose_name.clear();
+                }
+            });
+            if ch.saved_poses.is_empty() {
+                ui.label(RichText::new("No saved poses yet.").weak());
+            }
+            for saved in &ch.saved_poses {
+                if ui
+                    .button(format!("Try: {}", saved.name))
+                    .note("Shows this pose as a preview first.")
+                    .clicked()
+                {
+                    self.preview_pose(saved.name.clone(), saved.to_pose(skel));
+                }
             }
         });
-        if ch.saved_poses.is_empty() {
-            ui.label(RichText::new("No saved poses yet.").weak());
-        }
-        for saved in &ch.saved_poses {
-            if ui
-                .button(format!("Try: {}", saved.name))
-                .note("Shows this pose as a preview first.")
-                .clicked()
-            {
-                self.preview_pose(saved.name.clone(), saved.to_pose(skel));
-            }
-        }
         if self.settings.detail == Detail::Full {
-            ui.separator();
-            self.rig_again_button(ui);
+            sections.show(
+                ui,
+                "rig_again",
+                Kind::More,
+                "Rig again",
+                "Start the rig over",
+                |ui| self.rig_again_button(ui),
+            );
         }
     }
 
@@ -573,7 +601,8 @@ impl EditorApp {
             ui.label(RichText::new("This model has no skeleton yet.").weak());
             return;
         }
-        ui.label(RichText::new("Clips").strong());
+        // What you need right now: the clips, and playing the picked one.
+        ui_kit::heading(ui, Kind::Start, "Clips");
         if ch.clips.is_empty() {
             ui.label(RichText::new("This character has no clips yet.").weak());
         }
@@ -600,7 +629,7 @@ impl EditorApp {
         }
         self.clip_list_tools(ui);
         let Some(index) = self.chars.clip else {
-            ui.separator();
+            ui.add_space(6.0);
             self.export_button(ui);
             return;
         };
@@ -608,7 +637,8 @@ impl EditorApp {
             return;
         };
 
-        ui.separator();
+        ui.add_space(6.0);
+        ui_kit::heading(ui, Kind::Play, &clip.name);
         ui.horizontal(|ui| {
             let label = if self.chars.playing { "Pause" } else { "Play" };
             if ui
@@ -661,9 +691,9 @@ impl EditorApp {
             self.chars.clip = None;
             self.chars.playing = false;
         }
-        ui.separator();
+        ui.add_space(6.0);
         self.clip_tools(ui);
-        ui.separator();
+        ui.add_space(6.0);
         self.export_button(ui);
     }
 

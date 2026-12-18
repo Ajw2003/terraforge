@@ -1,6 +1,7 @@
 //! The Paint texture tool's Inspector: brush, stencil, picture to project,
 //! layers with masks, and saving texture sets for Unity.
 
+use crate::ui_kit::{self, Kind, Sections};
 use eframe::egui::{self, RichText};
 use tf_paint::channel::{linear_to_srgb, srgb_to_linear};
 use tf_paint::{
@@ -103,8 +104,8 @@ impl EditorApp {
 
     /// Inspector for the Paint texture tool.
     pub fn paint_inspector(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Texture painting").heading());
         let Some(id) = self.models.doc.active else {
+            ui_kit::heading(ui, Kind::Start, "Texture painting");
             ui.label(RichText::new("Pick a model in the Models list to paint it.").weak());
             return;
         };
@@ -116,6 +117,7 @@ impl EditorApp {
             .map(|m| m.name.clone())
             .unwrap_or_default();
         if !self.texpaint.is_painted(id) {
+            ui_kit::heading(ui, Kind::Start, "Texture painting");
             self.start_panel(ui, id, &name);
             return;
         }
@@ -125,19 +127,49 @@ impl EditorApp {
                 ui.label("Working out the model's edges, gaps and shade for painting…");
             });
         }
-        egui::CollapsingHeader::new("Brush")
-            .default_open(true)
-            .show(ui, |ui| self.brush_panel(ui));
-        egui::CollapsingHeader::new("Layers")
-            .default_open(true)
-            .show(ui, |ui| self.layers_panel(ui, id));
-        egui::CollapsingHeader::new("Save for Unity")
-            .default_open(true)
-            .show(ui, |ui| self.save_panel(ui, id, &name));
+        // What you need right now: the brush, and the picture when projecting.
+        ui_kit::heading(ui, Kind::Start, &format!("Brush on {name}"));
+        self.brush_panel(ui);
+        if self.texpaint.tool == PaintTool::Project {
+            ui.add_space(6.0);
+            ui_kit::heading(ui, Kind::Look, "Picture to project");
+            self.projection_panel(ui);
+        }
+        ui.add_space(6.0);
+
+        let sections = Sections::new("texture_paint").first_open("layers");
+        sections.show(
+            ui,
+            "layers",
+            Kind::Parts,
+            "Layers",
+            "Paint, fill and mask layers",
+            |ui| self.layers_panel(ui, id),
+        );
+        let summary = match &self.texpaint.stencil {
+            Some(st) => st.place.name.clone(),
+            None => "No stencil".to_string(),
+        };
+        sections.show(ui, "stencil", Kind::Shape, "Stencil", summary, |ui| {
+            self.stencil_panel(ui)
+        });
+        sections.show(
+            ui,
+            "save",
+            Kind::Files,
+            "Save for Unity",
+            "Texture files for the model",
+            |ui| self.save_panel(ui, id, &name),
+        );
         if self.settings.detail == Detail::Full {
-            egui::CollapsingHeader::new("Painting settings")
-                .default_open(false)
-                .show(ui, |ui| self.project_settings_panel(ui, id));
+            sections.show(
+                ui,
+                "settings",
+                Kind::More,
+                "Painting settings",
+                "Picture size, bump depth and edges",
+                |ui| self.project_settings_panel(ui, id),
+            );
         }
     }
 
@@ -259,12 +291,6 @@ impl EditorApp {
         }
         if *b != before {
             self.texpaint.brush_choice = None;
-        }
-        ui.separator();
-        self.stencil_panel(ui);
-        if self.texpaint.tool == PaintTool::Project {
-            ui.separator();
-            self.projection_panel(ui);
         }
     }
 

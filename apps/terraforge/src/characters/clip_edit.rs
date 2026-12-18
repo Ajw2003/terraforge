@@ -11,6 +11,7 @@ use crate::app::EditorApp;
 use crate::help::Note;
 use crate::history::Snapshot;
 use crate::settings::Detail;
+use crate::ui_kit::{Kind, Sections};
 use eframe::egui::{self, RichText};
 use tf_anim::bake::{self, EXPORT_FPS};
 use tf_anim::ik;
@@ -818,25 +819,52 @@ impl EditorApp {
         let clip = ch.clips[i].clone();
         let full = self.settings.detail == Detail::Full;
 
-        egui::CollapsingHeader::new("Keys")
-            .default_open(true)
-            .show(ui, |ui| self.keys_section(ui, &clip, &skel));
-        egui::CollapsingHeader::new("Posing")
-            .default_open(true)
-            .show(ui, |ui| self.posing_section(ui, &clip, &skel));
-        egui::CollapsingHeader::new("Loop and travel")
-            .default_open(false)
-            .show(ui, |ui| self.loop_section(ui, i, &clip, &skel));
-        egui::CollapsingHeader::new("Ghosts before and after")
-            .default_open(false)
-            .show(ui, |ui| self.onion_section(ui));
+        let sections = Sections::new("clip_tools").first_open("keys");
+        let summary = format!("Keys at {}", secs(self.key_time()));
+        sections.show(ui, "keys", Kind::Motion, "Keys", summary, |ui| {
+            self.keys_section(ui, &clip, &skel)
+        });
+        sections.show(
+            ui,
+            "posing",
+            Kind::Parts,
+            "Posing",
+            "Pose bones on this clip",
+            |ui| self.posing_section(ui, &clip, &skel),
+        );
+        let summary = if clip.looping {
+            "Repeats"
+        } else {
+            "Plays once"
+        };
+        sections.show(ui, "loop", Kind::Play, "Loop and travel", summary, |ui| {
+            self.loop_section(ui, i, &clip, &skel)
+        });
+        sections.show(
+            ui,
+            "ghosts",
+            Kind::Look,
+            "Ghosts before and after",
+            "Faint poses around the play head",
+            |ui| self.onion_section(ui),
+        );
         if full {
-            egui::CollapsingHeader::new("Layers")
-                .default_open(false)
-                .show(ui, |ui| self.layers_section(ui, &clip, &skel));
-            egui::CollapsingHeader::new("Copy a clip from another character")
-                .default_open(false)
-                .show(ui, |ui| self.retarget_section(ui, &skel));
+            let summary = match clip.layers.len() {
+                0 => "No layers".to_string(),
+                1 => "1 layer".to_string(),
+                n => format!("{n} layers"),
+            };
+            sections.show(ui, "layers", Kind::Parts, "Layers", summary, |ui| {
+                self.layers_section(ui, &clip, &skel)
+            });
+            sections.show(
+                ui,
+                "retarget",
+                Kind::Links,
+                "Copy a clip from another character",
+                "Retarget onto this skeleton",
+                |ui| self.retarget_section(ui, &skel),
+            );
         } else {
             ui.label(
                 RichText::new(
