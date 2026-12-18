@@ -156,7 +156,7 @@ namespace TerraForge.EditorTools
         {
             if (!WeatherBridge.Installed) return "none";
             var w = WeatherBridge.FindInScene();
-            return w == null ? "missing" : w.GetInstanceID().ToString() + "|" + ReduceMotion;
+            return w == null ? "missing" : w.GetHashCode().ToString() + "|" + ReduceMotion;
         }
 
         VisualElement WeatherPage()
@@ -299,7 +299,7 @@ namespace TerraForge.EditorTools
         {
             var looks = TerraForgeFind.All<TerraForgeLook>();
             bool missing = GraphicsSettings.currentRenderPipeline == null || SetupUrp.LookFeatureMissing();
-            return looks.Length + "|" + missing + "|" + (looks.Length > 0 ? looks[0].GetInstanceID() : 0);
+            return looks.Length + "|" + missing + "|" + (looks.Length > 0 ? looks[0].GetHashCode() : 0);
         }
 
         VisualElement LookPageNative()
