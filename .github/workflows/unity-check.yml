@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        unity: ["2022.3.76f1", "6000.0.87f1"]
+        unity: ["2022.3.76f1", "6000.0.87f1", "6000.3.31f1", "6000.7.1f1"]
     steps:
       - uses: actions/checkout@v4
 
@@ -55,7 +55,8 @@ jobs:
       - name: Keep URP's shader library for the shader job
         run: |
           python3 unity/tools/ci/compile_shaders.py --collect shader-library --urp "$RUNNER_TEMP/rp-universal" --core "$RUNNER_TEMP/rp-core" --config "$RUNNER_TEMP/rp-universal-config"
-          grep '"version"' "$RUNNER_TEMP/rp-universal/package.json"
+          grep '"version"' "$RUNNER_TEMP/rp-universal/package.json" "$RUNNER_TEMP/rp-core/package.json"
+          grep -rahoE "${{ matrix.unity }} \([0-9a-f]{12}\)" "$RUNNER_TEMP/unity/Data/Resources/PackageManager/ProjectTemplates/libcache" | head -1 || true
 
       - name: Save URP's shader library
         uses: actions/cache/save@v4
@@ -80,7 +81,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        unity: ["2022.3.76f1", "6000.0.87f1"]
+        unity: ["2022.3.76f1", "6000.0.87f1", "6000.3.31f1", "6000.7.1f1"]
     steps:
       - uses: actions/checkout@v4
 

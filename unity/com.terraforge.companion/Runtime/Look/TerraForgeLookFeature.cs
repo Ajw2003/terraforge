@@ -1,3 +1,9 @@
+// URP's older path (Compatibility Mode: ScriptableRenderPass.Execute, OnCameraSetup and
+// ScriptableRendererFeature.SetupRenderPasses) is obsolete from Unity 6.2 and compiled out of URP
+// from Unity 6.3 (URP 17.3), so TerraForge uses it only before Unity 6.3.
+#if !UNITY_6000_3_OR_NEWER
+#define TF_URP_COMPATIBILITY_PATH
+#endif
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -12,8 +18,8 @@ namespace TerraForge.Look
     /// over the camera's picture, before Unity's own post-processing. Add it once to your URP Renderer
     /// (the Universal Renderer Data asset: Add Renderer Feature, TerraForge Look). It does nothing
     /// until a TerraForgeLook in the scene switches lines, hatching or paper on.
-    /// Works with URP 14 (Unity 2022.3) and with URP 17 and later (Unity 6), with the render graph
-    /// on or in Compatibility Mode.
+    /// Works with URP 14 (Unity 2022.3) and with URP 17 and later (Unity 6). Unity 6.0 to 6.2 work
+    /// with the render graph on or in Compatibility Mode; Unity 6.3 and later with the render graph.
     /// </summary>
     public class TerraForgeLookFeature : ScriptableRendererFeature
     {
@@ -49,9 +55,10 @@ namespace TerraForge.Look
             renderer.EnqueuePass(pass);
         }
 
-        // The second half of LookPass is URP's older path. Unity 6 still uses it when the project
-        // runs in Compatibility Mode (Project Settings > Graphics > Render Graph), which is what a
-        // project upgraded from Unity 2022.3 gets, so it is compiled in both.
+#if TF_URP_COMPATIBILITY_PATH
+        // The second half of LookPass is URP's older path. Unity 6.0 to 6.2 still use it when the
+        // project runs in Compatibility Mode (Project Settings > Graphics > Render Graph), which is
+        // what a project upgraded from Unity 2022.3 gets.
 #pragma warning disable CS0618, CS0672 // Unity 6 marks the Compatibility Mode members obsolete.
         public override void SetupRenderPasses(ScriptableRenderer renderer, in RenderingData renderingData)
         {
@@ -61,18 +68,24 @@ namespace TerraForge.Look
             pass.source = renderer.cameraColorTargetHandle;
         }
 #pragma warning restore CS0618, CS0672
+#endif
 
-#if UNITY_6000_0_OR_NEWER
-        /// <summary>True when URP draws without the render graph (Compatibility Mode).</summary>
-        internal static bool CompatibilityMode
+        /// <summary>True when URP draws without the render graph (Compatibility Mode). Always false
+        /// from Unity 6.3, where URP has only the render graph.</summary>
+        public static bool CompatibilityMode
         {
             get
             {
+#if UNITY_6000_0_OR_NEWER && TF_URP_COMPATIBILITY_PATH
+#pragma warning disable CS0618
                 var settings = GraphicsSettings.GetRenderPipelineSettings<RenderGraphSettings>();
                 return settings != null && settings.enableRenderCompatibilityMode;
+#pragma warning restore CS0618
+#else
+                return false;
+#endif
             }
         }
-#endif
 
         protected override void Dispose(bool disposing)
         {
@@ -117,6 +130,7 @@ namespace TerraForge.Look
             }
 
 #endif
+#if TF_URP_COMPATIBILITY_PATH
             public RTHandle source;
             RTHandle copy;
 
@@ -140,11 +154,14 @@ namespace TerraForge.Look
                 CommandBufferPool.Release(cmd);
             }
 #pragma warning restore CS0618, CS0672
+#endif
 
             public void Dispose()
             {
+#if TF_URP_COMPATIBILITY_PATH
                 copy?.Release();
                 copy = null;
+#endif
             }
         }
     }
