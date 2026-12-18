@@ -18,7 +18,7 @@ namespace TerraForge.EditorTools
     public partial class TerraForgeWindow
     {
         // The pages, in the order of the list on the left. Kept by name in EditorPrefs.
-        enum Page { Start, Scene, Library, Pictures, Ground, Water, Model, Objects, Plants, GroundPaint, SkyAndWeather, Look, Effects, Glossary, Keys, Settings }
+        enum Page { Start, Scene, Library, Pictures, Ground, Water, Model, Materials, Objects, Plants, GroundPaint, SkyAndWeather, Look, Effects, Glossary, Keys, Settings }
 
         struct PageInfo
         {
@@ -62,6 +62,10 @@ namespace TerraForge.EditorTools
                 tip = "Add TerraForge's starting shapes, bring in glTF, FBX and OBJ models, move them, and find everything in the scene.",
                 guide = "Add a shape or bring in a model, then move, turn or resize it with the handles.",
                 tutorial = "Add shapes and models" },
+            new PageInfo { page = Page.Materials, group = "Materials", label = "Materials", icon = TfIcon.Sphere, kind = TfKind.Look,
+                tip = "Make materials from TerraForge's presets, change their colour, roughness, metal and glow, and put them on objects.",
+                guide = "Pick a preset to make a material, change it, then select objects and press Use on the selection.",
+                tutorial = "Make and use materials" },
             new PageInfo { page = Page.Objects, group = "Paint and Scatter", label = "Objects", icon = TfIcon.Tree, kind = TfKind.Amount,
                 tip = "Spread or remove objects (trees, rocks) with a brush in the Scene view.",
                 guide = "Pick an object, then click or drag on the ground. Shift + drag removes. Esc stops the brush.",
@@ -468,6 +472,7 @@ namespace TerraForge.EditorTools
                 case Page.Start: return StartPage();
                 case Page.Ground: return GroundPage();
                 case Page.Model: return ModelPage();
+                case Page.Materials: return MaterialsPage();
                 case Page.Objects: return ObjectsPageNative();
                 case Page.Plants: return PlantsPageNative();
                 case Page.GroundPaint: return GroundPaintPageNative();
@@ -532,6 +537,7 @@ namespace TerraForge.EditorTools
                 case Page.Start: return StartSignature();
                 case Page.Ground: return GroundSignature();
                 case Page.Model: return ModelSignature();
+                case Page.Materials: return MaterialsSignature();
                 case Page.Objects: return ObjectsSignature();
                 case Page.Plants: return PlantsSignature();
                 case Page.GroundPaint: return GroundPaintSignature();

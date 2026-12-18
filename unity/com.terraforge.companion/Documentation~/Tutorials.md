@@ -242,6 +242,40 @@ moves things about with Unity's own handles.
 2. **Edit shape** uses Unity's ProBuilder for faces, edges and points. Press
    **Add ProBuilder** if it isn't in the project, then **Make selected editable**.
 
+## Make and use materials
+
+The **Materials** page makes materials from TerraForge's presets, changes them in the app's
+words and puts them on objects.
+
+### Make a material
+
+1. Open **Materials**.
+2. Under **Make a material**, type a name and pick the **Lighting**: **Lit** for most
+   things, or **Painted** to follow the scene's painted look.
+3. Press a preset: **Stone**, **Wood**, **Grass**, **Sand**, **Painted paper**, **Bricks** or
+   **Blank**. The material and its picture go to `Assets/TerraForge/Materials`, and the
+   material opens for changing.
+
+### Change a material
+
+1. Select an object or a material, or click one under **TerraForge materials in this
+   project**. Its settings appear under **Material**, with a ball that shows how it looks.
+   Drag the ball to turn it.
+2. Change the **Base colour**, **Colour picture** and **Picture repeats**.
+3. Pick a **Surface**: **Solid**, **See-through** for glass and water, or **Cut out** for
+   leaves and fences. See-through shows **Opacity** and Cut out shows **Cut-out level**.
+4. Set **Roughness**, **Metal**, a **Bumps picture** and **Glow**. Tick **Draw both sides** for
+   leaves and thin walls. Every change can be undone.
+5. A material built into Unity can't be changed. Press **Copy into the project** first.
+
+### Use it on objects
+
+1. Select objects in the Scene view or the Hierarchy.
+2. Press **Use on the selection**. With **Also every object of the same kind** ticked, a
+   TerraForge object's whole kind gets it, and so do new ones the Objects brush places.
+3. For node materials, use Unity's Shader Graph: **Assets > Create > Shader Graph > URP >
+   Lit Shader Graph**.
+
 ## Spread objects with a brush
 
 The Objects brush places TerraForge objects (trees, rocks, bushes) on the ground. Import a
