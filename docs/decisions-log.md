@@ -237,3 +237,18 @@ window. Design calls made without asking:
    Save back leaves them out; they stay in Unity.
 5. **glTF needs glTFast**, as the Library page already does; FBX and OBJ need nothing.
 
+
+## 2026-12-18: Unity window parity, piece 5 (Materials)
+
+1. **Materials are ordinary Unity material assets** on URP Lit (Lighting: Lit) or TerraForge's
+   Look Lit shader (Lighting: Painted), saved in Assets/TerraForge/Materials, so they work in any
+   Unity tool and survive without the package.
+2. **Presets make their picture in C#** (tileable stone, wood, grass, sand, painted paper and
+   bricks) and save it as a PNG, rather than shipping texture files with the package.
+3. **Surface (Solid, See-through, Cut out) sets URP Lit's blend, depth and keyword settings the
+   way URP's own material editor does**, so the Inspector shows the same choice afterwards.
+   Roughness is shown as 1 minus Unity's Smoothness, matching the app's word.
+4. **Node materials are left to Unity's Shader Graph**, which matches the app's node editor;
+   the page points to it instead of a copy.
+5. **Use on the selection remembers the material for a TerraForge object's whole kind**, through
+   the same record the Objects page uses, so new objects the brush places get it too.
