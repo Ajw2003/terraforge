@@ -192,7 +192,11 @@ In Terrain mode, **Add a lake** fills a hollow with water, **Draw a river** lays
 along the ground and can dig its bed, and **Test ripples** drops or skips a stone. Presets
 such as **Calm lake**, **River** and **Stylised ink water** come first; the water follows the
 weather's wind and rain. **File > Export water for Unity** writes `water.json`. Details, the
-maths and the Unity setup are in [docs/WATER.md](docs/WATER.md).
+maths and the Unity setup are in [docs/WATER.md](docs/WATER.md). In Unity,
+**TerraForge > Set up URP for TerraForge** turns on the URP settings water and looks need, and
+`unity/TestProject` has a **TerraForge > Run water and look check** menu item that shows the
+sample water in every look. CI compiles the Unity package's C# and shaders for Unity 2022.3
+and Unity 6 on every pull request.
 
 ## Models (props, buildings)
 
