@@ -195,8 +195,9 @@ weather's wind and rain. **File > Export water for Unity** writes `water.json`. 
 maths and the Unity setup are in [docs/WATER.md](docs/WATER.md). In Unity,
 **TerraForge > Set up URP for TerraForge** turns on the URP settings water and looks need, and
 `unity/TestProject` has a **TerraForge > Run water and look check** menu item that shows the
-sample water in every look. CI compiles the Unity package's C# and shaders for Unity 2022.3
-and Unity 6 on every pull request.
+sample water in every look; [docs/UNITY-TESTING.md](docs/UNITY-TESTING.md) walks through it
+step by step, with reference pictures. CI compiles the Unity package's C# and shaders for
+Unity 2022.3, 6.0, 6.3 and 6.6 on every pull request.
 
 ## Models (props, buildings)
 

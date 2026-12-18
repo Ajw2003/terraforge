@@ -58,8 +58,8 @@ namespace TerraForge.EditorTools
             if (f.length <= 0f)
                 plan.problems.Add("The timeline is 0 seconds long.");
 
-            plan.scene = UnityEngine.Object.FindObjectsByType<TerraForgeScene>(FindObjectsSortMode.None).FirstOrDefault();
-            plan.weather = UnityEngine.Object.FindObjectsByType<TerraForgeWeather>(FindObjectsSortMode.None).FirstOrDefault();
+            plan.scene = TerraForgeFind.All<TerraForgeScene>().FirstOrDefault();
+            plan.weather = TerraForgeFind.All<TerraForgeWeather>().FirstOrDefault();
 
             plan.willMake.Add($"Timeline \"{f.name}\": {f.length:0.##} seconds at {f.fps:0.##} frames a second");
             if (f.cameras.Count > 0)
@@ -89,7 +89,7 @@ namespace TerraForge.EditorTools
                 else
                     plan.skipped.Add("Weather track: this Unity scene has no TerraForge sky and weather. Add it on the Sky and weather tab first.");
             }
-            plan.replaces = UnityEngine.Object.FindObjectsByType<PlayableDirector>(FindObjectsSortMode.None)
+            plan.replaces = TerraForgeFind.All<PlayableDirector>()
                 .Select(d => d.gameObject)
                 .FirstOrDefault(g => g.name == RootPrefix + f.name);
             return plan;

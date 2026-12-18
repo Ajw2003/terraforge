@@ -23,6 +23,7 @@ mod look;
 mod mesh;
 mod ripples;
 mod river;
+pub mod test_scene;
 mod waves;
 
 pub use body::{WaterBody, WaterDoc, WaterShape};

@@ -214,7 +214,7 @@ namespace TerraForge.Weather
         static Light FindSunLight()
         {
             if (RenderSettings.sun != null) return RenderSettings.sun;
-            var lights = FindObjectsByType<Light>(FindObjectsSortMode.None);
+            var lights = TerraForgeFind.All<Light>();
             foreach (var l in lights)
                 if (l.type == LightType.Directional) return l;
             return null;

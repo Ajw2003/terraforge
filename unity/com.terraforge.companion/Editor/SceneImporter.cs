@@ -125,7 +125,7 @@ namespace TerraForge.EditorTools
                     plan.willMake.Add($"Material \"{a.material.name}\" on every {(string.IsNullOrEmpty(a.name) ? a.id : a.name)}");
             }
 
-            plan.replaces = UnityEngine.Object.FindObjectsByType<TerraForgeScene>(FindObjectsSortMode.None)
+            plan.replaces = TerraForgeFind.All<TerraForgeScene>()
                 .FirstOrDefault(x => FullPath(x.bundleFolder) == full);
             return plan;
         }

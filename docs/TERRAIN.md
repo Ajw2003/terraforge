@@ -28,7 +28,24 @@ can be undone. Big changes show a preview first.
 | | Flatten | Levels to the height where the stroke started. |
 | | Ramp | Click the start, then the end: an even slope between them. Size sets the half-width. The ramp follows the mouse as a preview until the second click. |
 | | Erode | Steep spots crumble and rain drops cut small channels, only inside the circle. Erosion settings (Rain, Channel width, Soften after, Remove spikes, and in Full panels Digging, Soil settling, Soil carried, Straight channels, Drying, Water travel, Crumble slopes steeper than, Pattern number) are shared with Erode whole terrain. |
-| Paint ground (3) | (layer list) | Paints the chosen layer. Shift removes it. |
+| Paint ground (3) | Paint | Paints the chosen layer. Shift removes it. |
+| | Remove | Takes the chosen layer away; the other layers fill in. Shift paints instead. |
+| | Blend | Softens the edges between all layers under the circle. |
+| | Patches | Paints in uneven patches. Patch size sets how wide they are. |
+| | Speckles | Paints small spots. Spots (%) sets how many. |
+
+Paint ground opens ready to paint when you switch to Paint and Scatter,
+and picking a layer or a brush type switches back to it. In Full panels,
+**Only paint on** limits any brush to slopes between two angles (°) or
+heights between two values (m), with a soft edge so there is no hard line.
+
+The **Layers** list shows each layer's colour (click to change it), how much
+of the terrain it covers, and the material it uses. For the chosen layer:
+rename it, pick what it **Looks like** (its colour or any material from
+Materials mode), move it up or down, copy it, or remove it and say which
+layer takes over its ground (with a preview). **New layer** adds a layer with
+your own colour and name just after the chosen one. Up to 8 layers. Every
+change is one undo step.
 
 Whole-terrain actions, each with a preview: New flat or hilly terrain,
 Import heightmap, Auto paint by slope, Fill with a layer, Erode whole
@@ -44,7 +61,7 @@ terrain (Full panels).
 | `tf_terrain::build_mesh`, `TerrainVertex` | One mesh for a whole terrain: position, normal, colour and grid UVs (48 bytes, UV at shader location 3). UVs come from the grid only, so sculpting never stretches them. The editor draws chunks instead (see Big terrains and chunks); examples and tests still use this. |
 | `tf_terrain::ChunkGrid`, `build_chunk_mesh`, `choose_step`, `TerrainPatch` | Chunks: the grid of 64 x 64 cell pieces, one mesh per chunk at a detail step, the detail rule, and undo records that hold only some chunks |
 | `apps/terraforge/src/terrain_view.rs` | Which chunks the graphics card holds and which must be sent again |
-| `tf_terrain::PaintLayers`, `PaintBrush` | Layer weights (`u16` per layer per point), painting, auto paint, splat and mask images |
+| `tf_terrain::PaintLayers`, `PaintBrush`, `PaintKind`, `PaintLimits` | Layer weights (`u16` per layer per point), painting (`paint_on` with brush types and slope or height limits), layer insert, copy, move, remove into another layer, coverage, auto paint, splat and mask images |
 | `tf_terrain::import_heightmap` | RAW (16-bit, Windows or Mac byte order) and PNG (8 or 16-bit) |
 | `tf_terrain::to_raw16`, `to_png16` | Heightmap export |
 | `apps/terraforge/src/terrain_tools.rs` | Sculpt and Paint panels, previews, import and export actions |

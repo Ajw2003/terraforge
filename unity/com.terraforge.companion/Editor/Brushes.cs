@@ -77,7 +77,7 @@ namespace TerraForge.EditorTools
 
         public static void RefreshAll()
         {
-            foreach (var s in Object.FindObjectsByType<TerraForgeScene>(FindObjectsSortMode.None))
+            foreach (var s in TerraForgeFind.All<TerraForgeScene>())
             {
                 s.RefreshGroundColor();
                 var p = s.GetComponent<TerraForgePlants>();

@@ -310,13 +310,16 @@ impl EditorApp {
     pub(crate) fn stroke_frame(&mut self, center: Vec2, hit_y: f32, shift: bool, dt: f32) -> bool {
         let area = if self.tool == Tool::Paint {
             let mut brush = self.paint_brush;
+            brush.layer = brush.layer.min(self.paint.layers().len() - 1);
             brush.erase = shift;
             if self.stroke.is_none() {
                 let name = &self.paint.layers()[brush.layer].name;
-                let label = if brush.erase {
-                    format!("Removed {name}")
-                } else {
-                    format!("Painted {name}")
+                let label = match brush.kind {
+                    tf_terrain::PaintKind::Blend => "Blended ground layers".to_string(),
+                    _ if brush.removes() => format!("Removed {name}"),
+                    tf_terrain::PaintKind::Patches => format!("Painted {name} in patches"),
+                    tf_terrain::PaintKind::Speckles => format!("Painted {name} in spots"),
+                    _ => format!("Painted {name}"),
                 };
                 self.stroke = Some(Stroke {
                     patch: TerrainPatch::new(&self.terrain, &self.paint),
@@ -332,7 +335,13 @@ impl EditorApp {
             ) {
                 stroke.patch.capture_paint(&self.paint, rect);
             }
-            self.paint.paint(&brush, center, dt, self.terrain.spacing())
+            self.paint.paint_on(
+                &brush,
+                Some(&self.terrain),
+                center,
+                dt,
+                self.terrain.spacing(),
+            )
         } else {
             let mut brush = self.brush;
             if shift {

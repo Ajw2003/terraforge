@@ -40,7 +40,7 @@ namespace TerraForge.EditorTools
             Type t = ComponentType;
             if (t == null)
                 return null;
-            var all = UnityEngine.Object.FindObjectsByType(t, FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            var all = TerraForgeFind.All(t);
             return all.Length > 0 ? (Component)all[0] : null;
         }
 
