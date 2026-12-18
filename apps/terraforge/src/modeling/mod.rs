@@ -13,6 +13,7 @@ use crate::app::EditorApp;
 use crate::history::Snapshot;
 use crate::things::Thing;
 use std::collections::BTreeSet;
+use std::path::Path;
 use tf_core::glam::{Mat4, Quat, Vec2, Vec3};
 use tf_model::check::Finding;
 use tf_model::clipboard::{self, ModelClip, SettingsPick};
@@ -536,7 +537,7 @@ impl EditorApp {
 
     /// Where a new model goes: the ground in the middle of the view, or the
     /// middle of the terrain.
-    fn new_model_spot(&self) -> Vec3 {
+    pub(crate) fn new_model_spot(&self) -> Vec3 {
         let ray = self
             .camera
             .screen_ray(Vec2::splat(0.5), self.models.view_aspect);
@@ -565,6 +566,153 @@ impl EditorApp {
             doc.sel = MeshSelection::default();
             Ok(())
         });
+    }
+
+    /// Bring in a model file in Model mode. A file with a skeleton becomes
+    /// the character (unless `shape_only`); anything else becomes a model
+    /// you can edit. Either way it is picked, as one undo step.
+    pub fn bring_in_model(&mut self, path: &Path, shape_only: bool) {
+        if self.models.pending.is_some() {
+            self.message = "Apply or cancel the preview first (Enter or Esc).".into();
+            return;
+        }
+        let imported = match tf_anim::import::load(path) {
+            Ok(i) => i,
+            Err(e) => {
+                let text = format!("Could not open {}: {e}.", path.display());
+                self.notices.push(text.clone());
+                self.message = text;
+                return;
+            }
+        };
+        let ch = imported.character;
+        let notes = imported.notes;
+        if ch.is_rigged() && !shape_only {
+            self.bring_in_character(ch, notes);
+        } else {
+            let mesh = tf_model::import::from_triangles(
+                &ch.mesh.positions,
+                &ch.mesh.colors,
+                &ch.mesh.indices,
+            );
+            let lift = mesh.bounds().map_or(0.0, |(lo, _)| -lo.y);
+            let name = clipboard::unique_name(&ch.name, &self.models.doc.list.names());
+            let mut model = Model::new(&name, mesh);
+            model.transform.translation = self.new_model_spot() + Vec3::Y * lift;
+            self.add_picked_model(&format!("Brought in {name}"), model);
+            self.message = with_notes(format!("Brought in {name}. Ctrl+Z undoes it."), &notes);
+        }
+    }
+
+    /// A model file with a skeleton becomes the scene's character, picked,
+    /// staying in Model mode with the camera where it is.
+    fn bring_in_character(&mut self, ch: tf_anim::Character, notes: Vec<String>) {
+        let name = ch.name.clone();
+        let had_one = self.chars.doc.character.is_some();
+        let (lo, hi) = ch.mesh.bounds();
+        let place = self.chars.doc.place.unwrap_or_else(|| {
+            let spot = self.new_model_spot();
+            crate::characters::CharacterPlace {
+                position: spot - Vec3::new((lo.x + hi.x) * 0.5, lo.y, (lo.z + hi.z) * 0.5),
+                turn: 0.0,
+                size: 1.0,
+            }
+        });
+        if let Some(body) = ch.body {
+            self.chars.body_choice = body;
+        }
+        let mut doc = Self::new_character_doc(ch);
+        doc.place = Some(place);
+        let before = Snapshot {
+            characters: Some(Box::new(self.chars.doc.clone())),
+            models: Some(Box::new(self.models.doc.clone())),
+            selection: Some(self.selection.clone()),
+            ..Default::default()
+        };
+        self.reset_character_view(notes.clone());
+        self.chars.doc = doc;
+        let d = &mut self.models.doc;
+        crate::things::clear_picks(d, &mut self.selection.items);
+        d.editing = false;
+        d.sel = MeshSelection::default();
+        d.picked_character = true;
+        d.active_thing = Some(Thing::Character);
+        let label = format!("Brought in {name}");
+        self.history.push(label, before);
+        self.chars.touched();
+        self.chars.selected_bone = None;
+        self.models.committed = self.models.doc.clone();
+        self.models.touch();
+        let said = if had_one {
+            format!("{name} is now the character. Ctrl+Z brings back the old one.")
+        } else {
+            format!("Brought in {name} as the character. Ctrl+Z undoes it.")
+        };
+        self.message = with_notes(said, &notes);
+    }
+
+    /// Add `model`, picked and active on its own, as one undo step that
+    /// also holds what was picked before.
+    fn add_picked_model(&mut self, label: &str, model: Model) {
+        let before = Snapshot {
+            models: Some(Box::new(self.models.doc.clone())),
+            selection: Some(self.selection.clone()),
+            ..Default::default()
+        };
+        let d = &mut self.models.doc;
+        crate::things::clear_picks(d, &mut self.selection.items);
+        let id = d.list.add(model);
+        d.picked.insert(id);
+        d.active = Some(id);
+        d.active_thing = Some(Thing::Model(id));
+        d.editing = false;
+        d.sel = MeshSelection::default();
+        self.history.push(label, before);
+        self.models.committed = self.models.doc.clone();
+        self.models.touch();
+        self.message = format!("{label}. Ctrl+Z undoes it.");
+    }
+
+    pub fn bring_in_model_dialog(&mut self, shape_only: bool) {
+        let picked = rfd::FileDialog::new()
+            .set_title("Bring in a model")
+            .add_filter("3D models", tf_anim::import::EXTENSIONS)
+            .pick_file();
+        if let Some(path) = picked {
+            self.bring_in_model(&path, shape_only);
+        }
+    }
+
+    /// A placed object becomes a Model-mode model you can edit, at the
+    /// object's place (slope lean included), picked (P9).
+    pub fn make_editable_copy(&mut self, id: u64) {
+        if self.models.pending.is_some() {
+            self.message = "Apply or cancel the preview first (Enter or Esc).".into();
+            return;
+        }
+        let Some(inst) = self.scatter.placements.get(id).copied() else {
+            return;
+        };
+        let Some(asset) = self.scatter.library.get(tf_assets::AssetId(inst.object)) else {
+            self.message = "This object's Library model is missing, so it can't be copied.".into();
+            return;
+        };
+        let positions: Vec<Vec3> = asset
+            .mesh
+            .vertices
+            .iter()
+            .map(|v| Vec3::from(v.position))
+            .collect();
+        let colours: Vec<[f32; 3]> = asset.mesh.vertices.iter().map(|v| v.color).collect();
+        let mesh = tf_model::import::from_triangles(&positions, &colours, &asset.mesh.indices);
+        let name = clipboard::unique_name(&asset.name, &self.models.doc.list.names());
+        let (position, rotation, scale) = inst.placement(&self.terrain);
+        let mut model = Model::new(&name, mesh);
+        model.transform.translation = position;
+        model.transform.rotation = rotation;
+        model.transform.scale = Vec3::splat(scale);
+        let what = self.thing_name(Thing::Object(id));
+        self.add_picked_model(&format!("Made an editable copy of {what}"), model);
     }
 
     pub fn toggle_edit_shape(&mut self) {
@@ -1028,6 +1176,15 @@ impl EditorApp {
     }
 }
 
+/// A status line with the importer's notes after it.
+fn with_notes(said: String, notes: &[String]) -> String {
+    if notes.is_empty() {
+        said
+    } else {
+        format!("{said} {}", notes.join(" "))
+    }
+}
+
 pub fn plural(n: usize, word: &str) -> String {
     if n == 1 {
         format!("1 {word}")
@@ -1135,6 +1292,165 @@ mod tests {
         let mut d = doc.clone();
         let err = run_pending(&p, &mut d).unwrap_err();
         assert!(err.contains("Pick edges"));
+    }
+
+    /// An editor in Model mode, in a folder of its own, as project/tests.rs makes one.
+    fn editor(name: &str) -> (EditorApp, std::path::PathBuf) {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static N: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "tf_bring_in_{}_{}_{}",
+            name,
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut a = EditorApp::start(
+            dir.clone(),
+            crate::settings::Settings::default(),
+            crate::left_off::LeftOff::default(),
+            crate::layout::LayoutState::default(),
+            None,
+        );
+        a.set_mode(crate::layout::Mode::Model);
+        (a, dir)
+    }
+
+    /// The practice person, rigged, as a .glb file in `dir`.
+    fn rigged_glb(dir: &Path) -> std::path::PathBuf {
+        let mut ch = tf_anim::samples::Sample::Person.build();
+        let markers = tf_anim::rig::fit_markers(
+            &ch.mesh,
+            tf_anim::BodyType::TwoLegs,
+            tf_anim::rig::FitOptions::default(),
+        );
+        ch.rig(&markers, tf_anim::weights::WeightOptions::default());
+        let path = dir.join("hero.glb");
+        std::fs::write(&path, tf_anim::export::to_glb(&ch, None)).unwrap();
+        path
+    }
+
+    /// An old character, not rigged, standing at a saved place.
+    fn old_character(a: &mut EditorApp) -> crate::characters::CharacterPlace {
+        let place = crate::characters::CharacterPlace {
+            position: Vec3::new(20.0, 3.0, 25.0),
+            turn: 45.0,
+            size: 1.2,
+        };
+        a.restore_characters(crate::characters::CharacterDoc {
+            character: Some(std::sync::Arc::new(
+                tf_anim::samples::Sample::Lantern.build(),
+            )),
+            place: Some(place),
+            ..Default::default()
+        });
+        place
+    }
+
+    #[test]
+    fn bring_in_an_obj_makes_a_model() {
+        let (mut a, dir) = editor("obj");
+        let path = dir.join("crate.obj");
+        let mut obj = String::new();
+        for i in 0..8 {
+            let c = |bit: i32| if i & bit == 0 { -0.5 } else { 0.5 };
+            obj += &format!("v {} {} {}\n", c(1), c(2), c(4));
+        }
+        for f in [
+            "1 3 4 2", "5 6 8 7", "1 2 6 5", "3 7 8 4", "1 5 7 3", "2 4 8 6",
+        ] {
+            obj += &format!("f {f}\n");
+        }
+        std::fs::write(&path, obj).unwrap();
+        a.bring_in_model(&path, false);
+        assert_eq!(a.models.doc.list.models.len(), 1, "{}", a.message);
+        let id = a.models.doc.active.unwrap();
+        assert_eq!(a.picked_things(), vec![Thing::Model(id)]);
+        let at = a.models.doc.list.get(id).unwrap().transform.translation;
+        let (lo, _) = a.models.world_mesh(id).unwrap().bounds().unwrap();
+        let ground = a.terrain.sample(at.x, at.z);
+        assert!(
+            (lo.y - ground).abs() < 0.05,
+            "stands on the ground: {lo} vs {ground}"
+        );
+        a.undo();
+        assert!(a.models.doc.list.models.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn bring_in_a_rigged_glb_replaces_the_character() {
+        let (mut a, dir) = editor("rigged");
+        let path = rigged_glb(&dir);
+        let place = old_character(&mut a);
+        let old = a.chars.doc.clone();
+        a.bring_in_model(&path, false);
+        assert!(a.chars.doc.is_rigged(), "{}", a.message);
+        assert_eq!(a.chars.doc.place, Some(place));
+        assert_eq!(a.picked_things(), vec![Thing::Character]);
+        assert_eq!(a.mode, crate::layout::Mode::Model);
+        assert!(a.message.contains("is now the character"), "{}", a.message);
+        a.undo();
+        assert_eq!(a.chars.doc, old, "one Ctrl+Z brings back the old character");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn shape_only_keeps_the_character() {
+        let (mut a, dir) = editor("shape_only");
+        let path = rigged_glb(&dir);
+        old_character(&mut a);
+        let old = a.chars.doc.clone();
+        a.bring_in_model(&path, true);
+        assert_eq!(a.models.doc.list.models.len(), 1, "{}", a.message);
+        assert!(!a.models.doc.list.models[0].mesh.faces.is_empty());
+        assert_eq!(a.chars.doc, old);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn editable_copy_keeps_the_shape() {
+        let (mut a, dir) = editor("editable_copy");
+        let pine = a.scatter.library.by_key("builtin:pine_tree").unwrap().id.0;
+        let id = a.scatter.placements.extend([tf_scatter::Instance {
+            id: 0,
+            object: pine,
+            x: 20.0,
+            z: 22.0,
+            sink: 0.1,
+            yaw: 0.7,
+            follow_slope: 0.0,
+            scale: 1.3,
+        }])[0];
+        a.make_editable_copy(id);
+        let model = a.models.doc.active_model().unwrap().clone();
+        let asset = &a
+            .scatter
+            .library
+            .get(tf_assets::AssetId(pine))
+            .unwrap()
+            .mesh;
+        let at = |i: u32| Vec3::from(asset.vertices[i as usize].position);
+        let whole = asset
+            .indices
+            .chunks_exact(3)
+            .filter(|t| {
+                let (p, q, r) = (at(t[0]), at(t[1]), at(t[2]));
+                let far = |x: Vec3, y: Vec3| x.distance(y) >= tf_model::import::MERGE_DISTANCE;
+                far(p, q) && far(q, r) && far(p, r)
+            })
+            .count();
+        assert_eq!(model.mesh.triangle_count(), whole);
+        let inst = *a.scatter.placements.get(id).unwrap();
+        assert!(
+            model
+                .transform
+                .translation
+                .abs_diff_eq(inst.position(&a.terrain), 1e-5)
+        );
+        assert_eq!(a.picked_things(), vec![Thing::Model(model.id)]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

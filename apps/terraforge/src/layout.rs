@@ -499,6 +499,20 @@ impl EditorApp {
                 if self.file_menu_shows(&[Mode::Model]) {
                     ui.separator();
                     if ui
+                        .button("Bring in a model...")
+                        .on_hover_text("A .glb, .gltf, .fbx or .obj file. A model with a skeleton becomes the character; others become models you can edit.")
+                        .clicked()
+                    {
+                        self.bring_in_model_dialog(false);
+                    }
+                    if ui
+                        .button("Bring in as a shape only...")
+                        .on_hover_text("Brings in only the shape, as a model you can edit, even if the file has a skeleton.")
+                        .clicked()
+                    {
+                        self.bring_in_model_dialog(true);
+                    }
+                    if ui
                         .add_enabled(
                             !self.models.doc.list.models.is_empty(),
                             egui::Button::new("Export models for Unity (.fbx)"),

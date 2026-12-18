@@ -13,6 +13,7 @@ pub mod csg;
 pub mod decimate;
 pub mod export;
 pub mod fbx;
+pub mod import;
 pub mod mesh;
 pub mod model;
 pub mod modifiers;

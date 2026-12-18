@@ -754,9 +754,10 @@ impl EditorApp {
     }
 
     /// Model files dropped onto the window. (Heightmap files are picked up
-    /// in handle_shortcuts.) In Characters mode, or for .fbx and .obj, the
-    /// model becomes the character; otherwise .glb and .gltf files go into
-    /// the Library's "My models".
+    /// in handle_shortcuts.) In Model mode each is brought in there. In
+    /// Characters mode, or for .fbx and .obj, the model becomes the
+    /// character; otherwise .glb and .gltf files go into the Library's
+    /// "My models".
     fn handle_dropped_models(&mut self, ctx: &egui::Context) {
         let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
             i.raw
@@ -771,6 +772,13 @@ impl EditorApp {
                 .collect()
         });
         if dropped.is_empty() {
+            return;
+        }
+        if self.mode == Mode::Model {
+            // Each file is brought in on its own, in drop order (P12).
+            for path in &dropped {
+                self.bring_in_model(path, false);
+            }
             return;
         }
         let (library, characters): (Vec<_>, Vec<_>) = dropped

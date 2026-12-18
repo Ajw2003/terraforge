@@ -400,10 +400,12 @@ impl EditorApp {
         old
     }
 
-    fn replace_character(&mut self, label: String, character: Character, notes: Vec<String>) {
+    /// A fresh character doc for a newly brought-in model: a skeleton from
+    /// the file skips to "Try a pose". It has no place yet.
+    pub(crate) fn new_character_doc(character: Character) -> CharacterDoc {
         let from_file = character.is_rigged();
         let pose = character.rest_pose();
-        let doc = CharacterDoc {
+        CharacterDoc {
             character: Some(Arc::new(character)),
             markers: None,
             pose,
@@ -414,13 +416,23 @@ impl EditorApp {
             },
             skeleton_from_file: from_file,
             place: None,
-        };
+        }
+    }
+
+    /// Forget what was showing for the old character: previews and clips.
+    pub(crate) fn reset_character_view(&mut self, notes: Vec<String>) {
         self.chars.preview = None;
         self.chars.clip = None;
         self.chars.playing = false;
         self.chars.time = 0.0;
-        self.character_change(label, |d| *d = doc);
         self.chars.notes = notes;
+    }
+
+    /// Characters mode: make this the character, then show it there.
+    fn replace_character(&mut self, label: String, character: Character, notes: Vec<String>) {
+        let doc = Self::new_character_doc(character);
+        self.reset_character_view(notes);
+        self.character_change(label, |d| *d = doc);
         self.set_mode(Mode::Characters);
         self.frame_character();
     }

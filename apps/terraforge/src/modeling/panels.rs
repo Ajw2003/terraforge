@@ -345,6 +345,15 @@ impl EditorApp {
                 self.message = format!("{label}. Ctrl+Z undoes it.");
             }
         }
+        if ui
+            .button("Make an editable copy")
+            .on_hover_text(
+                "Adds a model you can edit, made from this object's shape, at its place.",
+            )
+            .clicked()
+        {
+            self.make_editable_copy(id);
+        }
     }
 
     fn character_rows(&mut self, ui: &mut egui::Ui) {
