@@ -81,11 +81,14 @@ jobs:
         # The updater runs the installer with /SILENT /RELAUNCH; it should
         # install over the top and open TerraForge again.
         continue-on-error: true
+        timeout-minutes: 10
         shell: pwsh
         run: |
           Get-Process terraforge -ErrorAction SilentlyContinue | Stop-Process -Force
           $setup = (Get-ChildItem target\installer\*.exe | Select-Object -First 1).FullName
-          $p = Start-Process $setup -ArgumentList '/SILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS','/RELAUNCH' -Wait -PassThru
+          # Not -Wait: that would also wait for the TerraForge it reopens.
+          $p = Start-Process $setup -ArgumentList '/SILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS','/RELAUNCH' -PassThru
+          if (-not $p.WaitForExit(300000)) { throw "The installer did not finish in 5 minutes" }
           if ($p.ExitCode -ne 0) { throw "Installer exited with $($p.ExitCode)" }
           Start-Sleep -Seconds 10
           $app = Get-Process terraforge -ErrorAction SilentlyContinue
