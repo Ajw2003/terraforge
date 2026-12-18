@@ -6,7 +6,6 @@ name: Windows release
 on:
   push:
     tags: ["v*"]
-    branches: [windows-installer] # TEMP: test build
   workflow_dispatch:
 
 permissions:
@@ -89,7 +88,12 @@ jobs:
           $p = Start-Process $un -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Uninstaller exited with $($p.ExitCode)" }
 
+      # Only for "Run workflow" builds: a tagged build puts the installer on
+      # the release instead, which does not use the account's Actions
+      # storage. A full storage quota should not fail the build.
       - uses: actions/upload-artifact@v4
+        if: github.ref_type != 'tag'
+        continue-on-error: true
         with:
           name: TerraForge-${{ steps.version.outputs.version }}-windows-installer
           path: target/installer/*.exe

@@ -12,7 +12,42 @@ time of day and the weather (clouds, fog, rain, snow, wind), undo anything,
 and export the terrain to Unity. The plan
 and roadmap are in [docs/DESIGN.md](docs/DESIGN.md).
 
-## Run it on Windows
+## Install on Windows
+
+1. Open the [Releases page](https://github.com/Ajw2003/terraforge/releases)
+   and download `TerraForge-<version>-windows-x64-setup.exe` from the
+   newest release.
+2. Run it. Windows may show "Windows protected your PC" because the
+   installer is not signed: click **More info**, then **Run anyway**.
+3. The installer needs no admin rights. It puts TerraForge in
+   `%LOCALAPPDATA%\Programs\TerraForge`, adds it to the Start menu (and the
+   desktop, if you tick that box), and makes `Documents\TerraForge`, where
+   TerraForge keeps your materials, textures, models, exports and autosaves.
+4. To update, run the newer installer over the old one. To remove it, use
+   **Settings > Apps**. Your `Documents\TerraForge` folder is left alone.
+
+### Make a new release
+
+1. Change `version` under `[workspace.package]` in `Cargo.toml` (for
+   example to `0.2.0`) and merge that to `main`.
+2. Tag that commit with the same version and push the tag:
+
+   ```
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+3. The **Windows release** workflow on the Actions tab builds the app,
+   builds the installer, checks that it installs and uninstalls, and
+   publishes it as a new release. If the tag and `Cargo.toml` disagree, it
+   stops and says so. To build an installer without publishing, use
+   **Run workflow** on that workflow's page; the installer is kept as a
+   download on the run's page, as long as the account has GitHub Actions
+   storage left.
+
+The installer script is `packaging/windows/terraforge.iss` (Inno Setup).
+
+## Build and run from source on Windows
 
 1. Install Rust from [rustup.rs](https://rustup.rs). When it asks, let it
    install the Visual Studio C++ build tools.
