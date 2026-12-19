@@ -96,6 +96,8 @@ struct Tracked {
     /// What it is made of, to change its size while playing.
     settings: Settings,
     shape: Option<tf_physics::Resolved>,
+    /// Where it stood when play started.
+    start: Pose,
     before: Pose,
     now: Pose,
     /// Where game rules put a thing that physics moves, until the step
@@ -173,6 +175,7 @@ impl PlayWorld {
                 scale: t.scale,
                 settings: t.settings,
                 shape: t.shape.clone(),
+                start: t.pose,
                 before: t.pose,
                 now: t.pose,
                 aim: None,
@@ -405,6 +408,11 @@ impl PlayWorld {
     /// Inspector said when Play was pressed. (Play never changes them.)
     pub fn settings_of(&self, id: u64) -> Option<Settings> {
         self.find(id).map(|m| m.settings)
+    }
+
+    /// Where a thing stood when play started.
+    pub fn start_pose(&self, id: u64) -> Option<Pose> {
+        self.find(id).map(|m| m.start)
     }
 
     /// Whether physics took the thing in. False for a thing that isn't

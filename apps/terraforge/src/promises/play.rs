@@ -20,11 +20,7 @@ pub fn promises() -> Vec<Promise> {
         "Everything waits while paused: physics, the player and the weather.",
         pause,
     ));
-    out.push(strip(
-        "Go on",
-        "Goes on playing after Pause.",
-        pause,
-    ));
+    out.push(strip("Go on", "Goes on playing after Pause.", pause));
     out.push(strip(
         "Step",
         "While paused, runs one sixtieth of a second.",
@@ -62,13 +58,12 @@ fn player(k: PlayerKind) -> Promise {
 
 /// Pick how you play from the top bar's list.
 fn play_as(s: &mut Stage, k: PlayerKind) -> R {
-    let combo = s
-        .h
-        .seen()
-        .iter()
-        .find(|w| w.widget.label.starts_with("How you play"))
-        .map(|w| w.widget.label.clone())
-        .ok_or("the top bar has no How you play list")?;
+    let combo =
+        s.h.seen()
+            .iter()
+            .find(|w| w.widget.label.starts_with("How you play"))
+            .map(|w| w.widget.label.clone())
+            .ok_or("the top bar has no How you play list")?;
     s.click(&combo)?;
     s.click(k.word())?;
     want(s.h.app.play.kind == k, || {
@@ -156,7 +151,9 @@ fn pause() -> R {
     })?;
     s.click("Go on")?;
     s.wait(0.5);
-    want(steps(&s) > at + 20, || "Go on didn't start play again".into())
+    want(steps(&s) > at + 20, || {
+        "Go on didn't start play again".into()
+    })
 }
 
 fn step() -> R {

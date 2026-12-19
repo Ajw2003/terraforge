@@ -172,7 +172,14 @@ impl Stage {
                 );
                 a.pick_thing(Some(Thing::Object(id)), false, false);
                 self.h.frames(2);
-                let (start, _, _) = self.h.app.scatter.placements.get(id).unwrap().placement(&self.h.app.terrain);
+                let (start, _, _) = self
+                    .h
+                    .app
+                    .scatter
+                    .placements
+                    .get(id)
+                    .unwrap()
+                    .placement(&self.h.app.terrain);
                 Prop {
                     owner,
                     play_id: id,
@@ -229,7 +236,11 @@ impl Stage {
 
     /// Words of controls that look like `label`, for a failure message.
     fn near(&self, label: &str) -> String {
-        let first = label.split_whitespace().next().unwrap_or(label).to_lowercase();
+        let first = label
+            .split_whitespace()
+            .next()
+            .unwrap_or(label)
+            .to_lowercase();
         let near: Vec<String> = self
             .h
             .seen()

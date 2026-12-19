@@ -380,11 +380,6 @@ impl<A: Target> Harness<A> {
         }
     }
 
-    /// Whether a control has the keyboard (keys then go to it, not to play).
-    pub fn keyboard_taken(&self) -> bool {
-        self.ctx.egui_wants_keyboard_input()
-    }
-
     /// Let `n` frames pass with nothing pressed.
     pub fn frames(&mut self, n: u32) {
         for _ in 0..n {

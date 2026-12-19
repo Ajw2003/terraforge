@@ -1,8 +1,11 @@
 # Testing TerraForge
 
-TerraForge has two kinds of tests:
+TerraForge has three kinds of tests:
 
 - **Unit tests**, next to the code they test (`cargo test --workspace`).
+- **Promises**, which check that every Play setting does what its words say,
+  by changing it in the Inspector, pressing Play and watching the game
+  (`cargo test -p terraforge promises`). docs/PROMISES.md.
 - **The app tester**, which uses the whole app the way a person would, in
   random orders, and stops at the first crash.
 
@@ -53,6 +56,7 @@ Set these before `cargo monkey` (for example `MONKEY_SECONDS=1800 cargo monkey`)
 | `MONKEY_STEP_SECONDS` | A step longer than this counts as a hang | 120 | 120 |
 | `MONKEY_VERBOSE` | Print every step | off | off |
 | `MONKEY_REPLAY` | Replay a saved steps file instead of exploring | | |
+| `MONKEY_START` | Start runs only from setups with one of these words in their names, such as `Play,Model` | every setup | every setup |
 
 A failure prints its seed; `MONKEY_SEED=<seed> cargo monkey` repeats the whole
 session, and `MONKEY_REPLAY=target/monkey/repro-<seed>.txt cargo monkey`
@@ -63,7 +67,9 @@ replays just the cut-down steps.
 - **Every `cargo test`**: 20 seconds from every starting state, always with
   seed 1, plus a replay of every saved crash.
 - **Every pull request and every push to main** (the Checks workflow):
-  formatting, clippy, all tests, then 4 minutes of the app tester.
+  formatting, clippy, the promises, all tests, then 4 minutes of the app
+  tester. A pull request also gets 2 more minutes that start only from the
+  setups of the parts of the app it changes (Play, Model, water...).
 - **Every release**: the Release workflow runs the same checks with
   10 minutes of the app tester first, and builds the Windows, Mac and Linux
   files only if they pass.
@@ -98,7 +104,9 @@ a test folder, and Open picks the newest file there with the right type.
 ### What it can't reach yet
 
 There is no graphics card in a test, so the 3D view only shows "The 3D view
-needs a graphics card driver". Clicks and drags in the 3D view (sculpting,
+needs a graphics card driver". Play still runs there (with its strip of
+buttons), so the tester plays the game and checks it against the Inspector
+after every step. Clicks and drags in the 3D view (sculpting,
 posing by dragging bones, drawing rivers) are tested by their own unit tests,
 not by the app tester.
 
