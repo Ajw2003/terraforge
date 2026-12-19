@@ -102,6 +102,7 @@
                 "tf_terrain",
                 "tf_texture",
                 "tf_timeline",
+                "tf_ui",
                 "tf_water",
                 "tf_weather"
             ],

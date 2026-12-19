@@ -57,6 +57,7 @@ know nothing about the screen, so they can be tested without a window.
 | `crates/tf_physics` | Physics through Rapier: solid things, trigger zones, rays, the walker | [Physics](physics.md) |
 | `crates/tf_logic` | Game rules: Logic graph boxes, running them, Show as C# | [Logic and C# scripts](logic.md) |
 | `crates/tf_csharp` | Finding .NET, building C# scripts and running them beside TerraForge | [Logic and C# scripts](logic.md) |
+| `crates/tf_ui` | Game UI: menu and HUD screens, anchors, layout, the running UI, Godot and Unity writers | [Play mode](play.md) |
 | `scripting/TerraForge.Scripting` | The C# side of scripts (`TerraForge.cs`, `Host.cs`) | [Logic and C# scripts](logic.md) |
 | `crates/tf_graph` | A node graph with no screen code, shared by every graph editor | [Drawing](drawing.md) |
 | `crates/tf_terrain` | The height grid, sculpt and paint brushes, erosion, heightmap files | [The world](world.md) |
