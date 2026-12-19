@@ -143,6 +143,8 @@ impl EditorApp {
         }
         let mut panels = self.mode.panels();
         if self.guide.is_some()
+            || self.guides.picker_open
+            || self.guides.list_open
             || self.help.glossary_open
             || self.help.keys_open
             || self.help.whats_new_open

@@ -201,7 +201,11 @@ impl EditorApp {
     /// Whether the Help slot has a Guide tab: a running guide, the Rigging
     /// steps in Characters mode, or "Show every panel".
     fn guide_tab_shown(&self) -> bool {
-        self.settings.show_every_panel || self.mode.panels().guide || self.guide.is_some()
+        self.settings.show_every_panel
+            || self.mode.panels().guide
+            || self.guide.is_some()
+            || self.guides.picker_open
+            || self.guides.list_open
     }
 
     /// F1, F11 and Ctrl+/. None of them fires while typing in a text box.
@@ -248,6 +252,19 @@ impl EditorApp {
         self.help.keys_open = true;
         self.help.tab = HelpTab::Keys;
         self.message = "Keyboard shortcuts are open at the top of the right column.".into();
+        self.keep_help_in_focus();
+    }
+
+    /// Open the guide list, or "What do you want to make?" with `picker`.
+    pub fn open_guides(&mut self, picker: bool) {
+        self.guides.picker_open = picker;
+        self.guides.list_open = !picker;
+        self.help.tab = HelpTab::Guide;
+        self.message = if picker {
+            "\"What do you want to make?\" is open at the top of the right column.".into()
+        } else {
+            "The guides are listed at the top of the right column.".into()
+        };
         self.keep_help_in_focus();
     }
 

@@ -594,6 +594,21 @@ impl History {
     pub fn upcoming(&self) -> impl Iterator<Item = &str> {
         self.redo.iter().rev().map(|(l, _, _)| l.as_str())
     }
+
+    /// The number the newest change got. Guides keep it when a step
+    /// begins, to see the changes made after.
+    pub fn newest_id(&self) -> u64 {
+        self.next
+    }
+
+    /// The changes still in the undo list that came after change `id`:
+    /// their names and the parts they touched.
+    pub fn changes_after(&self, id: u64) -> impl Iterator<Item = (&str, Changed)> {
+        self.undo
+            .iter()
+            .filter(move |e| e.2 > id)
+            .map(|(l, s, _)| (l.as_str(), s.parts()))
+    }
 }
 
 #[cfg(test)]

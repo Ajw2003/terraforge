@@ -1325,6 +1325,12 @@ impl EditorApp {
         if self.mode == crate::layout::Mode::Materials {
             return "Drag title: move node   Drag dot to dot: link   Drag empty space: move view   Wheel: zoom   Delete: remove   F: whole graph";
         }
+        if self.mode == crate::layout::Mode::Logic {
+            return "Drag title: move box   Drag dot to dot: link   Drag empty space: move view   Wheel: zoom   Delete: remove   F: whole graph";
+        }
+        if self.mode == crate::layout::Mode::Sound {
+            return "Space: play the sound   The sliders on the right change it";
+        }
         match self.tool {
             Tool::Look if self.mode == crate::layout::Mode::Characters => {
                 "Right mouse + W A S D: fly   Middle mouse: slide   F: whole character"

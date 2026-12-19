@@ -19,6 +19,11 @@ work.
   brings the help panel in until you close it. No other panel moves.
 - **Focus mode** hides panels; it never moves them.
 
+## Guides
+
+Step-by-step guides, the Help > Guides list and "What do you want to make?"
+use the Guide tab of the same help panel. See docs/GUIDES.md.
+
 ## Glossary (F1)
 
 - About 60 plain explanations of the words the app uses: heightmap, brush,
