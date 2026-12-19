@@ -59,6 +59,14 @@ namespace TerraForge
         internal static void Text(string text) => commands.Add(w => w.WriteString("text", text));
         internal static void Message(string message) => commands.Add(w => w.WriteString("message", message));
         internal static void Stop() => commands.Add(w => w.WriteBoolean("stop", true));
+        internal static void Screen(string what, string name) => commands.Add(w => w.WriteString(what, name));
+        static void Value(string name, float value) => commands.Add(w =>
+        {
+            w.WriteStartArray("value");
+            w.WriteStringValue(name);
+            w.WriteNumberValue(value);
+            w.WriteEndArray();
+        });
 
         internal static float NextRandom()
         {
@@ -159,6 +167,11 @@ namespace TerraForge
                 later.RemoveAll(l => l.wake <= Step);
                 foreach (var (_, carryOn, owner) in ready) Run(owner, carryOn);
 
+                if (step.TryGetProperty("values", out var values))
+                {
+                    foreach (var v in values.EnumerateArray())
+                        foreach (var b in running) b.Vars.SetFromScreen(v[0].GetString(), v[1].GetSingle());
+                }
                 bool first = step.TryGetProperty("first", out var f) && f.GetBoolean();
                 foreach (var b in running)
                 {
@@ -190,7 +203,14 @@ namespace TerraForge
                 {
                     foreach (var b in running) Call(b, "WhenMessageArrives", m.GetString());
                 }
+                if (step.TryGetProperty("buttons", out var buttons))
+                {
+                    foreach (var pressed in buttons.EnumerateArray())
+                        foreach (var b in running) Call(b, "WhenButtonPressed", pressed.GetString());
+                }
                 foreach (var b in running) Call(b, "EveryStep", StepSeconds);
+                foreach (var b in running)
+                    foreach (var (name, value) in b.Vars.TakeChanged()) Value(name, value);
             }
             catch (ScriptFailed failed)
             {

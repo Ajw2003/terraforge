@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 
 namespace TerraForge
@@ -62,11 +63,33 @@ namespace TerraForge
     public sealed class Variables
     {
         readonly Dictionary<string, float> values = new Dictionary<string, float>();
+        readonly HashSet<string> changed = new HashSet<string>();
 
         public float this[string name]
         {
-            get => values.TryGetValue(name, out var v) ? v : 0f;
-            set => values[name] = value;
+            get => values.TryGetValue(name ?? "", out var v) ? v : 0f;
+            set
+            {
+                values[name ?? ""] = value;
+                changed.Add(name ?? "");
+            }
+        }
+
+        /// <summary>A screen's slider or toggle set this; it isn't sent back.</summary>
+        internal void SetFromScreen(string name, float value)
+        {
+            foreach (var key in values.Keys.Where(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase)).ToList())
+                values[key] = value;
+            if (!values.Keys.Any(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase)))
+                values[name] = value;
+        }
+
+        /// <summary>The variables set since the last call, so screens can show them.</summary>
+        internal List<(string, float)> TakeChanged()
+        {
+            var list = changed.Select(n => (n, values[n])).ToList();
+            changed.Clear();
+            return list;
         }
     }
 
@@ -75,7 +98,8 @@ namespace TerraForge
     /// need, with the same names as the When boxes: WhenPlayStarts(), EveryStep(float seconds),
     /// WhenKeyPressed(string key), WhenKeyReleased(string key), WhenSomethingEnters(Thing other),
     /// WhenSomethingLeaves(Thing other), WhenSomethingTouches(Thing other),
-    /// WhenTimerEnds(string timer) and WhenMessageArrives(string message).
+    /// WhenTimerEnds(string timer), WhenMessageArrives(string message) and
+    /// WhenButtonPressed(string button).
     /// </summary>
     public abstract class Behaviour
     {
@@ -121,6 +145,10 @@ namespace TerraForge
         public void SendMessage(string message) => Host.Message(message ?? "");
         public void StartTimer(string timer, float seconds) => timers[timer ?? ""] = Host.Step + Host.StepsFor(seconds);
         public void StopPlay() => Host.Stop();
+        /// <summary>Shows the screen with this name from Menus and HUD, on top of the others.</summary>
+        public void ShowScreen(string screen) => Host.Screen("show_screen", screen ?? "");
+        /// <summary>Hides the screen with this name from Menus and HUD.</summary>
+        public void HideScreen(string screen) => Host.Screen("hide_screen", screen ?? "");
 
         /// <summary>The same game picks the same numbers each time.</summary>
         public float Random(float from, float to) => from + (to - from) * Host.NextRandom();

@@ -112,3 +112,45 @@ fn finds_the_script_class() {
     );
     assert_eq!(script_class("class Helper {}"), None);
 }
+
+#[test]
+fn buttons_and_screens_as_csharp() {
+    let mut g = Graph::new();
+    let pressed = g.add(
+        LogicNode {
+            name: "Pause".into(),
+            ..LogicNode::new(Op::ButtonPressed)
+        },
+        [0.0, 0.0],
+    );
+    let show = g.add(
+        LogicNode {
+            name: "Pause".into(),
+            ..LogicNode::new(Op::ShowScreen)
+        },
+        [0.0, 0.0],
+    );
+    let hide = g.add(
+        LogicNode {
+            name: "HUD".into(),
+            ..LogicNode::new(Op::HideScreen)
+        },
+        [0.0, 0.0],
+    );
+    link(&mut g, pressed, 0, show, 0);
+    link(&mut g, show, 0, hide, 0);
+    let b = Behaviour {
+        name: "pause menu".into(),
+        graph: g,
+        ..Default::default()
+    };
+    let text = csharp::text(&b);
+    for want in [
+        "void WhenButtonPressed(string button)",
+        "if (button == \"Pause\")",
+        "ShowScreen(\"Pause\");",
+        "HideScreen(\"HUD\");",
+    ] {
+        assert!(text.contains(want), "missing {want} in\n{text}");
+    }
+}

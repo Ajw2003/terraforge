@@ -43,6 +43,10 @@ pub struct ScriptStep {
     pub events: Vec<ScriptEvent>,
     pub keys: Vec<KeyChange>,
     pub messages: Vec<String>,
+    /// Buttons the player pressed on a screen, by name.
+    pub buttons: Vec<String>,
+    /// Values a screen's slider or toggle set, to copy into `Vars`.
+    pub values: Vec<(String, f32)>,
 }
 
 /// What the scripts did in a step.
@@ -53,6 +57,10 @@ pub enum ScriptCommand {
     Text(String),
     Message(String),
     Stop,
+    ShowScreen(String),
+    HideScreen(String),
+    /// A `Vars` entry changed, so screens can show it.
+    Value(String, f32),
 }
 
 /// A mistake in a script: where, if known, and what.

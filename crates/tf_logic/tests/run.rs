@@ -477,3 +477,60 @@ fn move_carries_a_thing_that_physics_pushes() {
         );
     }
 }
+
+#[test]
+fn a_button_press_adds_to_the_score_and_shows_a_screen() {
+    // When Shop is pressed: Score goes up by 5 and the Shop screen shows.
+    let mut g = G::new();
+    let pressed = g.named(Op::ButtonPressed, "Shop");
+    let add = g.named(Op::ChangeVariable, "Score");
+    g.set(add, 1, Value::Number(5.0));
+    let show = g.named(Op::ShowScreen, "Shop");
+    let hide = g.named(Op::HideScreen, "HUD");
+    g.link(pressed, 0, add, 0);
+    g.link(add, 0, show, 0);
+    g.link(show, 0, hide, 0);
+    let mut game = Game::new(
+        world(vec![], PlayerKind::FreeCamera),
+        &scene_rules(g.behaviour("Shop")),
+    );
+    run(&mut game, 2, &Actions::default());
+    assert_eq!(game.ui_value("score"), None);
+    game.press_buttons(&["shop".to_string()]);
+    run(&mut game, 1, &Actions::default());
+    assert_eq!(game.ui_value("Score"), Some(5.0));
+    assert_eq!(
+        game.take_screen_changes(),
+        [
+            tf_logic::ScreenChange::Show("Shop".into()),
+            tf_logic::ScreenChange::Hide("HUD".into())
+        ]
+    );
+    assert!(game.take_screen_changes().is_empty());
+    // Another button name starts nothing.
+    game.press_buttons(&["Quit".to_string()]);
+    run(&mut game, 1, &Actions::default());
+    assert_eq!(game.ui_value("Score"), Some(5.0));
+}
+
+#[test]
+fn a_screen_value_reaches_the_graphs_variables() {
+    // Every step copies Volume into Seen, so the graph can read what a slider set.
+    let mut g = G::new();
+    let step = g.add(Op::EveryStep);
+    let get = g.named(Op::GetVariable, "Volume");
+    let set = g.named(Op::SetVariable, "Seen");
+    g.link(step, 0, set, 0);
+    g.link(get, 0, set, 1);
+    let mut game = Game::new(
+        world(vec![], PlayerKind::FreeCamera),
+        &scene_rules(g.behaviour("Copy")),
+    );
+    game.set_ui_value("Volume", 0.4);
+    run(&mut game, 1, &Actions::default());
+    assert_eq!(game.ui_value("Seen"), Some(0.4));
+    assert_eq!(game.ui_value("volume"), Some(0.4));
+    game.set_ui_value("Volume", 0.8);
+    run(&mut game, 1, &Actions::default());
+    assert_eq!(game.ui_value("Seen"), Some(0.8));
+}
