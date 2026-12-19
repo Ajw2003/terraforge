@@ -200,3 +200,41 @@ fn moved_objects_land_where_the_key_says() {
     let turned = t.rotation * Vec3::X;
     assert!((turned - Vec3::NEG_Z).length() < 1e-4, "{turned}");
 }
+
+#[test]
+fn solid_objects_carry_their_physics() {
+    let (mut a, tree) = full_scene();
+    let json = json_of(
+        &tf_export::gltf::to_glb(&a.export_scene_model(SceneExportOptions::default()).scene)
+            .unwrap(),
+    );
+    let node = json["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["extras"]["terraforge"]["instance_id"] == tree)
+        .expect("the pine's node");
+    // Trees have a solid trunk by default.
+    let p = &node["extras"]["terraforge_physics"];
+    assert_eq!(p["solid"], true, "{node}");
+    assert_eq!(p["shape"]["kind"], "capsule");
+    // Made walk-through, the pine carries no physics.
+    a.physics.by_key.insert(
+        "builtin:pine_tree".into(),
+        tf_physics::Settings {
+            solid: false,
+            ..Default::default()
+        },
+    );
+    let json = json_of(
+        &tf_export::gltf::to_glb(&a.export_scene_model(SceneExportOptions::default()).scene)
+            .unwrap(),
+    );
+    let node = json["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["extras"]["terraforge"]["instance_id"] == tree)
+        .unwrap();
+    assert!(node["extras"].get("terraforge_physics").is_none());
+}

@@ -15,12 +15,12 @@ left/right mapping (see "Axes").
 Source of truth: `apps/terraforge/src/export_objects.rs` (file) and
 `crates/tf_scatter/src/placements.rs` (`Instance::placement`). Change this note with them.
 
-## objects.json (format `terraforge.objects`, version 1)
+## objects.json (format `terraforge.objects`, version 2)
 
 ```json
 {
   "format": "terraforge.objects",
-  "version": 1,
+  "version": 2,
   "axes": "TerraForge axes: metres, +Y up, right-handed ...",
   "terrain": { "resolution_x": 257, "resolution_z": 257, "size_x": 256.0, "size_z": 256.0,
                "min_height": -3.2, "max_height": 41.0 },
@@ -51,6 +51,9 @@ Source of truth: `apps/terraforge/src/export_objects.rs` (file) and
   `position = (x, ground_height(x, z) - sink, z)`;
   `up = normalize(lerp((0,1,0), ground_normal(x, z), lean_with_slope))` (straight up when 0);
   `rotation = from_to((0,1,0), up) * rotate_y(turn_degrees)`.
+- `objects[].physics` is there only when the object is solid or a trigger zone: its collider, how
+  it moves, its weight, bounce and grip. The record and how it maps to Unity are in docs/PHYSICS.md.
+  Version 2 added it; nothing else changed, so a version 1 reader can ignore it.
 - `objects[].material` is there only when the object uses a material:
   `{ "name": "Bark", "shader": "TerraForge/Materials/Bark", "folder": "materials/Bark",
   "settings_file": "materials/Bark/Bark.tfmaterial.json", "box_uv_toggle": "_TFBoxUV" }`.

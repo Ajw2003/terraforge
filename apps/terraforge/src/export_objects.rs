@@ -16,9 +16,12 @@ use tf_scatter::{Instance, Placements, Pool};
 use tf_terrain::Heightmap;
 
 use crate::app::EditorApp;
+use crate::physics_export::PhysicsInfo;
+use crate::physics_ui::PhysicsState;
 
 pub const FORMAT: &str = "terraforge.objects";
-pub const VERSION: u32 = 1;
+/// 2 added `objects[].physics`. Version 1 readers can ignore it.
+pub const VERSION: u32 = 2;
 pub const FOLDER: &str = "unity_objects";
 pub const OBJECTS_FILE: &str = "objects.json";
 pub const MESH_FOLDER: &str = "meshes";
@@ -65,6 +68,10 @@ pub struct ObjectInfo {
     /// Without one, the object uses its vertex colours as before.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub material: Option<ObjectMaterialInfo>,
+    /// How the object takes part in physics (docs/PHYSICS.md). Left out when
+    /// it is neither solid nor a trigger zone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub physics: Option<PhysicsInfo>,
 }
 
 #[derive(Serialize)]
@@ -135,6 +142,7 @@ pub fn collect(
     pools: &[Pool],
     terrain: &Heightmap,
     materials: &BTreeMap<String, Material>,
+    physics: &PhysicsState,
 ) -> SceneObjects {
     let mut used: BTreeSet<u32> = placements.iter().map(|i| i.object).collect();
     used.extend(
@@ -145,7 +153,7 @@ pub fn collect(
     let objects = used
         .iter()
         .filter_map(|&id| library.get(tf_assets::AssetId(id)))
-        .map(|a| object_info(a, materials.get(&a.key)))
+        .map(|a| object_info(a, materials.get(&a.key), physics))
         .collect();
     let pools = pools
         .iter()
@@ -187,7 +195,7 @@ pub fn collect(
     }
 }
 
-fn object_info(a: &Asset, material: Option<&Material>) -> ObjectInfo {
+fn object_info(a: &Asset, material: Option<&Material>, physics: &PhysicsState) -> ObjectInfo {
     ObjectInfo {
         id: a.id.0,
         key: a.key.clone(),
@@ -209,6 +217,7 @@ fn object_info(a: &Asset, material: Option<&Material>) -> ObjectInfo {
                 box_uv_toggle: "_TFBoxUV",
             }
         }),
+        physics: PhysicsInfo::for_asset(physics, a),
     }
 }
 
@@ -271,8 +280,9 @@ pub fn write_all(
     pools: &[Pool],
     terrain: &Heightmap,
     materials: &BTreeMap<String, Material>,
+    physics: &PhysicsState,
 ) -> std::io::Result<(usize, Vec<String>)> {
-    let scene = collect(library, placements, pools, terrain, materials);
+    let scene = collect(library, placements, pools, terrain, materials, physics);
     std::fs::create_dir_all(dir.join(MESH_FOLDER))?;
     let mut problems = Vec::new();
     let mut exported = BTreeSet::new();
@@ -323,6 +333,7 @@ impl EditorApp {
             &s.pools,
             &self.terrain,
             &materials,
+            &self.physics,
         );
         self.message = match result {
             Ok((n, problems)) => {
@@ -385,7 +396,14 @@ mod tests {
             ],
         };
         let terrain = Heightmap::flat(11, 11, 1.0);
-        let scene = collect(&library, &placements, &[pool], &terrain, &BTreeMap::new());
+        let scene = collect(
+            &library,
+            &placements,
+            &[pool],
+            &terrain,
+            &BTreeMap::new(),
+            &PhysicsState::default(),
+        );
         assert_eq!(scene.objects.len(), 2);
         assert_eq!(scene.objects[0].mesh_file, "meshes/pine_tree.glb");
         assert_eq!(scene.pools[0].entries[0].percent, 75.0);
@@ -398,6 +416,12 @@ mod tests {
         assert_eq!(json["format"], FORMAT);
         assert_eq!(json["terrain"]["size_x"], 10.0);
         assert!(json["objects"][0].get("material").is_none());
+        assert_eq!(json["version"], 2);
+        // The pine's trunk is solid by default; the bush is walked through.
+        assert_eq!(json["objects"][0]["physics"]["solid"], true);
+        assert_eq!(json["objects"][0]["physics"]["shape"]["kind"], "capsule");
+        assert_eq!(json["objects"][0]["physics"]["moves"], "stays_still");
+        assert!(json["objects"][1].get("physics").is_none());
     }
 
     #[test]
@@ -419,6 +443,7 @@ mod tests {
             &[],
             &Heightmap::flat(5, 5, 1.0),
             &materials,
+            &PhysicsState::default(),
         )
         .unwrap();
         assert_eq!(n, 1);

@@ -9,6 +9,7 @@ rust-version.workspace = true
 tf_core.workspace = true
 tf_terrain.workspace = true
 tf_assets.workspace = true
+tf_physics.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 png = "0.18.1"

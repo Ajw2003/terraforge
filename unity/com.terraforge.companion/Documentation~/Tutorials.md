@@ -396,6 +396,14 @@ TerraForge scene first.
 2. Press **Check materials in an objects export…** and pick its `objects.json`.
 3. Read the list, then press **Use these materials**. New objects from the brush get them too.
 
+### Physics from TerraForge
+
+1. In TerraForge, set **Physics** on your objects in the Inspector, then use **Export objects for Unity**.
+2. Press **Check physics in an objects export…** and pick its `objects.json`.
+3. Read the list, then press **Use this physics**. Each object gets its collider, and things that
+   move get a Rigidbody. This replaces the colliders they had. Ctrl+Z puts them back.
+4. Objects you spread later with the brush need the button again.
+
 ## Paint grass and plants
 
 The Plants brush paints how thick each plant grows. Import a TerraForge scene first.

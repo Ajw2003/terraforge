@@ -149,6 +149,7 @@ namespace TerraForge.EditorTools
             page.Add(tools);
 
             page.Add(MaterialsSection(scene));
+            page.Add(PhysicsSection(scene));
             page.schedule.Execute(Count).Every(1000);
             return page;
         }
@@ -224,6 +225,59 @@ namespace TerraForge.EditorTools
                 FillMaterials(scene, into);
             }, TfButtonStyle.Primary, TfIcon.Tick);
             use.SetEnabled(materialMatches.Any(m => m.matchedAsset != null));
+            use.style.marginTop = 6f;
+            use.style.alignSelf = Align.FlexStart;
+            card.Add(use);
+            into.Add(card);
+        }
+
+        VisualElement PhysicsSection(TerraForgeScene scene)
+        {
+            var section = new TfSection("objects", "physics", TfKind.Motion, "Physics from TerraForge",
+                () => "Colliders and Rigidbodies");
+            section.Body.Add(TfUi.Hint("TerraForge's Solid, Trigger zone and Moves settings become Unity colliders and Rigidbodies."));
+            var result = new VisualElement();
+            section.Body.Add(TfUi.Button("Check physics in an objects export…", "Pick the objects.json that TerraForge's Export objects for Unity made. Lists which objects get which collider. Changes nothing.", () =>
+            {
+                string picked = EditorUtility.OpenFilePanel("objects.json from TerraForge", "", "json");
+                if (string.IsNullOrEmpty(picked)) return;
+                physicsMatches = PhysicsImporter.FromObjectsExport(scene, picked, out physicsProblem);
+                FillPhysics(scene, result);
+            }, TfButtonStyle.Normal, TfIcon.Search));
+            section.Body.Add(result);
+            FillPhysics(scene, result);
+            return section;
+        }
+
+        void FillPhysics(TerraForgeScene scene, VisualElement into)
+        {
+            into.Clear();
+            if (physicsMatches == null) return;
+            var card = TfUi.Card();
+            card.style.marginTop = 6f;
+            if (physicsProblem != null)
+                card.Add(TfUi.Notice("Problem: " + physicsProblem, TfNotice.Problem));
+            else if (physicsMatches.Count == 0)
+                card.Add(TfUi.Text("No object in this export is solid or a trigger zone. An objects.json made before TerraForge had physics has none.", TfUi.BodySize, TfUi.Pal.text));
+            foreach (var m in physicsMatches)
+                card.Add(TfUi.CheckRow(m.matchedAsset != null, true, m.Summary(),
+                    m.matchedAsset != null ? $"On every {AssetLabel(scene, m.matchedAsset)}" : $"Left out: this scene has no \"{m.name}\""));
+            card.Add(TfUi.Hint("This replaces the colliders and Rigidbody those objects have now. You can undo it with Ctrl+Z."));
+            var use = TfUi.Button("Use this physics", "Adds each object's collider, a Rigidbody for things that move, and its bounce and grip, to the objects listed above.", () =>
+            {
+                int group = Undo.GetCurrentGroup();
+                int objects = 0;
+                foreach (var m in physicsMatches.Where(m => m.matchedAsset != null))
+                    objects += PhysicsImporter.Apply(scene, m);
+                Undo.CollapseUndoOperations(group);
+                Undo.SetCurrentGroupName("Use TerraForge physics");
+                status = objects > 0
+                    ? $"Gave {objects} objects their TerraForge physics. You can undo this."
+                    : "No object in this scene matched.";
+                physicsMatches = null;
+                FillPhysics(scene, into);
+            }, TfButtonStyle.Primary, TfIcon.Tick);
+            use.SetEnabled(physicsMatches.Any(m => m.matchedAsset != null));
             use.style.marginTop = 6f;
             use.style.alignSelf = Align.FlexStart;
             card.Add(use);

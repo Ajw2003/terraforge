@@ -3363,6 +3363,7 @@ dependencies = [
  "serde_json",
  "tf_assets",
  "tf_core",
+ "tf_physics",
  "tf_terrain",
 ]
 
