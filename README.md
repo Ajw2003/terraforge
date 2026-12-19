@@ -257,6 +257,11 @@ The **Settings** tab on the right has text size, three colour themes (calm
 dark, calm light, high contrast), reduce motion, Simple or Full panels, and
 mouse options. Settings are saved when you close the app.
 
+To change the themes' colours, spacing and text sizes yourself, press **Make
+a theme file** in Settings and edit `theme.json` in any text editor: TerraForge
+shows each save within a second. The names in it are explained in
+[docs/engine/interface.md](docs/engine/interface.md#the-theme-file).
+
 ## Previews
 
 Big changes (a ramp, an imported heightmap, a new terrain, auto paint,
