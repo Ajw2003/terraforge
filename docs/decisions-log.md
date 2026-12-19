@@ -11,6 +11,7 @@ Choices made while building Terra Forge and while writing its specs, newest firs
   - On Linux the new AppImage keeps the old file's name, so shortcuts and launchers still work.
   - The Release workflow runs the app tester checks (checks.yml) before anything is built, as the Windows release did after pull request #69.
   - The Mac and Linux jobs don't repeat the full test run on Linux (the checks job does that); the Mac job runs it, since the checks job runs on Linux only.
+  - The Mac job runs on `macos-latest` (Apple silicon), because GitHub no longer offers `macos-14`; the app is still built for macOS 12 or newer.
   - The AppImage is built with appimagetool 1.9.1 and the type 2 runtime of 2025-11-08, pinned by SHA-256. The runtime needs only fusermount, not libfuse2.
   - The ALSA sound library is not put inside the AppImage (AppImage leaves it out on purpose; every desktop Linux has it). The Linux job installs libasound2-dev and pkg-config so the sound work can build.
   - "Disk image" and "AppImage" were not added to the Glossary: no text in the app uses them, and every Glossary word has to be in the Unity companion's Glossary too.
