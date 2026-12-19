@@ -17,7 +17,6 @@ name: Release
 on:
   push:
     tags: ["v*"]
-    branches: [mac-linux-builds] # TEMPORARY: to test this branch; removed before merging
   workflow_dispatch:
 
 permissions:
