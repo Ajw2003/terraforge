@@ -4,6 +4,7 @@ Newest first. One line per change.
 
 ## 2026-12-19
 
+- Changed: version 0.7.0, with Logic mode and C# scripts, Cargo.toml
 - Added: C# scripts: a behaviour can be a C# script with the same words as the Logic graph's boxes; Add a C# script and a script editor with line numbers in Logic mode, Check the script, [Tweak] values in the Inspector, and Turn into a C# script from Show as C#; scripts build with the .NET 10 SDK on the user's computer and run in Play mode in a program of their own, so a broken script can't take TerraForge down; a mistake pauses play and names the file and line, and a loop that never ends is stopped; scripts that came with a scene file ask before they run; the Checks workflow installs .NET 10, scripting/TerraForge.Scripting/, crates/tf_csharp/, apps/terraforge/src/csharp_ui.rs, docs/CSHARP.md
 - Added: Logic mode: game rules as Logic graphs on the scene, Library objects and models, with events, actions, If, Repeat, Wait, values, variables, messages and timers; rules run in Play mode and a mistake pauses play at the box; Show as C# writes any behaviour as the matching C#; saved in the scene file and undoable; Glossary gains Action, Behaviour, Event, Message and Variable, crates/tf_logic/, apps/terraforge/src/logic_ui.rs, docs/LOGIC.md
 - Changed: version 0.6.0, with Play mode, physics, sound, biome rules, ground textures, copy and paste, the water fix and the Mac and Linux builds below, Cargo.toml
