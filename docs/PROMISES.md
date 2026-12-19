@@ -18,7 +18,7 @@ checked that the setting someone picked was the one the game used.
 cargo test -p terraforge promises
 ```
 
-80 promises, run a few at a time, in about 6 seconds. They run in every
+81 promises, run a few at a time, in about 6 seconds. They run in every
 `cargo test`, and the Checks workflow runs them on their own first (the
 "Promises" step), so a broken one is the first thing a pull request shows:
 
@@ -39,7 +39,7 @@ Inspector > Physics > Moves: "Pushed by physics" on a Model-mode model
 |---|---|
 | Inspector > Physics, on a Model-mode model and on a placed Library object | Solid, Trigger zone, each Moves option, Weight, Bounce, Grip, Show shapes, Can skip on water, and "Play gets every Physics setting the Inspector shows" |
 | Inspector > Physics > Shape (on models, whose shapes are known exactly) | Automatic, Box, Ball, Capsule, Exact |
-| Top bar > How you play | First-person, Free camera |
+| Top bar > How you play | First-person, Third-person, Free camera |
 | Play strip | Stop, Pause, Go on, Step, Normal, Half, Quarter |
 | Logic mode, every box (43) | each box's help line, such as "Wait: waits this many seconds, then goes on. Other chains keep running meanwhile." |
 
@@ -145,11 +145,5 @@ Today:
 - **C# scripts.** Logic boxes are checked; C# scripts are checked by
   `crates/tf_csharp`'s tests, which need the .NET SDK.
 - **Hills.** Promises run on flat ground. Walking on slopes is not promised
-  yet (see below).
+  yet.
 
-## Found while writing these
-
-- On the starter terrain's 35 degree slope, near the middle of the map, the
-  first-person player gets stuck: it can't walk up it or jump, though the
-  walker is meant to climb slopes up to 45 degrees. Not a promise yet, because the
-  setting isn't offered on screen; it needs its own fix.

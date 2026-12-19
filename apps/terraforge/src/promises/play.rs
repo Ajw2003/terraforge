@@ -46,6 +46,10 @@ fn player(k: PlayerKind) -> Promise {
     let (says, f): (&'static str, fn() -> R) = match k {
         PlayerKind::FreeCamera => ("Fly anywhere, through hills and walls.", free_camera),
         PlayerKind::FirstPerson => ("Walk on the ground at a person's height.", first_person),
+        PlayerKind::ThirdPerson => (
+            "Walk as the scene's character, with the camera behind it.",
+            third_person,
+        ),
     };
     Promise {
         place: "Top bar > How you play",
@@ -85,6 +89,49 @@ fn first_person() -> R {
             eye.y - ground
         )
     })
+}
+
+fn third_person() -> R {
+    let mut s = Stage::new();
+    s.start_player(1.7);
+    play_as(&mut s, PlayerKind::ThirdPerson)?;
+    s.play()?;
+    s.wait(1.0);
+    let start = s
+        .game()
+        .world
+        .feet()
+        .ok_or("the third-person player has no feet")?;
+    s.h.hold(&["W"], 120);
+    let feet = s
+        .game()
+        .world
+        .feet()
+        .ok_or("the third-person player has no feet")?;
+    let eye = s.eye();
+    let walked = feet - start;
+    want(
+        walked.length() > 3.0 && (feet.y - s.ground(feet.x, feet.z)).abs() < 0.2,
+        || {
+            format!(
+                "holding W for 2 s, the character should walk on the ground: it went {:.2} m and is {:.2} m above the ground",
+                walked.length(),
+                feet.y - s.ground(feet.x, feet.z)
+            )
+        },
+    )?;
+    // The camera is behind it: back the way it came, and above its feet.
+    let back = (eye - feet) * tf_core::glam::Vec3::new(1.0, 0.0, 1.0);
+    want(
+        back.length() > 1.0 && back.dot(walked) < 0.0 && eye.y > feet.y + 0.5,
+        || {
+            format!(
+                "the camera should be behind the character, but it is {:.2} m to the side or ahead of it and {:.2} m above its feet",
+                back.length(),
+                eye.y - feet.y
+            )
+        },
+    )
 }
 
 fn free_camera() -> R {
