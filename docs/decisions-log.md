@@ -2,6 +2,19 @@
 
 Choices made while building Terra Forge and while writing its specs, newest first. Each entry says who decided and why, so later work can follow or undo it on purpose. Entries marked "Documentation agent proposal - needs the user's approval" are not approved yet.
 
+## 2026-12-19 - Play mode, game rules, motion control and multiplayer
+
+- Decided by: the user (Eden)
+- Decision: TerraForge runs games itself. "Playing games or running game logic" is no longer a non-goal (docs/DESIGN.md section 2).
+  - Play mode runs on TerraForge's own Rust runtime with Rapier physics, not an embedded engine, to stay light and look the same as editing.
+  - Game rules are written as a Logic graph or in C#, with Terra Forge's plain names (`EveryStep`, `WhenSomethingEnters`) and a Coming from Unity page. C# is an optional add-on using an installed .NET 10 SDK.
+  - Logic is its own mode tab, after Animate. Play starts with F5 or Ctrl+P. Third-person play is in the first Play mode release.
+  - The logic suits any game: ready-made systems (score, turns, health, items, checkpoints, saved progress, cameras, multiplayer) and templates. The earlier Thrower player was replaced by a Motion control player.
+  - Phones as motion controllers use the DropMotion pipeline, rewritten as open source in `tf_motion`, with three ways to connect: the computer's own Wi-Fi (Windows, Linux), the same Wi-Fi (all systems), a travel router (all systems). Each game sets up its own web address once with a guide.
+  - Online play: host runs the game; direct (join codes, same network) first, Steam next.
+  - Physics settings are kept per Library object (every copy shares them) and per Model-mode model, not per placed copy (the plan's choice, to keep thousands of copies simple).
+- Why: the user wants the whole game pipeline inside TerraForge, free and open source, with built-in guided lessons.
+
 ## 2026-12-19 - The app tester
 
 - Mode: unattended

@@ -47,10 +47,10 @@ Goals:
 - **Fast and light.** Starts in seconds, no multi-gigabyte install.
 - **Low to medium poly first.** Tuned for stylised work like yours in Unity.
 - **Calm, clear interface.** See section 3.
+- **Play and game rules inside the app** (decided 2026-12-19): Play mode with physics, game rules as a Logic graph or in C#, phones as motion controllers, and local and online multiplayer, so a whole game can be made and tested in TerraForge. Designs: docs/design/2026-12-19-play-mode-design.md, docs/design/2026-12-19-logic-graph-design.md, docs/design/2026-12-19-motion-and-multiplayer-design.md.
 
 Non-goals (for now):
 
-- Playing games or running game logic.
 - Photoreal film rendering. Preview quality first; offline rendering later.
 - Replacing Blender for detailed high-poly sculpting.
 
@@ -113,6 +113,13 @@ crates/tf_assets       importing glTF models and textures, thumbnails for the dr
 crates/tf_scatter      object brushes, object pools, instancing data (plants are in tf_foliage)
 crates/tf_anim         skeletons, auto-rigging, IK, poses, animation clips
 crates/tf_timeline     tracks, keyframes, curves, camera cuts, playback
+crates/tf_physics      colliders, physics steps, rays, trigger zones, the walker (Rapier)
+crates/tf_play         Play mode's runtime: the play world, players and the fixed-step loop
+crates/tf_logic        the Logic graph's words, checking and running
+crates/tf_input        players, devices and named actions
+crates/tf_motion       phones as motion controllers (the DropMotion pipeline)
+crates/tf_net          online play: sessions, hosting, Steam and direct transports
+scripting/             the C# host assembly (TerraForge.Scripting.dll)
 ```
 
 How the pieces talk:
@@ -242,6 +249,7 @@ Each milestone ends with something you can use. Order can change.
   (Ctrl+/) and Focus mode (F11). See docs/HELP-AND-FOCUS.md.
 - **M8 Low-poly modelling:** make and edit simple meshes in the app
   (extrude, bevel, loop cut, vertex colours), with the same calm interface.
+- **M9 Play and game rules** (designs 2026-12-19): stage 1 physics (plan: docs/design/2026-12-19-physics-plan.md), stage 2 Play mode, stage 3 the Logic graph, stage 4 C#, stage 5 phones as motion controllers, stage 6 multiplayer.
 
 ## 8. Open decisions
 
