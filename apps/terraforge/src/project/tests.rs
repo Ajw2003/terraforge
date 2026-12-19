@@ -206,6 +206,13 @@ fn change_everything(a: &mut EditorApp, rock: &std::path::Path) {
             ..Default::default()
         },
     );
+    // The Terrain graph: a mountain step and a bigger picture size.
+    a.terrain_graph.doc.graph.add(
+        tf_terrain_graph::TerrainOp::shape(tf_terrain_graph::ShapeKind::Mountain),
+        [0.0, 200.0],
+    );
+    a.terrain_graph.doc.picture_size = 513;
+    a.flush_terrain_graph_edits();
     // The view.
     a.set_mode(Mode::SkyWeather);
     a.camera.position = Vec3::new(1.0, 2.0, 3.0);
@@ -269,6 +276,8 @@ fn check_everything(a: &EditorApp, b: &EditorApp) {
     assert_eq!(b.fx.effect, a.fx.effect, "effect");
     assert_eq!(b.tl.seq, a.tl.seq, "timeline");
     assert_eq!(b.biomes.doc, a.biomes.doc, "biomes");
+    assert_eq!(b.terrain_graph.doc, a.terrain_graph.doc, "terrain graph");
+    assert_eq!(b.terrain_graph.doc.graph.nodes().len(), 3);
     assert!(!a.biomes.made.is_empty());
     assert_eq!(b.biomes.made, a.biomes.made, "what the biomes made");
     assert_eq!(b.sound.doc, a.sound.doc, "sound");

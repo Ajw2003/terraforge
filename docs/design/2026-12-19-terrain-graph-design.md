@@ -1,6 +1,7 @@
 # Design: the Terrain graph
-Date: 2026-12-19. Issue: #48. Mode: standard. Size: L. Status: waiting for the owner's yes.
-Nothing is built.
+Date: 2026-12-19. Issue: #48. Mode: standard. Size: L. Approved by the owner on 2026-12-19
+("build them both as designed"), with the proposals in section 7. Slice 1 is built
+(docs/TERRAIN-GRAPH.md); section 11 lists what changed while building it.
 
 Builds on: `2026-12-18-terrain-chunks-design.md` (chunks, patches, sizes up to 4097) and
 `2026-12-19-biome-rules-design.md` (the `MaskSource` slot this graph fills).
@@ -324,3 +325,23 @@ Slice 2:
 - Every node and pin has a hover card, and every new word is in the Glossary (a test reads both).
 - Slice 2: a biome rule with a Mask condition places plants only where the mask is on, and the
   tutorial's steps each undo cleanly.
+
+## 11 What changed while building slice 1
+Small changes from the plan above, each for a reason found in the code:
+- **The tool is last in Terrain mode's shelf (key 6), not after Sculpt.** Putting it after Sculpt
+  would move Lake, River and Ripples to new number keys; last keeps every existing key.
+- **Add a step is a menu in the tool options strip.** The canvas's right-click menu is shared by
+  every graph editor and has no add menu, and the Tool shelf in Terrain mode lists tools.
+- **Height range and Terrace use fixed metres** (From and To, Step height) instead of "lowest and
+  highest" of the input. A range read from the input would differ between a small picture and
+  the full build, so the picture would lie.
+- **Blur and the slope mask read the whole field, split by rows.** Every step runs one row of
+  chunks (64 rows) at a time on every core. That gives the same result as tiles with borders,
+  with less code, and no seams by construction.
+- **Undo keeps the old heights, as Erode whole terrain does** (64 MiB at 4097), through the
+  existing terrain preview, so Apply, Cancel, biome updates and lakes behave like every other
+  whole-terrain change. A whole-terrain patch would hold the same bytes.
+- **Cancel stops after the row of chunks, or the erosion, it is working on.** Erosion has no
+  stopping point of its own.
+- **Measured:** pictures differ from a 1025 build by 0.02% of the height range on average, and
+  by 1% with erosion (done tests in `crates/tf_terrain_graph/src/tests.rs`).

@@ -59,6 +59,8 @@ pub enum Tool {
     River,
     /// Click water to test ripples.
     Ripple,
+    /// Build the ground from linked steps (noise, shapes, erosion...).
+    TerrainGraph,
     /// Model mode: drag picked models or parts.
     Move,
     /// Model mode: turn picked models or parts.
@@ -92,6 +94,7 @@ impl Tool {
             Self::Lake => "Add a lake",
             Self::River => "Draw a river",
             Self::Ripple => "Test ripples",
+            Self::TerrainGraph => "Terrain graph",
             Self::Move => "Move",
             Self::Turn => "Turn",
             Self::Resize => "Resize",
@@ -132,6 +135,9 @@ impl Tool {
             Self::Ripple => {
                 "Click water to see ripples. Shift+click throws a skipping stone. Nothing is saved."
             }
+            Self::TerrainGraph => {
+                "Build the ground from linked steps: noise, shapes, erosion, terraces and masks, with a picture of each step."
+            }
             Self::Move => {
                 "Drag an arrow, a square or the middle to move what is picked, or drag anywhere. Key: W"
             }
@@ -159,7 +165,7 @@ impl Tool {
             Self::Paint | Self::Pose | Self::Lake | Self::Move | Self::Prepare => "3",
             Self::Scatter | Self::River | Self::Turn | Self::RenderImages => "4",
             Self::Erase | Self::Ripple | Self::Resize => "5",
-            Self::Plants | Self::Knife => "6",
+            Self::Plants | Self::Knife | Self::TerrainGraph => "6",
             Self::Transform => "T",
             Self::PaintTexture | Self::Biomes => "7",
         }
@@ -326,6 +332,8 @@ pub struct EditorApp {
     pub biomes: crate::biomes_ui::BiomeState,
     /// Placed sounds, weather sound, the sound maker and the sound card.
     pub sound: crate::sound::SoundState,
+    /// The Terrain graph: its steps, their pictures and a running build.
+    pub terrain_graph: crate::terrain_graph_ui::TerrainGraphState,
 }
 
 impl EditorApp {
@@ -470,6 +478,7 @@ impl EditorApp {
             play: Default::default(),
             logic: Default::default(),
             scripts: Default::default(),
+            terrain_graph: Default::default(),
         }
     }
 
@@ -558,6 +567,7 @@ impl EditorApp {
         // Typing or a drag still under way becomes its own step first.
         self.flush_material_edits();
         self.flush_logic_edits();
+        self.flush_terrain_graph_edits();
         self.flush_texture_edits();
         self.flush_paint_edits();
         self.end_row_edit();
@@ -590,6 +600,7 @@ impl EditorApp {
             logic: &mut self.logic.behaviours,
             biomes: &mut self.biomes,
             sound: &mut self.sound.doc,
+            terrain_graph: &mut self.terrain_graph.doc,
         };
         let done = if back {
             self.history.undo(parts)
@@ -668,6 +679,9 @@ impl EditorApp {
         }
         if changed.logic {
             self.logic.after_undo();
+        }
+        if changed.terrain_graph {
+            self.terrain_graph.after_undo();
         }
         if changed.materials {
             self.materials.after_undo();
@@ -1024,6 +1038,9 @@ impl EditorApp {
             self.model_shortcuts(ctx);
         } else if self.mode == Mode::Logic {
             self.logic_shortcuts(ctx);
+        } else if self.terrain_graph_shown() {
+            // Copy, paste and delete of Terrain graph steps.
+            self.terrain_graph_shortcuts(ctx);
         } else if self.mode == Mode::Characters && self.clip_shortcuts(ctx) {
             // Copy, paste and delete of clip keys.
         } else if self.mode != Mode::Materials {
@@ -1255,6 +1272,7 @@ impl eframe::App for EditorApp {
         self.commit_effect_change(ui.ctx());
         self.commit_material_edits(ui.ctx());
         self.commit_logic_edits(ui.ctx());
+        self.commit_terrain_graph_edits(ui.ctx());
         self.commit_library_change(ui.ctx());
         self.commit_texture_edits(ui.ctx());
         self.commit_water_change(ui.ctx());

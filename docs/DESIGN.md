@@ -106,6 +106,7 @@ crates/tf_engines      scene exports for Godot, Unreal and USD: ground, paint la
 crates/tf_look         painted and stylised looks: look settings and presets, toon, hatching, paper and ink shader maths (docs/LOOKS.md)
 crates/tf_export       whole-scene glTF export: a neutral scene model, the .glb writer and timeline baking (docs/EXPORT-SCENE.md)
 crates/tf_biome        biome rules: plants, objects and paint by height, slope, wetness and water, re-run per chunk (docs/BIOMES.md)
+crates/tf_terrain_graph the Terrain graph: build heights from linked steps (noise, shapes, erosion, terraces, masks), pictures and full-size builds (docs/TERRAIN-GRAPH.md)
 crates/tf_sound        sound: reading files, the mixer, fade with distance, weather sound, the sound maker, WAV files (docs/SOUND.md)
 ```
 

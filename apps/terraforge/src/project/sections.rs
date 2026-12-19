@@ -153,6 +153,20 @@ pub const SECTIONS: &[Section] = &[
         reset: |app| app.physics.by_key.clear(),
     },
     Section {
+        key: "terrain_graph",
+        what: "the terrain graph",
+        save: |app, out| out.json("graph.json", &app.terrain_graph.doc),
+        load: |app, i| {
+            app.terrain_graph.doc = i.json("graph.json")?;
+            app.terrain_graph.after_load();
+            Ok(())
+        },
+        reset: |app| {
+            app.terrain_graph.doc = Default::default();
+            app.terrain_graph.after_load();
+        },
+    },
+    Section {
         key: "logic",
         what: "game rules",
         save: |app, out| out.json("behaviours.json", &app.logic.behaviours),

@@ -243,3 +243,22 @@ fn a_slider_only_redoes_the_steps_after_it() {
     let redone = eval.run(&doc.graph, frame, &terrain, 0);
     assert_eq!(redone.len(), 2, "Blur and Ground only");
 }
+
+/// The largest terrain, with erosion. Slow, so it runs on request:
+/// `cargo test -p tf_terrain_graph --release -- --ignored`.
+#[test]
+#[ignore]
+fn a_4097_terrain_builds() {
+    let terrain = Heightmap::flat(4097, 4097, 1.0);
+    let doc = mountain_graph(true);
+    let start = std::time::Instant::now();
+    let built = build(&doc.graph, &terrain, &Progress::new()).unwrap();
+    eprintln!(
+        "4097 build with erosion: {:.1} s, {} steps, at most {} fields held",
+        start.elapsed().as_secs_f32(),
+        built.steps,
+        built.peak_fields
+    );
+    assert_eq!(built.heights.width(), 4097);
+    assert!(built.peak_fields <= 4);
+}
