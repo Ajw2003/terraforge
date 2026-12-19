@@ -27,6 +27,8 @@ namespace TerraForge.EditorTools
             T("Autosave", "A copy of the scene TerraForge keeps every few minutes while there are changes, so little is lost if it closes."),
             T("Base colour", "The colour of a surface with no light or shadow on it."),
             T("Bevel", "Rounds or cuts off edges, with a width and a number of steps."),
+            T("Biome", "A kind of place, such as a lake shore or a pine slope, with its own plants, objects and ground paint."),
+            T("Biome rule", "One line of a biome: what it places (plants, objects or paint), how much, and where."),
             T("Bone", "One stiff part of a skeleton that moves the part of the model around it."),
             T("Brush", "A circle you drag over the scene that changes what is under it."),
             T("Camera cut", "A jump from one camera to another at a moment in the shot."),
@@ -35,6 +37,7 @@ namespace TerraForge.EditorTools
             T("Colour space", "How Unity mixes colours. TerraForge needs Linear, so colours match the app.", true),
             T("Depth texture", "A picture of how far away everything is, which URP makes so water can see the ground under it.", true),
             T("Detail levels (LOD)", "Simpler copies of a model that a game draws when the model is small on screen."),
+            T("Distance from water", "How far a spot is from the nearest lake or river, in metres."),
             T("Easing", "How a value speeds up or slows down between two keyframes, such as a smooth start."),
             T("Emitter", "The part of an effect that makes one kind of particle."),
             T("Erosion", "Wearing the ground down the way rain and crumbling rock do."),
@@ -95,6 +98,7 @@ namespace TerraForge.EditorTools
             T("Trigger zone", "An invisible area that notices when something goes in or out, so a game rule can react, such as opening a door."),
             T("URP", "Unity's Universal Render Pipeline, the Unity setup TerraForge exports to."),
             T("UV map", "How a model's surface is laid out flat, so a picture can be wrapped onto it."),
+            T("Wetness", "How much rain water runs to a spot, from the shape of the ground: valleys are wet, ridges dry."),
         };
 
         /// <summary>Words whose name or meaning holds the search text, any case.</summary>

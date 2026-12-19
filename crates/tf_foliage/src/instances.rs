@@ -276,10 +276,72 @@ pub fn preview(map: &FoliageMap, ground: &Heightmap, dab: &Dab) -> Preview {
     out
 }
 
+/// What putting the cells of `change` (new values) into `map` would do:
+/// the plants of every slot that reads a changed cell, as they would be
+/// after it, and how many plants that adds (positive) or removes. For
+/// previews of changes made by other tools, such as biome rules.
+pub fn change_preview(
+    map: &FoliageMap,
+    change: &crate::map::FoliageDiff,
+    ground: &Heightmap,
+) -> Preview {
+    let mut by_kind: [Vec<(i64, i64, u8)>; KIND_COUNT] = Default::default();
+    for c in &change.cells {
+        if let Some(v) = by_kind.get_mut(c.kind as usize) {
+            v.push((c.x as i64, c.z as i64, c.value));
+        }
+    }
+    let mut out = Preview::default();
+    let mut old = Vec::new();
+    for kind in PlantKind::ALL {
+        let start = out.plants.len() as u32;
+        for &(cx, cz, value) in &by_kind[kind.index()] {
+            // The slot that reads this cell, if any.
+            let sx = ((cx as f32 + 0.5) * CELL / kind.slot()).floor() as i64;
+            let sz = ((cz as f32 + 0.5) * CELL / kind.slot()).floor() as i64;
+            if slot_cell(kind, sx, sz) != (cx, cz) {
+                continue;
+            }
+            old.clear();
+            slot_plants(kind, sx, sz, map.get(kind, cx, cz), ground, &mut old);
+            let before = out.plants.len();
+            slot_plants(kind, sx, sz, value, ground, &mut out.plants);
+            out.change += (out.plants.len() - before) as i64 - old.len() as i64;
+        }
+        out.ranges[kind.index()] = start..out.plants.len() as u32;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::kinds::Mix;
+
+    #[test]
+    fn change_preview_counts_what_a_change_adds() {
+        let ground = Heightmap::flat(65, 65, 1.0);
+        let mut map = FoliageMap::default();
+        map.ensure_covers(ground.size());
+        let cells = (0..10)
+            .map(|x| crate::map::CellValue {
+                kind: PlantKind::ShortGrass.index() as u8,
+                x,
+                z: 5,
+                value: 255,
+            })
+            .collect();
+        let change = crate::map::FoliageDiff { cells };
+        let p = change_preview(&map, &change, &ground);
+        // Short grass: 3 per 1 m slot at full coverage.
+        assert_eq!(p.change, 30);
+        assert_eq!(p.ranges[PlantKind::ShortGrass.index()].len(), 30);
+        // Putting it in makes exactly those plants.
+        map.swap(change.clone());
+        let mut cache = FoliageCache::default();
+        cache.rebuild(&map, &ground);
+        assert_eq!(cache.total(), 30);
+    }
     use crate::map::{StrokeRecord, paint};
 
     fn dab(mix: Mix, remove: bool) -> Dab {

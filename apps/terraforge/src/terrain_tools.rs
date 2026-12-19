@@ -98,12 +98,18 @@ impl EditorApp {
         if let Some(p) = self.preview.take() {
             self.message = "Cancelled the preview. Nothing changed.".to_string();
             self.drop_water_preview();
+            self.drop_biome_preview();
             self.refresh_mesh_after_preview(Some(p.area), p.paint.is_some());
         }
     }
 
     /// Apply the preview as one undoable step.
     pub fn apply_preview(&mut self) {
+        // A biome preview applies its own way: paint, plants and objects.
+        if self.biomes.pending.is_some() {
+            self.apply_biome_preview();
+            return;
+        }
         let Some(p) = self.preview.take() else { return };
         let old_size = (self.terrain.width(), self.terrain.depth());
         let mut before = Snapshot {
@@ -118,6 +124,7 @@ impl EditorApp {
             before.selection = Some(self.selection.clone());
             self.selection.ground = None;
         }
+        self.biomes_follow(&mut before);
         self.history.push(&p.label, before);
         self.terrain_changed_shape();
         if resized {
@@ -129,7 +136,11 @@ impl EditorApp {
     /// Bring the terrain chunks in line with what is shown after the preview
     /// changed. `old_area` is the previous preview's area (`None` = there
     /// was none); `old_had_paint` says whether it changed paint.
-    fn refresh_mesh_after_preview(&mut self, old_area: Option<Option<Area>>, old_had_paint: bool) {
+    pub(crate) fn refresh_mesh_after_preview(
+        &mut self,
+        old_area: Option<Option<Area>>,
+        old_had_paint: bool,
+    ) {
         let new_area = self.preview.as_ref().map(|p| p.area);
         let area = match (old_area, new_area) {
             (Some(None), _) | (_, Some(None)) => None,
@@ -1326,6 +1337,7 @@ impl EditorApp {
             Tool::Scatter => "Left mouse: place   Shift: erase   [ ]: brush size",
             Tool::Erase => "Left mouse: erase   Shift: place   [ ]: brush size",
             Tool::Plants => "Left mouse: paint   Shift: remove   [ ]: brush size",
+            Tool::Biomes => "Enter: apply the preview   Esc: cancel   Right mouse + W A S D: fly",
             Tool::Lake => "Left click: fill low ground   Enter: add it   Esc: cancel",
             Tool::River => "Left drag or click: draw the path   Enter: add the river   Esc: cancel",
             Tool::Ripple => {

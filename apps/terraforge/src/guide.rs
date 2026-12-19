@@ -106,8 +106,36 @@ pub const SHORT_SHOT: GuideDef = GuideDef {
     ],
 };
 
+pub const BIOMES: GuideDef = GuideDef {
+    id: "biomes",
+    title: "Fill a world with biomes",
+    result: "Ground covered with plants, objects and paint that fit its height, slope and water, and that follow it when you sculpt.",
+    steps: &[
+        Step {
+            name: "Open the Biomes tool",
+            how: "Pick Paint and Scatter at the top, then Biomes in the Tool shelf (key 7).",
+        },
+        Step {
+            name: "Add biomes",
+            how: "In the Inspector under Ready-made biomes, press Add for each biome you want, such as Lake shore and Meadow valley. The one higher in the list wins where two fit. You can undo each one.",
+        },
+        Step {
+            name: "Say where and what",
+            how: "Pick a biome in the list. Under Where it grows, tick height, slope, wetness or distance from water and set from and to. Under What it places, change or add plants, objects and paint.",
+        },
+        Step {
+            name: "Preview and apply",
+            how: "Press Preview the biomes. Blue shows what they add, and the Inspector says how much. Press Apply (Enter) to keep it or Cancel (Esc). Ctrl+Z undoes it in one step.",
+        },
+        Step {
+            name: "Sculpt and keep it right",
+            how: "With Keep biomes up to date on, sculpting or changing water runs the biomes again where the ground changed. What you painted, moved or deleted by hand stays.",
+        },
+    ],
+};
+
 /// Every guide, in the order the Help menu lists them.
-pub const ALL: [&GuideDef; 3] = [&NEW_TERRAIN, &GAME_PROP, &SHORT_SHOT];
+pub const ALL: [&GuideDef; 4] = [&NEW_TERRAIN, &GAME_PROP, &SHORT_SHOT, &BIOMES];
 
 pub fn find(id: &str) -> Option<&'static GuideDef> {
     ALL.into_iter().find(|g| g.id == id)

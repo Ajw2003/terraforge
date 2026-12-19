@@ -43,6 +43,8 @@ pub enum Tool {
     Erase,
     /// Paint grass, flowers, bushes and trees that react to the weather.
     Plants,
+    /// Fill the ground with plants, objects and paint by biome rules.
+    Biomes,
     /// Drag the joint markers before the skeleton is made.
     Markers,
     /// Click and drag bones to pose a character.
@@ -84,6 +86,7 @@ impl Tool {
             Self::Scatter => "Scatter objects",
             Self::Erase => "Erase objects",
             Self::Plants => "Paint plants",
+            Self::Biomes => "Biomes",
             Self::Select => "Select",
             Self::Prepare => "Prepare models",
             Self::Lake => "Add a lake",
@@ -114,6 +117,9 @@ impl Tool {
             Self::Erase => "Remove placed objects under the circle with the left mouse button.",
             Self::Plants => {
                 "Paint grass, flowers, bushes and trees. They sway in wind and get wet or snowy."
+            }
+            Self::Biomes => {
+                "Fill the ground with plants, objects and paint by rules about height, slope and water."
             }
             Self::Select => "Drag a box to pick things and ground, then copy and paste them.",
             Self::Prepare => {
@@ -155,7 +161,7 @@ impl Tool {
             Self::Erase | Self::Ripple | Self::Resize => "5",
             Self::Plants | Self::Knife => "6",
             Self::Transform => "T",
-            Self::PaintTexture => "7",
+            Self::PaintTexture | Self::Biomes => "7",
         }
     }
 }
@@ -310,6 +316,8 @@ pub struct EditorApp {
     pub help: crate::help::HelpState,
     /// Physics settings for objects and models.
     pub physics: crate::physics_ui::PhysicsState,
+    /// Biome rules: biomes, what they made, and their preview.
+    pub biomes: crate::biomes_ui::BiomeState,
 }
 
 impl EditorApp {
@@ -424,6 +432,7 @@ impl EditorApp {
             gizmo: Default::default(),
             texpaint: Default::default(),
             art: Default::default(),
+            biomes: crate::biomes_ui::BiomeState::new(work_dir.join("biomes")),
             project: crate::project::ProjectState::new(work_dir),
             help: Default::default(),
             physics: Default::default(),
@@ -543,6 +552,7 @@ impl EditorApp {
             models: &mut self.models.doc,
             painting: &mut self.texpaint.doc,
             physics: &mut self.physics.by_key,
+            biomes: &mut self.biomes,
         };
         let done = if back {
             self.history.undo(parts)
@@ -645,6 +655,9 @@ impl EditorApp {
         if changed.water || changed.heights {
             // Lakes refill over new ground.
             self.water.after_history_step();
+        }
+        if changed.biomes {
+            self.biomes.after_history_step();
         }
         if let SceneItem::Water(id) = self.selected
             && self.water.doc.get(id).is_none()

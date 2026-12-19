@@ -375,3 +375,30 @@ window. Design calls made without asking:
 2. The import now looks for other ground or water where the TerraForge ground goes (another terrain, a big flat mesh, or lakes and rivers outside a TerraForge scene) and offers a new Unity scene, or to hide what is in the way. The ground pages show the same warning with a Hide them button. Hiding turns objects off and deletes nothing, so Undo brings them back.
 3. Water added on the Lakes and rivers page now goes in with the TerraForge scene when there is one, as an imported scene's water already does. The water check names its own objects (Water check ground, Water check water) so they are easy to tell apart.
 4. ProBuilder 6 (Unity 6) has no tool window; editing points, edges and faces is a Scene view tool context. Edit faces, edges and points now makes the selection a ProBuilder mesh if needed and turns that context on, falling back to the window on ProBuilder 5. Menu items are checked before they run, so a missing one never logs an error. New ProBuilder shape and Lay out UVs were added.
+
+## 2026-12-19: Biome rules (issue #49)
+
+Design: docs/design/2026-12-19-biome-rules-design.md, approved by the owner ("build as written").
+
+1. **Rules write into the existing plants, objects and paint** and remember what they wrote per
+   chunk (`tf_biome::Made`), so drawing, every export and Unity work unchanged, and a re-run
+   changes only the rules' own output. Hand edits since (paint, plant cells, moved, resized or
+   deleted objects) stay the owner's.
+2. **Biomes are chosen by their conditions, top of the list first**, with soft edges. A hand-painted
+   biome map can come later through the mask slot (`MaskSource`), which the terrain graph (#48)
+   will fill; until then mask conditions place nothing and are not offered.
+3. **Wetness is where rain water gathers**, worked out from the ground (steepest-neighbour flow,
+   log scale, 20,000 m² upstream counts as 100%). Distance from water is an exact distance field
+   from lake points and river paths.
+4. **The update after a change joins that change's undo step** (one Ctrl+Z undoes the sculpt and
+   the biome update). There is no "add to the last step" in history, so the hooks fill the same
+   Snapshot before its one push: finish_stroke, apply_preview, commit_water_change, remove_water
+   and place_paste.
+5. **Paint in the record is matched by layer name**, not position, so reordering or adding paint
+   layers (other work in progress) keeps the record valid.
+6. Small shared-code additions: `TerrainPatch::chunks()`, `tf_foliage::change_preview`, one
+   Snapshot field, one scene section, one Tool, a key row, four Glossary words (also in the Unity
+   companion's TfGlossary.cs), one guide. Nothing in tf_graph, graph_view.rs or Play mode.
+7. Objects get one per spacing square, nudged inside it, so a chunk's result never depends on its
+   neighbours. Known gap: wetness and distance are worked out for the whole terrain after each
+   change, which can pause a 4097 terrain briefly.

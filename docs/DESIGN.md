@@ -102,6 +102,7 @@ crates/tf_fx           particle effects: emitters, forces, curves, presets, simu
 crates/tf_engines      scene exports for Godot, Unreal and USD: ground, paint layers and placed objects (docs/ENGINE-EXPORTS.md)
 crates/tf_look         painted and stylised looks: look settings and presets, toon, hatching, paper and ink shader maths (docs/LOOKS.md)
 crates/tf_export       whole-scene glTF export: a neutral scene model, the .glb writer and timeline baking (docs/EXPORT-SCENE.md)
+crates/tf_biome        biome rules: plants, objects and paint by height, slope, wetness and water, re-run per chunk (docs/BIOMES.md)
 ```
 
 Planned crates, added when their milestone starts:

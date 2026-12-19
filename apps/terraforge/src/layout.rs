@@ -118,6 +118,7 @@ impl Mode {
                 Tool::Scatter,
                 Tool::Erase,
                 Tool::Plants,
+                Tool::Biomes,
             ],
             Self::Characters => &[Tool::Look, Tool::Markers, Tool::Pose],
             Self::Animate => &[
@@ -835,6 +836,9 @@ impl EditorApp {
                         self.plant_brush.mix_name()
                     ));
                 }
+                Tool::Biomes => {
+                    ui.label(self.biomes_strip_text());
+                }
                 Tool::Select if self.mode == Mode::Animate => {
                     ui.label("Click the character or a placed object, or drag a box. Shift adds, Ctrl takes away.");
                 }
@@ -1008,6 +1012,7 @@ impl EditorApp {
             Mode::PaintScatter => match self.tool {
                 Tool::Scatter | Tool::Erase => self.scatter_options(ui),
                 Tool::Plants => self.plants_section(ui),
+                Tool::Biomes => self.biomes_panel(ui),
                 _ => self.paint_panel(ui),
             },
             Mode::Materials if self.textures.open => self.texture_inspector(ui, frame),
@@ -1317,5 +1322,6 @@ mod tests {
         }
         assert_eq!(Mode::Model.tools().last(), Some(&Tool::Sculpt));
         assert_eq!(Mode::Terrain.tool_for_key("2"), Some(Tool::Sculpt));
+        assert_eq!(Mode::PaintScatter.tool_for_key("7"), Some(Tool::Biomes));
     }
 }

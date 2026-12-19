@@ -2,7 +2,7 @@
 
 A scene is saved as one `.tfscene` file: the terrain and its paint, placed
 objects and pools, painted plants, sky and weather, the scene look, lakes
-and rivers, the
+and rivers, biome rules, the
 character, models and their painted textures, the effect, the timeline, the materials and textures the
 scene uses, and the camera and mode you were in.
 
