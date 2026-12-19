@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=TerraForge
+GenericName=Terrain and scene editor
+Comment=Terrain, scenes, characters and cinematics for any game engine
+Exec=terraforge
+Icon=terraforge
+Categories=Graphics;3DGraphics;Development;
+Terminal=false
+StartupWMClass=terraforge

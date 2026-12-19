@@ -26,12 +26,66 @@ and roadmap are in [docs/DESIGN.md](docs/DESIGN.md).
 4. To update, run the newer installer over the old one. To remove it, use
    **Settings > Apps**. Your `Documents\TerraForge` folder is left alone.
 
-TerraForge updates itself from version 0.2.0 on. When it opens it looks for
+## Install on Mac
+
+TerraForge runs on Macs with Apple silicon (M1 or newer) and macOS 12 or
+newer.
+
+1. Open the [Releases page](https://github.com/Ajw2003/terraforge/releases)
+   and download `TerraForge-<version>-macos-arm64.dmg` from the newest
+   release.
+2. Open it and drag **TerraForge** onto **Applications**.
+3. The first time, macOS says it can't check TerraForge for malicious
+   software, because the app is not signed with an Apple Developer account
+   yet. Click **Done**, open **System Settings > Privacy & Security**,
+   scroll down to "TerraForge was blocked" and click **Open Anyway**, then
+   **Open Anyway** again. After that it opens like any other app.
+4. TerraForge keeps your materials, textures, models, exports and autosaves
+   in `Documents/TerraForge`, which it makes the first time it opens.
+   To remove it, drag TerraForge from Applications to the Trash; your
+   `Documents/TerraForge` folder is left alone.
+
+Open it from the Applications folder, not from the disk image, so it can
+update itself. Video export to MP4 uses ffmpeg (`brew install ffmpeg`).
+
+## Install on Linux
+
+TerraForge comes as an AppImage: one file that runs on 64-bit Linux with
+glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later).
+
+1. Open the [Releases page](https://github.com/Ajw2003/terraforge/releases)
+   and download `TerraForge-<version>-linux-x64.AppImage` from the newest
+   release. Put it where you keep programs, for example `~/Applications`.
+2. Mark it as runnable: in your file manager, **Properties > Permissions >
+   Allow executing file as program**, or in a terminal:
+
+   ```
+   chmod +x TerraForge-*-linux-x64.AppImage
+   ```
+
+3. Double-click it, or run it from a terminal. TerraForge keeps your work in
+   `Documents/TerraForge`, which it makes the first time it opens.
+4. To remove it, delete the file; your `Documents/TerraForge` folder is left
+   alone.
+
+If it does not open, it may need FUSE: install `fuse3` (or `fuse` on older
+systems), or run it with `--appimage-extract-and-run`. It uses the ALSA
+sound library and your graphics driver's Vulkan, which desktop Linux
+systems already have. Video export to MP4 uses ffmpeg from your package
+manager.
+
+## Updates
+
+TerraForge updates itself on Windows from version 0.2.0 on, and on Mac and
+Linux from the first version released for them. When it opens it looks for
 a newer release (Settings > Updates can turn that off, and Help > Check for
 updates checks any time). When one is ready, the top bar shows
 **Update ... ready**: press it, then **Install and restart**. TerraForge
 closes, keeping changes not saved in the autosave, installs the new version
-and opens it again.
+and opens it again. On a Mac it replaces TerraForge.app where it is; on
+Linux it replaces the AppImage file, keeping its name. If it can't write
+there (for example an AppImage in a folder that needs admin rights), it
+offers the releases page instead.
 
 ### Make a new release
 
@@ -44,19 +98,22 @@ and opens it again.
    git push origin v0.2.0
    ```
 
-3. The **Windows release** workflow on the Actions tab builds the app,
-   builds the installer, checks that it installs and uninstalls, and
-   publishes it as a new release. If the tag and `Cargo.toml` disagree, it
-   stops and says so. About 20 minutes after the release appears, copies of
-   TerraForge already installed offer it as an update.
-   To build an installer without publishing, use
-   **Run workflow** on that workflow's page; the installer is kept as a
-   download on the run's page, as long as the account has GitHub Actions
-   storage left.
+3. The **Release** workflow on the Actions tab runs the checks, makes the
+   release, then builds the Windows installer, the Mac disk image and the
+   Linux AppImage side by side. It checks each one installs, opens and
+   updates, and puts it on the release. If the tag and `Cargo.toml`
+   disagree, it stops and says so. About 20 minutes after the release
+   appears, copies of TerraForge already installed offer it as an update.
+   If one platform's build fails, the other two still go out, and copies on
+   the failed platform keep the last release that has their file; run that
+   job again from the run's page once it is fixed.
+   To build the three without publishing, use **Run workflow** on that
+   workflow's page; each is kept as a download on the run's page for 3
+   days, as long as the account has GitHub Actions storage left.
 
-The installer script is `packaging/windows/terraforge.iss` (Inno Setup).
-Tagged builds attach the installer straight to the release, so they do not
-use your GitHub Actions artifact storage.
+The packaging files are in `packaging/`: `windows/terraforge.iss` (Inno
+Setup), `macos/` and `linux/`. Tagged builds attach their files straight to
+the release, so they do not use your GitHub Actions artifact storage.
 
 ### Build the installer on your own PC
 
@@ -82,6 +139,47 @@ use your GitHub Actions artifact storage.
 3. Run that file to install, or upload it to a release by hand: on the
    release's page, **Edit**, drag the file into the assets box, then
    **Update release**.
+
+### Build the Mac disk image or Linux AppImage on your own computer
+
+On a Mac with Apple silicon, install [Rust](https://rustup.rs) and Apple's
+command line tools (`xcode-select --install`), then from the repository
+folder:
+
+```
+sh packaging/macos/build-dmg.sh
+```
+
+It prints where the disk image is:
+`target/dmg/TerraForge-<version>-macos-arm64.dmg`.
+
+On 64-bit Linux, install Rust, curl and the sound library's build files
+(Ubuntu or Debian: `sudo apt install libasound2-dev pkg-config`), then:
+
+```
+sh packaging/linux/build-appimage.sh
+```
+
+It prints where the AppImage is:
+`target/appimage/TerraForge-<version>-linux-x64.AppImage`.
+
+### Sign the Mac app
+
+Signed and notarised, the Mac app opens without the Open Anyway step. It
+needs the [Apple Developer Program](https://developer.apple.com/programs/)
+(US$99 a year). Then add these repository secrets (**Settings > Secrets and
+variables > Actions**), and the Release workflow signs and notarises by
+itself; until they exist it skips signing:
+
+- `MACOS_CERTIFICATE`: a **Developer ID Application** certificate exported
+  from Keychain Access as a `.p12` file, as base64
+  (`base64 -i certificate.p12 | pbcopy`).
+- `MACOS_CERTIFICATE_PASSWORD`: the password you gave that `.p12` file.
+- `APPLE_API_KEY`: the contents of an App Store Connect API key (`.p8`
+  file), made under **Users and Access > Integrations > App Store Connect
+  API** with the Developer role.
+- `APPLE_API_KEY_ID`: that key's ID.
+- `APPLE_API_ISSUER`: the Issuer ID shown above the list of keys.
 
 ## Build and run from source on Windows
 

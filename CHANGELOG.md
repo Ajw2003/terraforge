@@ -4,6 +4,12 @@ Newest first. One line per change.
 
 ## 2026-12-19
 
+- Added: Mac (Apple silicon) disk image and Linux (x64) AppImage built and checked beside the Windows installer by one Release workflow, which replaces the Windows release workflow; each platform's file goes on the release by itself, so one failed build does not hold back the others, .github/workflows/release.yml, packaging/macos/, packaging/linux/, packaging/icons/terraforge.png (issue #56)
+- Added: the updater installs updates on Mac (swaps TerraForge.app for the one in the new disk image) and Linux (replaces the AppImage file), and offers the releases page when it can't write there, apps/terraforge/src/updater.rs, packaging/macos/apply-update.sh, packaging/linux/apply-update.sh
+- Added: on Mac and Linux the packaged app starts in Documents/TerraForge, as the Windows shortcut does; `terraforge --version` prints the version, apps/terraforge/src/start_folder.rs, apps/terraforge/src/main.rs
+- Added: Mac signing and notarising switch on by themselves once the five Apple secrets exist (README, "Sign the Mac app")
+- Changed: on a Mac, MP4 export also finds ffmpeg in Homebrew's folders, crates/tf_movie/src/lib.rs
+- Added: README install steps for Mac and Linux, and how to build their packages
 - Added: sound in scenes: placed sounds that fade with distance (Model mode), weather sound that follows rain, wind, nearby water and the time of day (Sky and Weather), a Sound track on the Timeline, and movies with sound (MP4 inside, AVI and images beside); Settings > Sound with Master volume and Sound in the editor (Ctrl+Shift+M), crates/tf_sound, apps/terraforge/src/sound/, crates/tf_timeline/src/sound.rs, crates/tf_movie, docs/SOUND.md
 - Added: the sound maker, a new Sound mode tab: seven presets, plain-word sliders with a live preview, Randomise and Vary (each one undo step), saved as WAV in the Library and usable on placed sounds and the Timeline, apps/terraforge/src/sound/maker_ui.rs, crates/tf_sound/src/maker.rs, docs/SOUND.md
 - Added: sound in exports: Godot sound players, Unity sound.json with a Sound page and weather sound that follows TerraForgeWeather, Unity Timeline audio tracks, and glTF extras for placed sounds, crates/tf_engines/src/godot.rs, apps/terraforge/src/sound/export.rs, unity/com.terraforge.companion/
