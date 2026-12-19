@@ -22,6 +22,10 @@ Start here, then read [Rust for C# and Python people](RUST-FOR-CSHARP-AND-PYTHON
    - **Even Better TOML**: for `Cargo.toml` files.
 4. **Optional**: the .NET 10 SDK, only for working on C# scripts (docs/CSHARP.md).
 
+**Using JetBrains Rider?** Rider can't read or debug Rust, so the JetBrains set-up is RustRover
+for the Rust code and Rider for the C# side, with the same run configurations in both: follow
+[Rider and RustRover](RIDER.md) instead of step 3.
+
 The first build takes several minutes because it builds every library TerraForge uses. After
 that, a change rebuilds in seconds to a minute.
 
@@ -36,6 +40,7 @@ that, a change rebuilds in seconds to a minute.
 | Check before a pull request | **Terminal > Run Task > Checks, like GitHub** | see [Debugging](DEBUGGING.md#the-checks-github-runs) |
 
 [Debugging](DEBUGGING.md) has breakpoints, printing values, reading a crash and the app tester.
+The same in RustRover and Rider is in [Rider and RustRover](RIDER.md).
 
 ## How the code is laid out
 
@@ -57,6 +62,7 @@ know nothing about the screen, so they can be tested without a window.
 | `crates/tf_physics` | Physics through Rapier: solid things, trigger zones, rays, the walker | [Physics](physics.md) |
 | `crates/tf_logic` | Game rules: Logic graph boxes, running them, Show as C# | [Logic and C# scripts](logic.md) |
 | `crates/tf_csharp` | Finding .NET, building C# scripts and running them beside TerraForge | [Logic and C# scripts](logic.md) |
+| `crates/tf_ui` | Game UI: menu and HUD screens, anchors, layout, the running UI, Godot and Unity writers | [Play mode](play.md) |
 | `scripting/TerraForge.Scripting` | The C# side of scripts (`TerraForge.cs`, `Host.cs`) | [Logic and C# scripts](logic.md) |
 | `crates/tf_graph` | A node graph with no screen code, shared by every graph editor | [Drawing](drawing.md) |
 | `crates/tf_terrain` | The height grid, sculpt and paint brushes, erosion, heightmap files | [The world](world.md) |
@@ -107,7 +113,7 @@ does for the person using it. This guide says how the code does it and how to ch
 ## The pages
 
 - [Rust for C# and Python people](RUST-FOR-CSHARP-AND-PYTHON.md)
-- [Debugging](DEBUGGING.md)
+- [Debugging](DEBUGGING.md), and [Rider and RustRover](RIDER.md) for the JetBrains set-up
 - [Play mode](play.md): the clock, the player and the running game (`tf_play`)
 - [Physics](physics.md): solid things, trigger zones, rays and the walker (`tf_physics`)
 - [Logic and C# scripts](logic.md): the boxes, running rules, Show as C#, and scripts
@@ -121,5 +127,5 @@ does for the person using it. This guide says how the code does it and how to ch
 - [Models, characters and the timeline](models.md)
 - [Output](output.md): exports, movies, 2D art and sound
 
-Source of truth: this folder, `.vscode/` and `crates/tf_core/tests/engine_guide.rs` (the test that
+Source of truth: this folder, `.vscode/`, `.run/` and `crates/tf_core/tests/engine_guide.rs` (the test that
 checks every path named here still exists and every crate is on the map). Change them together.

@@ -38,6 +38,7 @@ tf_export.workspace = true
 tf_physics.workspace = true
 tf_play.workspace = true
 tf_logic.workspace = true
+tf_ui.workspace = true
 tf_csharp.workspace = true
 tf_biome.workspace = true
 tf_terrain_graph.workspace = true

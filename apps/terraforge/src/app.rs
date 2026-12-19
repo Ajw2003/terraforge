@@ -328,6 +328,8 @@ pub struct EditorApp {
     pub play: crate::play::PlayState,
     /// Game rules: behaviours on things and the scene (logic_ui.rs).
     pub logic: crate::logic_ui::LogicState,
+    /// The game's screens: menus, HUD and settings (game_ui/).
+    pub game_ui: crate::game_ui::GameUiState,
     /// C# scripts: their build, mistakes and whether they may run (csharp_ui.rs).
     pub scripts: crate::csharp_ui::ScriptsState,
     /// Biome rules: biomes, what they made, and their preview.
@@ -480,6 +482,7 @@ impl EditorApp {
             physics: Default::default(),
             play: Default::default(),
             logic: Default::default(),
+            game_ui: Default::default(),
             scripts: Default::default(),
             terrain_graph: Default::default(),
         }
@@ -601,6 +604,7 @@ impl EditorApp {
             painting: &mut self.texpaint.doc,
             physics: &mut self.physics.by_key,
             logic: &mut self.logic.behaviours,
+            ui: &mut self.game_ui.doc,
             biomes: &mut self.biomes,
             sound: &mut self.sound.doc,
             terrain_graph: &mut self.terrain_graph.doc,
@@ -685,6 +689,9 @@ impl EditorApp {
         }
         if changed.terrain_graph {
             self.terrain_graph.after_undo();
+        }
+        if changed.ui {
+            self.game_ui.after_undo();
         }
         if changed.materials {
             self.materials.after_undo();
@@ -1044,6 +1051,8 @@ impl EditorApp {
         } else if self.terrain_graph_shown() {
             // Copy, paste and delete of Terrain graph steps.
             self.terrain_graph_shortcuts(ctx);
+        } else if self.mode == Mode::GameUi {
+            self.game_ui_shortcuts(ctx);
         } else if self.mode == Mode::Characters && self.clip_shortcuts(ctx) {
             // Copy, paste and delete of clip keys.
         } else if self.mode != Mode::Materials {
@@ -1281,6 +1290,7 @@ impl eframe::App for EditorApp {
         self.commit_material_edits(ui.ctx());
         self.commit_logic_edits(ui.ctx());
         self.commit_terrain_graph_edits(ui.ctx());
+        self.commit_game_ui_edits(ui.ctx());
         self.commit_library_change(ui.ctx());
         self.commit_texture_edits(ui.ctx());
         self.commit_water_change(ui.ctx());

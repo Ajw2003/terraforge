@@ -167,6 +167,20 @@ pub const SECTIONS: &[Section] = &[
         },
     },
     Section {
+        key: "ui",
+        what: "the game's screens",
+        save: |app, out| out.json("screens.json", &app.game_ui.doc),
+        load: |app, i| {
+            app.game_ui.doc = i.json("screens.json")?;
+            app.game_ui.after_load();
+            Ok(())
+        },
+        reset: |app| {
+            app.game_ui.doc = Default::default();
+            app.game_ui.after_load();
+        },
+    },
+    Section {
         key: "logic",
         what: "game rules",
         save: |app, out| out.json("behaviours.json", &app.logic.behaviours),

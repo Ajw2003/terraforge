@@ -382,9 +382,9 @@ Unity how to import each one, and cuts sheets into frames. Details:
 
 **Want to change how TerraForge works or looks?** Start with the engine guide,
 [docs/engine/README.md](docs/engine/README.md): setting up VS Code so F5 runs
-TerraForge in a debugger, Rust explained for people who know C# or Python, and
-a page for each part of the engine saying where things are and how to change
-them.
+TerraForge in a debugger (or RustRover and Rider, docs/engine/RIDER.md), Rust
+explained for people who know C# or Python, and a page for each part of the
+engine saying where things are and how to change them.
 
 ```
 cargo test --workspace     # run the tests

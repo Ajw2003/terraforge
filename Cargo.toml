@@ -38,6 +38,7 @@ tf_csharp = { path = "crates/tf_csharp" }
 tf_biome = { path = "crates/tf_biome" }
 tf_terrain_graph = { path = "crates/tf_terrain_graph" }
 tf_sound = { path = "crates/tf_sound" }
+tf_ui = { path = "crates/tf_ui" }
 glam = { version = "0.30", features = ["bytemuck"] }
 bytemuck = { version = "1", features = ["derive"] }
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "persistence", "x11", "wayland"] }

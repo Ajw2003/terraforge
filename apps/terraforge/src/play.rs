@@ -45,7 +45,7 @@ pub struct Session {
     /// The editor's view, put back on Stop.
     editor_camera: FlyCamera,
     /// The mouse turns the view without a button held.
-    mouse_held: bool,
+    pub mouse_held: bool,
     /// The last problem, shown in the bottom bar.
     pub note: Option<Problem>,
     /// Slow frames dropped steps; said once.
@@ -55,6 +55,10 @@ pub struct Session {
     /// Third-person: the character's animation, and the stand-in drawn
     /// when the scene has no character.
     walker: Option<WalkingCharacter>,
+    /// The game's screens from Menus and HUD (game_ui/play.rs).
+    pub ui: tf_ui::UiRun,
+    /// Where the shown screens were laid out this frame, for drawing.
+    pub ui_laid: Vec<(usize, tf_ui::Laid)>,
 }
 
 /// The character third-person play walks as.
@@ -260,6 +264,7 @@ impl EditorApp {
         }
         let scene = self.play_scene();
         self.flush_logic_edits();
+        self.flush_game_ui_edits();
         let world = PlayWorld::new(&scene, self.play.kind, self.play.settings);
         let note = world.problems.first().cloned();
         for p in &world.problems {
@@ -297,6 +302,8 @@ impl EditorApp {
             told_slow: false,
             printed: None,
             walker,
+            ui: tf_ui::UiRun::new(&self.game_ui.doc),
+            ui_laid: Vec::new(),
         });
         self.show_walking_character(0.0);
         self.message = match scripts {
@@ -373,6 +380,13 @@ impl EditorApp {
     /// point the camera through the player's eyes.
     pub fn play_frame(&mut self, ui: &egui::Ui, response: &egui::Response, dt: f32) {
         let ctx = ui.ctx().clone();
+        // The game's screens go first: a press can stop play or pause it.
+        let screens = self.game_ui_play_input(ui, response);
+        if screens.stop {
+            self.stop_play(Some(&ctx));
+            self.message = "A Quit button stopped playing. Your scene is as it was.".into();
+            return;
+        }
         let focused = ctx.input(|i| i.focused);
         let look_speed = self.settings.look_speed;
         let invert = self.settings.invert_y;
@@ -385,7 +399,12 @@ impl EditorApp {
             s.mouse_held = false;
             free_mouse(&ctx);
         }
-        if response.clicked() && !s.mouse_held {
+        if screens.wants_mouse && s.mouse_held {
+            // A screen with buttons came up: let go of the mouse to press them.
+            s.mouse_held = false;
+            free_mouse(&ctx);
+        }
+        if response.clicked() && !s.mouse_held && !screens.wants_mouse && !screens.used_mouse {
             s.mouse_held = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(egui::CursorGrab::Locked));
             ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(false));
@@ -447,7 +466,12 @@ impl EditorApp {
                 }
             });
         }
-        let frame = s.game.frame(dt, &actions, &keys);
+        // A screen that pauses the game holds everything still.
+        let frame = if screens.pauses {
+            tf_logic::GameFrame::default()
+        } else {
+            s.game.frame(dt, &actions, &keys)
+        };
         for p in frame.problems {
             self.notices.push(p.message());
             s.note = Some(p);
@@ -570,6 +594,7 @@ impl EditorApp {
 
     /// The strip on top of the 3D view while playing.
     pub fn play_strip(&mut self, ui: &mut egui::Ui, rect: egui::Rect) {
+        self.game_ui_play_draw(ui, rect);
         let Some(s) = &self.play.session else { return };
         let paused = s.game.world.clock.paused;
         let speed = s.game.world.clock.speed;
@@ -625,7 +650,9 @@ impl EditorApp {
                         }
                     }
                     ui.separator();
-                    let how = if held {
+                    let how = if s.ui.wants_mouse(&self.game_ui.doc) && !held {
+                        "Click the buttons on the game's screen."
+                    } else if held {
                         if third {
                             "Mouse turns the camera, the wheel moves it nearer. Tab frees the mouse."
                         } else {
