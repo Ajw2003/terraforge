@@ -22,14 +22,16 @@ the Materials page:
 |---|---|
 | Tool options strip | Materials / Textures switch, texture name, **Tidy up**, **Show whole graph** (F). |
 | Tool shelf | **Add node**, in groups: Noise and patterns, Colour, Combine, Change, Pictures and painting. **Show more nodes** opens the rest. |
-| Library (left column) | **Start from a preset** first (Stone, Wood, Grass, Sand, Painted paper, Bricks, Blank), then your textures with **Copy** and **Remove** (removed files move to `textures/Removed/`). |
+| Library (left column) | **Start from a preset** first (Stone, Wood, Grass, Sand, Painted paper, Bricks, Blank), then your textures with **Duplicate** and **Remove** (removed files move to `textures/Removed/`). Right-click a texture to **Copy** it, **Paste as a new texture** or **Paste over this one**. |
 | Viewport | The node graph, on the same canvas as materials. |
 | Inspector | Preview (**On a shape**: Ball, Box, Flat square, drag to turn), the seven **Finished maps** (click one to see it large, two by two so you can check the edges meet), the picked node's settings or the texture's settings (name, **Size**), then **Use it**: **Make a material from this** and **Export for Unity**, then History. |
 
 Graph controls are the material graph's: drag a title to move a node, drag
 from a dot on the right to a dot on the left to link, drag empty space to
 move the view, wheel to zoom, Delete to remove. Every node, dot, preset and
-setting has a hover card.
+setting has a hover card. Copy and paste work as in the material graph
+(Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D, Ctrl+Shift+C and Ctrl+Shift+V, and the
+right-click menus); nodes paste from one texture into another.
 
 Each node's settings show the 3 to 6 most used first; the rest are under
 **Advanced** (open by default with **Full** detail in Settings). Sizes are

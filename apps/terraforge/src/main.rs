@@ -4,6 +4,8 @@
 
 mod app;
 mod characters;
+#[cfg(test)]
+mod copy_paste_tests;
 mod effects;
 mod engine_exports;
 mod export_objects;

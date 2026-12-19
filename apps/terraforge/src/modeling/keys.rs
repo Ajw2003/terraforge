@@ -159,6 +159,9 @@ impl EditorApp {
             return;
         }
         match a {
+            // With the Paint texture tool, copy and paste are for layers.
+            Action::Copy if self.tool == Tool::PaintTexture => self.copy_paint_layer(ctx),
+            Action::Paste if self.tool == Tool::PaintTexture => self.paste_paint_layer(),
             Action::Copy => self.model_copy(ctx),
             Action::Paste => self.model_paste(),
             Action::Apply => {

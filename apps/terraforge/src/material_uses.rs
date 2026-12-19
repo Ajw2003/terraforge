@@ -24,6 +24,7 @@ use tf_render::ViewportRenderer;
 use tf_render::wgpu;
 
 use crate::app::EditorApp;
+use crate::graph_view::Copied;
 use crate::help::Note;
 use crate::history::Snapshot;
 use crate::materials::{MaterialEntry, MaterialsState};
@@ -398,6 +399,17 @@ impl EditorApp {
         }
 
         let mut change: Option<(String, String, bool)> = None;
+        // The copied material, if it is still in the library: (key, name).
+        let copied_key = match &self.materials.copied {
+            Some(Copied::Whole(c)) => self
+                .materials
+                .library
+                .iter()
+                .find(|e| material_key(e) == c.key)
+                .map(|e| (c.key.clone(), e.material.name.clone())),
+            _ => None,
+        };
+        let mut part_pick: Option<(String, String, PartAction)> = None;
         let mut heading = "";
         for (group, key, name, does) in &rows {
             if *group != heading {
@@ -420,9 +432,18 @@ impl EditorApp {
                 }
                 None => does.clone(),
             };
-            if ui.checkbox(&mut on, name).note(help).changed() {
+            let row = ui
+                .checkbox(&mut on, name)
+                .note(format!("{help} Right-click to copy or paste its material."));
+            if row.changed() {
                 change = Some((key.clone(), name.clone(), on));
             }
+            row.context_menu(|ui| {
+                if let Some(a) = part_menu(ui, used.is_some(), copied_key.is_some()) {
+                    part_pick = Some((key.clone(), name.clone(), a));
+                    ui.close();
+                }
+            });
         }
         if self.chars.doc.character.is_none() {
             ui.label(
@@ -432,6 +453,29 @@ impl EditorApp {
                 .small()
                 .weak(),
             );
+        }
+        match part_pick {
+            Some((key, part, PartAction::Copy)) => {
+                let used = self.materials.uses.map.get(&key).cloned();
+                match used.and_then(|k| {
+                    self.materials
+                        .library
+                        .iter()
+                        .position(|e| material_key(e) == k)
+                }) {
+                    Some(i) => self.copy_whole_material(ui.ctx(), i),
+                    None => {
+                        self.message =
+                            format!("{part} uses a material that is no longer in the library.")
+                    }
+                }
+            }
+            Some((key, part, PartAction::Paste)) => {
+                if let Some((material, material_name)) = copied_key.clone() {
+                    self.use_material_on(key, &part, material, &material_name);
+                }
+            }
+            None => {}
         }
         if let Some((key, part_name, on)) = change {
             let uses = &mut self.materials.uses;
@@ -457,6 +501,61 @@ impl EditorApp {
             .small()
             .weak(),
         );
+    }
+}
+
+/// A pick from the right-click menu of a part under "Use this material on".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PartAction {
+    Copy,
+    Paste,
+}
+
+/// `has_material`: the part uses a material; `pasteable`: a material from
+/// the library has been copied.
+fn part_menu(ui: &mut egui::Ui, has_material: bool, pasteable: bool) -> Option<PartAction> {
+    if ui
+        .add_enabled(has_material, egui::Button::new("Copy its material"))
+        .note(
+            "Copies the material this part uses, to paste onto another part or as a new material.",
+        )
+        .disabled_note("This part uses no material yet.")
+        .clicked()
+    {
+        return Some(PartAction::Copy);
+    }
+    if ui
+        .add_enabled(pasteable, egui::Button::new("Paste material"))
+        .note("Draws this part with the copied material. You can undo this.")
+        .disabled_note(
+            "Copy a material first: right-click one in the list, or a part that uses one.",
+        )
+        .clicked()
+    {
+        return Some(PartAction::Paste);
+    }
+    None
+}
+
+impl EditorApp {
+    /// Draw part `key` (shown as `part`) with library material `material`.
+    pub fn use_material_on(&mut self, key: String, part: &str, material: String, name: &str) {
+        let uses = &mut self.materials.uses;
+        if uses.map.get(&key) == Some(&material) {
+            self.message = format!("{part} already uses {name}.");
+            return;
+        }
+        let before = uses.map.clone();
+        uses.map.insert(key, material);
+        uses.committed = uses.map.clone();
+        if let Err(e) = uses.save() {
+            self.notices.push(e);
+        }
+        self.history.push(
+            format!("Used {name} on {part}"),
+            Snapshot::material_uses(before),
+        );
+        self.message = format!("{part} now uses {name}. Ctrl+Z puts its old material back.");
     }
 }
 

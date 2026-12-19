@@ -16,10 +16,11 @@
 //! (or a text box is left), and the texture file is saved at the same time.
 
 use crate::app::EditorApp;
-use crate::graph_view::{self, GraphEvent, GraphLook, GraphView, PinLook};
+use crate::graph_view::{self, Copied, GraphEvent, GraphLook, GraphView, NodeAction, PinLook};
 use crate::help::Note;
 use crate::history::Snapshot;
 use crate::materials::MaterialEntry;
+use crate::materials::{LibraryAction, library_menu};
 use crate::settings::Detail;
 use crate::ui_kit::{self, Kind, Sections};
 use eframe::egui::{self, Color32, RichText};
@@ -242,6 +243,8 @@ pub struct TexturesState {
     job: Option<Job>,
     /// Files that could not be read when TerraForge started.
     pub load_problems: Vec<String>,
+    /// What Ctrl+C took: nodes, one node's settings or a whole texture.
+    pub copied: Option<Copied<TexNode, TextureDoc>>,
 }
 
 impl TexturesState {
@@ -303,6 +306,7 @@ impl TexturesState {
             gpu_texture: None,
             job: None,
             load_problems,
+            copied: None,
         };
         // Save the starter texture straight away, without a History line.
         if fresh {
@@ -1179,8 +1183,8 @@ impl EditorApp {
         ui.label(RichText::new("Textures").strong());
         ui.horizontal_wrapped(|ui| {
             if ui
-                .button("Copy")
-                .note("Makes a copy of the picked texture to change.")
+                .button("Duplicate")
+                .note("Makes a copy of the picked texture to change. To copy it and paste it somewhere else, right-click it in the list or press Ctrl+C with no node picked.")
                 .clicked()
             {
                 let mut copy = t.doc().clone();
@@ -1203,6 +1207,8 @@ impl EditorApp {
                 t.label(format!("Removed texture {}", gone.doc.name));
             }
         });
+        let pasteable = matches!(t.copied, Some(Copied::Whole(_)));
+        let mut menu: Option<(usize, LibraryAction)> = None;
         egui::ScrollArea::vertical()
             .auto_shrink(false)
             .show(ui, |ui| {
@@ -1210,13 +1216,18 @@ impl EditorApp {
                 for (i, e) in t.library.iter().enumerate() {
                     let row = egui::Button::selectable(i == t.current, &e.doc.name)
                         .min_size(egui::vec2(ui.available_width(), 28.0));
-                    if ui
-                        .add(row)
-                        .note(format!("Saved in {}", e.file.display()))
-                        .clicked()
-                    {
+                    let row = ui.add(row).note(format!(
+                        "Saved in {}. Right-click to copy it or paste over it.",
+                        e.file.display()
+                    ));
+                    if row.clicked() {
                         pick = Some(i);
                     }
+                    row.context_menu(|ui| {
+                        if let Some(a) = library_menu(ui, "texture", pasteable) {
+                            menu = Some((i, a));
+                        }
+                    });
                 }
                 if let Some(i) = pick
                     && i != t.current
@@ -1227,6 +1238,96 @@ impl EditorApp {
                     ui.label(RichText::new(format!("Problem: {p}")).color(PROBLEM));
                 }
             });
+        match menu {
+            Some((i, LibraryAction::Copy)) => self.copy_whole_texture(ui.ctx(), i),
+            Some((_, LibraryAction::PasteNew)) => self.paste_texture_as_new(),
+            Some((i, LibraryAction::PasteOver)) => self.paste_texture_over(i),
+            None => {}
+        }
+    }
+
+    // ---- Copy and paste -------------------------------------------------------------
+
+    /// Ctrl+C, Ctrl+V and the other node keys on the Textures page, or a
+    /// pick from a right-click menu (`at`: where the menu was opened).
+    pub fn texture_node_action(
+        &mut self,
+        ctx: &egui::Context,
+        action: NodeAction,
+        at: Option<[f32; 2]>,
+    ) {
+        let pointer = ctx.input(|i| i.pointer.hover_pos());
+        let t = &mut self.textures;
+        let at = at.unwrap_or_else(|| t.view.paste_spot(pointer));
+        let entry = &mut t.library[t.current];
+        let title = |k: &TexNode| k.op.title().to_string();
+        let done = t
+            .view
+            .act(&mut entry.doc.graph, &mut t.copied, action, at, &title);
+        match done {
+            Some(done) => self.after_node_action(ctx, done, true),
+            None if action == NodeAction::Copy => {
+                let i = self.textures.current;
+                self.copy_whole_texture(ctx, i);
+            }
+            None if action == NodeAction::Paste => self.paste_texture_as_new(),
+            None => {}
+        }
+    }
+
+    /// Put texture `i` of the library on the clipboard.
+    pub fn copy_whole_texture(&mut self, ctx: &egui::Context, i: usize) {
+        let t = &mut self.textures;
+        let Some(entry) = t.library.get(i) else {
+            return;
+        };
+        let name = entry.doc.name.clone();
+        t.copied = Some(Copied::Whole(entry.doc.clone()));
+        ctx.copy_text(format!("TerraForge: texture {name}"));
+        self.message = format!(
+            "Copied texture {name}. Ctrl+V adds it as a new texture; right-click a texture to paste over it."
+        );
+    }
+
+    /// Add the copied texture to the library as a new one.
+    pub fn paste_texture_as_new(&mut self) {
+        let t = &mut self.textures;
+        let Some(Copied::Whole(doc)) = &t.copied else {
+            self.message = "Copy a texture first: right-click it in the list and pick Copy.".into();
+            return;
+        };
+        let mut doc = doc.clone();
+        doc.name = format!("{} copy", doc.name);
+        let label = format!("Pasted texture {}", doc.name);
+        t.add_doc(doc, label);
+        let name = t.doc().name.clone();
+        self.message = format!("Pasted the copied texture as {name}. Ctrl+Z takes it out again.");
+    }
+
+    /// Give texture `i` the copied texture's nodes and size. It keeps its
+    /// own name and file.
+    pub fn paste_texture_over(&mut self, i: usize) {
+        let t = &mut self.textures;
+        let Some(Copied::Whole(copied)) = &t.copied else {
+            self.message = "Copy a texture first: right-click it in the list and pick Copy.".into();
+            return;
+        };
+        let Some(entry) = t.library.get(i) else {
+            return;
+        };
+        let target = entry.doc.name.clone();
+        let mut doc = copied.clone();
+        doc.name = target.clone();
+        if entry.doc == doc {
+            self.message = format!("{target} is already the same as the copied texture.");
+            return;
+        }
+        let from = copied.name.clone();
+        t.library[i].doc = doc;
+        t.pick(i);
+        t.view.fit_next_frame();
+        t.label(format!("Pasted {from} over {target}"));
+        self.message = format!("{target} now has the nodes of {from}. Ctrl+Z puts it back.");
     }
 
     // ---- Tool options strip ---------------------------------------------------------
@@ -1290,12 +1391,18 @@ impl EditorApp {
         };
         let entry = &mut t.library[t.current];
         let events = t.view.show(ui, &mut entry.doc.graph, &look);
+        let mut actions = Vec::new();
         for e in events {
             match e {
                 GraphEvent::Changed(label) => t.edit_label = Some(label),
                 GraphEvent::Message(text) => self.message = text,
+                GraphEvent::Action { action, at } => actions.push((action, at)),
             }
         }
+        for (action, at) in actions {
+            self.texture_node_action(ui.ctx(), action, Some(at));
+        }
+        let t = &mut self.textures;
         if ui.input(|i| i.key_pressed(egui::Key::F)) && !ui.ctx().egui_wants_keyboard_input() {
             t.view.fit_next_frame();
         }

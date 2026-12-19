@@ -948,6 +948,9 @@ impl EditorApp {
         } else if self.mode != Mode::Materials {
             // Copy and paste of scene things; the material graph has its own keys.
             self.select_shortcuts(ctx);
+        } else {
+            // Copy and paste of nodes, materials and textures.
+            self.graph_shortcuts(ctx);
         }
 
         if self.mode == Mode::Materials {
