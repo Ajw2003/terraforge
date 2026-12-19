@@ -1,0 +1,311 @@
+//! A physics world: the ground, the things on it, and a fixed step.
+
+use crate::settings::{Moves, Settings};
+use crate::shape::{Resolved, to_r};
+use rapier3d::prelude::*;
+use std::collections::BTreeMap;
+use std::sync::mpsc::{Receiver, channel};
+use tf_core::glam::{Quat, Vec3};
+
+/// Stays the same for as long as the thing exists in the world. TerraForge
+/// uses the same number as the placed object or model it stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ThingId(pub u64);
+
+/// Where a thing is and which way it faces.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pose {
+    pub position: Vec3,
+    pub rotation: Quat,
+}
+
+impl Pose {
+    pub fn at(position: Vec3) -> Self {
+        Self {
+            position,
+            rotation: Quat::IDENTITY,
+        }
+    }
+}
+
+/// What a ray hit first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hit {
+    /// `None` for the ground.
+    pub thing: Option<ThingId>,
+    pub point: Vec3,
+    pub normal: Vec3,
+    pub distance: f32,
+}
+
+/// Something that happened during a step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// `other` came into the trigger zone `zone`.
+    Entered { zone: ThingId, other: ThingId },
+    /// `other` left the trigger zone `zone`.
+    Left { zone: ThingId, other: ThingId },
+    /// Two solid things started touching. `None` is the ground.
+    Touched { a: Option<ThingId>, b: Option<ThingId> },
+}
+
+/// Why a thing could not be added.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AddError {
+    /// Its settings make it neither solid nor a trigger zone.
+    NotActive,
+    /// No physics shape could be built from it.
+    BadShape,
+    /// A thing with this id is already in the world.
+    AlreadyThere,
+}
+
+const GROUND: u128 = 0;
+
+fn data(id: ThingId) -> u128 {
+    id.0 as u128 + 1
+}
+
+fn thing_of(user_data: u128) -> Option<ThingId> {
+    (user_data != GROUND).then(|| ThingId((user_data - 1) as u64))
+}
+
+pub(crate) fn from_r(v: rapier3d::math::Vector) -> Vec3 {
+    Vec3::new(v.x, v.y, v.z)
+}
+
+fn quat_to_r(q: Quat) -> rapier3d::math::Rotation {
+    rapier3d::math::Rotation::from_xyzw(q.x, q.y, q.z, q.w)
+}
+
+fn quat_from_r(q: rapier3d::math::Rotation) -> Quat {
+    Quat::from_xyzw(q.x, q.y, q.z, q.w)
+}
+
+/// Everything physics knows about one scene while it plays.
+pub struct World {
+    pub(crate) inner: PhysicsWorld,
+    things: BTreeMap<ThingId, (RigidBodyHandle, ColliderHandle)>,
+    ground: Option<ColliderHandle>,
+    collisions: Receiver<CollisionEvent>,
+    collector: ChannelEventCollector,
+    events: Vec<Event>,
+}
+
+impl Default for World {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl World {
+    pub fn new() -> Self {
+        let (collision_send, collisions) = channel();
+        let (force_send, _force_recv) = channel();
+        let (tear_send, _tear_recv) = channel();
+        let mut inner = PhysicsWorld::new();
+        inner.integration_parameters.dt = crate::STEP;
+        inner.gravity = rapier3d::math::Vector::new(0.0, -9.81, 0.0);
+        Self {
+            inner,
+            things: BTreeMap::new(),
+            ground: None,
+            collisions,
+            collector: ChannelEventCollector::new(collision_send, force_send, tear_send),
+            events: Vec::new(),
+        }
+    }
+
+    /// Replace the ground with a heightmap: `heights[z * width + x]`, one
+    /// point every `spacing` metres from world (0, 0), as in `tf_terrain`.
+    pub fn set_ground(&mut self, heights: &[f32], width: usize, depth: usize, spacing: f32) {
+        assert_eq!(heights.len(), width * depth, "heights don't match the size");
+        assert!(width >= 2 && depth >= 2, "the ground needs at least 2x2 points");
+        if let Some(old) = self.ground.take() {
+            self.inner.remove_collider(old);
+        }
+        // Rapier: row = z, column = x, stored column by column; centred on
+        // its own origin; `scale` is the whole size.
+        let mut zx = Vec::with_capacity(heights.len());
+        for x in 0..width {
+            for z in 0..depth {
+                zx.push(heights[z * width + x]);
+            }
+        }
+        let size_x = (width - 1) as f32 * spacing;
+        let size_z = (depth - 1) as f32 * spacing;
+        let field = ColliderBuilder::heightfield(
+            rapier3d::parry::utils::Array2::new(depth, width, zx),
+            rapier3d::math::Vector::new(size_x, 1.0, size_z),
+        )
+        .translation(rapier3d::math::Vector::new(size_x * 0.5, 0.0, size_z * 0.5))
+        .friction(0.7)
+        .user_data(GROUND)
+        .active_events(ActiveEvents::COLLISION_EVENTS);
+        self.ground = Some(self.inner.colliders.insert(field));
+    }
+
+    /// Add a thing. `scale` is its size as a multiple of the model's.
+    pub fn add(
+        &mut self,
+        id: ThingId,
+        settings: &Settings,
+        shape: &Resolved,
+        pose: Pose,
+        scale: f32,
+    ) -> Result<(), AddError> {
+        if !settings.is_active() {
+            return Err(AddError::NotActive);
+        }
+        if self.things.contains_key(&id) {
+            return Err(AddError::AlreadyThere);
+        }
+        let (offset, shared) = shape.shared(scale).ok_or(AddError::BadShape)?;
+        let body = match (settings.trigger_zone, settings.moves) {
+            (true, _) | (false, Moves::StaysStill) => RigidBodyBuilder::fixed(),
+            (false, Moves::PushedByPhysics) => RigidBodyBuilder::dynamic().ccd_enabled(true),
+            (false, Moves::MovedByLogic) => RigidBodyBuilder::kinematic_position_based(),
+        }
+        .pose(rapier3d::math::Pose::from_parts(
+            to_r(pose.position),
+            quat_to_r(pose.rotation),
+        ))
+        .user_data(data(id));
+        let volume = shared.mass_properties(1.0).mass().max(1e-6);
+        let mut collider = ColliderBuilder::new(shared)
+            .density(settings.weight_kg.max(0.01) / volume)
+            .translation(to_r(offset))
+            .user_data(data(id))
+            .friction(settings.grip.clamp(0.0, 1.0))
+            .restitution(settings.bounce.clamp(0.0, 1.0))
+            .active_events(ActiveEvents::COLLISION_EVENTS);
+        if settings.trigger_zone {
+            collider = collider.sensor(true).active_collision_types(
+                ActiveCollisionTypes::default() | ActiveCollisionTypes::FIXED_FIXED
+                    | ActiveCollisionTypes::KINEMATIC_FIXED,
+            );
+        }
+        let handles = self.inner.insert(body, collider);
+        self.things.insert(id, handles);
+        Ok(())
+    }
+
+    pub fn remove(&mut self, id: ThingId) -> bool {
+        match self.things.remove(&id) {
+            Some((body, _)) => {
+                self.inner.remove_body(body);
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn contains(&self, id: ThingId) -> bool {
+        self.things.contains_key(&id)
+    }
+
+    /// Move the world on by one fixed step ([`crate::STEP`]).
+    pub fn step(&mut self) {
+        let hooks = ();
+        self.inner.step_with_events(&hooks, &self.collector);
+        while let Ok(e) = self.collisions.try_recv() {
+            let (a, b, started) = match e {
+                CollisionEvent::Started(a, b, _) => (a, b, true),
+                CollisionEvent::Stopped(a, b, _) => (a, b, false),
+            };
+            let (Some(ca), Some(cb)) = (self.inner.colliders.get(a), self.inner.colliders.get(b))
+            else {
+                continue;
+            };
+            let (ta, tb) = (thing_of(ca.user_data), thing_of(cb.user_data));
+            if ca.is_sensor() || cb.is_sensor() {
+                let (zone, other) = if ca.is_sensor() { (ta, tb) } else { (tb, ta) };
+                if let (Some(zone), Some(other)) = (zone, other) {
+                    self.events.push(if started {
+                        Event::Entered { zone, other }
+                    } else {
+                        Event::Left { zone, other }
+                    });
+                }
+            } else if started {
+                self.events.push(Event::Touched { a: ta, b: tb });
+            }
+        }
+    }
+
+    /// Everything that happened since the last call.
+    pub fn events(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.events)
+    }
+
+    pub fn pose(&self, id: ThingId) -> Option<Pose> {
+        let (body, _) = self.things.get(&id)?;
+        let b = self.inner.bodies.get(*body)?;
+        Some(Pose {
+            position: from_r(b.translation()),
+            rotation: quat_from_r(*b.rotation()),
+        })
+    }
+
+    /// Speed in metres per second.
+    pub fn velocity(&self, id: ThingId) -> Option<Vec3> {
+        let (body, _) = self.things.get(&id)?;
+        Some(from_r(self.inner.bodies.get(*body)?.linvel()))
+    }
+
+    /// Where a Moved by logic thing should be after the next step.
+    pub fn set_target(&mut self, id: ThingId, pose: Pose) {
+        if let Some((body, _)) = self.things.get(&id)
+            && let Some(b) = self.inner.bodies.get_mut(*body)
+        {
+            let p = rapier3d::math::Pose::from_parts(to_r(pose.position), quat_to_r(pose.rotation));
+            if b.is_kinematic() {
+                b.set_next_kinematic_position(p);
+            } else {
+                b.set_position(p, true);
+            }
+        }
+    }
+
+    /// Give a Pushed by physics thing a shove (kg m/s).
+    pub fn push(&mut self, id: ThingId, impulse: Vec3) {
+        if let Some((body, _)) = self.things.get(&id)
+            && let Some(b) = self.inner.bodies.get_mut(*body)
+        {
+            b.apply_impulse(to_r(impulse), true);
+        }
+    }
+
+    /// The first solid thing or ground along a ray, up to `max` metres.
+    /// Trigger zones are ignored. Things added since the last step are seen
+    /// after the next [`World::step`].
+    pub fn ray(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<Hit> {
+        self.ray_except(origin, dir, max, None)
+    }
+
+    pub(crate) fn ray_except(
+        &self,
+        origin: Vec3,
+        dir: Vec3,
+        max: f32,
+        skip: Option<ColliderHandle>,
+    ) -> Option<Hit> {
+        let dir = dir.normalize_or_zero();
+        if dir == Vec3::ZERO {
+            return None;
+        }
+        let mut filter = QueryFilter::default().exclude_sensors();
+        if let Some(c) = skip {
+            filter = filter.exclude_collider(c);
+        }
+        let ray = Ray::new(to_r(origin), to_r(dir));
+        let (handle, hit) = self.inner.cast_ray_and_get_normal(&ray, max, true, filter)?;
+        let collider = self.inner.colliders.get(handle)?;
+        Some(Hit {
+            thing: thing_of(collider.user_data),
+            point: origin + dir * hit.time_of_impact,
+            normal: from_r(hit.normal),
+            distance: hit.time_of_impact,
+        })
+    }
+}

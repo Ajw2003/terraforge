@@ -8,9 +8,11 @@
 
 mod settings;
 mod shape;
+mod world;
 
 pub use settings::{Moves, Settings, Shape};
 pub use shape::{Resolved, ShapeError, resolve};
+pub use world::{AddError, Event, Hit, Pose, ThingId, World};
 pub use tf_core::glam;
 
 /// One physics step, in seconds. Physics always runs at 60 steps a second.
