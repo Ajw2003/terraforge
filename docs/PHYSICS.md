@@ -3,8 +3,8 @@
 Physics is stage 1 of Play mode (docs/design/2026-12-19-play-mode-design.md). Each object kind in the
 Library, and each model in Model mode, has physics settings: is it solid, is it a trigger zone, what
 shape stands in for it, and how it moves. The settings are saved with the scene and go out with the
-Godot, Unity and glTF exports. Play mode itself, where things fall and you walk around, comes in
-stage 2.
+Godot, Unity and glTF exports. Play mode (docs/PLAY-MODE.md) runs it: things fall, roll and
+get pushed, and you walk among them.
 
 Source of truth: `crates/tf_physics` (settings, shapes, the world and the walker),
 `apps/terraforge/src/physics_ui.rs` (the Inspector section and the outlines in the view) and

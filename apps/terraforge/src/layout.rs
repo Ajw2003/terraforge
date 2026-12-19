@@ -209,14 +209,20 @@ impl EditorApp {
                     .default_size(190.0)
                     .size_range(80.0..=400.0)
             };
-            let r = timeline.show(ui, |ui| self.timeline(ui));
+            let editing = !self.playing();
+            let r = timeline.show(ui, |ui| {
+                ui.add_enabled_ui(editing, |ui| self.timeline(ui));
+            });
             self.help.drawn(Some(Region::Timeline), r.response.rect);
         }
 
         if shown.tool_shelf {
             let r = egui::Panel::left("tool_shelf")
                 .exact_size(SHELF_WIDTH)
-                .show(ui, |ui| self.tool_shelf(ui));
+                .show(ui, |ui| {
+                    let editing = !self.playing();
+                    ui.add_enabled_ui(editing, |ui| self.tool_shelf(ui));
+                });
             self.help.drawn(Some(Region::ToolShelf), r.response.rect);
         }
         if shown.left_column() {
@@ -224,7 +230,10 @@ impl EditorApp {
                 .resizable(true)
                 .default_size(230.0)
                 .size_range(180.0..=420.0)
-                .show(ui, |ui| self.left_column(ui));
+                .show(ui, |ui| {
+                    let editing = !self.playing();
+                    ui.add_enabled_ui(editing, |ui| self.left_column(ui));
+                });
             self.help.drawn(Some(Region::LeftColumn), r.response.rect);
         }
         if shown.guide || visible.inspector {
@@ -232,14 +241,21 @@ impl EditorApp {
                 .resizable(true)
                 .default_size(320.0)
                 .size_range(260.0..=520.0)
-                .show(ui, |ui| self.right_column(ui, frame));
+                .show(ui, |ui| {
+                    let editing = !self.playing();
+                    ui.add_enabled_ui(editing, |ui| self.right_column(ui, frame));
+                });
         }
 
         egui::CentralPanel::no_frame().show(ui, |ui| {
             let r = egui::Panel::top("tool_options")
                 .exact_size(TOP_BAR_HEIGHT)
                 .show(ui, |ui| {
-                    if self.mode == Mode::Materials && self.textures.open {
+                    if self.playing() {
+                        ui.horizontal_centered(|ui| {
+                            ui.label(crate::play::STOP_HINT);
+                        });
+                    } else if self.mode == Mode::Materials && self.textures.open {
                         self.texture_tool_options(ui);
                     } else if self.mode == Mode::Materials {
                         self.material_tool_options(ui);
@@ -274,14 +290,18 @@ impl EditorApp {
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_centered(|ui| {
-            self.menus(ui);
+            // While playing, nothing else is edited: Stop first.
+            let editing = !self.playing();
+            ui.add_enabled_ui(editing, |ui| self.menus(ui));
             ui.separator();
             for mode in Mode::ALL {
                 let button = egui::Button::selectable(self.mode == mode, mode.label());
-                if ui.add(button).note(mode.help()).clicked() {
+                if ui.add_enabled(editing, button).note(mode.help()).clicked() {
                     self.set_mode(mode);
                 }
             }
+            ui.separator();
+            self.play_buttons(ui);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
                     .button("Settings")

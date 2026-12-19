@@ -123,6 +123,11 @@ pub const GLOSSARY: &[Term] = &[
         &["field of view", "lens"],
     ),
     t(
+        "Fixed step",
+        "Play runs physics and game rules sixty times a second, always the same length of time, so a game plays the same on a fast or a slow computer.",
+        &["fixed step", "fixed steps"],
+    ),
+    t(
         "Glow (emission)",
         "Light a surface gives off by itself.",
         &["emission", "glow"],
@@ -247,6 +252,11 @@ pub const GLOSSARY: &[Term] = &[
         "Play head",
         "The line on the Timeline that marks the moment you are looking at.",
         &["play head", "playhead"],
+    ),
+    t(
+        "Play mode",
+        "Running your scene as a game: walk or fly through it while physics runs. Stopping puts everything back as it was.",
+        &["play mode", "playing"],
     ),
     t(
         "Points, edges and faces",

@@ -206,7 +206,16 @@ impl EditorApp {
                     o
                 }
             };
-            let (pos, rot, scale) = inst.placement(&self.terrain);
+            // While playing, moving copies are drawn where play has them.
+            let (pos, rot, scale) = match self
+                .scatter
+                .play_poses
+                .as_ref()
+                .and_then(|p| p.get(&inst.id))
+            {
+                Some((pose, scale)) => (pose.position, pose.rotation, *scale),
+                None => inst.placement(&self.terrain),
+            };
             for (a, b) in outline.iter() {
                 lines.push((
                     pos + rot * (*a * scale),

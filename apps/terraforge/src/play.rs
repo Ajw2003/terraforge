@@ -1,0 +1,581 @@
+//! Play mode in the editor: the Play button and keys, the strip above the
+//! view while playing, the player's controls, and drawing the running game.
+//! The game itself runs in `tf_play`; nothing in the scene changes while
+//! playing, and Stop just drops the running copy. docs/PLAY-MODE.md.
+
+use eframe::egui::{self, Key, PointerButton, RichText};
+use tf_core::FlyCamera;
+use tf_core::glam::{Vec2, Vec3};
+use tf_play::{
+    Actions, Ground, PlayScene, PlayWorld, PlayerKind, PlayerSettings, Pose, Problem, SPEEDS,
+    SceneThing,
+};
+
+use crate::app::EditorApp;
+use crate::help::Note;
+use crate::layout::Mode;
+
+/// Mouse look while playing, in radians a point (before the look speed setting).
+const LOOK_RADIANS_PER_POINT: f32 = 0.0035;
+
+/// Model-mode models are told apart from placed objects by this bit.
+const MODEL_BIT: u64 = 1 << 62;
+
+pub const STOP_HINT: &str = "F5 or Esc stops. Your scene is unchanged.";
+
+#[derive(Default)]
+pub struct PlayState {
+    pub session: Option<Session>,
+    /// The player picked for the next Play.
+    pub kind: PlayerKind,
+    pub settings: PlayerSettings,
+}
+
+pub struct Session {
+    pub world: PlayWorld,
+    /// The editor's view, put back on Stop.
+    editor_camera: FlyCamera,
+    /// The mouse turns the view without a button held.
+    mouse_held: bool,
+    /// The last problem, shown in the bottom bar.
+    pub note: Option<Problem>,
+    /// Slow frames dropped steps; said once.
+    told_slow: bool,
+}
+
+impl EditorApp {
+    pub fn playing(&self) -> bool {
+        self.play.session.is_some()
+    }
+
+    /// Whether this mode shows the world in the 3D view, so it can play.
+    pub fn can_play(&self) -> bool {
+        !matches!(self.mode, Mode::Materials | Mode::Effects | Mode::Sound)
+    }
+
+    /// Everything play starts from, read from the scene. Changes nothing.
+    pub fn play_scene(&mut self) -> PlayScene {
+        let hm = &self.terrain;
+        let ground = Ground {
+            heights: hm.heights().to_vec(),
+            width: hm.width(),
+            depth: hm.depth(),
+            spacing: hm.spacing(),
+        };
+        let mut things = Vec::new();
+        let mut shapes: std::collections::HashMap<u32, Option<tf_physics::Resolved>> =
+            Default::default();
+        for i in self.scatter.placements.iter() {
+            let Some(asset) = self.scatter.library.get(tf_assets::AssetId(i.object)) else {
+                continue;
+            };
+            let settings = self.physics.get(&asset.key, Some(asset.category));
+            if !settings.is_active() {
+                continue;
+            }
+            let shape = shapes
+                .entry(i.object)
+                .or_insert_with(|| {
+                    tf_engines::ObjectPhysics::for_mesh(&settings, &asset.mesh).map(|p| p.shape)
+                })
+                .clone();
+            let (position, rotation, scale) = i.placement(&self.terrain);
+            things.push(SceneThing {
+                id: i.id,
+                name: format!("{} {}", asset.name, i.id),
+                settings,
+                shape,
+                pose: Pose { position, rotation },
+                scale,
+            });
+        }
+        // Models stand where they are and don't move yet: their shape is
+        // made from the model as it sits in the world.
+        let names: Vec<(u64, String)> = self
+            .models
+            .doc
+            .list
+            .models
+            .iter()
+            .map(|m| (m.id, m.name.clone()))
+            .collect();
+        for (id, mesh) in self.models.world_meshes().to_vec() {
+            let mut settings = self.physics.get(&crate::physics_ui::model_key(id), None);
+            if !settings.is_active() {
+                continue;
+            }
+            settings.moves = tf_physics::Moves::StaysStill;
+            let mut triangles = Vec::new();
+            for (f, face) in mesh.faces.iter().enumerate() {
+                for t in mesh.triangulate_face(f as u32) {
+                    triangles.push([face.verts[t[0]], face.verts[t[1]], face.verts[t[2]]]);
+                }
+            }
+            let flat: Vec<u32> = triangles.iter().flatten().copied().collect();
+            let shape = tf_physics::resolve(&settings, &mesh.positions, &flat).ok();
+            let name = names
+                .iter()
+                .find(|(m, _)| *m == id)
+                .map_or_else(|| "A model".to_owned(), |(_, n)| n.clone());
+            things.push(SceneThing {
+                id: MODEL_BIT | id,
+                name,
+                settings,
+                shape,
+                pose: Pose::at(Vec3::ZERO),
+                scale: 1.0,
+            });
+        }
+        PlayScene {
+            ground,
+            things,
+            start: self.camera.position,
+            yaw: self.camera.yaw,
+            pitch: self.camera.pitch,
+        }
+    }
+
+    pub fn start_play(&mut self) {
+        if self.playing() {
+            return;
+        }
+        if !self.can_play() {
+            self.message = format!(
+                "Play shows the world, so it starts from a mode with the 3D view, not {}.",
+                self.mode.label()
+            );
+            return;
+        }
+        // A half-done edit is finished first, as it would be on a mode change.
+        if self.preview.is_some() {
+            self.cancel_preview();
+        }
+        let scene = self.play_scene();
+        let world = PlayWorld::new(&scene, self.play.kind, self.play.settings);
+        let note = world.problems.first().cloned();
+        for p in &world.problems {
+            self.notices.push(p.message());
+        }
+        self.play.session = Some(Session {
+            world,
+            editor_camera: self.camera.clone(),
+            mouse_held: false,
+            note,
+            told_slow: false,
+        });
+        self.message = format!("Playing as {}. {STOP_HINT}", self.play.kind.word());
+    }
+
+    pub fn stop_play(&mut self, ctx: Option<&egui::Context>) {
+        let Some(s) = self.play.session.take() else {
+            return;
+        };
+        self.camera = s.editor_camera;
+        self.scatter.play_poses = None;
+        self.scatter.objects_dirty = true;
+        if let Some(ctx) = ctx {
+            free_mouse(ctx);
+        }
+        self.message = "Stopped playing. Your scene is as it was.".into();
+    }
+
+    pub fn toggle_play_mode(&mut self, ctx: Option<&egui::Context>) {
+        if self.playing() {
+            self.stop_play(ctx);
+        } else {
+            self.start_play();
+        }
+    }
+
+    /// Play keys. Returns true while playing, so editing keys are skipped.
+    pub fn play_shortcuts(&mut self, ctx: &egui::Context) -> bool {
+        let typing = ctx.egui_wants_keyboard_input();
+        let (f5, ctrl_p) = ctx.input_mut(|i| {
+            (
+                !typing && i.consume_key(egui::Modifiers::NONE, Key::F5),
+                i.consume_shortcut(&egui::KeyboardShortcut::new(
+                    egui::Modifiers::COMMAND,
+                    Key::P,
+                )),
+            )
+        });
+        if f5 || ctrl_p {
+            self.toggle_play_mode(Some(ctx));
+        }
+        if !self.playing() {
+            return false;
+        }
+        let (esc, tab) = ctx.input_mut(|i| {
+            (
+                i.consume_key(egui::Modifiers::NONE, Key::Escape),
+                i.consume_key(egui::Modifiers::NONE, Key::Tab),
+            )
+        });
+        if esc {
+            self.stop_play(Some(ctx));
+            return true;
+        }
+        if tab && let Some(s) = &mut self.play.session {
+            s.mouse_held = false;
+            free_mouse(ctx);
+        }
+        true
+    }
+
+    /// One frame of play in the 3D view: read the controls, run the game and
+    /// point the camera through the player's eyes.
+    pub fn play_frame(&mut self, ui: &egui::Ui, response: &egui::Response, dt: f32) {
+        let ctx = ui.ctx().clone();
+        let focused = ctx.input(|i| i.focused);
+        let look_speed = self.settings.look_speed;
+        let invert = self.settings.invert_y;
+        let Some(s) = &mut self.play.session else {
+            return;
+        };
+        if !focused && !s.world.clock.paused {
+            // Away from the window: everything waits, and the mouse is let go.
+            s.world.clock.paused = true;
+            s.mouse_held = false;
+            free_mouse(&ctx);
+        }
+        if response.clicked() && !s.mouse_held {
+            s.mouse_held = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(egui::CursorGrab::Locked));
+            ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(false));
+        }
+        let mut look = Vec2::ZERO;
+        if s.mouse_held {
+            ctx.input(|i| {
+                for e in &i.raw.events {
+                    if let egui::Event::MouseMoved(d) = e {
+                        look += Vec2::new(d.x, d.y);
+                    }
+                }
+            });
+        } else if response.dragged_by(PointerButton::Secondary) {
+            let d = response.drag_delta();
+            look = Vec2::new(d.x, d.y);
+        }
+        look *= LOOK_RADIANS_PER_POINT * look_speed;
+        if invert {
+            look.y = -look.y;
+        }
+        let mut actions = Actions {
+            look,
+            ..Default::default()
+        };
+        if !ctx.egui_wants_keyboard_input() {
+            ctx.input(|i| {
+                let key = |k| if i.key_down(k) { 1.0 } else { 0.0 };
+                actions.moving = Vec2::new(key(Key::D) - key(Key::A), key(Key::W) - key(Key::S));
+                actions.rise = key(Key::E) - key(Key::Q);
+                actions.jump = i.key_down(Key::Space);
+                actions.run = i.modifiers.shift;
+            });
+        }
+        let frame = s.world.frame(dt, &actions);
+        for p in frame.problems {
+            self.notices.push(p.message());
+            s.note = Some(p);
+        }
+        if frame.dropped && !s.told_slow {
+            s.told_slow = true;
+            self.notices
+                .push("The computer fell behind, so play skipped ahead.".into());
+        }
+        let view = s.world.view();
+        self.camera.position = view.eye;
+        self.camera.yaw = view.yaw;
+        self.camera.pitch = view.pitch;
+        let poses: std::collections::HashMap<u64, (Pose, f32)> = s
+            .world
+            .moving()
+            .map(|(id, pose, scale)| (id, (pose, scale)))
+            .collect();
+        if !poses.is_empty() {
+            self.scatter.play_poses = Some(poses);
+            self.scatter.objects_dirty = true;
+        }
+        ctx.request_repaint();
+    }
+
+    /// The strip on top of the 3D view while playing.
+    pub fn play_strip(&mut self, ui: &mut egui::Ui, rect: egui::Rect) {
+        let Some(s) = &self.play.session else { return };
+        let paused = s.world.clock.paused;
+        let speed = s.world.clock.speed;
+        let note = s.note.clone();
+        let held = s.mouse_held;
+        let strip = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), 40.0));
+        ui.painter()
+            .rect_filled(strip, 0.0, ui.visuals().panel_fill);
+        let mut stop = false;
+        let mut pause = None;
+        let mut step = false;
+        let mut new_speed = None;
+        let mut show = None;
+        ui.scope_builder(
+            egui::UiBuilder::new().max_rect(strip.shrink2(egui::vec2(10.0, 6.0))),
+            |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.label(RichText::new(format!("Playing: {}", self.play.kind.word())).strong());
+                    stop = ui
+                        .button("Stop")
+                        .note("Stops playing. Your scene is as it was before. Key: F5 or Esc.")
+                        .clicked();
+                    let label = if paused { "Go on" } else { "Pause" };
+                    if ui
+                        .button(label)
+                        .note("Everything waits while paused: physics, the player and the weather.")
+                        .clicked()
+                    {
+                        pause = Some(!paused);
+                    }
+                    step = ui
+                        .add_enabled(paused, egui::Button::new("Step"))
+                        .note("While paused, runs one sixtieth of a second.")
+                        .clicked();
+                    ui.label("Speed");
+                    for v in SPEEDS {
+                        let text = match v {
+                            1.0 => "Normal",
+                            0.5 => "Half",
+                            _ => "Quarter",
+                        };
+                        if ui
+                            .add(egui::Button::selectable(speed == v, text))
+                            .note("Slows everything down, to see what happens.")
+                            .clicked()
+                        {
+                            new_speed = Some(v);
+                        }
+                    }
+                    ui.separator();
+                    let how = if held {
+                        "Mouse looks. Tab frees the mouse."
+                    } else {
+                        "Click the view to look with the mouse, or hold the right button."
+                    };
+                    ui.label(how);
+                    if let Some(p) = &note {
+                        ui.separator();
+                        ui.label(p.message());
+                        if let Some(id) = p.thing()
+                            && id & MODEL_BIT == 0
+                            && ui
+                                .button("Show me")
+                                .note("Stops playing and selects it.")
+                                .clicked()
+                        {
+                            show = Some(id);
+                        }
+                    }
+                });
+            },
+        );
+        if let Some(s) = &mut self.play.session {
+            if let Some(p) = pause {
+                s.world.clock.paused = p;
+            }
+            if let Some(v) = new_speed {
+                s.world.clock.speed = v;
+            }
+            if step {
+                let f = s.world.step_once(&Actions::default());
+                for p in f.problems {
+                    s.note = Some(p);
+                }
+            }
+        }
+        if stop {
+            self.stop_play(Some(ui.ctx()));
+        }
+        if let Some(id) = show {
+            self.stop_play(Some(ui.ctx()));
+            self.show_placed(id);
+        }
+    }
+
+    /// Select one placed copy and say so.
+    fn show_placed(&mut self, id: u64) {
+        if self.scatter.placements.iter().any(|i| i.id == id) {
+            let mut pick = tf_select::Selection::default();
+            pick.items.insert(tf_select::ItemId {
+                kind: tf_select::ItemKind::Object,
+                id,
+            });
+            self.set_selection(pick, "Selected the object play named".into());
+            self.tool = crate::app::Tool::Select;
+        }
+    }
+
+    /// The Play button and player choice, for the top bar.
+    pub fn play_buttons(&mut self, ui: &mut egui::Ui) {
+        if self.playing() {
+            if ui
+                .button("Stop")
+                .note("Stops playing. Your scene is as it was before. Key: F5 or Esc.")
+                .clicked()
+            {
+                self.stop_play(Some(ui.ctx()));
+            }
+            return;
+        }
+        let play = ui
+            .add_enabled(self.can_play(), egui::Button::new("Play"))
+            .note("Plays your scene: walk on it or fly through it while physics runs. Nothing in the scene changes. Key: F5 or Ctrl+P.");
+        egui::ComboBox::from_id_salt("play_as")
+            .selected_text(self.play.kind.word())
+            .show_ui(ui, |ui| {
+                for k in PlayerKind::ALL {
+                    ui.selectable_value(&mut self.play.kind, k, k.word());
+                }
+            })
+            .response
+            .note("How you play: First-person walks on the ground at a person's height; Free camera flies through everything.");
+        if play.clicked() {
+            self.start_play();
+        }
+    }
+}
+
+fn free_mouse(ctx: &egui::Context) {
+    ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(egui::CursorGrab::None));
+    ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(true));
+}
+
+/// A placed copy's transform while playing.
+pub fn play_transform(pose: &Pose, scale: f32) -> tf_core::glam::Mat4 {
+    tf_core::glam::Mat4::from_scale_rotation_translation(
+        Vec3::splat(scale),
+        pose.rotation,
+        pose.position,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::LayoutState;
+    use crate::left_off::LeftOff;
+    use crate::settings::Settings;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    fn editor() -> EditorApp {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "tf_play_{}_{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        EditorApp::start(
+            dir,
+            Settings::default(),
+            LeftOff::default(),
+            LayoutState::default(),
+            None,
+        )
+    }
+
+    fn place(a: &mut EditorApp, key: &str, x: f32, z: f32) -> u64 {
+        let object = a.scatter.library.by_key(key).unwrap().id.0;
+        a.scatter.placements.extend([tf_scatter::Instance {
+            id: 0,
+            object,
+            x,
+            z,
+            sink: 0.0,
+            yaw: 0.3,
+            follow_slope: 0.0,
+            scale: 1.0,
+        }])[0]
+    }
+
+    fn scene_bytes(a: &EditorApp) -> Vec<u8> {
+        a.scene_file(None).unwrap().to_bytes()
+    }
+
+    #[test]
+    fn stopping_leaves_the_scene_as_it_was() {
+        let mut a = editor();
+        place(&mut a, "builtin:pine_tree", 20.0, 20.0);
+        let rock = place(&mut a, "builtin:boulder", 30.0, 30.0);
+        // A rock that gets pushed around, so play has something moving.
+        a.physics.by_key.insert(
+            "builtin:boulder".into(),
+            tf_physics::Settings {
+                moves: tf_physics::Moves::PushedByPhysics,
+                ..Default::default()
+            },
+        );
+        let before = scene_bytes(&a);
+        let camera = a.camera.clone();
+        let history = a.history.can_undo();
+        a.start_play();
+        assert!(a.playing());
+        for _ in 0..180 {
+            let s = a.play.session.as_mut().unwrap();
+            s.world.frame(
+                1.0 / 60.0,
+                &Actions {
+                    moving: Vec2::Y,
+                    ..Default::default()
+                },
+            );
+            a.scatter.play_poses = Some(
+                s.world
+                    .moving()
+                    .map(|(id, pose, scale)| (id, (pose, scale)))
+                    .collect(),
+            );
+            a.camera.position = s.world.view().eye;
+        }
+        assert!(a.scatter.play_poses.as_ref().unwrap().contains_key(&rock));
+        a.stop_play(None);
+        assert!(!a.playing());
+        assert!(a.scatter.play_poses.is_none());
+        assert_eq!(
+            scene_bytes(&a),
+            before,
+            "the scene file is byte for byte the same"
+        );
+        assert_eq!(
+            a.camera.position, camera.position,
+            "the editor's view is back"
+        );
+        assert_eq!(a.history.can_undo(), history, "nothing went into History");
+    }
+
+    #[test]
+    fn play_takes_solid_things_and_leaves_walk_through_ones() {
+        let mut a = editor();
+        let pine = place(&mut a, "builtin:pine_tree", 20.0, 20.0);
+        let bush = place(&mut a, "builtin:bush", 25.0, 20.0);
+        let scene = a.play_scene();
+        assert!(
+            scene
+                .things
+                .iter()
+                .any(|t| t.id == pine && t.shape.is_some())
+        );
+        assert!(!scene.things.iter().any(|t| t.id == bush));
+        assert_eq!(scene.ground.width, a.terrain.width());
+        assert_eq!(scene.start, a.camera.position);
+    }
+
+    #[test]
+    fn play_starts_only_where_the_world_is_shown() {
+        let mut a = editor();
+        a.mode = Mode::Materials;
+        a.start_play();
+        assert!(!a.playing());
+        assert!(a.message.contains("3D view"), "{}", a.message);
+        a.mode = Mode::Scene;
+        a.toggle_play_mode(None);
+        assert!(a.playing());
+        a.toggle_play_mode(None);
+        assert!(!a.playing());
+    }
+}

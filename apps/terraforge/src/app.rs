@@ -316,6 +316,8 @@ pub struct EditorApp {
     pub help: crate::help::HelpState,
     /// Physics settings for objects and models.
     pub physics: crate::physics_ui::PhysicsState,
+    /// Play mode: the running game while playing (play.rs). Not saved.
+    pub play: crate::play::PlayState,
     /// Biome rules: biomes, what they made, and their preview.
     pub biomes: crate::biomes_ui::BiomeState,
     /// Placed sounds, weather sound, the sound maker and the sound card.
@@ -439,6 +441,7 @@ impl EditorApp {
             project: crate::project::ProjectState::new(work_dir),
             help: Default::default(),
             physics: Default::default(),
+            play: Default::default(),
         }
     }
 
@@ -933,6 +936,10 @@ impl EditorApp {
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         use egui::{Key, KeyboardShortcut, Modifiers};
+        // While playing only play's own keys work, so nothing is edited.
+        if self.play_shortcuts(ctx) {
+            return;
+        }
         let undo = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
         let redo = KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
         let redo2 = KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);

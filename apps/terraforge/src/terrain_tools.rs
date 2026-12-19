@@ -1289,6 +1289,9 @@ impl EditorApp {
     }
 
     pub fn status_tool_name(&self) -> String {
+        if self.playing() {
+            return format!("Playing: {}", self.play.kind.word());
+        }
         if self.mode == crate::layout::Mode::Materials && self.textures.open {
             return format!("Texture: {}", self.textures.doc().name);
         }
@@ -1309,6 +1312,13 @@ impl EditorApp {
     }
 
     pub fn status_hint(&self) -> &'static str {
+        if self.playing() {
+            return if self.play.kind == tf_play::PlayerKind::FreeCamera {
+                "W A S D: fly   E Q: up and down   Shift: faster   Mouse: look   Tab: free the mouse   F5 or Esc: stop"
+            } else {
+                "W A S D: walk   Space: jump   Shift: run   Mouse: look   Tab: free the mouse   F5 or Esc: stop"
+            };
+        }
         if self.mode == crate::layout::Mode::Model {
             return self.model_hint();
         }

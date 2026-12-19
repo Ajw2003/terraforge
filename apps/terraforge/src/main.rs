@@ -31,6 +31,7 @@ mod monkey;
 mod physics_export;
 mod physics_ui;
 mod plants_ui;
+mod play;
 mod project;
 mod render_art;
 mod scatter;
