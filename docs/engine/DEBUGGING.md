@@ -2,6 +2,8 @@
 
 Debugging Rust in VS Code works like debugging C# in Visual Studio: breakpoints, stepping,
 hovering values, a call stack. This page assumes the setup in [the start page](README.md#get-set-up-once).
+Using Rider or RustRover? [Rider and RustRover](RIDER.md) has the same steps there; the rest of
+this page (printing values, crashes, tests, the checks) is the same in any editor.
 
 ## Run it in the debugger
 

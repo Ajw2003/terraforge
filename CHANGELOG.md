@@ -4,6 +4,7 @@ Newest first. One line per change.
 
 ## 2026-12-19
 
+- Added: JetBrains set-up: shared run configurations in .run/ to run and debug TerraForge and test files in RustRover (Rider can't read or debug Rust) and to run cargo commands from Rider or RustRover; TerraForge.sln opens the C# side of scripts in Rider, with a test that its settings match the project Play mode builds and a test that builds it; a Rider and RustRover page in the engine guide, .run/, TerraForge.sln, scripting/TerraForge.Scripting/TerraForge.Scripting.csproj, docs/engine/RIDER.md
 - Added: the engine guide for changing TerraForge without knowing Rust: where to start and a map of every crate, Rust for C# and Python people (every example from TerraForge's own code, with C# and Python beside it), debugging, and pages for Play mode, physics, and Logic with C# scripts, each with "to change X, open Y" tables; a test fails when the guide names a file or a name that has moved, docs/engine/, crates/tf_core/tests/engine_guide.rs, docs/design/2026-12-19-engine-guide-design.md
 - Added: VS Code setup: recommended extensions, F5 to run or debug TerraForge or a crate's tests, and a task that runs the same checks as GitHub; an `optimised-debug` build profile for debugging at full speed, .vscode/, Cargo.toml
 - Changed: version 0.7.0, with Logic mode and C# scripts, Cargo.toml
