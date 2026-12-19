@@ -1,2 +1,0 @@
-- New: Help > What's new shows what changed in each version, right inside TerraForge, even with no internet. After an update, a notice points you to it.
-- Better: When an update is ready, What's new shows its notes in the app instead of opening an empty web page.
