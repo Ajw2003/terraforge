@@ -2,6 +2,16 @@
 
 Choices made while building Terra Forge and while writing its specs, newest first. Each entry says who decided and why, so later work can follow or undo it on purpose. Entries marked "Documentation agent proposal - needs the user's approval" are not approved yet.
 
+## 2026-12-19 - Rider and RustRover set-up for the engine guide
+
+- Mode: built by Claude
+- Decided by: the owner uses JetBrains Rider more than VS Code and asked that the debugging set-up "needs to work there too". Choices made by Claude:
+  - JetBrains says Rust is not supported in Rider (support article, November 2026), and Rider can't debug a native program it didn't build. So the Rust side uses RustRover, JetBrains' Rust IDE (free for non-commercial use), and Rider gets the C# side and cargo commands.
+  - Shared run configurations in `.run/`, which both IDEs read: Cargo ones for debugging in RustRover, terminal ones (`cargo ...`) that also run in Rider. The checks are three configurations rather than one, because one line that chains them doesn't run in Windows PowerShell.
+  - `TerraForge.sln` at the top of the repository with a project for `scripting/TerraForge.Scripting`, kept the same as the project Play mode writes by a test, so Rider opens the C# side with code help.
+  - Debugging a C# script while it plays is left for later: TerraForge stops a script that takes more than two seconds in a step, so a paused one would be stopped.
+- Why: the owner works in Rider.
+
 ## 2026-12-19 - The engine guide: changing TerraForge without knowing Rust
 
 - Mode: approved design, built by Claude

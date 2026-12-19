@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    For opening the C# side of scripts in an editor (Rider, Visual Studio or
+    VS Code): TerraForge.sln at the top of the repository opens this. Play mode
+    doesn't build this file: crates/tf_csharp writes its own project with the
+    same settings and the scene's scripts. A test in crates/tf_csharp keeps the
+    two the same. docs/engine/RIDER.md.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <DebugType>portable</DebugType>
+    <StartupObject>TerraForge.Host</StartupObject>
+    <AssemblyName>TerraForgeScripts</AssemblyName>
+    <RootNamespace>TerraForge</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+</Project>
