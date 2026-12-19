@@ -3942,6 +3942,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tf_ui"
+version = "0.7.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "tf_water"
 version = "0.7.0"
 dependencies = [
