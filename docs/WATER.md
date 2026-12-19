@@ -146,17 +146,17 @@ float lift = TerraForgeRipples.HeightAt(floatPosition); // for things that bob o
 All positions and directions there are Unity space.
 
 A player build needs `TerraForge/Water` under Project Settings > Graphics > Always Included
-Shaders, like the other TerraForge shaders. OpenGL ES 2 is not supported (Unity 2022.3
-deprecated it and Unity 6 removed it).
+Shaders, like the other TerraForge shaders. OpenGL ES 2 is not supported (Unity 6 removed it).
 
 ### What is checked
 
-- **On every pull request** (`.github/workflows/unity-check.yml`, no Unity licence needed):
-  the package's C# is compiled with Unity's own compiler and DLLs for Unity 2022.3, 6.0,
-  6.3 and 6.6, and every TerraForge shader is compiled with FXC against the URP shader
-  library that ships with each of those Unity versions (URP 14 and URP 17). Unity 6.6 is
-  there because URP took out the old Compatibility Mode render pass calls in the versions
-  after 6.3, and code that still overrides them stops compiling.
+- **On every pull request that changes `unity/`** (`.github/workflows/unity-check.yml`, no
+  Unity licence needed): the package's C# is compiled with Unity's own compiler and DLLs for
+  Unity 6.0 and 6.6, and every TerraForge shader is compiled with FXC against the URP shader
+  library that ships with each of them (URP 17.0 and 17.6). Unity 6.0 covers the
+  Compatibility Mode path used before Unity 6.3; Unity 6.6 is there because URP took out the
+  old Compatibility Mode render pass calls in the versions after 6.3, and code that still
+  overrides them stops compiling.
 - **In the Unity test project** (`unity/TestProject`, Unity 6.3 LTS with URP 17.3): open it in
   Unity and choose **TerraForge > Run water and look check**. It sets up URP, builds a scene
   with the sample ground and water, checks every TerraForge shader for errors, and saves

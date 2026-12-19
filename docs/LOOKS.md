@@ -96,8 +96,8 @@ The renderer feature uses the render graph in Unity 6. In Unity 6.0 to 6.2 it al
 URP's Compatibility Mode turned on; Unity 6.3 and later only have the render graph, so the
 feature leaves out its Compatibility Mode code there.
 
-On every pull request, CI compiles the look's C# with Unity's own compiler for Unity 2022.3,
-6.0, 6.3 and 6.6, and its shaders with FXC against URP 14 and URP 17 (docs/WATER.md, "What is
+On every pull request that changes the Unity package, CI compiles the look's C# with Unity's own
+compiler for Unity 6.0 and 6.6, and its shaders with FXC against their URP 17 (docs/WATER.md, "What is
 checked"). The Unity test project's **TerraForge > Run water and look check** saves one
 picture per preset; [UNITY-TESTING.md](UNITY-TESTING.md) has the steps and TerraForge's own
 pictures to compare with. Its sample looks are written by a test here; after changing a preset,

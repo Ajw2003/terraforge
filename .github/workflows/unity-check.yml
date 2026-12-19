@@ -7,11 +7,17 @@ name: Unity check
 # passes it (a few MB) to the Windows job through the Actions cache. Nothing is uploaded as an
 # artifact.
 #
-# Versions: 2022.3 (URP 14), 6.0 LTS (URP 17.0, the last with Compatibility Mode on by
-# default), 6.3 LTS (URP 17.3, Compatibility Mode only behind URP_COMPATIBILITY_MODE) and
-# 6.6 (URP 17.6, where the Compatibility Mode members are gone and old code fails with
-# CS0115). Unity 6.7 moves the editor to .NET 10 with a different folder layout that this
-# check can't read yet.
+# Versions: Unity 6 only, the oldest and newest that the companion is checked on. 6.0 LTS
+# (URP 17.0) compiles the URP Compatibility Mode path (TF_URP_COMPATIBILITY_PATH, used before
+# Unity 6.3); 6.6 (URP 17.6) compiles the render-graph-only path with the Compatibility Mode
+# members gone (old code fails there with CS0115). Between them every #if UNITY_6000_* branch in
+# the package compiles. Unity 6.7 moves the editor to .NET 10 with a different folder layout that
+# this check can't read yet.
+#
+# Only changes under unity/ (the package, the test project and these CI scripts) or to this
+# file run it, so other changes don't wait on Unity. Nothing outside unity/ is read here, and no
+# branch protection requires these jobs, so a pull request that skips them isn't blocked. The
+# Windows release workflow doesn't run this check.
 on:
   push:
     paths:
@@ -34,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        unity: ["2022.3.76f1", "6000.0.87f1", "6000.3.31f1", "6000.6.12f1"]
+        unity: ["6000.0.87f1", "6000.6.12f1"]
     steps:
       - uses: actions/checkout@v4
 
@@ -92,7 +98,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        unity: ["2022.3.76f1", "6000.0.87f1", "6000.3.31f1", "6000.6.12f1"]
+        unity: ["6000.0.87f1", "6000.6.12f1"]
     steps:
       - uses: actions/checkout@v4
 

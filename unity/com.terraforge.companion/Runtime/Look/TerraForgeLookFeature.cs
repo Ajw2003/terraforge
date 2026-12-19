@@ -18,7 +18,7 @@ namespace TerraForge.Look
     /// over the camera's picture, before Unity's own post-processing. Add it once to your URP Renderer
     /// (the Universal Renderer Data asset: Add Renderer Feature, TerraForge Look). It does nothing
     /// until a TerraForgeLook in the scene switches lines, hatching or paper on.
-    /// Works with URP 14 (Unity 2022.3) and with URP 17 and later (Unity 6). Unity 6.0 to 6.2 work
+    /// Works with URP 17 and later (Unity 6 and later). Unity 6.0 to 6.2 work
     /// with the render graph on or in Compatibility Mode; Unity 6.3 and later with the render graph.
     /// </summary>
     public class TerraForgeLookFeature : ScriptableRendererFeature
@@ -58,7 +58,7 @@ namespace TerraForge.Look
 #if TF_URP_COMPATIBILITY_PATH
         // The second half of LookPass is URP's older path. Unity 6.0 to 6.2 still use it when the
         // project runs in Compatibility Mode (Project Settings > Graphics > Render Graph), which is
-        // what a project upgraded from Unity 2022.3 gets.
+        // what a project upgraded from an older Unity version gets.
 #pragma warning disable CS0618, CS0672 // Unity 6 marks the Compatibility Mode members obsolete.
         public override void SetupRenderPasses(ScriptableRenderer renderer, in RenderingData renderingData)
         {
