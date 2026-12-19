@@ -580,6 +580,10 @@ impl EditorApp {
     }
 
     pub(crate) fn after_history_step(&mut self, changed: Changed) {
+        if changed.paint {
+            // Undoing Copy layer takes away the layer the brush paints with.
+            self.keep_paint_layer_in_range();
+        }
         if changed.heights || changed.paint {
             match changed.terrain_area {
                 Some(a) => self.terrain_changed_in(a, changed.paint),

@@ -846,7 +846,7 @@ impl EditorApp {
                         .button("Choose…")
                         .note("Pick the folder. A folder inside a Unity project's Assets folder lets Unity import them straight away.")
                         .clicked()
-                        && let Some(dir) = rfd::FileDialog::new().set_directory(&s.folder).pick_folder()
+                        && let Some(dir) = crate::file_dialog::FileDialog::new().set_directory(&s.folder).pick_folder()
                     {
                         s.folder = dir;
                     }

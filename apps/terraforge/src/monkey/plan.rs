@@ -1,0 +1,350 @@
+//! What the app tester needs to know about TerraForge that it can't find
+//! by looking at the screen. **A new feature adds itself here:**
+//!
+//! - [`SETUPS`]: a ready-made state that would take many exact clicks to
+//!   reach (a rigged character, a model being painted, a timeline with
+//!   tracks). Runs start from each `start: true` setup in turn, so every
+//!   mode gets tested, and any setup can also happen in the middle of a run.
+//! - [`CHECKS`]: things that must be true after every step, such as "the
+//!   picked clip is in the clip list". A check that fails is reported like
+//!   a crash, with the shortest steps that break it.
+//! - [`KEYS`]: keyboard shortcuts to press.
+//! - [`SKIP`]: controls never to press, with the reason (the network, a
+//!   web page...). Keep this short: every control here goes untested.
+//!
+//! The buttons, sliders, text boxes and menus themselves need no entry:
+//! the tester finds them on screen.
+
+use super::Target;
+use crate::app::{EditorApp, SceneItem, Tool};
+use crate::characters::{CharacterDoc, RigStep};
+use crate::layout::{LayoutState, Mode};
+use eframe::egui;
+use std::sync::Arc;
+use tf_core::glam::Vec2;
+
+/// A ready-made state.
+pub struct Setup<A> {
+    pub name: &'static str,
+    /// Runs begin from this state (each `start` setup in turn).
+    pub start: bool,
+    pub run: fn(&mut A),
+}
+
+/// Something that must hold after every step.
+pub struct Check<A> {
+    pub name: &'static str,
+    pub run: fn(&A) -> Result<(), String>,
+}
+
+/// Everything the tester is told about an app.
+pub struct Plan<A: 'static> {
+    pub setups: &'static [Setup<A>],
+    pub checks: &'static [Check<A>],
+    pub keys: &'static [&'static str],
+    /// Labels never pressed; `Words*` matches labels that start with Words.
+    pub skip: &'static [&'static str],
+    /// The window size the app is tested at.
+    pub screen: egui::Vec2,
+}
+
+impl Target for EditorApp {
+    fn start(dir: &std::path::Path) -> Self {
+        EditorApp::start(
+            dir.to_path_buf(),
+            crate::settings::Settings::default(),
+            crate::left_off::LeftOff::default(),
+            LayoutState::default(),
+            None,
+        )
+    }
+
+    fn plan() -> &'static Plan<Self> {
+        &PLAN
+    }
+}
+
+static PLAN: Plan<EditorApp> = Plan {
+    setups: SETUPS,
+    checks: CHECKS,
+    keys: KEYS,
+    skip: SKIP,
+    screen: egui::vec2(1600.0, 900.0),
+};
+
+// ---- Starting states --------------------------------------------------------
+
+pub static SETUPS: &[Setup<EditorApp>] = &[
+    Setup {
+        name: "Terrain mode",
+        start: true,
+        run: |a| a.set_mode(Mode::Terrain),
+    },
+    Setup {
+        name: "Scene mode",
+        start: true,
+        run: |a| a.set_mode(Mode::Scene),
+    },
+    Setup {
+        name: "Model mode with a cube and a sphere",
+        start: true,
+        run: model_shapes,
+    },
+    Setup {
+        name: "Paint and Scatter mode",
+        start: true,
+        run: |a| a.set_mode(Mode::PaintScatter),
+    },
+    Setup {
+        name: "Materials mode",
+        start: true,
+        run: |a| a.set_mode(Mode::Materials),
+    },
+    Setup {
+        name: "Sky and Weather mode",
+        start: true,
+        run: |a| a.set_mode(Mode::SkyWeather),
+    },
+    Setup {
+        name: "Characters mode, nothing brought in",
+        start: true,
+        run: |a| {
+            a.restore_characters(CharacterDoc::default());
+            a.set_mode(Mode::Characters);
+        },
+    },
+    Setup {
+        name: "Characters mode, practice person rigged, Pose step",
+        start: true,
+        run: |a| rigged_person(a, RigStep::Pose, false),
+    },
+    Setup {
+        name: "Characters mode, practice person with starter clips, Play step",
+        start: true,
+        run: |a| rigged_person(a, RigStep::Play, true),
+    },
+    Setup {
+        name: "Effects mode",
+        start: true,
+        run: |a| a.set_mode(Mode::Effects),
+    },
+    Setup {
+        name: "Animate mode with a character and tracks",
+        start: true,
+        run: animate_tracks,
+    },
+    Setup {
+        name: "A lake and a river, the lake picked",
+        start: true,
+        run: water,
+    },
+    Setup {
+        name: "Texture painting on a cube",
+        start: true,
+        run: texture_painting,
+    },
+];
+
+fn model_shapes(a: &mut EditorApp) {
+    a.set_mode(Mode::Model);
+    a.add_shape("Cube", tf_model::Primitive::Cube { size: 2.0 });
+    a.add_shape(
+        "Sphere",
+        tf_model::Primitive::UvSphere {
+            radius: 1.0,
+            segments: 16,
+            rings: 8,
+        },
+    );
+    a.tool = Tool::Move;
+}
+
+/// The practice person, rigged, at `step`; with starter clips if `clips`.
+fn rigged_person(a: &mut EditorApp, step: RigStep, clips: bool) {
+    let mut ch = tf_anim::samples::Sample::Person.build();
+    let markers = tf_anim::rig::fit_markers(
+        &ch.mesh,
+        tf_anim::BodyType::TwoLegs,
+        tf_anim::rig::FitOptions::default(),
+    );
+    ch.rig(&markers, tf_anim::weights::WeightOptions::default());
+    if clips && let Some(skel) = ch.skeleton.clone() {
+        ch.clips = tf_anim::library::starter_clips(&skel, tf_anim::BodyType::TwoLegs);
+    }
+    let pose = ch.rest_pose();
+    a.restore_characters(CharacterDoc {
+        character: Some(Arc::new(ch)),
+        pose,
+        step,
+        ..Default::default()
+    });
+    a.set_mode(Mode::Characters);
+    a.tool = Tool::Pose;
+}
+
+fn animate_tracks(a: &mut EditorApp) {
+    rigged_person(a, RigStep::Play, true);
+    a.set_mode(Mode::Animate);
+    a.add_camera_track();
+    a.add_place_track();
+    a.add_clips_track();
+    a.add_scene_track();
+}
+
+fn water(a: &mut EditorApp) {
+    let mut doc = tf_water::WaterDoc::default();
+    let size = a.terrain.size();
+    let look = |name| tf_water::preset(name).map(|p| p.look()).unwrap_or_default();
+    let lake = doc.add(
+        tf_water::WaterShape::Lake(tf_water::Lake {
+            level: 3.0,
+            seed: size * 0.5,
+        }),
+        look("Calm lake"),
+    );
+    let river = tf_water::River::fit(
+        &[
+            Vec2::new(size.x * 0.8, size.y * 0.2),
+            Vec2::new(size.x * 0.5, size.y * 0.25),
+            Vec2::new(size.x * 0.2, size.y * 0.2),
+        ],
+        4.0,
+        0.8,
+        &a.terrain,
+    );
+    doc.add(tf_water::WaterShape::River(river), look("River"));
+    a.water.doc = doc;
+    a.water.after_history_step();
+    a.set_mode(Mode::Scene);
+    a.selected = SceneItem::Water(lake);
+}
+
+fn texture_painting(a: &mut EditorApp) {
+    a.set_mode(Mode::Model);
+    a.add_shape("Cube", tf_model::Primitive::Cube { size: 2.0 });
+    if let Some(id) = a.models.doc.active {
+        a.start_painting(id);
+    }
+    a.tool = Tool::PaintTexture;
+}
+
+// ---- Checks after every step ------------------------------------------------
+
+pub static CHECKS: &[Check<EditorApp>] = &[
+    Check {
+        name: "ground paint covers the terrain",
+        run: |a| {
+            let (pw, pd) = (a.paint.width(), a.paint.depth());
+            let (tw, td) = (a.terrain.width(), a.terrain.depth());
+            if (pw, pd) == (tw, td) {
+                Ok(())
+            } else {
+                Err(format!("paint is {pw}x{pd}, terrain is {tw}x{td}"))
+            }
+        },
+    },
+    Check {
+        name: "the ground paint brush's layer exists",
+        run: |a| {
+            let n = a.paint.layers().len();
+            if a.paint_brush.layer < n {
+                Ok(())
+            } else {
+                Err(format!(
+                    "the brush paints layer {}, there are {n} layers",
+                    a.paint_brush.layer
+                ))
+            }
+        },
+    },
+    Check {
+        name: "the picked water exists",
+        run: |a| match a.selected {
+            SceneItem::Water(id) if a.water.doc.get(id).is_none() => {
+                Err(format!("the Scene list picks water {id}, which is gone"))
+            }
+            _ => Ok(()),
+        },
+    },
+    Check {
+        name: "the picked bone is in the skeleton",
+        run: |a| {
+            let Some(b) = a.chars.selected_bone else {
+                return Ok(());
+            };
+            match a.chars.doc.skeleton() {
+                Some(s) if b >= s.len() => Err(format!(
+                    "bone {b} is picked, the skeleton has {} bones",
+                    s.len()
+                )),
+                _ => Ok(()),
+            }
+        },
+    },
+];
+
+// ---- Keys -------------------------------------------------------------------
+
+/// Keyboard shortcuts from help/keys.rs, and the keys each mode reads.
+pub static KEYS: &[&str] = &[
+    "ctrl+Z",
+    "ctrl+Y",
+    "ctrl+shift+Z",
+    "ctrl+S",
+    "ctrl+shift+S",
+    "ctrl+O",
+    "ctrl+N",
+    "ctrl+E",
+    "ctrl+D",
+    "ctrl+A",
+    "ctrl+/",
+    "copy",
+    "cut",
+    "paste",
+    "F1",
+    "F11",
+    "Escape",
+    "Enter",
+    "Delete",
+    "Backspace",
+    "Space",
+    "Tab",
+    "F",
+    "G",
+    "K",
+    "Q",
+    "W",
+    "E",
+    "R",
+    "T",
+    "X",
+    "Z",
+    "S",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "[",
+    "]",
+    "Home",
+    "End",
+    "ArrowLeft",
+    "ArrowRight",
+    "ArrowUp",
+    "ArrowDown",
+];
+
+// ---- Controls never pressed ---------------------------------------------------
+
+/// Controls the tester leaves alone, and why.
+pub static SKIP: &[&str] = &[
+    // The updater reads GitHub over the network and can run an installer.
+    "Check for updates",
+    "Check again",
+    "Try again",
+    "Install and restart",
+    "Open the releases page",
+];

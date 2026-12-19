@@ -15,6 +15,19 @@ Choices made while building Terra Forge and while writing its specs, newest firs
   - Physics settings are kept per Library object (every copy shares them) and per Model-mode model, not per placed copy (the plan's choice, to keep thousands of copies simple).
 - Why: the user wants the whole game pipeline inside TerraForge, free and open source, with built-in guided lessons.
 
+## 2026-12-19 - The app tester
+
+- Mode: unattended
+- Decided by: the implementation agent, from Eden's request for a tool that tests every part in many orders
+- Decision:
+  - The tester drives the real app (`EditorApp`) a frame at a time with no window and finds controls through egui's accessibility tree, so new controls are tested with no extra code. Features add starting states, checks, keys and skips in `apps/terraforge/src/monkey/plan.rs`.
+  - Steps are lines of text (`click Button "New clip from the pose"`), found again by kind, words and position, so saved crashes still replay as the app changes; a step whose control is gone is skipped.
+  - Failures are cut down by delta debugging and must fail at the same file and line.
+  - Sessions run in a child test program in a folder of its own, because exports are saved next to where the app runs, and a watchdog reports a step that never ends.
+  - `cargo test` runs 20 seconds with seed 1; CI runs 4 minutes with seed 1 on pull requests and 10 minutes before a release. Fixed seeds keep checks repeatable; `cargo monkey` uses a new seed each time to look further.
+  - The updater's buttons are skipped (network, installer). The 3D view needs a GPU and is left to unit tests.
+- Why: the New clip from the pose crash came from a button changing a list that the panel had already read; only pressing buttons in many orders finds that kind of bug before release.
+
 ## 2026-12-18 - Merging main into shared gizmos
 
 - Mode: unattended

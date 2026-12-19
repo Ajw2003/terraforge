@@ -1429,7 +1429,7 @@ impl EditorApp {
             .button("Open a character file...")
             .note("A .glb or .gltf with a skeleton and clips.")
             .clicked()
-            && let Some(path) = rfd::FileDialog::new()
+            && let Some(path) = crate::file_dialog::FileDialog::new()
                 .set_title("Open a character to copy clips from")
                 .add_filter("Characters", &["glb", "gltf"])
                 .pick_file()

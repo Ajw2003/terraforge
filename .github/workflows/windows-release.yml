@@ -12,7 +12,15 @@ permissions:
   contents: write
 
 jobs:
+  # Formatting, clippy, every test and 10 minutes of the app tester
+  # (docs/TESTING.md). The installer is built only if they pass.
+  checks:
+    uses: ./.github/workflows/checks.yml
+    with:
+      monkey_seconds: 600
+
   windows:
+    needs: checks
     runs-on: windows-latest
     timeout-minutes: 90
     steps:

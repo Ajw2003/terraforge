@@ -266,7 +266,12 @@ Unity how to import each one, and cuts sheets into frames. Details:
 ```
 cargo test --workspace     # run the tests
 cargo clippy --workspace   # lint
+cargo monkey               # the app tester: 5 minutes of random clicks, keys and typing
 ```
+
+The app tester uses every control in every mode in random orders and stops at
+the first crash, cut down to the fewest steps that cause it. How to run it and
+how a new feature adds itself: [docs/TESTING.md](docs/TESTING.md).
 
 | Folder | What is in it |
 |---|---|
@@ -280,4 +285,5 @@ cargo clippy --workspace   # lint
 | `docs/TERRAIN.md` | Terrain tools, file formats, and the height lookup other tools use |
 | `docs/CHARACTERS.md` | Characters: rig format, clips, the .glb file for Unity |
 | `docs/ENGINE-EXPORTS.md` | Scene exports for Godot, Unreal and USD: files and axis rules |
+| `docs/TESTING.md` | Tests and the app tester: running it, saved crashes, adding a feature |
 | `docs/PROJECT-FILES.md` | Scene files, autosave, and how a feature adds itself to saves |

@@ -171,7 +171,7 @@ impl EditorApp {
             .as_ref()
             .and_then(|p| p.parent().map(Path::to_path_buf))
             .unwrap_or_else(|| self.project.work_dir.clone());
-        let Some(mut path) = rfd::FileDialog::new()
+        let Some(mut path) = crate::file_dialog::FileDialog::new()
             .set_title("Save the scene")
             .add_filter("TerraForge scene", &[EXTENSION])
             .set_directory(start)
@@ -287,7 +287,7 @@ impl EditorApp {
             .as_ref()
             .and_then(|p| p.parent().map(Path::to_path_buf))
             .unwrap_or_else(|| self.project.work_dir.clone());
-        if let Some(path) = rfd::FileDialog::new()
+        if let Some(path) = crate::file_dialog::FileDialog::new()
             .set_title("Open a scene")
             .add_filter("TerraForge scene", &[EXTENSION])
             .set_directory(start)
@@ -299,7 +299,7 @@ impl EditorApp {
 
     /// File > Open an autosave...
     pub fn open_autosave_dialog(&mut self) {
-        if let Some(path) = rfd::FileDialog::new()
+        if let Some(path) = crate::file_dialog::FileDialog::new()
             .set_title("Open an autosave")
             .add_filter("TerraForge scene", &[EXTENSION])
             .set_directory(self.project.work_dir.join(AUTOSAVE_DIR))
