@@ -12,7 +12,9 @@ mod player;
 mod world;
 
 pub use clock::{Clock, MAX_STEPS_A_FRAME, SPEEDS};
-pub use player::{Actions, PlayerKind, PlayerSettings, View};
+pub use player::{
+    Actions, CAMERA_FURTHEST, CAMERA_NEAREST, Motion, PlayerKind, PlayerSettings, View,
+};
 pub use tf_physics::{Pose, Resolved, Settings};
 pub use world::{FALL_LIMIT, Frame, PlayWorld, Problem};
 
@@ -77,4 +79,34 @@ pub struct PlayScene {
     /// Which way the player looks first (radians, as `FlyCamera`).
     pub yaw: f32,
     pub pitch: f32,
+    /// The scene's character, which third-person play walks as.
+    pub character: Option<PlayCharacter>,
+}
+
+/// The character third-person play walks as: where it stands and how big it
+/// is. The body that walks is sized to it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlayCharacter {
+    pub feet: Vec3,
+    /// Which way it faces: a turn about up, in radians, of a character that
+    /// faces +Z (as `Quat::from_rotation_y`).
+    pub turn: f32,
+    /// Its height in the scene, metres.
+    pub height: f32,
+}
+
+impl PlayCharacter {
+    /// The walking body for this character: as tall as it, a little
+    /// narrower than its shoulders, stepping up ledges in proportion.
+    pub fn walker(&self, base: tf_physics::WalkerSettings) -> tf_physics::WalkerSettings {
+        let height = self.height.clamp(0.5, 6.0);
+        let k = height / 1.8;
+        tf_physics::WalkerSettings {
+            height,
+            radius: (base.radius * k).clamp(0.15, height * 0.45),
+            step_height: (base.step_height * k).clamp(0.1, 1.0),
+            jump_height: (base.jump_height * k.sqrt()).clamp(0.3, 3.0),
+            ..base
+        }
+    }
 }

@@ -11,21 +11,54 @@ Change this note with them.
 ## Playing
 
 1. Pick how you play in the top bar, next to **Play**: **First-person** walks on the ground at a
-   person's height; **Free camera** flies through everything.
+   person's height; **Third-person** walks as the scene's character with the camera behind it;
+   **Free camera** flies through everything.
 2. Press **Play**, F5 or Ctrl+P. Play works in every mode that shows the world in the 3D view
    (not Materials, Effects or Sound).
 3. Click the view to look with the mouse, or hold the right button and drag. Tab frees the mouse.
 4. Press **Stop**, F5 or Esc to stop. Your scene is as it was, and nothing goes into History.
 
-| Key | First-person | Free camera |
-|---|---|---|
-| W A S D | walk | fly |
-| Space | jump | |
-| Shift | run | fly faster |
-| E / Q | | fly up / down |
-| Mouse | look | look |
-| Tab | free the mouse | free the mouse |
-| F5 or Esc | stop | stop |
+| Key | First-person | Third-person | Free camera |
+|---|---|---|---|
+| W A S D | walk | walk, relative to the camera | fly |
+| Space | jump: hold for a full jump, tap for a small one | the same | |
+| Shift | run | run | fly faster |
+| E / Q | | | fly up / down |
+| Mouse | look | turn the camera around the character | look |
+| Mouse wheel | | camera nearer or further | |
+| Tab | free the mouse | free the mouse | free the mouse |
+| F5 or Esc | stop | stop | stop |
+
+## The walking controller
+
+First-person and Third-person share one controller:
+
+- Walking speeds up and slows down over about a sixth of a second instead of starting and
+  stopping dead, and steers only a little in the air.
+- A jump still works for a moment (0.12 s) after walking off a ledge, and a jump pressed just
+  before landing happens on landing.
+- Letting go of Space while rising makes a lower jump.
+- Running, slopes up to 45 degrees, ledges up to 0.3 m and snapping to the ground downhill work
+  as before.
+
+## Third-person
+
+You walk as the scene's character (Characters mode), starting where it stands and facing its
+way. The body that walks is as tall as the character at its size in the scene, and steps up
+ledges in proportion. It turns to face where it walks. The camera stays behind and a little
+above, further back for a big character; it pulls in rather than going into a hill or a wall, and
+moves back out after. The character's pose and place while playing are play's own: Stop puts it
+back where it stood, and nothing in the scene changes.
+
+It plays the character's own clips named Idle (or Breathe or Stand), Walk, Run (or Jog), Jump and
+Fall, and makes simple ones for its skeleton where a clip is missing; Notices says which. Walking
+and running clips play at the speed the feet move, and the clips fade into each other. A character
+with no skeleton glides without moving its legs. With no character in the scene, a practice
+person stands in.
+
+To play as a model from another project, such as a game's character: in Characters mode, use
+**File > Open a model...** on its .glb or .gltf file, then pick Third-person and press Play. Its
+colours come from its colour picture, one colour at each point.
 
 The strip above the view has **Stop**, **Pause** (and **Go on**), **Step** (one sixtieth of a
 second while paused) and the speed: **Normal**, **Half** or **Quarter**. Pausing stops the weather
@@ -45,7 +78,8 @@ by mistake. Stop first to change things.
   back. A model with painted textures is drawn where it stood while it moves.
 - **Game rules** from Logic mode (docs/LOGIC.md), on the scene and on things. Things with rules
   take part even when they aren't solid.
-- Not yet: plants, water, the character (Third-person play), phones and Live values.
+- **The character**, as the player in Third-person.
+- Not yet: plants, water, phones and Live values.
   They come in the next build steps of the design.
 
 ## When something goes wrong
@@ -70,5 +104,11 @@ Tests: a ball rolls downhill and a box comes to rest; the walker walks where it 
 jumps; the free camera flies through things; the same input gives the same positions; a thing
 with no shape is left out; a thing that falls off the world is stopped once; a start off the
 ground moves to the middle; pause and step; Play takes solid things and leaves walk-through
-ones; and stopping leaves the scene file byte for byte the same. Not checked: playing on screen,
-the mouse lock, and the frame rate on a real graphics card.
+ones; stopping leaves the scene file byte for byte the same; walking speeds up and slows down
+smoothly; a jump works just after leaving a ledge and not half a second later; a jump pressed
+just before landing happens; a tapped jump is lower; third-person starts at the character sized
+to it, turns to face where it walks, and its camera stays out of a wall; the character is drawn
+and animated while playing and put back on Stop; and a stand-in shows with no character.
+Pictures of a 3 m knight walking, running and jumping in third person were made with the
+renderer on a software graphics driver. Not checked: playing in the app on a real screen, the
+mouse lock, and the frame rate on a real graphics card.

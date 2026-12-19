@@ -164,6 +164,55 @@ pub fn apply_pose(skeleton: &Skeleton, base: &Pose, body: BodyType, recipe: &Pos
     }
 }
 
+/// Clips for a player in Play mode, made for this skeleton: "Run in place"
+/// (one stride every 0.7 seconds), "Jump" (leaving the ground, held at the
+/// end) and "Fall" (in the air). They don't travel: the player's body moves
+/// the character. Bodies that aren't a person get a quicker walk and stand
+/// still in the air.
+pub fn moving_clips(skeleton: &Skeleton, body: BodyType) -> Vec<Clip> {
+    let rest = Pose::rest(skeleton);
+    let stride = |frame: fn(f32) -> Recipe, base: &Pose, cycle: f32| -> Vec<(f32, Pose)> {
+        (0..=8)
+            .map(|k| {
+                let phase = ((k % 8) as f32 / 8.0 * TAU).sin();
+                (k as f32 * cycle / 8.0, run(skeleton, base, &frame(phase)))
+            })
+            .collect()
+    };
+    match body {
+        BodyType::TwoLegs => {
+            let base = run(skeleton, &rest, &arms_down());
+            let jump = [0.0, 0.5, 1.0]
+                .map(|t| (t * 0.3, run(skeleton, &base, &jump_frame(t))))
+                .to_vec();
+            let fall = [(0.0, -1.0), (0.6, 1.0), (1.2, -1.0)]
+                .map(|(t, s)| (t, run(skeleton, &base, &fall_frame(s))))
+                .to_vec();
+            vec![
+                Clip::from_poses(
+                    "Run in place",
+                    skeleton,
+                    &stride(run_frame, &base, 0.7),
+                    true,
+                ),
+                Clip::from_poses("Jump", skeleton, &jump, false),
+                Clip::from_poses("Fall", skeleton, &fall, true),
+            ]
+        }
+        BodyType::FourLegs => {
+            let quick = |p: f32| four_leg_walk_frame(p);
+            vec![
+                Clip::from_poses("Run in place", skeleton, &stride(quick, &rest, 0.5), true),
+                Clip::from_poses("Jump", skeleton, &[(0.0, rest.clone())], false),
+                Clip::from_poses("Fall", skeleton, &[(0.0, rest.clone())], true),
+            ]
+        }
+        _ => ["Run in place", "Jump", "Fall"]
+            .map(|n| Clip::from_poses(n, skeleton, &[(0.0, rest.clone())], n != "Jump"))
+            .to_vec(),
+    }
+}
+
 /// Starter clips that suit this body type, made for this skeleton.
 pub fn starter_clips(skeleton: &Skeleton, body: BodyType) -> Vec<Clip> {
     let rest = Pose::rest(skeleton);
@@ -321,14 +370,61 @@ fn arms_down() -> Recipe {
 
 /// `phase` from -1 to 1: 1 = left leg forward.
 fn walk_frame(phase: f32) -> Recipe {
-    let swing = 25.0f32.to_radians() * phase;
+    stride_frame(phase, 25.0, 0.6, 0.8)
+}
+
+/// A running stride: longer steps, knees higher, arms bent and pumping.
+fn run_frame(phase: f32) -> Recipe {
+    let mut m = stride_frame(phase, 42.0, 1.1, 1.3);
+    m.retain(|(n, _)| !n.ends_with("LowerArm"));
+    m.push(("LeftLowerArm", Move::Point(0.1, -0.3, 1.0)));
+    m.push(("RightLowerArm", Move::Point(-0.1, -0.3, 1.0)));
+    // Leaning into the run.
+    m.push(("Spine", Move::Turn(8.0, 0.0, 0.0)));
+    m
+}
+
+/// Legs tucked and arms up, leaving the ground.
+fn jump_frame(tuck: f32) -> Recipe {
+    let mut m = mirror(vec![
+        ("LeftUpperArm", Move::Point(0.5, 0.4 * tuck - 0.2, 0.4)),
+        ("LeftLowerArm", Move::Point(0.3, 0.6 * tuck - 0.1, 0.5)),
+    ]);
+    m.extend([
+        ("LeftUpperLeg", Move::Point(0.0, -1.0, 0.9 * tuck)),
+        ("LeftLowerLeg", Move::Point(0.0, -1.0, -0.6 * tuck)),
+        ("RightUpperLeg", Move::Point(0.0, -1.0, 0.4 * tuck)),
+        ("RightLowerLeg", Move::Point(0.0, -1.0, -0.9 * tuck)),
+    ]);
+    m
+}
+
+/// Falling: arms out for balance, legs ready to land.
+fn fall_frame(sway: f32) -> Recipe {
+    let mut m = mirror(vec![
+        ("LeftUpperArm", Move::Point(1.0, 0.25 + 0.1 * sway, 0.1)),
+        ("LeftLowerArm", Move::Point(1.0, 0.35 + 0.1 * sway, 0.2)),
+    ]);
+    m.extend([
+        ("LeftUpperLeg", Move::Point(0.05, -1.0, 0.3)),
+        ("LeftLowerLeg", Move::Point(0.0, -1.0, -0.2)),
+        ("RightUpperLeg", Move::Point(-0.05, -1.0, 0.1)),
+        ("RightLowerLeg", Move::Point(0.0, -1.0, -0.3)),
+    ]);
+    m
+}
+
+/// One stride frame: `swing_deg` is how far each leg swings, `lift` how
+/// high the knee comes up, `arms` how much the arms swing.
+fn stride_frame(phase: f32, swing_deg: f32, lift: f32, arms: f32) -> Recipe {
+    let swing = swing_deg.to_radians() * phase;
     let leg = |s: f32| Move::Point(0.0, -swing.cos(), (swing * s).sin());
     let knee = |s: f32| {
         // Bend the knee most while the leg passes under the body going forward.
-        let lift = (1.0 - phase.abs()) * 0.6 * if s * phase >= 0.0 { 1.0 } else { 0.2 };
+        let lift = (1.0 - phase.abs()) * lift * if s * phase >= 0.0 { 1.0 } else { 0.2 };
         Move::Point(0.0, -1.0, (swing * s).sin() * 0.3 - lift)
     };
-    let arm = |s: f32| Move::Point(0.2 * s, -1.0, -(swing * s).sin() * 0.8);
+    let arm = |s: f32| Move::Point(0.2 * s, -1.0, -(swing * s).sin() * arms);
     vec![
         ("LeftUpperLeg", leg(1.0)),
         ("LeftLowerLeg", knee(1.0)),

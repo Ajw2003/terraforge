@@ -52,6 +52,25 @@ pub fn parse(
         buffers.push(data);
     }
     let get = |b: gltf::Buffer<'_>| buffers.get(b.index()).map(|d| &d[..]);
+    // Colour pictures, read the first time a part uses one.
+    let mut pictures: HashMap<usize, Option<image::RgbaImage>> = HashMap::new();
+    let read_picture = |img: gltf::Image<'_>| -> Option<image::RgbaImage> {
+        let bytes = match img.source() {
+            gltf::image::Source::View { view, .. } => {
+                let data = buffers.get(view.buffer().index())?;
+                data.get(view.offset()..view.offset() + view.length())?
+                    .to_vec()
+            }
+            gltf::image::Source::Uri { uri, .. } => match uri.strip_prefix("data:") {
+                Some(rest) => base64::engine::general_purpose::STANDARD
+                    .decode(rest.split_once("base64,")?.1)
+                    .ok()?,
+                None => read_file(uri).ok()?,
+            },
+        };
+        Some(image::load_from_memory(&bytes).ok()?.to_rgba8())
+    };
+    let mut coloured_from_pictures = false;
 
     let scene = doc
         .default_scene()
@@ -238,6 +257,32 @@ pub fn parse(
                     };
                     vec![c; n]
                 });
+            // A colour picture: each point takes the colour under it.
+            if let Some(info) = prim
+                .material()
+                .pbr_metallic_roughness()
+                .base_color_texture()
+                && let Some(uvs) = reader.read_tex_coords(info.tex_coord())
+            {
+                let index = info.texture().source().index();
+                let picture = pictures
+                    .entry(index)
+                    .or_insert_with(|| read_picture(info.texture().source()));
+                if let Some(pic) = picture {
+                    // Plain parts take the material's tint; painted points keep their own.
+                    let plain = part.colors.iter().all(|c| *c == DEFAULT_COLOR);
+                    for (c, uv) in part.colors.iter_mut().zip(uvs.into_f32()) {
+                        let p = sample_picture(pic, uv);
+                        let under = if plain {
+                            [factor[0], factor[1], factor[2]]
+                        } else {
+                            *c
+                        };
+                        *c = [0, 1, 2].map(|k| (under[k] * p[k]).clamp(0.0, 1.0));
+                    }
+                    coloured_from_pictures = true;
+                }
+            }
             part.indices = reader
                 .read_indices()
                 .map(|i| i.into_u32().collect())
@@ -278,7 +323,12 @@ pub fn parse(
     if mesh.triangle_count() == 0 {
         return Err(ImportError::Empty);
     }
-    if doc.textures().next().is_some() {
+    if coloured_from_pictures {
+        notes.push(
+            "Colours come from the model's colour picture, one colour at each point, so fine detail is softer."
+                .into(),
+        );
+    } else if doc.textures().next().is_some() {
         notes.push("Textures are not shown yet; the model uses its base colours.".into());
     }
     if doc.skins().count() > 1 {
@@ -438,4 +488,34 @@ fn percent_decode(uri: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The colour of a picture at a texture position, in linear RGB, averaging a
+/// few pixels around it so one point isn't a stray pixel.
+fn sample_picture(pic: &image::RgbaImage, uv: [f32; 2]) -> [f32; 3] {
+    let (w, h) = (pic.width().max(1), pic.height().max(1));
+    let to_linear = |v: u8| {
+        let s = v as f32 / 255.0;
+        if s <= 0.04045 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let cx = (uv[0].rem_euclid(1.0) * w as f32) as i64;
+    let cy = (uv[1].rem_euclid(1.0) * h as f32) as i64;
+    let mut sum = [0.0f32; 3];
+    let mut n = 0.0;
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            let x = (cx + dx).clamp(0, w as i64 - 1) as u32;
+            let y = (cy + dy).clamp(0, h as i64 - 1) as u32;
+            let p = pic.get_pixel(x, y).0;
+            for k in 0..3 {
+                sum[k] += to_linear(p[k]);
+            }
+            n += 1.0;
+        }
+    }
+    sum.map(|v| v / n)
 }

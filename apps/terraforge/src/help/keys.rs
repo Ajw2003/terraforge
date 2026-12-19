@@ -96,7 +96,16 @@ pub const SHORTCUTS: &[Shortcut] = &[
         "Walk, or fly with the free camera",
         PLAYS,
     ),
-    k("Space while playing", "Jump", PLAYS),
+    k(
+        "Space while playing",
+        "Jump: hold it for a full jump, tap it for a small one",
+        PLAYS,
+    ),
+    k(
+        "Mouse wheel while playing",
+        "Move the third-person camera nearer or further",
+        PLAYS,
+    ),
     k("Shift while playing", "Run, or fly faster", PLAYS),
     k(
         "E / Q while playing",
