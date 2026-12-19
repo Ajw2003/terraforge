@@ -30,6 +30,7 @@ fn the_solution_for_editors_builds() {
         .env("DOTNET_NOLOGO", "1")
         .output()
         .expect("dotnet runs");
+    let built = find(&artifacts, "TerraForgeScripts.dll");
     let _ = std::fs::remove_dir_all(&artifacts);
     assert!(
         out.status.success(),
@@ -37,4 +38,23 @@ fn the_solution_for_editors_builds() {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
+    assert!(
+        built,
+        "TerraForge.sln built, but made no TerraForgeScripts.dll"
+    );
+}
+
+/// Whether a file called `name` is anywhere under `dir`.
+fn find(dir: &Path, name: &str) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.filter_map(|e| e.ok()).any(|e| {
+        let path = e.path();
+        if path.is_dir() {
+            find(&path, name)
+        } else {
+            e.file_name() == name
+        }
+    })
 }
