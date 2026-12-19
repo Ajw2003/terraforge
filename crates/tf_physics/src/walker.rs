@@ -29,6 +29,10 @@ pub struct WalkerSettings {
     pub weight_kg: f32,
 }
 
+/// How far a standing walker may be nudged in one step and still count as
+/// standing still, metres.
+const STANDING_JITTER: f32 = 0.01;
+
 impl Default for WalkerSettings {
     fn default() -> Self {
         Self {
@@ -159,20 +163,38 @@ impl Walker {
         let try_move = |from: Vec3, by: Vec3, hits: &mut Vec<CharacterCollision>| {
             let pose = rapier3d::math::Pose::from_translation(to_r(from));
             let m = controller.move_shape(dt, &queries, &*shape, &pose, to_r(by), |c| hits.push(c));
-            (from + from_r(m.translation), m.grounded)
+            (
+                from + from_r(m.translation),
+                m.grounded,
+                m.is_sliding_down_slope,
+            )
         };
         let was_on_ground = self.on_ground && jump.is_none();
         // What the walker bumped into, to push the things that move.
         let mut hits = Vec::new();
         let mut ignored = Vec::new();
-        let (mut center, mut grounded) = try_move(self.center, desired, &mut hits);
+        let (mut center, mut grounded, sliding) = try_move(self.center, desired, &mut hits);
+        if was_on_ground
+            && grounded
+            && !sliding
+            && wish.length() < 1e-5
+            && self.fall_speed >= 0.0
+            && (center - self.center).length() < STANDING_JITTER
+        {
+            // Standing still on ground it could climb: gravity pressing into
+            // a slope comes back out across it a little every step, which
+            // made the walker creep a few centimetres a minute. Stay put,
+            // unless something shoved it further than that.
+            center = self.center;
+        }
         let wanted = Vec2::new(desired.x, desired.z);
         let got = Vec2::new(center.x - self.center.x, center.z - self.center.z);
         if was_on_ground && wanted.length() > 1e-5 && got.length() < 0.5 * wanted.length() {
             // Blocked: try stepping up onto a ledge no higher than step_height.
-            let (raised, _) = try_move(self.center, Vec3::Y * s.step_height, &mut ignored);
-            let (across, _) = try_move(raised, Vec3::new(desired.x, 0.0, desired.z), &mut ignored);
-            let (down, down_grounded) =
+            let (raised, _, _) = try_move(self.center, Vec3::Y * s.step_height, &mut ignored);
+            let (across, _, _) =
+                try_move(raised, Vec3::new(desired.x, 0.0, desired.z), &mut ignored);
+            let (down, down_grounded, _) =
                 try_move(across, Vec3::NEG_Y * (s.step_height + 0.05), &mut ignored);
             let gained = Vec2::new(down.x - self.center.x, down.z - self.center.z);
             if down_grounded

@@ -155,3 +155,41 @@ fn stays_on_the_ground_walking_downhill() {
     }
     assert!(airborne <= 2, "left the ground {airborne} steps");
 }
+
+/// Ground rising along -X at `degrees`, 65 x 65 points one metre apart.
+fn slope(degrees: f32) -> (World, impl Fn(f32) -> f32) {
+    let t = degrees.to_radians().tan();
+    let mut heights = vec![0.0; 65 * 65];
+    for z in 0..65 {
+        for x in 0..65 {
+            heights[z * 65 + x] = (64 - x) as f32 * t;
+        }
+    }
+    let mut w = World::new();
+    w.set_ground(&heights, 65, 65, 1.0);
+    (w, move |x: f32| (64.0 - x) * t)
+}
+
+#[test]
+fn stands_still_on_a_slope_it_could_climb() {
+    for degrees in [10.0, 25.0, 40.0] {
+        let (mut w, height) = slope(degrees);
+        w.step();
+        let mut p = Walker::new(
+            &mut w,
+            ThingId(1),
+            Vec3::new(32.0, height(32.0), 32.0),
+            WalkerSettings::default(),
+        );
+        // Let it settle onto the ground first.
+        walk(&mut w, &mut p, Vec2::ZERO, 5.0);
+        assert!(p.on_ground(), "{degrees} degrees: standing");
+        let start = p.feet();
+        walk(&mut w, &mut p, Vec2::ZERO, 30.0);
+        let crept = p.feet() - start;
+        assert!(
+            crept.length() < 0.01,
+            "{degrees} degrees: crept {crept} in 30 s of standing still"
+        );
+    }
+}
