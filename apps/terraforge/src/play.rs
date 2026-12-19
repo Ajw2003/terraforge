@@ -32,7 +32,9 @@ pub struct PlayState {
 }
 
 pub struct Session {
-    pub world: PlayWorld,
+    pub game: tf_logic::Game,
+    /// A mistake in a behaviour that paused play.
+    pub logic_error: Option<tf_logic::LogicError>,
     /// The editor's view, put back on Stop.
     editor_camera: FlyCamera,
     /// The mouse turns the view without a button held.
@@ -70,7 +72,8 @@ impl EditorApp {
                 continue;
             };
             let settings = self.physics.get(&asset.key, Some(asset.category));
-            if !settings.is_active() {
+            // Things with game rules take part even when nothing bumps into them.
+            if !settings.is_active() && !self.logic.behaviours.contains_key(&asset.key) {
                 continue;
             }
             let shape = shapes
@@ -101,8 +104,9 @@ impl EditorApp {
             .map(|m| (m.id, m.name.clone()))
             .collect();
         for (id, mesh) in self.models.world_meshes().to_vec() {
-            let mut settings = self.physics.get(&crate::physics_ui::model_key(id), None);
-            if !settings.is_active() {
+            let key = crate::physics_ui::model_key(id);
+            let mut settings = self.physics.get(&key, None);
+            if !settings.is_active() && !self.logic.behaviours.contains_key(&key) {
                 continue;
             }
             settings.moves = tf_physics::Moves::StaysStill;
@@ -121,7 +125,7 @@ impl EditorApp {
             things.push(SceneThing {
                 id: MODEL_BIT | id,
                 name,
-                key: crate::physics_ui::model_key(id),
+                key,
                 settings,
                 shape,
                 pose: Pose::at(Vec3::ZERO),
@@ -153,13 +157,16 @@ impl EditorApp {
             self.cancel_preview();
         }
         let scene = self.play_scene();
+        self.flush_logic_edits();
         let world = PlayWorld::new(&scene, self.play.kind, self.play.settings);
         let note = world.problems.first().cloned();
         for p in &world.problems {
             self.notices.push(p.message());
         }
+        let game = tf_logic::Game::new(world, &self.logic.behaviours);
         self.play.session = Some(Session {
-            world,
+            game,
+            logic_error: None,
             editor_camera: self.camera.clone(),
             mouse_held: false,
             note,
@@ -234,9 +241,9 @@ impl EditorApp {
         let Some(s) = &mut self.play.session else {
             return;
         };
-        if !focused && !s.world.clock.paused {
+        if !focused && !s.game.world.clock.paused {
             // Away from the window: everything waits, and the mouse is let go.
-            s.world.clock.paused = true;
+            s.game.world.clock.paused = true;
             s.mouse_held = false;
             free_mouse(&ctx);
         }
@@ -275,21 +282,54 @@ impl EditorApp {
                 actions.run = i.modifiers.shift;
             });
         }
-        let frame = s.world.frame(dt, &actions);
+        let mut keys = Vec::new();
+        if !ctx.egui_wants_keyboard_input() {
+            ctx.input(|i| {
+                for e in &i.events {
+                    if let egui::Event::Key {
+                        key,
+                        pressed,
+                        repeat: false,
+                        ..
+                    } = e
+                    {
+                        let name = key.name().to_owned();
+                        keys.push(if *pressed {
+                            tf_logic::KeyChange::Pressed(name)
+                        } else {
+                            tf_logic::KeyChange::Released(name)
+                        });
+                    }
+                }
+            });
+        }
+        let frame = s.game.frame(dt, &actions, &keys);
         for p in frame.problems {
             self.notices.push(p.message());
             s.note = Some(p);
+        }
+        if let Some(e) = frame.error {
+            self.notices.push(e.line());
+            s.logic_error = Some(e);
+            s.mouse_held = false;
+            free_mouse(&ctx);
+        }
+        if s.game.stop_requested() {
+            self.stop_play(Some(&ctx));
+            self.message = "A Stop play box stopped playing. Your scene is as it was.".into();
+            return;
         }
         if frame.dropped && !s.told_slow {
             s.told_slow = true;
             self.notices
                 .push("The computer fell behind, so play skipped ahead.".into());
         }
-        let view = s.world.view();
+        let view = s.game.world.view();
         self.camera.position = view.eye;
         self.camera.yaw = view.yaw;
         self.camera.pitch = view.pitch;
         let poses: std::collections::HashMap<u64, (Pose, f32)> = s
+            .game
             .world
             .moving()
             .map(|(id, pose, scale)| (id, (pose, scale)))
@@ -304,10 +344,12 @@ impl EditorApp {
     /// The strip on top of the 3D view while playing.
     pub fn play_strip(&mut self, ui: &mut egui::Ui, rect: egui::Rect) {
         let Some(s) = &self.play.session else { return };
-        let paused = s.world.clock.paused;
-        let speed = s.world.clock.speed;
+        let paused = s.game.world.clock.paused;
+        let speed = s.game.world.clock.speed;
         let note = s.note.clone();
         let held = s.mouse_held;
+        let logic_error = s.logic_error.clone();
+        let shown = s.game.shown_text().map(str::to_owned);
         let strip = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), 40.0));
         ui.painter()
             .rect_filled(strip, 0.0, ui.visuals().panel_fill);
@@ -316,6 +358,7 @@ impl EditorApp {
         let mut step = false;
         let mut new_speed = None;
         let mut show = None;
+        let mut show_rule: Option<tf_logic::LogicError> = None;
         ui.scope_builder(
             egui::UiBuilder::new().max_rect(strip.shrink2(egui::vec2(10.0, 6.0))),
             |ui| {
@@ -359,7 +402,21 @@ impl EditorApp {
                         "Click the view to look with the mouse, or hold the right button."
                     };
                     ui.label(how);
-                    if let Some(p) = &note {
+                    if let Some(t) = &shown {
+                        ui.separator();
+                        ui.label(RichText::new(t).strong().size(18.0));
+                    }
+                    if let Some(e) = &logic_error {
+                        ui.separator();
+                        ui.label(RichText::new(e.line()).color(ui.visuals().warn_fg_color));
+                        if ui
+                            .button("Show me")
+                            .note("Stops playing and opens the rules at the box.")
+                            .clicked()
+                        {
+                            show_rule = Some(e.clone());
+                        }
+                    } else if let Some(p) = &note {
                         ui.separator();
                         ui.label(p.message());
                         if let Some(id) = p.thing()
@@ -377,15 +434,22 @@ impl EditorApp {
         );
         if let Some(s) = &mut self.play.session {
             if let Some(p) = pause {
-                s.world.clock.paused = p;
+                s.game.world.clock.paused = p;
+                if !p {
+                    s.game.clear_error();
+                    s.logic_error = None;
+                }
             }
             if let Some(v) = new_speed {
-                s.world.clock.speed = v;
+                s.game.world.clock.speed = v;
             }
             if step {
-                let f = s.world.step_once(&Actions::default());
+                let f = s.game.step_once(&Actions::default());
                 for p in f.problems {
                     s.note = Some(p);
+                }
+                if let Some(e) = f.error {
+                    s.logic_error = Some(e);
                 }
             }
         }
@@ -395,6 +459,15 @@ impl EditorApp {
         if let Some(id) = show {
             self.stop_play(Some(ui.ctx()));
             self.show_placed(id);
+        }
+        if let Some(e) = show_rule {
+            self.stop_play(Some(ui.ctx()));
+            self.set_mode(Mode::Logic);
+            self.logic.owner = Some(e.key.clone());
+            self.logic.open = e.behaviour;
+            self.logic.view = crate::graph_view::GraphView::default();
+            self.logic.view.selected = [e.node].into();
+            self.message = format!("{}: {}", e.title, e.message);
         }
     }
 
@@ -519,20 +592,22 @@ mod tests {
         assert!(a.playing());
         for _ in 0..180 {
             let s = a.play.session.as_mut().unwrap();
-            s.world.frame(
+            s.game.frame(
                 1.0 / 60.0,
                 &Actions {
                     moving: Vec2::Y,
                     ..Default::default()
                 },
+                &[],
             );
             a.scatter.play_poses = Some(
-                s.world
+                s.game
+                    .world
                     .moving()
                     .map(|(id, pose, scale)| (id, (pose, scale)))
                     .collect(),
             );
-            a.camera.position = s.world.view().eye;
+            a.camera.position = s.game.world.view().eye;
         }
         assert!(a.scatter.play_poses.as_ref().unwrap().contains_key(&rock));
         a.stop_play(None);

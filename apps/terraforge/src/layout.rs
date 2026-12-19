@@ -39,10 +39,12 @@ pub enum Mode {
     /// Make short game sounds (the sound maker).
     Sound,
     Animate,
+    /// Game rules as Logic graphs.
+    Logic,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 10] = [
+    pub const ALL: [Mode; 11] = [
         Self::Scene,
         Self::Terrain,
         Self::Model,
@@ -53,6 +55,7 @@ impl Mode {
         Self::Effects,
         Self::Sound,
         Self::Animate,
+        Self::Logic,
     ];
 
     pub fn label(self) -> &'static str {
@@ -67,6 +70,7 @@ impl Mode {
             Self::Effects => "Effects",
             Self::Sound => "Sound",
             Self::Animate => "Animate",
+            Self::Logic => "Logic",
         }
     }
 
@@ -94,6 +98,9 @@ impl Mode {
                 "Make short game sounds (jumps, pickups, hits) from presets and sliders, and save them to the Library."
             }
             Self::Animate => "Set what happens when, on the Timeline.",
+            Self::Logic => {
+                "Make game rules by linking boxes: when something happens, do something. Play runs them."
+            }
         }
     }
 
@@ -158,7 +165,8 @@ impl Mode {
             | Self::Characters
             | Self::Effects
             | Self::Sound
-            | Self::Animate => None,
+            | Self::Animate
+            | Self::Logic => None,
         }
     }
 }
@@ -266,7 +274,12 @@ impl EditorApp {
             self.help.drawn(None, r.response.rect);
             let r = egui::CentralPanel::no_frame().show(ui, |ui| {
                 // Materials mode shows its node graph where the 3D view is.
-                if self.mode == Mode::Materials && self.textures.open {
+                // Playing always shows the world, also from Logic mode.
+                if self.playing() {
+                    self.viewport(ui, frame);
+                } else if self.mode == Mode::Logic {
+                    self.logic_canvas(ui);
+                } else if self.mode == Mode::Materials && self.textures.open {
                     self.texture_canvas(ui);
                 } else if self.mode == Mode::Materials {
                     self.material_canvas(ui);
@@ -803,6 +816,8 @@ impl EditorApp {
                 self.material_library(ui);
             } else if self.mode == Mode::Sound {
                 self.sound_library_panel(ui);
+            } else if self.mode == Mode::Logic {
+                self.logic_library(ui);
             } else {
                 self.library_drawer(ui);
             }
@@ -1065,6 +1080,7 @@ impl EditorApp {
             Mode::Effects => self.effects_inspector(ui),
             Mode::Sound => self.maker_inspector(ui),
             Mode::Animate => self.timeline_inspector(ui),
+            Mode::Logic => self.logic_inspector(ui),
         }
         ui.separator();
         self.history_section(ui);

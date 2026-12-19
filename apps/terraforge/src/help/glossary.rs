@@ -28,6 +28,11 @@ const fn t(word: &'static str, meaning: &'static str, spellings: &'static [&'sta
 /// Every Glossary word. Kept in alphabetical order (a test checks).
 pub const GLOSSARY: &[Term] = &[
     t(
+        "Action",
+        "A box in a Logic graph that makes something happen, such as Move or Show text.",
+        &["action", "actions"],
+    ),
+    t(
         "Ambient occlusion",
         "Darkening where light hardly reaches, such as the gaps between bricks.",
         &["ambient occlusion"],
@@ -41,6 +46,11 @@ pub const GLOSSARY: &[Term] = &[
         "Base colour",
         "The colour of a surface with no light or shadow on it.",
         &["base colour", "base color", "albedo"],
+    ),
+    t(
+        "Behaviour",
+        "A set of game rules on a thing or on the whole scene: a Logic graph, and later a C# script.",
+        &["behaviour", "behaviours", "behavior"],
     ),
     t(
         "Bevel",
@@ -106,6 +116,11 @@ pub const GLOSSARY: &[Term] = &[
         "Erosion",
         "Wearing the ground down the way rain and crumbling rock do.",
         &["erosion", "erode"],
+    ),
+    t(
+        "Event",
+        "Something that happens while playing, such as a key being pressed. A When box starts its chain on it.",
+        &["event", "events"],
     ),
     t(
         "Extrude",
@@ -197,6 +212,11 @@ pub const GLOSSARY: &[Term] = &[
         "Mesh",
         "The surface of a model, made of points, edges and faces.",
         &["mesh"],
+    ),
+    t(
+        "Message",
+        "A name one behaviour sends to all the others, so things can tell each other what to do.",
+        &["message", "messages"],
     ),
     t(
         "Mirror",
@@ -384,6 +404,11 @@ pub const GLOSSARY: &[Term] = &[
         &["uv map", "uv"],
     ),
     t(
+        "Variable",
+        "A named number that lasts while playing, such as a score. Boxes with the same name share it.",
+        &["variable", "variables"],
+    ),
+    t(
         "Weather sound",
         "Rain, wind, water, birds and insects that TerraForge plays to match the weather, the time of day and nearby water.",
         &["weather sound"],
@@ -510,7 +535,7 @@ mod tests {
                 assert_eq!(words(s).join(" "), *s, "{s} should be plain words");
             }
         }
-        assert!((40..=75).contains(&GLOSSARY.len()));
+        assert!((40..=90).contains(&GLOSSARY.len()));
     }
 
     #[test]

@@ -318,6 +318,8 @@ pub struct EditorApp {
     pub physics: crate::physics_ui::PhysicsState,
     /// Play mode: the running game while playing (play.rs). Not saved.
     pub play: crate::play::PlayState,
+    /// Game rules: behaviours on things and the scene (logic_ui.rs).
+    pub logic: crate::logic_ui::LogicState,
     /// Biome rules: biomes, what they made, and their preview.
     pub biomes: crate::biomes_ui::BiomeState,
     /// Placed sounds, weather sound, the sound maker and the sound card.
@@ -442,6 +444,7 @@ impl EditorApp {
             help: Default::default(),
             physics: Default::default(),
             play: Default::default(),
+            logic: Default::default(),
         }
     }
 
@@ -529,6 +532,7 @@ impl EditorApp {
     fn history_step(&mut self, back: bool) {
         // Typing or a drag still under way becomes its own step first.
         self.flush_material_edits();
+        self.flush_logic_edits();
         self.flush_texture_edits();
         self.flush_paint_edits();
         self.end_row_edit();
@@ -558,6 +562,7 @@ impl EditorApp {
             models: &mut self.models.doc,
             painting: &mut self.texpaint.doc,
             physics: &mut self.physics.by_key,
+            logic: &mut self.logic.behaviours,
             biomes: &mut self.biomes,
             sound: &mut self.sound.doc,
         };
@@ -635,6 +640,9 @@ impl EditorApp {
         self.look_committed = self.look.clone();
         if changed.look {
             self.look_before = false;
+        }
+        if changed.logic {
+            self.logic.after_undo();
         }
         if changed.materials {
             self.materials.after_undo();
@@ -989,6 +997,8 @@ impl EditorApp {
         self.help_shortcuts(ctx);
         if self.mode == Mode::Model {
             self.model_shortcuts(ctx);
+        } else if self.mode == Mode::Logic {
+            self.logic_shortcuts(ctx);
         } else if self.mode == Mode::Characters && self.clip_shortcuts(ctx) {
             // Copy, paste and delete of clip keys.
         } else if self.mode != Mode::Materials {
@@ -1217,6 +1227,7 @@ impl eframe::App for EditorApp {
         self.commit_look_change(ui.ctx());
         self.commit_effect_change(ui.ctx());
         self.commit_material_edits(ui.ctx());
+        self.commit_logic_edits(ui.ctx());
         self.commit_library_change(ui.ctx());
         self.commit_texture_edits(ui.ctx());
         self.commit_water_change(ui.ctx());

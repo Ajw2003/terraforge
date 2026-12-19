@@ -8,6 +8,7 @@ use crate::textures::TextureEntry;
 use tf_assets::Catalog;
 use tf_foliage::{FoliageCache, FoliageDiff, FoliageMap};
 use tf_fx::Effect;
+use tf_logic::Behaviours;
 use tf_look::LookSettings;
 use tf_paint::{PaintDoc, PaintUndo};
 use tf_scatter::{Placements, Pool};
@@ -73,6 +74,8 @@ pub struct Snapshot {
     pub painting: Option<PaintUndo>,
     /// Physics settings of objects and models.
     pub physics: Option<PhysicsMap>,
+    /// Game rules: every behaviour in the scene.
+    pub logic: Option<Behaviours>,
     /// Biomes: their rules (when they changed) and the record of what the
     /// rules made in the chunks a step changed.
     pub biomes: Option<BiomeUndo>,
@@ -212,6 +215,13 @@ impl Snapshot {
         }
     }
 
+    pub fn logic(b: Behaviours) -> Self {
+        Self {
+            logic: Some(b),
+            ..Default::default()
+        }
+    }
+
     pub fn painting(undo: PaintUndo) -> Self {
         Self {
             painting: Some(undo),
@@ -286,6 +296,7 @@ impl Snapshot {
             models: self.models.is_some(),
             painting: self.painting.is_some(),
             physics: self.physics.is_some(),
+            logic: self.logic.is_some(),
             biomes: self.biomes.is_some(),
             sound: self.sound.is_some(),
         }
@@ -349,6 +360,7 @@ impl Snapshot {
                 .map(|m| Box::new(std::mem::replace(scene.models, *m))),
             painting: self.painting.map(|u| u.swap(scene.painting)),
             physics: self.physics.map(|p| std::mem::replace(scene.physics, p)),
+            logic: self.logic.map(|b| std::mem::replace(scene.logic, b)),
             biomes: self.biomes.map(|b| b.swap(scene.biomes)),
             sound: self
                 .sound
@@ -382,6 +394,7 @@ pub struct SceneParts<'a> {
     pub models: &'a mut ModelDoc,
     pub painting: &'a mut PaintDoc,
     pub physics: &'a mut PhysicsMap,
+    pub logic: &'a mut Behaviours,
     pub biomes: &'a mut BiomeState,
     pub sound: &'a mut SceneSound,
 }
@@ -428,6 +441,8 @@ pub struct Changed {
     pub painting: bool,
     /// Physics settings changed.
     pub physics: bool,
+    /// Game rules changed.
+    pub logic: bool,
     /// Biomes or the record of what they made changed.
     pub biomes: bool,
     /// Placed sounds, weather sound or the sound maker changed.
@@ -462,6 +477,7 @@ impl Changed {
             models: true,
             painting: true,
             physics: true,
+            logic: true,
             biomes: true,
             sound: true,
         }
@@ -619,6 +635,7 @@ mod tests {
         models: ModelDoc,
         painting: PaintDoc,
         physics: PhysicsMap,
+        logic: Behaviours,
         biomes: BiomeState,
         sound: SceneSound,
     }
@@ -648,6 +665,7 @@ mod tests {
                 models: ModelDoc::default(),
                 painting: PaintDoc::default(),
                 physics: PhysicsMap::new(),
+                logic: Behaviours::new(),
                 biomes: BiomeState::default(),
                 sound: SceneSound::default(),
             }
@@ -677,6 +695,7 @@ mod tests {
                 models: &mut self.models,
                 painting: &mut self.painting,
                 physics: &mut self.physics,
+                logic: &mut self.logic,
                 biomes: &mut self.biomes,
                 sound: &mut self.sound,
             }

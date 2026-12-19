@@ -41,7 +41,9 @@ by mistake. Stop first to change things.
   Things set to Pushed by physics fall, roll and get pushed; the walker bumps into solid ones.
 - **Model-mode models** set to Solid, made from the model as it sits in the world. For now they
   stay still whatever their Moves setting says.
-- Not yet: plants, water, the character (Third-person play), game rules, phones and Live values.
+- **Game rules** from Logic mode (docs/LOGIC.md), on the scene and on things. Things with rules
+  take part even when they aren't solid.
+- Not yet: plants, water, the character (Third-person play), phones and Live values.
   They come in the next build steps of the design.
 
 ## When something goes wrong

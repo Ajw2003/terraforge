@@ -149,14 +149,33 @@ impl LogicNode {
             },
             _ => String::new(),
         };
+        let mut values: Vec<Option<Value>> = w
+            .inputs
+            .iter()
+            .map(|p| Value::default_for(p.kind))
+            .collect();
+        // Starting values that already do something you can see.
+        let mut start = |pin: usize, v: Value| {
+            if let Some(slot) = values.get_mut(pin) {
+                *slot = Some(v);
+            }
+        };
+        match op {
+            Op::ShowText => start(1, Value::Text("Hello".into())),
+            Op::Wait | Op::StartTimer => start(1, Value::Number(1.0)),
+            Op::Repeat => start(1, Value::Number(3.0)),
+            Op::MoveBy => start(2, Value::Position([0.0, 1.0, 0.0])),
+            Op::Push => {
+                start(2, Value::Position([0.0, 0.0, -1.0]));
+                start(3, Value::Number(10.0));
+            }
+            Op::SetVariable | Op::ChangeVariable | Op::Random => start(1, Value::Number(1.0)),
+            _ => {}
+        }
         Self {
             op,
             name,
-            values: w
-                .inputs
-                .iter()
-                .map(|p| Value::default_for(p.kind))
-                .collect(),
+            values,
             constant,
         }
     }

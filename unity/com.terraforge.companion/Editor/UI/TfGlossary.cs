@@ -22,11 +22,13 @@ namespace TerraForge.EditorTools
         /// <summary>Every word, in alphabetical order.</summary>
         public static readonly IReadOnlyList<Term> Words = new[]
         {
+            T("Action", "A box in a Logic graph that makes something happen, such as Move or Show text."),
             T("Ambient occlusion", "Darkening where light hardly reaches, such as the gaps between bricks."),
             T("Asset", "A file in the Project window, such as a model, a picture or a material.", true),
             T("Audio Source", "The Unity part of an object that plays a sound, and sets how it fades with distance.", true),
             T("Autosave", "A copy of the scene TerraForge keeps every few minutes while there are changes, so little is lost if it closes."),
             T("Base colour", "The colour of a surface with no light or shadow on it."),
+            T("Behaviour", "A set of game rules on a thing or on the whole scene: a Logic graph, and later a C# script."),
             T("Bevel", "Rounds or cuts off edges, with a width and a number of steps."),
             T("Biome", "A kind of place, such as a lake shore or a pine slope, with its own plants, objects and ground paint."),
             T("Biome rule", "One line of a biome: what it places (plants, objects or paint), how much, and where."),
@@ -42,6 +44,7 @@ namespace TerraForge.EditorTools
             T("Easing", "How a value speeds up or slows down between two keyframes, such as a smooth start."),
             T("Emitter", "The part of an effect that makes one kind of particle."),
             T("Erosion", "Wearing the ground down the way rain and crumbling rock do."),
+            T("Event", "Something that happens while playing, such as a key being pressed. A When box starts its chain on it."),
             T("Extrude", "Pulls faces, edges or points out, making new sides."),
             T("FBX", "A 3D file format. TerraForge reads only the shape from it and writes models without animation."),
             T("Field of view", "How wide the camera sees, in degrees. A wider lens sees more."),
@@ -62,6 +65,7 @@ namespace TerraForge.EditorTools
             T("Mask map", "One picture that packs several surface settings together, the way Unity wants them."),
             T("Material", "Everything about how a surface looks: colour, shine and bumps."),
             T("Mesh", "The surface of a model, made of points, edges and faces."),
+            T("Message", "A name one behaviour sends to all the others, so things can tell each other what to do."),
             T("Mirror", "A modifier that builds one half of a model and copies it to the other side."),
             T("Modifier", "A change laid over a model, such as Mirror or Bevel, that changes nothing for good until it is applied."),
             T("n-gon", "A face with more than four corners."),
@@ -104,6 +108,7 @@ namespace TerraForge.EditorTools
             T("Trigger zone", "An invisible area that notices when something goes in or out, so a game rule can react, such as opening a door."),
             T("URP", "Unity's Universal Render Pipeline, the Unity setup TerraForge exports to."),
             T("UV map", "How a model's surface is laid out flat, so a picture can be wrapped onto it."),
+            T("Variable", "A named number that lasts while playing, such as a score. Boxes with the same name share it."),
             T("Weather sound", "Rain, wind, water, birds and insects that TerraForge plays to match the weather, the time of day and nearby water."),
             T("Wetness", "How much rain water runs to a spot, from the shape of the ground: valleys are wet, ridges dry."),
         };

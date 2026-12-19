@@ -153,6 +153,20 @@ pub const SECTIONS: &[Section] = &[
         reset: |app| app.physics.by_key.clear(),
     },
     Section {
+        key: "logic",
+        what: "game rules",
+        save: |app, out| out.json("behaviours.json", &app.logic.behaviours),
+        load: |app, i| {
+            app.logic.behaviours = i.json("behaviours.json")?;
+            app.logic.after_load();
+            Ok(())
+        },
+        reset: |app| {
+            app.logic.behaviours.clear();
+            app.logic.after_load();
+        },
+    },
+    Section {
         key: "painting",
         what: "painted textures on models",
         save: painting::save,
