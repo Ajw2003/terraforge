@@ -8,7 +8,7 @@ namespace TerraForge.EditorTools
     {
         Start, Play, Parts, Amount, Shape, Motion, Look, World, Links, Files, More,
         Home, Import, Sky, Tree, Grass, Brush, Sparkle, Picture, Books, Gear, Glossary, Keys, Focus,
-        Terrain, Cube, Sphere, Person, Diamond, Tick, Cross, Circle, Search, Arrow,
+        Terrain, Cube, Sphere, Person, Diamond, Tick, Cross, Circle, Search, Arrow, Speaker,
     }
 
     /// <summary>
@@ -284,6 +284,12 @@ namespace TerraForge.EditorTools
                     break;
                 case TfIcon.Arrow:
                     Line(At(-0.3f, -0.7f), At(0.4f, 0f), At(-0.3f, 0.7f));
+                    break;
+                case TfIcon.Speaker:
+                    // A speaker box and cone, with two sound waves.
+                    Closed(true, At(-0.9f, -0.3f), At(-0.55f, -0.3f), At(-0.1f, -0.75f), At(-0.1f, 0.75f), At(-0.55f, 0.3f), At(-0.9f, 0.3f));
+                    Arc(-0.1f, 0f, 0.45f, -45f, 45f);
+                    Arc(-0.1f, 0f, 0.85f, -45f, 45f);
                     break;
             }
         }

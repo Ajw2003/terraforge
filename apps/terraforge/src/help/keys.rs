@@ -79,6 +79,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
         Every,
     ),
     k("Ctrl+/", "Open this list of keyboard shortcuts", Every),
+    k("Ctrl+Shift+M", "Turn sound in the editor on or off", Every),
     k(
         "F11",
         "Focus mode on or off: hide every panel but the one in use",
@@ -318,6 +319,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     k("Space", "Play or pause the clip", Only(&[Characters])),
     // ---- Effects ----
     k("Space", "Play or pause the effect", Only(&[Effects])),
+    k("Space", "Play or stop the made sound", Only(&[Sound])),
     // ---- Animate ----
     k("2", "Select tool", Only(&[Animate])),
     k("3", "Move tool", Only(&[Animate])),

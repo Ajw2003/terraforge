@@ -42,6 +42,8 @@ pub struct ModelDoc {
     pub picked_bone: Option<usize>,
     /// The Ground row is picked (decision Q2).
     pub picked_ground: bool,
+    /// Placed sounds picked in Whole models, by id.
+    pub picked_sounds: std::collections::BTreeSet<u64>,
     /// The last thing clicked; the first in the list after a box pick.
     pub active_thing: Option<Thing>,
 }

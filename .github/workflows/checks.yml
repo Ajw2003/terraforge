@@ -44,6 +44,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Sound (cpal) needs the ALSA development files and pkg-config to build
+      # on Linux.
+      - name: Sound libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+
       # A fixed Rust version, so a new Rust release can't fail these checks
       # with new clippy warnings overnight. To move up: change it here, run
       # `cargo +<version> clippy --workspace --all-targets -- -D warnings`

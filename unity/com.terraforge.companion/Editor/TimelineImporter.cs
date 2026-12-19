@@ -89,6 +89,21 @@ namespace TerraForge.EditorTools
                 else
                     plan.skipped.Add("Weather track: this Unity scene has no TerraForge sky and weather. Add it on the Sky and weather tab first.");
             }
+            if (f.audio.Count > 0)
+            {
+                var placed = TerraForgeFind.All<TerraForgeSound>();
+                foreach (var a in f.audio)
+                {
+                    string label = string.IsNullOrEmpty(a.name) ? $"Sound {a.track}" : a.name;
+                    int missing = a.clips.Count(c => !File.Exists(SceneImporter.FullPath(SceneBundle.Resolve(full, c.file) ?? "")));
+                    plan.willMake.Add($"Sound track \"{label}\" with {a.clips.Count - missing} sounds");
+                    if (missing > 0)
+                        plan.skipped.Add($"Sound track \"{label}\": {missing} of its sound files are missing from the sounds folder, so those strips are left out.");
+                    foreach (long id in a.clips.Where(c => c.from.HasValue).Select(c => c.from.Value).Distinct())
+                        if (!placed.Any(p => p.id == id))
+                            plan.skipped.Add($"Sound track \"{label}\" plays from placed sound {id}, which is not in this Unity scene, so it is heard everywhere instead. Import the scene's sound first.");
+                }
+            }
             plan.replaces = TerraForgeFind.All<PlayableDirector>()
                 .Select(d => d.gameObject)
                 .FirstOrDefault(g => g.name == RootPrefix + f.name);
@@ -131,6 +146,7 @@ namespace TerraForge.EditorTools
             var characters = MakeCharacters(ctx);
             MakeObjectTracks(ctx, characters);
             MakeWeather(ctx);
+            MakeAudio(ctx);
 
             AssetDatabase.SaveAssets();
             Undo.CollapseUndoOperations(group);
@@ -398,6 +414,95 @@ namespace TerraForge.EditorTools
             var track = ctx.timeline.CreateTrack<AnimationTrack>(null, string.IsNullOrEmpty(s.name) ? "Weather" : s.name);
             AddWholeClip(ctx, track, clip, "Weather");
             ctx.director.SetGenericBinding(track, animator);
+        }
+
+        // ---------- sound ----------
+
+        /// <summary>
+        /// One Audio Track per TerraForge sound track and place it plays from: strips that play from a
+        /// placed sound go to that sound's Audio Source (heard with distance), the rest to one 2D
+        /// "TerraForge Timeline Sound" source (heard everywhere). A Unity track has one source, so a
+        /// TerraForge track whose strips play from different places becomes more than one Unity track.
+        /// </summary>
+        static void MakeAudio(Context ctx)
+        {
+            if (ctx.file.audio.Count == 0)
+                return;
+            var placed = TerraForgeFind.All<TerraForgeSound>();
+            var clips = new Dictionary<string, AudioClip>();
+            string assetFolder = ctx.folder + "/Sounds";
+            AudioSource everywhere = null;
+
+            foreach (var a in ctx.file.audio)
+            {
+                string label = string.IsNullOrEmpty(a.name) ? $"Sound {a.track}" : a.name;
+                foreach (var group in a.clips.GroupBy(c => c.from.HasValue && placed.Any(p => p.id == c.from.Value) ? c.from : null))
+                {
+                    AudioSource source;
+                    string trackName = label;
+                    if (group.Key.HasValue)
+                    {
+                        var sound = placed.First(p => p.id == group.Key.Value);
+                        source = sound.GetComponent<AudioSource>();
+                        trackName = $"{label} (from {sound.name})";
+                    }
+                    else
+                    {
+                        if (everywhere == null)
+                        {
+                            var go = new GameObject("TerraForge Timeline Sound");
+                            go.transform.SetParent(ctx.root, false);
+                            everywhere = go.AddComponent<AudioSource>();
+                            everywhere.playOnAwake = false;
+                            everywhere.spatialBlend = 0f;
+                        }
+                        source = everywhere;
+                    }
+
+                    var track = ctx.timeline.CreateTrack<AudioTrack>(null, trackName);
+                    float loudest = 0f;
+                    bool noClipVolume = false;
+                    foreach (var s in group.OrderBy(s => s.start))
+                    {
+                        AudioClip clip = SoundImporter.ClipFor(SceneBundle.Resolve(ctx.full, s.file), assetFolder, clips);
+                        if (clip == null)
+                            continue; // listed as left out in the preview, or a notice says why
+                        TimelineClip tc = track.CreateClip(clip);
+                        tc.displayName = Path.GetFileNameWithoutExtension(s.file);
+                        if (tc.asset is AudioPlayableAsset ap)
+                            ap.loop = s.loop;
+                        tc.start = s.start;
+                        tc.duration = Math.Max(0.01, s.duration);
+                        tc.clipIn = s.clipIn;
+                        tc.easeInDuration = Math.Max(0, s.fadeIn);
+                        tc.easeOutDuration = Math.Max(0, s.fadeOut);
+                        float volume = Mathf.Clamp01(s.volume);
+                        loudest = Mathf.Max(loudest, volume);
+                        if (!SetSerialized(tc.asset, "m_ClipProperties.volume", volume))
+                            noClipVolume = true;
+                    }
+                    // Timeline keeps a volume per clip (m_ClipProperties) and per track (m_TrackProperties), but
+                    // neither is public API. If this Timeline has no clip volume, the track plays every clip at
+                    // the loudest clip's volume: quieter strips come out too loud.
+                    if (noClipVolume)
+                        SetSerialized(track, "m_TrackProperties.volume", loudest);
+                    ctx.director.SetGenericBinding(track, source);
+                }
+            }
+        }
+
+        /// <summary>Sets a float Unity saves but doesn't make public. False when this Unity has no such field.</summary>
+        static bool SetSerialized(UnityEngine.Object target, string path, float value)
+        {
+            if (target == null)
+                return false;
+            var so = new SerializedObject(target);
+            var prop = so.FindProperty(path);
+            if (prop == null || prop.propertyType != SerializedPropertyType.Float)
+                return false;
+            prop.floatValue = value;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            return true;
         }
 
         // ---------- clips and curves ----------

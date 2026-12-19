@@ -48,6 +48,7 @@ The heightmap and layer images all use plain grid order: image column = TerraFor
 | `ground/ground_shape.tres` | a `HeightMapShape3D` for collision |
 | `ground/heightmap.r16`, `ground/heightmap.png` | 16-bit heightmaps (for Terrain3D or other terrain add-ons) |
 | `ground/layer_N_Name.png` | one 8-bit weight map per paint layer; the layers add up to 255 at every point |
+| `sounds/` | placed sounds and weather sound layers, played by the **Sounds** node's players (docs/SOUND.md) |
 | `meshes/<name>.glb` | each used object's mesh |
 | `README-godot.txt` | the steps, the heightmap's height range and spacing |
 
@@ -178,6 +179,8 @@ not.
 - **Water, characters, effects and the timeline.** Whole scenes with animation come through the
   planned glTF scene export (M7); the engine exports will reuse it rather than repeat it.
 - **Materials made in Materials mode.** Objects keep their vertex colours.
+- **Sound in Unreal and USD.** Godot places every sound; Unity has its own sound export
+  (docs/SOUND.md).
 - **Importing USD.** Only writing is built.
 - **Physics in Unreal and USD.** Godot has it; the other two come later.
 

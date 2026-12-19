@@ -132,6 +132,11 @@ pub struct Settings {
     pub show_every_panel: bool,
     /// Look for a newer TerraForge on the releases page when the app opens.
     pub check_updates_on_start: bool,
+    /// Play sound in the editor: placed sounds, weather sound, previews and
+    /// the Timeline. Movies get their sound either way.
+    pub sound_on: bool,
+    /// Loudness of everything the editor plays, 0 to 1.
+    pub master_volume: f32,
 }
 
 impl Settings {
@@ -159,6 +164,8 @@ impl Default for Settings {
             show_left_off: true,
             show_every_panel: false,
             check_updates_on_start: true,
+            sound_on: true,
+            master_volume: 0.7,
         }
     }
 }

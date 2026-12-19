@@ -112,6 +112,21 @@ impl MovieWriter {
         height: u32,
         fps: u32,
     ) -> io::Result<Self> {
+        Self::create_with_sound(format, path, width, height, fps, None)
+    }
+
+    /// As [`MovieWriter::create`], with a WAV file of sound for an MP4
+    /// (AAC, cut to the length of the pictures). The WAV must start at the
+    /// first frame and exist before this is called. Other formats ignore it;
+    /// the caller writes the WAV beside them instead.
+    pub fn create_with_sound(
+        format: Format,
+        path: &Path,
+        width: u32,
+        height: u32,
+        fps: u32,
+        sound: Option<&Path>,
+    ) -> io::Result<Self> {
         let sink = match format {
             Format::Images => {
                 std::fs::create_dir_all(path)?;
@@ -156,15 +171,25 @@ impl MovieWriter {
                     "-s",
                 ])
                 .arg(format!("{width}x{height}"))
-                .args(["-r", &fps.to_string(), "-i", "-"])
-                .args([
+                .args(["-r", &fps.to_string(), "-i", "-"]);
+                if let Some(wav) = sound {
+                    cmd.arg("-i")
+                        .arg(wav)
+                        .args(["-map", "0:v:0", "-map", "1:a:0"]);
+                }
+                cmd.args([
                     "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
-                ])
-                .args(["-movflags", "+faststart"])
-                .arg(path)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped());
+                ]);
+                if sound.is_some() {
+                    // Picture and sound share one clock; -shortest stops at
+                    // the last picture if the sound runs longer.
+                    cmd.args(["-c:a", "aac", "-b:a", "192k", "-shortest"]);
+                }
+                cmd.args(["-movflags", "+faststart"])
+                    .arg(path)
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::piped());
                 #[cfg(windows)]
                 {
                     use std::os::windows::process::CommandExt;
@@ -351,5 +376,51 @@ mod tests {
         assert!(bytes.len() > 100);
         assert_eq!(&bytes[4..8], b"ftyp", "an MP4 file");
         let _ = std::fs::remove_file(out);
+    }
+
+    /// A WAV of `seconds` of a quiet tone, 16-bit mono at 48 kHz.
+    fn tone_wav(path: &Path, seconds: f32) {
+        let n = (seconds * 48_000.0) as u32;
+        let mut b = Vec::new();
+        b.extend_from_slice(b"RIFF");
+        b.extend_from_slice(&(36 + n * 2).to_le_bytes());
+        b.extend_from_slice(b"WAVEfmt ");
+        b.extend_from_slice(&16u32.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&48_000u32.to_le_bytes());
+        b.extend_from_slice(&96_000u32.to_le_bytes());
+        b.extend_from_slice(&2u16.to_le_bytes());
+        b.extend_from_slice(&16u16.to_le_bytes());
+        b.extend_from_slice(b"data");
+        b.extend_from_slice(&(n * 2).to_le_bytes());
+        for i in 0..n {
+            let v = ((i as f32 / 48_000.0 * 440.0 * std::f32::consts::TAU).sin() * 8000.0) as i16;
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        std::fs::write(path, b).unwrap();
+    }
+
+    #[test]
+    fn mp4_carries_sound_when_given() {
+        if find_ffmpeg().is_none() {
+            eprintln!("ffmpeg not installed; skipping");
+            return;
+        }
+        let wav = temp("sound.wav");
+        // Longer than the pictures: the movie still ends with them.
+        tone_wav(&wav, 2.0);
+        let path = temp("with_sound.mp4");
+        let mut m =
+            MovieWriter::create_with_sound(Format::Mp4, &path, 64, 32, 24, Some(&wav)).unwrap();
+        for i in 0..24 {
+            m.add_frame(&frame(64, 32, i * 10)).unwrap();
+        }
+        let out = m.finish().unwrap();
+        let bytes = std::fs::read(&out).unwrap();
+        // An AAC sound track's sample entry is called mp4a.
+        assert!(bytes.windows(4).any(|w| w == b"mp4a"), "no sound track");
+        let _ = std::fs::remove_file(out);
+        let _ = std::fs::remove_file(wav);
     }
 }

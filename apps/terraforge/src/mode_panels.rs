@@ -111,6 +111,11 @@ impl Mode {
             },
             // Presets and emitters are in the Inspector.
             Self::Effects => none,
+            // Saved sounds are listed in the Library region.
+            Self::Sound => Panels {
+                library: true,
+                ..none
+            },
             Self::Animate => Panels {
                 tool_shelf: true,
                 timeline: true,

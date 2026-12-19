@@ -309,6 +309,21 @@ pub const GLOSSARY: &[Term] = &[
         &["smooth shading", "hard edge"],
     ),
     t(
+        "Sound maker",
+        "The part of TerraForge that makes short game sounds, like jumps and pickups, from presets and sliders.",
+        &["sound maker"],
+    ),
+    t(
+        "Sound source",
+        "A sound placed in the world. It is loudest close by and fades with distance.",
+        &["sound source", "placed sound"],
+    ),
+    t(
+        "Sound track",
+        "A Timeline track that plays music, voices and sound effects at set times, and puts them in movies.",
+        &["sound track"],
+    ),
+    t(
         "Sprite sheet",
         "The frames of an animation laid out in a grid in one picture, for 2D games.",
         &["sprite sheet"],
@@ -357,6 +372,11 @@ pub const GLOSSARY: &[Term] = &[
         "UV map",
         "How a model's surface is laid out flat, so a picture can be wrapped onto it.",
         &["uv map", "uv"],
+    ),
+    t(
+        "Weather sound",
+        "Rain, wind, water, birds and insects that TerraForge plays to match the weather, the time of day and nearby water.",
+        &["weather sound"],
     ),
     t(
         "Wetness",

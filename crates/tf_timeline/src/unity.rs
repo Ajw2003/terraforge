@@ -16,6 +16,10 @@ use serde_json::{Map, Value, json};
 
 pub const FORMAT: &str = "terraforge-timeline";
 pub const VERSION: u32 = 1;
+/// Folder next to `timeline.json` that holds the sound files of Sound tracks.
+/// Sound tracks are written under "audio"; older readers ignore the key, so
+/// the version stays 1.
+pub const SOUND_FOLDER: &str = "sounds";
 
 /// What the exporter knows about a target, from the editor.
 #[derive(Clone, Debug, Default)]
@@ -130,6 +134,7 @@ pub fn to_json(seq: &Sequence, info: impl Fn(&Target) -> TargetInfo) -> Value {
     let mut places = Vec::new();
     let mut characters = Vec::new();
     let mut settings = Value::Null;
+    let mut audio = Vec::new();
     for track in &seq.tracks {
         match &track.kind {
             TrackKind::Camera { keys } => cameras.push(json!({
@@ -175,6 +180,25 @@ pub fn to_json(seq: &Sequence, info: impl Fn(&Target) -> TargetInfo) -> Value {
             }
             // Pose tracks are not sent to Unity yet.
             TrackKind::Pose { .. } => {}
+            TrackKind::Sound { strips } => {
+                let list: Vec<Value> = strips
+                    .iter()
+                    .map(|s| {
+                        json!({
+                            "file": format!("{SOUND_FOLDER}/{}", s.sound),
+                            "start": s.start,
+                            "duration": s.length,
+                            "clip_in": s.trim,
+                            "volume": s.volume,
+                            "fade_in": s.fade_in,
+                            "fade_out": s.fade_out,
+                            "loop": s.looping,
+                            "from": s.from,
+                        })
+                    })
+                    .collect();
+                audio.push(json!({ "track": track.id, "name": track.name, "clips": list }));
+            }
         }
     }
     let shots: Vec<Value> = seq
@@ -193,5 +217,6 @@ pub fn to_json(seq: &Sequence, info: impl Fn(&Target) -> TargetInfo) -> Value {
         "objects": places,
         "characters": characters,
         "settings": settings,
+        "audio": audio,
     })
 }

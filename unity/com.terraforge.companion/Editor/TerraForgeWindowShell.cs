@@ -19,7 +19,7 @@ namespace TerraForge.EditorTools
     public partial class TerraForgeWindow
     {
         // The pages, in the order of the list on the left. Kept by name in EditorPrefs.
-        enum Page { Start, Scene, Library, Pictures, Ground, Water, Model, ModelPaint, Materials, Characters, Animate, Objects, Plants, GroundPaint, SkyAndWeather, Look, Effects, Glossary, Keys, Settings }
+        enum Page { Start, Scene, Library, Pictures, Ground, Water, Model, ModelPaint, Materials, Characters, Animate, Objects, Plants, GroundPaint, SkyAndWeather, Look, Effects, Sound, Glossary, Keys, Settings }
 
         struct PageInfo
         {
@@ -103,6 +103,10 @@ namespace TerraForge.EditorTools
                 tip = "Make TerraForge's ready-made effects, bring in effects from the app, and change them: how many, colour, size, forces, shape, trails and bouncing.",
                 guide = "Pick a ready-made effect, or select one in the scene, then change it part by part and press Play to see it.",
                 tutorial = "Make a particle effect" },
+            new PageInfo { page = Page.Sound, group = "Sound", label = "Sound", icon = TfIcon.Speaker, kind = TfKind.Play,
+                tip = "Placed sounds and the weather's sound (rain, wind, water, birds, insects) from TerraForge's sound.json.",
+                guide = "Pick the folder TerraForge's Export sound for Unity made, check what it will make, then import.",
+                tutorial = "Bring in sound" },
             new PageInfo { page = Page.Glossary, group = "Help", label = "Glossary", icon = TfIcon.Glossary, kind = TfKind.More,
                 tip = "Key words in plain language (F1).",
                 guide = "Type a word to find it. The same words as TerraForge's own Glossary, plus a few Unity ones.",
@@ -536,6 +540,7 @@ namespace TerraForge.EditorTools
                 case Page.Characters: return CharactersPage();
                 case Page.Animate: return AnimatePage();
                 case Page.Effects: return EffectsPageNative();
+                case Page.Sound: return SoundPage();
                 case Page.Objects: return ObjectsPageNative();
                 case Page.Plants: return PlantsPageNative();
                 case Page.GroundPaint: return GroundPaintPageNative();
@@ -596,6 +601,7 @@ namespace TerraForge.EditorTools
                 case Page.Characters: return CharactersSignature();
                 case Page.Animate: return AnimateSignature();
                 case Page.Effects: return EffectsSignature();
+                case Page.Sound: return SoundSignature();
                 case Page.Objects: return ObjectsSignature();
                 case Page.Plants: return PlantsSignature();
                 case Page.GroundPaint: return GroundPaintSignature();

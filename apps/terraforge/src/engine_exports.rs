@@ -102,12 +102,19 @@ pub fn collect<'a>(
         paint,
         objects,
         instances,
+        sounds: Vec::new(),
+        ambience: Vec::new(),
     }
 }
 
 impl EditorApp {
     pub fn export_for_engine(&mut self, engine: Engine) {
         let dir = tf_engines::export_folder(engine.folder());
+        // Godot places every sound; Unreal and USD leave sound out for now.
+        let (sounds, ambience) = match engine {
+            Engine::Godot => self.engine_sounds(),
+            _ => (Vec::new(), Vec::new()),
+        };
         let scene = collect(
             &self.scatter.library,
             &self.scatter.placements,
@@ -116,6 +123,11 @@ impl EditorApp {
             &self.paint,
         );
         let count = scene.instances.len();
+        let scene = Scene {
+            sounds,
+            ambience,
+            ..scene
+        };
         let result: std::io::Result<Written> = match engine {
             Engine::Godot => tf_engines::godot::write(&scene, &dir),
             Engine::Unreal => tf_engines::unreal::write(&scene, &dir),

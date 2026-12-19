@@ -33,6 +33,7 @@ tf_engines = { path = "crates/tf_engines" }
 tf_export = { path = "crates/tf_export" }
 tf_physics = { path = "crates/tf_physics" }
 tf_biome = { path = "crates/tf_biome" }
+tf_sound = { path = "crates/tf_sound" }
 glam = { version = "0.30", features = ["bytemuck"] }
 bytemuck = { version = "1", features = ["derive"] }
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "persistence", "x11", "wayland"] }

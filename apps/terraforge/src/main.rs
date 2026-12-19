@@ -36,6 +36,7 @@ mod render_art;
 mod scatter;
 mod select_tool;
 mod settings;
+mod sound;
 mod terrain_tools;
 mod terrain_view;
 mod texture_paint;

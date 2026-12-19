@@ -132,6 +132,30 @@ fn change_everything(a: &mut EditorApp, rock: &std::path::Path) {
             keys: Default::default(),
         },
     );
+    // Sound: a placed sound, a Timeline sound, weather sound and the maker.
+    let beep = tf_sound::SoundData::from_mono(&[0.0, 0.5, -0.5, 0.25]);
+    a.sound.store.insert(
+        "beep.wav",
+        tf_sound::wav_bytes(&beep.frames, tf_sound::Channels::Mono),
+    );
+    a.sound.store.insert(
+        "unused.wav",
+        tf_sound::wav_bytes(&beep.frames, tf_sound::Channels::Mono),
+    );
+    a.sound.doc.add(tf_sound::SoundSource {
+        name: "Campfire".into(),
+        sound: "beep.wav".into(),
+        position: Vec3::new(4.0, 5.0, 6.0),
+        ..Default::default()
+    });
+    a.sound.doc.ambience.wind.volume = 0.25;
+    a.sound.doc.maker = tf_sound::maker::randomise(tf_sound::Preset::Splash, 3);
+    a.tl.seq.add_track(
+        "Sound",
+        tf_timeline::TrackKind::Sound {
+            strips: vec![tf_timeline::SoundStrip::new("beep.wav", 1.0, 0.5)],
+        },
+    );
     // Materials, textures and which object uses which material.
     let stem = {
         let entry = crate::materials::MaterialEntry::new_in(
@@ -240,6 +264,15 @@ fn check_everything(a: &EditorApp, b: &EditorApp) {
     assert_eq!(b.biomes.doc, a.biomes.doc, "biomes");
     assert!(!a.biomes.made.is_empty());
     assert_eq!(b.biomes.made, a.biomes.made, "what the biomes made");
+    assert_eq!(b.sound.doc, a.sound.doc, "sound");
+    assert!(
+        b.sound.store.contains("beep.wav"),
+        "the sound file goes with the scene"
+    );
+    assert!(
+        !b.sound.store.contains("unused.wav"),
+        "files nothing uses are left out"
+    );
     for e in &a.materials.library {
         let key = crate::material_uses::material_key(e);
         let got = b

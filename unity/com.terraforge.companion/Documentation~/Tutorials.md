@@ -548,6 +548,33 @@ TerraForge's Effects tab does. Each effect is a prefab of Unity Particle Systems
 You can also right-click the `.effect.json` file in the Project window and choose
 **TerraForge > Build particle effect**.
 
+## Bring in sound
+
+Sound comes from TerraForge's **File > Export sound for Unity (sound.json)**. A TerraForge scene
+import brings the sound in by itself when the export's `scene.json` names a `sound.json`.
+
+1. In TerraForge, use **File > Export sound for Unity**. It writes `sound.json` and a `sounds`
+   folder with the sound files.
+2. Open the **Sound** page and pick that folder (drag it from the Project window, or press
+   **Choose a folder** for one outside the project).
+3. Press **Check what this will make** and read the list.
+4. Press **Import the sound**. You get a **TerraForge Sounds** object with one child for each
+   placed sound and a **Weather sound** child. Sound files from outside the project are copied
+   into `Assets/TerraForge/Sounds`.
+5. Press **Play** to hear it. Unity plays sound only while the game runs.
+
+### How it sounds
+
+- A placed sound is at full loudness within its **Near** distance and fades to silence at its
+  **Far** distance, as in TerraForge.
+- The weather sound's rain, wind, water, birds and insects follow **TerraForge Weather**: rain
+  gets louder in a storm, birds sing by day and insects at night. Water is louder near rivers
+  and lakes. Without TerraForge Weather in the scene it sounds like a calm, clear day.
+- Importing the same `sound.json` again replaces the sounds it made before.
+
+Sound tracks on a TerraForge timeline come in with the timeline (**Import and save** page,
+**Bring a TerraForge timeline into Unity**), as Unity Audio Tracks.
+
 ## Bring in pictures and sprite sheets
 
 Pictures from TerraForge's **Render images** tool (icons, card art, sprite sheets) set

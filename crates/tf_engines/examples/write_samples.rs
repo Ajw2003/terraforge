@@ -73,6 +73,8 @@ fn main() -> std::io::Result<()> {
                 scale: 0.5,
             },
         ],
+        sounds: Vec::new(),
+        ambience: Vec::new(),
     };
     for (name, written) in [
         ("godot", godot::write(&scene, &out.join(godot::FOLDER))?),

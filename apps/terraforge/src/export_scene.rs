@@ -420,6 +420,28 @@ impl EditorApp {
             }
         }
 
+        // ---- Placed sounds: empty nodes with their settings in extras,
+        // since glTF has no finished standard for sound yet ----
+        for s in &self.sound.doc.sources {
+            let mut n = Node::new(
+                format!("Sound: {}", s.name),
+                None,
+                Transform {
+                    translation: s.position,
+                    ..Transform::IDENTITY
+                },
+            );
+            n.extras = Some(json!({ "terraforgeSound": {
+                "id": s.id,
+                "file": s.sound,
+                "volume": s.volume,
+                "near": s.falloff.near,
+                "far": s.falloff.far,
+                "loop": s.looping,
+            }}));
+            scene.add_node(n);
+        }
+
         // ---- Cameras and the timeline ----
         let seq = self.tl.seq.clone();
         let near = self.camera.near.max(0.01);

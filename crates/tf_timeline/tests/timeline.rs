@@ -519,3 +519,69 @@ fn unity_skips_pose_tracks() {
     assert_eq!(json["objects"].as_array().map(Vec::len), Some(0));
     assert_eq!(json["characters"].as_array().map(Vec::len), Some(0));
 }
+
+fn sound_track(seq: &mut Sequence, strips: Vec<SoundStrip>) -> u32 {
+    seq.add_track("Sound", TrackKind::Sound { strips })
+}
+
+#[test]
+fn sound_strips_trim_fade_and_loop() {
+    let mut s = SoundStrip::new("music.ogg", 2.0, 4.0);
+    s.trim = 0.5;
+    s.fade_in = 1.0;
+    s.fade_out = 2.0;
+    assert_eq!(s.fade_gain(1.9), 0.0);
+    assert!((s.fade_gain(2.5) - 0.5).abs() < 1e-5);
+    assert_eq!(s.fade_gain(3.5), 1.0);
+    assert!((s.fade_gain(5.0) - 0.5).abs() < 1e-5);
+    assert_eq!(s.fade_gain(6.0), 0.0);
+    // A 2 s sound, trimmed by 0.5 s: it runs out 1.5 s into the strip.
+    assert_eq!(s.sound_time(2.0, 2.0), Some(0.5));
+    assert_eq!(
+        s.sound_time(3.4, 2.0).map(|t| (t * 10.0).round()),
+        Some(19.0)
+    );
+    assert_eq!(s.sound_time(4.0, 2.0), None);
+    s.looping = true;
+    // Looping goes back to the trim point, not the file's start.
+    let t = s.sound_time(4.0, 2.0).unwrap();
+    assert!((t - 1.0).abs() < 1e-4, "{t}");
+}
+
+#[test]
+fn sound_tracks_edit_save_and_load() {
+    let mut seq = Sequence::default();
+    let id = sound_track(
+        &mut seq,
+        vec![
+            SoundStrip::new("door.wav", 1.0, 0.5),
+            SoundStrip::new("music.ogg", 0.0, 8.0),
+        ],
+    );
+    let t = seq.track_mut(id).unwrap();
+    assert_eq!(t.key_count(), 2);
+    assert_eq!(t.move_item(0, 3.0), Some(1));
+    assert!(t.key_times().contains(&3.5));
+    assert_eq!(t.ease_of(0), None);
+    let back: Sequence = serde_json::from_str(&serde_json::to_string(&seq).unwrap()).unwrap();
+    assert_eq!(back, seq);
+    // Sound tracks add nothing to a picture sample.
+    assert_eq!(seq.sample(1.0, |_, _| None), tf_timeline::Sample::default());
+    let t = seq.track_mut(id).unwrap();
+    assert!(t.remove_item(1));
+    assert_eq!(t.key_count(), 1);
+}
+
+#[test]
+fn unity_lists_sound_tracks_under_audio() {
+    let mut seq = Sequence::default();
+    let mut s = SoundStrip::new("door.wav", 1.0, 0.5);
+    s.from = Some(7);
+    sound_track(&mut seq, vec![s]);
+    let json = unity::to_json(&seq, |_| unity::TargetInfo::default());
+    assert_eq!(json["version"], 1);
+    let clip = &json["audio"][0]["clips"][0];
+    assert_eq!(clip["file"], "sounds/door.wav");
+    assert_eq!(clip["from"], 7);
+    assert_eq!(clip["duration"], 0.5);
+}

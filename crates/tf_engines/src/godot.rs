@@ -54,6 +54,12 @@ pub fn write(scene: &Scene, dir: &Path) -> std::io::Result<Written> {
     for o in &scene.objects {
         out.save(dir.join(mesh_file(&o.stem)), write_glb(o.mesh, &o.name))?;
     }
+    for s in &scene.sounds {
+        out.save(dir.join(sound_file(&s.file)), s.bytes.clone())?;
+    }
+    for a in &scene.ambience {
+        out.save(dir.join(sound_file(&a.file)), a.bytes.clone())?;
+    }
     out.save(dir.join(SCENE_FILE), scene_text(scene))?;
     out.save(dir.join(README), readme(scene, lo, hi, &mask_files))?;
     out.note = format!(
@@ -67,11 +73,92 @@ pub fn mesh_file(stem: &str) -> String {
     format!("meshes/{stem}.glb")
 }
 
+/// Where a sound goes in the Godot folder.
+pub fn sound_file(file: &str) -> String {
+    format!("sounds/{file}")
+}
+
+/// Godot's stream type for a sound file, by its ending.
+fn stream_type(file: &str) -> &'static str {
+    match file
+        .rsplit('.')
+        .next()
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("ogg") | Some("oga") => "AudioStreamOggVorbis",
+        Some("mp3") => "AudioStreamMP3",
+        _ => "AudioStreamWAV",
+    }
+}
+
+/// Decibels for a 0..1 loudness, as Godot's `volume_db` wants.
+fn decibels(volume: f32) -> f32 {
+    if volume <= 0.0001 {
+        -80.0
+    } else {
+        (20.0 * volume.log10()).max(-80.0)
+    }
+}
+
+/// The sound nodes and their resources: (ext_resource lines, node text).
+fn sound_parts(scene: &Scene, first_id: usize) -> (String, String) {
+    let mut res = String::new();
+    let mut nodes = String::new();
+    if scene.sounds.is_empty() && scene.ambience.is_empty() {
+        return (res, nodes);
+    }
+    nodes.push_str("\n[node name=\"Sounds\" type=\"Node3D\" parent=\".\"]\n");
+    let mut id = first_id;
+    for s in &scene.sounds {
+        let rid = format!("{id}_sound_{}", s.id);
+        id += 1;
+        let _ = writeln!(
+            res,
+            "[ext_resource type=\"{}\" path=\"{}\" id=\"{rid}\"]",
+            stream_type(&s.file),
+            sound_file(&s.file)
+        );
+        // Inverse-square fade from unit_size, cut off at max_distance:
+        // close to TerraForge's fade, not the same curve.
+        let _ = write!(
+            nodes,
+            "\n[node name=\"Sound_{}\" type=\"AudioStreamPlayer3D\" parent=\"Sounds\"]\ntransform = {}\nstream = ExtResource(\"{rid}\")\nvolume_db = {:.2}\nattenuation_model = 1\nunit_size = {:.2}\nmax_distance = {:.2}\nautoplay = {}\ndoppler_tracking = 0\nmetadata/terraforge_name = \"{}\"\n",
+            s.id,
+            transform(Mat3::IDENTITY, s.position),
+            decibels(s.volume),
+            s.near.max(0.1),
+            s.far.max(s.near + 0.1),
+            s.looping,
+            s.name.replace('"', "'")
+        );
+    }
+    for a in &scene.ambience {
+        let rid = format!("{id}_weather_{}", file_safe(&a.name));
+        id += 1;
+        let _ = writeln!(
+            res,
+            "[ext_resource type=\"{}\" path=\"{}\" id=\"{rid}\"]",
+            stream_type(&a.file),
+            sound_file(&a.file)
+        );
+        let _ = write!(
+            nodes,
+            "\n[node name=\"Weather_{}\" type=\"AudioStreamPlayer\" parent=\"Sounds\"]\nstream = ExtResource(\"{rid}\")\nvolume_db = {:.2}\nautoplay = true\n",
+            file_safe(&a.name),
+            decibels(a.volume),
+        );
+    }
+    (res, nodes)
+}
+
 /// The `.tscn` text.
 pub fn scene_text(scene: &Scene) -> String {
     let hm = scene.terrain;
     let subs = sub_resources(scene);
-    let resources = 2 + scene.objects.len() + subs.len();
+    let resources =
+        2 + scene.objects.len() + scene.sounds.len() + scene.ambience.len() + subs.len();
+    let (sound_res, sound_nodes) = sound_parts(scene, 3 + scene.objects.len());
     let mut s = String::new();
     let _ = writeln!(s, "[gd_scene load_steps={} format=3]\n", resources + 1);
     let _ = writeln!(
@@ -90,6 +177,7 @@ pub fn scene_text(scene: &Scene) -> String {
             object_id(i, &o.stem)
         );
     }
+    s.push_str(&sound_res);
     for sub in &subs {
         s.push('\n');
         s.push_str(sub);
@@ -130,6 +218,7 @@ pub fn scene_text(scene: &Scene) -> String {
             Some(p) => body_nodes(&mut s, i, &name, &model, i.object, o, p),
         }
     }
+    s.push_str(&sound_nodes);
     s
 }
 
@@ -383,6 +472,39 @@ mod tests {
     use tf_core::glam::Quat;
 
     #[test]
+    fn every_sound_gets_a_player_and_its_file() {
+        let owned = Owned::new();
+        let scene = owned.scene();
+        let text = scene_text(&scene);
+        assert!(
+            text.contains("[node name=\"Sounds\" type=\"Node3D\" parent=\".\"]"),
+            "{text}"
+        );
+        assert!(
+            text.contains("[node name=\"Sound_7\" type=\"AudioStreamPlayer3D\" parent=\"Sounds\"]")
+        );
+        assert!(text.contains("type=\"AudioStreamOggVorbis\" path=\"sounds/fire.ogg\""));
+        assert!(text.contains("Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 1, 5)"));
+        assert!(text.contains("unit_size = 2.00\nmax_distance = 20.00\nautoplay = true"));
+        // Half loudness is about -6 dB.
+        assert!(text.contains("volume_db = -6.02"));
+        assert!(
+            text.contains(
+                "[node name=\"Weather_Wind\" type=\"AudioStreamPlayer\" parent=\"Sounds\"]"
+            )
+        );
+        // Every ExtResource the nodes use is declared once.
+        for id in ["5_sound_7", "6_weather_Wind"] {
+            assert_eq!(text.matches(&format!("id=\"{id}\"")).count(), 1, "{id}");
+        }
+        let dir = temp_dir("godot_sound");
+        write(&scene, &dir).unwrap();
+        assert!(dir.join("sounds/fire.ogg").exists());
+        assert!(dir.join("sounds/weather_wind.wav").exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn transform_writes_basis_rows_then_origin() {
         // Identity with an origin: the example from Godot's TSCN docs.
         assert_eq!(
@@ -416,9 +538,9 @@ mod tests {
         let owned = Owned::new();
         let scene = owned.scene();
         let text = scene_text(&scene);
-        // Two ground files, two models and the pine's trunk shape.
+        // Two ground files, two models, two sounds and the pine's trunk shape.
         assert!(
-            text.starts_with("[gd_scene load_steps=6 format=3]"),
+            text.starts_with("[gd_scene load_steps=8 format=3]"),
             "{text}"
         );
         assert!(text.contains("path=\"meshes/pine_tree.glb\" id=\"3_pine_tree\""));

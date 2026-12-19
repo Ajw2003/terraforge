@@ -177,7 +177,36 @@ pub static SETUPS: &[Setup<EditorApp>] = &[
         start: true,
         run: texture_painting,
     },
+    Setup {
+        name: "Sound mode",
+        start: true,
+        run: |a| a.set_mode(Mode::Sound),
+    },
+    Setup {
+        name: "Model mode with a placed sound picked and a Sound track",
+        start: true,
+        run: placed_sound,
+    },
 ];
+
+/// A short tone in the scene's sounds, placed and picked, and on a Sound
+/// track of the Timeline.
+fn placed_sound(a: &mut EditorApp) {
+    let tone: Vec<f32> = (0..4800).map(|i| (i as f32 * 0.06).sin() * 0.4).collect();
+    let data = tf_sound::SoundData::from_mono(&tone);
+    let name = a.sound.store.insert(
+        "tone.wav",
+        tf_sound::wav_bytes(&data.frames, tf_sound::Channels::Mono),
+    );
+    a.set_mode(Mode::Animate);
+    a.add_sound_track();
+    if let Some(id) = a.tl.seq.tracks.last().map(|t| t.id) {
+        a.add_sound_strip(id, &name, 0.5);
+    }
+    a.set_mode(Mode::Model);
+    a.add_placed_sound(&name);
+    a.tool = Tool::Move;
+}
 
 fn model_shapes(a: &mut EditorApp) {
     a.set_mode(Mode::Model);
@@ -334,6 +363,17 @@ pub static CHECKS: &[Check<EditorApp>] = &[
         },
     },
     Check {
+        name: "picked sounds are in the scene",
+        run: |a| {
+            for id in &a.models.doc.picked_sounds {
+                if a.sound.doc.source(*id).is_none() {
+                    return Err(format!("sound {id} is picked, but it is gone"));
+                }
+            }
+            Ok(())
+        },
+    },
+    Check {
         name: "the picked bone is in the skeleton",
         run: |a| {
             let Some(b) = a.chars.selected_bone else {
@@ -365,6 +405,7 @@ pub static KEYS: &[&str] = &[
     "ctrl+D",
     "ctrl+A",
     "ctrl+/",
+    "ctrl+shift+M",
     "copy",
     "cut",
     "paste",

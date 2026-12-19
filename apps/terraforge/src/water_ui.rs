@@ -95,6 +95,11 @@ impl WaterState {
         self.meshes_dirty = true;
     }
 
+    /// Lakes as last filled: id, level and which points are wet.
+    pub fn lake_shapes(&self) -> &[(u64, f32, LakeShape)] {
+        &self.lakes
+    }
+
     fn problem(&self, id: u64) -> Option<&str> {
         self.problems
             .iter()

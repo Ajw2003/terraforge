@@ -12,6 +12,7 @@ use tf_look::LookSettings;
 use tf_paint::{PaintDoc, PaintUndo};
 use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
+use tf_sound::SceneSound;
 use tf_terrain::{Heightmap, PaintLayers, TerrainPatch};
 use tf_timeline::Sequence;
 use tf_water::WaterDoc;
@@ -75,6 +76,8 @@ pub struct Snapshot {
     /// Biomes: their rules (when they changed) and the record of what the
     /// rules made in the chunks a step changed.
     pub biomes: Option<BiomeUndo>,
+    /// Placed sounds, weather sound and the sound maker's sound.
+    pub sound: Option<Box<SceneSound>>,
 }
 
 impl Snapshot {
@@ -223,6 +226,13 @@ impl Snapshot {
         }
     }
 
+    pub fn sound(s: SceneSound) -> Self {
+        Self {
+            sound: Some(Box::new(s)),
+            ..Default::default()
+        }
+    }
+
     pub fn water(w: WaterDoc) -> Self {
         Self {
             water: Some(w),
@@ -277,6 +287,7 @@ impl Snapshot {
             painting: self.painting.is_some(),
             physics: self.physics.is_some(),
             biomes: self.biomes.is_some(),
+            sound: self.sound.is_some(),
         }
     }
 
@@ -339,6 +350,9 @@ impl Snapshot {
             painting: self.painting.map(|u| u.swap(scene.painting)),
             physics: self.physics.map(|p| std::mem::replace(scene.physics, p)),
             biomes: self.biomes.map(|b| b.swap(scene.biomes)),
+            sound: self
+                .sound
+                .map(|s| Box::new(std::mem::replace(scene.sound, *s))),
         }
     }
 }
@@ -369,6 +383,7 @@ pub struct SceneParts<'a> {
     pub painting: &'a mut PaintDoc,
     pub physics: &'a mut PhysicsMap,
     pub biomes: &'a mut BiomeState,
+    pub sound: &'a mut SceneSound,
 }
 
 /// Which parts an undo or redo changed, so the editor refreshes only those.
@@ -415,6 +430,8 @@ pub struct Changed {
     pub physics: bool,
     /// Biomes or the record of what they made changed.
     pub biomes: bool,
+    /// Placed sounds, weather sound or the sound maker changed.
+    pub sound: bool,
 }
 
 impl Changed {
@@ -446,6 +463,7 @@ impl Changed {
             painting: true,
             physics: true,
             biomes: true,
+            sound: true,
         }
     }
 }
@@ -602,6 +620,7 @@ mod tests {
         painting: PaintDoc,
         physics: PhysicsMap,
         biomes: BiomeState,
+        sound: SceneSound,
     }
 
     impl Scene {
@@ -630,6 +649,7 @@ mod tests {
                 painting: PaintDoc::default(),
                 physics: PhysicsMap::new(),
                 biomes: BiomeState::default(),
+                sound: SceneSound::default(),
             }
         }
 
@@ -658,6 +678,7 @@ mod tests {
                 painting: &mut self.painting,
                 physics: &mut self.physics,
                 biomes: &mut self.biomes,
+                sound: &mut self.sound,
             }
         }
     }
