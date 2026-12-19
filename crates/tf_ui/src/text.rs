@@ -45,12 +45,12 @@ fn parts(text: &str) -> Vec<Part<'_>> {
         if !before.is_empty() {
             out.push(Part::Plain(before));
         }
-        if from.starts_with("{{") {
+        if let Some(r) = from.strip_prefix("{{") {
             out.push(Part::Plain("{"));
-            rest = &from[2..];
-        } else if from.starts_with("}}") {
+            rest = r;
+        } else if let Some(r) = from.strip_prefix("}}") {
             out.push(Part::Plain("}"));
-            rest = &from[2..];
+            rest = r;
         } else if from.starts_with('{')
             && let Some(end) = from.find('}')
             && !from[1..end].contains('{')

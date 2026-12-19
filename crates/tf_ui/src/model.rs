@@ -1174,10 +1174,15 @@ mod tests {
     #[test]
     fn remove_and_parents() {
         let mut s = Screen::new("A");
-        let mut inner = Element::default();
-        inner.id = 2;
-        let mut outer = Element::default().with(vec![inner]);
-        outer.id = 1;
+        let inner = Element {
+            id: 2,
+            ..Element::default()
+        };
+        let outer = Element {
+            id: 1,
+            ..Element::default()
+        }
+        .with(vec![inner]);
         s.elements.push(outer);
         assert_eq!(s.parent_of(2).map(|e| e.id), Some(1));
         assert_eq!(s.parent_of(1), None);
