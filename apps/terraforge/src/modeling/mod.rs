@@ -216,6 +216,9 @@ pub struct ModelState {
     /// Bumped on every change, so the 3D view re-uploads.
     pub generation: u64,
     uploaded: Option<u64>,
+    /// While playing: where physics or game rules have moved each model, as
+    /// a matrix applied to its shape in the world. Drawing only, never saved.
+    pub play_poses: Option<std::collections::HashMap<u64, Mat4>>,
     cache_generation: Option<u64>,
     /// Finished shapes in world space, by model id.
     cache: Vec<(u64, Mesh)>,
@@ -254,6 +257,7 @@ impl Default for ModelState {
             committed: ModelDoc::default(),
             generation: 1,
             uploaded: None,
+            play_poses: None,
             cache_generation: None,
             cache: Vec::new(),
             held_back: Vec::new(),
@@ -296,6 +300,11 @@ impl ModelState {
 
     /// Finished shapes (modifiers applied) in world space, for drawing,
     /// picking and export. Hidden models are left out.
+    /// Send the models to the GPU again next frame, without rebuilding them.
+    pub fn redraw(&mut self) {
+        self.uploaded = None;
+    }
+
     pub fn world_meshes(&mut self) -> &[(u64, Mesh)] {
         if self.cache_generation != Some(self.generation) {
             self.cache.clear();

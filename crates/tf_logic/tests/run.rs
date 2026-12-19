@@ -443,3 +443,36 @@ fn csharp_behaviours_run_beside_the_graphs() {
     assert_eq!(e.behaviour_name, "Door");
     assert!(e.line().contains("Door.cs line 12"), "{}", e.line());
 }
+
+/// Move on a ball that physics pushes around: Every step, Move by 5 m
+/// across. It goes 5 m a step, as it would with no physics, whatever it is
+/// resting on.
+#[test]
+fn move_carries_a_thing_that_physics_pushes() {
+    for by in [5.0f32, 50.0] {
+        let mut g = G::new();
+        let every = g.add(Op::EveryStep);
+        let mv = g.add(Op::MoveBy);
+        g.set(mv, 2, Value::Position([by, 0.0, 0.0]));
+        g.link(every, 0, mv, 0);
+        let settings = Settings {
+            shape: Shape::Ball,
+            moves: Moves::PushedByPhysics,
+            ..Settings::default()
+        };
+        let ball = thing(4, "builtin:ball", settings, Vec3::new(10.0, 0.0, 32.0), 1.0);
+        let behaviours =
+            Behaviours::from([("builtin:ball".to_string(), vec![g.behaviour("Roll")])]);
+        let mut game = Game::new(world(vec![ball], PlayerKind::FreeCamera), &behaviours);
+        for _ in 0..6 {
+            game.step_once(&Actions::default());
+        }
+        assert!(game.error().is_none(), "{:?}", game.error());
+        let x = game.world.pose(4).unwrap().position.x;
+        assert!(
+            (x - (10.0 + 6.0 * by)).abs() < by * 0.5,
+            "moved {by} m a step: at {x}, wanted {}",
+            10.0 + 6.0 * by
+        );
+    }
+}

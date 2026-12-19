@@ -15,6 +15,13 @@ use crate::app::EditorApp;
 use crate::help::Note;
 use crate::layout::Mode;
 
+/// Where a model's body stands in play: the middle of its base.
+fn model_base(mesh: &tf_model::Mesh) -> Vec3 {
+    mesh.bounds().map_or(Vec3::ZERO, |(lo, hi)| {
+        Vec3::new((lo.x + hi.x) * 0.5, lo.y, (lo.z + hi.z) * 0.5)
+    })
+}
+
 /// Mouse look while playing, in radians a point (before the look speed setting).
 const LOOK_RADIANS_PER_POINT: f32 = 0.0035;
 
@@ -95,8 +102,9 @@ impl EditorApp {
                 scale,
             });
         }
-        // Models stand where they are and don't move yet: their shape is
-        // made from the model as it sits in the world.
+        // A model's body stands at the middle of its base, so its Position in
+        // game rules is where it is; its shape is the model as it sits in the
+        // world, around that point.
         let names: Vec<(u64, String)> = self
             .models
             .doc
@@ -107,11 +115,10 @@ impl EditorApp {
             .collect();
         for (id, mesh) in self.models.world_meshes().to_vec() {
             let key = crate::physics_ui::model_key(id);
-            let mut settings = self.physics.get(&key, None);
+            let settings = self.physics.get(&key, None);
             if !settings.is_active() && !self.logic.behaviours.contains_key(&key) {
                 continue;
             }
-            settings.moves = tf_physics::Moves::StaysStill;
             let mut triangles = Vec::new();
             for (f, face) in mesh.faces.iter().enumerate() {
                 for t in mesh.triangulate_face(f as u32) {
@@ -119,7 +126,9 @@ impl EditorApp {
                 }
             }
             let flat: Vec<u32> = triangles.iter().flatten().copied().collect();
-            let shape = tf_physics::resolve(&settings, &mesh.positions, &flat).ok();
+            let base = model_base(&mesh);
+            let points: Vec<Vec3> = mesh.positions.iter().map(|p| *p - base).collect();
+            let shape = tf_physics::resolve(&settings, &points, &flat).ok();
             let name = names
                 .iter()
                 .find(|(m, _)| *m == id)
@@ -130,7 +139,7 @@ impl EditorApp {
                 key,
                 settings,
                 shape,
-                pose: Pose::at(Vec3::ZERO),
+                pose: Pose::at(base),
                 scale: 1.0,
             });
         }
@@ -229,6 +238,9 @@ impl EditorApp {
             return;
         };
         self.camera = s.editor_camera;
+        if self.models.play_poses.take().is_some() {
+            self.models.redraw();
+        }
         self.scatter.play_poses = None;
         self.scatter.objects_dirty = true;
         if let Some(ctx) = ctx {
@@ -387,13 +399,49 @@ impl EditorApp {
             .game
             .world
             .moving()
+            .filter(|(id, _, _)| id & MODEL_BIT == 0)
             .map(|(id, pose, scale)| (id, (pose, scale)))
             .collect();
+        self.show_play_models();
         if !poses.is_empty() {
             self.scatter.play_poses = Some(poses);
             self.scatter.objects_dirty = true;
         }
         ctx.request_repaint();
+    }
+
+    /// Draw Model-mode models where play has moved them.
+    pub fn show_play_models(&mut self) {
+        let Some(s) = &self.play.session else {
+            return;
+        };
+        let poses: Vec<(u64, Pose)> = s
+            .game
+            .world
+            .moving()
+            .filter(|(id, _, _)| id & MODEL_BIT != 0)
+            .map(|(id, pose, _)| (id & !MODEL_BIT, pose))
+            .collect();
+        if poses.is_empty() {
+            return;
+        }
+        let meshes = self.models.world_meshes();
+        let moved: std::collections::HashMap<u64, tf_core::glam::Mat4> = poses
+            .into_iter()
+            .filter_map(|(id, pose)| {
+                let (_, mesh) = meshes.iter().find(|(m, _)| *m == id)?;
+                let base = model_base(mesh);
+                let m =
+                    tf_core::glam::Mat4::from_rotation_translation(pose.rotation, pose.position)
+                        * tf_core::glam::Mat4::from_translation(-base);
+                Some((id, m))
+            })
+            .collect();
+        if self.models.play_poses.as_ref() != Some(&moved) {
+            self.models.play_poses = Some(moved);
+            // Send the models to the GPU again, in their new places.
+            self.models.redraw();
+        }
     }
 
     /// The strip on top of the 3D view while playing.
@@ -722,5 +770,107 @@ mod tests {
         assert!(a.playing());
         a.toggle_play_mode(None);
         assert!(!a.playing());
+    }
+
+    #[test]
+    fn a_model_set_to_pushed_by_physics_falls_and_is_drawn_where_it_is() {
+        let mut a = editor();
+        a.add_shape(
+            "Ball",
+            tf_model::Primitive::IcoSphere {
+                radius: 0.5,
+                subdivisions: 1,
+            },
+        );
+        let id = a.models.doc.active.unwrap();
+        // Lift it 3 m off the ground, so gravity has somewhere to take it.
+        let start = a.models.doc.list.models[0].transform.translation;
+        a.models.doc.list.models[0].transform.translation = start + Vec3::Y * 3.0;
+        a.models.generation += 1;
+        a.physics.by_key.insert(
+            crate::physics_ui::model_key(id),
+            tf_physics::Settings {
+                moves: tf_physics::Moves::PushedByPhysics,
+                ..Default::default()
+            },
+        );
+        let before = scene_bytes(&a);
+        a.start_play();
+        for _ in 0..120 {
+            let s = a.play.session.as_mut().unwrap();
+            s.game.frame(1.0 / 60.0, &Actions::default(), &[]);
+        }
+        let s = a.play.session.as_ref().unwrap();
+        let pose = s.game.world.pose(MODEL_BIT | id).expect("in play");
+        // Its base started 2.5 m up (3 m lifted, less the 0.5 m radius).
+        assert!(
+            pose.position.y < start.y + 0.5,
+            "fell: its base is at {} after starting at {}",
+            pose.position,
+            start + Vec3::Y * 2.5
+        );
+        a.show_play_models();
+        let m = a.models.play_poses.as_ref().expect("drawn from play")[&id];
+        let centre = start + Vec3::Y * 3.5;
+        let now = m.transform_point3(centre);
+        assert!(now.y < centre.y - 2.0, "drawn where it fell: {now}");
+        a.stop_play(None);
+        assert!(a.models.play_poses.is_none());
+        assert_eq!(scene_bytes(&a), before, "the scene file is unchanged");
+    }
+
+    #[test]
+    fn game_rules_move_a_model_that_physics_pushes() {
+        use tf_logic::{Behaviour, LogicNode, Op, Value};
+        let mut a = editor();
+        a.add_shape(
+            "Ball",
+            tf_model::Primitive::IcoSphere {
+                radius: 0.5,
+                subdivisions: 1,
+            },
+        );
+        let id = a.models.doc.active.unwrap();
+        let key = crate::physics_ui::model_key(id);
+        a.physics.by_key.insert(
+            key.clone(),
+            tf_physics::Settings {
+                moves: tf_physics::Moves::PushedByPhysics,
+                ..Default::default()
+            },
+        );
+        // Every step, Move this thing 5 m across: the rules are on the ball.
+        let mut rules = Behaviour::new("Roll");
+        let every = rules.graph.add(LogicNode::new(Op::EveryStep), [0.0, 0.0]);
+        let mut mv = LogicNode::new(Op::MoveBy);
+        mv.values[2] = Some(Value::Position([5.0, 0.0, 0.0]));
+        let mv = rules.graph.add(mv, [200.0, 0.0]);
+        rules
+            .graph
+            .connect(
+                tf_graph::OutPin {
+                    node: every,
+                    pin: 0,
+                },
+                tf_graph::InPin { node: mv, pin: 0 },
+            )
+            .unwrap();
+        a.logic.behaviours.insert(key, vec![rules]);
+        a.start_play();
+        for _ in 0..10 {
+            let s = a.play.session.as_mut().unwrap();
+            s.game.step_once(&Actions::default());
+        }
+        let s = a.play.session.as_ref().unwrap();
+        assert!(s.game.error().is_none(), "{:?}", s.game.error());
+        a.show_play_models();
+        let m = a.models.play_poses.as_ref().expect("drawn from play")[&id];
+        let centre = a.models.doc.list.models[0].transform.translation;
+        let moved = m.transform_point3(centre) - centre;
+        // Drawing is smoothed between steps, so it may show the step before.
+        assert!(
+            (44.0..=51.0).contains(&moved.x),
+            "drawn 5 m further each step: moved {moved}"
+        );
     }
 }
