@@ -180,6 +180,13 @@ pub const SECTIONS: &[Section] = &[
         reset: |app| app.tl.seq = Default::default(),
     },
     Section {
+        key: "sound",
+        what: "the sound",
+        save: sound::save,
+        load: sound::load,
+        reset: sound::reset,
+    },
+    Section {
         key: "view",
         what: "the camera and mode",
         save: view::save,
@@ -187,6 +194,43 @@ pub const SECTIONS: &[Section] = &[
         reset: view::reset,
     },
 ];
+
+/// Placed sounds, weather sound, the sound maker's sound, and every sound
+/// file the scene uses (`sound/files/<name>`), so the scene opens anywhere.
+mod sound {
+    use super::*;
+
+    pub fn save(app: &EditorApp, out: &mut Out<'_>) -> Result<(), String> {
+        out.json("sound.json", &app.sound.doc)?;
+        for name in app.used_sound_names() {
+            if let Some(bytes) = app.sound.store.bytes(&name) {
+                out.put(&format!("files/{name}"), bytes.to_vec());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn load(app: &mut EditorApp, i: &In<'_>) -> Result<(), String> {
+        app.sound.doc = i.json("sound.json")?;
+        let files: Vec<(String, Vec<u8>)> = i
+            .starting_with("files/")
+            .map(|(n, d)| (n.to_string(), d.to_vec()))
+            .collect();
+        for (name, bytes) in files {
+            app.sound.store.insert(&name, bytes);
+        }
+        app.sound.after_history_step();
+        Ok(())
+    }
+
+    pub fn reset(app: &mut EditorApp) {
+        app.sound.silence(0.3);
+        app.sound.doc = Default::default();
+        app.sound.store.clear();
+        app.sound.after_history_step();
+        app.models.doc.picked_sounds.clear();
+    }
+}
 
 /// For libraries shared by every scene (materials, textures): a scene that
 /// does not hold them leaves the library as it is.

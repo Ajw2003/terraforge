@@ -125,6 +125,8 @@ impl EditorApp {
             });
         }
 
+        self.sound_list_rows(ui, shift);
+
         ui.add_space(4.0);
         ui.label(RichText::new("Ground").small().strong());
         let row = egui::Button::selectable(self.models.doc.picked_ground, "Ground")
@@ -205,11 +207,13 @@ impl EditorApp {
             return;
         }
         self.add_shape_section(ui);
+        self.add_sound_section(ui);
         ui.separator();
         match self.active_thing() {
             Some(Thing::Object(id)) => return self.object_rows(ui, id),
             Some(Thing::Character) => return self.character_rows(ui),
             Some(Thing::Bone(b)) => return self.bone_rows(ui, b),
+            Some(Thing::Sound(id)) => return self.sound_rows(ui, id),
             _ => {}
         }
         if self.models.doc.picked_ground {

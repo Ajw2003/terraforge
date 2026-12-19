@@ -318,6 +318,8 @@ pub struct EditorApp {
     pub physics: crate::physics_ui::PhysicsState,
     /// Biome rules: biomes, what they made, and their preview.
     pub biomes: crate::biomes_ui::BiomeState,
+    /// Placed sounds, weather sound, the sound maker and the sound card.
+    pub sound: crate::sound::SoundState,
 }
 
 impl EditorApp {
@@ -433,6 +435,7 @@ impl EditorApp {
             texpaint: Default::default(),
             art: Default::default(),
             biomes: crate::biomes_ui::BiomeState::new(work_dir.join("biomes")),
+            sound: crate::sound::SoundState::new(&work_dir),
             project: crate::project::ProjectState::new(work_dir),
             help: Default::default(),
             physics: Default::default(),
@@ -553,6 +556,7 @@ impl EditorApp {
             painting: &mut self.texpaint.doc,
             physics: &mut self.physics.by_key,
             biomes: &mut self.biomes,
+            sound: &mut self.sound.doc,
         };
         let done = if back {
             self.history.undo(parts)
@@ -663,6 +667,14 @@ impl EditorApp {
             && self.water.doc.get(id).is_none()
         {
             self.selected = SceneItem::Terrain;
+        }
+        if changed.sound {
+            self.sound.after_history_step();
+            let doc = &self.sound.doc;
+            self.models
+                .doc
+                .picked_sounds
+                .retain(|id| doc.source(*id).is_some());
         }
     }
 
@@ -956,6 +968,11 @@ impl EditorApp {
         if n {
             self.new_scene();
         }
+        // Sound in the editor on or off.
+        let sound_key = KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::M);
+        if ctx.input_mut(|i| i.consume_shortcut(&sound_key)) {
+            self.toggle_editor_sound();
+        }
         // F1 Glossary, F11 Focus mode, Ctrl+/ Keyboard shortcuts (help/mod.rs).
         self.help_shortcuts(ctx);
         if self.mode == Mode::Model {
@@ -1083,6 +1100,7 @@ impl EditorApp {
             match self.mode {
                 Mode::Characters => self.toggle_playing(),
                 Mode::Effects => self.toggle_effect_playing(),
+                Mode::Sound => self.toggle_maker_playing(),
                 _ => {}
             }
         }
@@ -1153,6 +1171,7 @@ impl EditorApp {
 
     pub fn weather_section(&mut self, ui: &mut egui::Ui) {
         crate::weather_ui::sky_and_weather_panel(ui, &mut self.weather);
+        self.weather_sound_section(ui);
     }
 }
 
@@ -1191,6 +1210,9 @@ impl eframe::App for EditorApp {
         self.commit_water_change(ui.ctx());
         self.commit_model_edits(ui.ctx());
         self.commit_paint_edits(ui.ctx());
+        self.commit_sound_change(ui.ctx());
+        self.maker_live_preview(ui.ctx());
+        self.sound_frame();
         self.autosave_tick(ui.ctx());
         self.update_title(ui.ctx());
     }

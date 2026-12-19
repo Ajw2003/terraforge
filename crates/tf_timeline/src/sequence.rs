@@ -116,9 +116,7 @@ impl Track {
             TrackKind::Clips { strips, .. } => {
                 strips.iter().flat_map(|s| [s.start, s.end()]).collect()
             }
-            TrackKind::Sound { strips } => {
-                strips.iter().flat_map(|s| [s.start, s.end()]).collect()
-            }
+            TrackKind::Sound { strips } => strips.iter().flat_map(|s| [s.start, s.end()]).collect(),
         }
     }
 

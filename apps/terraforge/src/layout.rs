@@ -36,11 +36,13 @@ pub enum Mode {
     SkyWeather,
     Characters,
     Effects,
+    /// Make short game sounds (the sound maker).
+    Sound,
     Animate,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 9] = [
+    pub const ALL: [Mode; 10] = [
         Self::Scene,
         Self::Terrain,
         Self::Model,
@@ -49,6 +51,7 @@ impl Mode {
         Self::SkyWeather,
         Self::Characters,
         Self::Effects,
+        Self::Sound,
         Self::Animate,
     ];
 
@@ -62,6 +65,7 @@ impl Mode {
             Self::SkyWeather => "Sky and Weather",
             Self::Characters => "Characters and Rigging",
             Self::Effects => "Effects",
+            Self::Sound => "Sound",
             Self::Animate => "Animate",
         }
     }
@@ -85,6 +89,9 @@ impl Mode {
             Self::Characters => "Bring in characters and give them a skeleton so they can move.",
             Self::Effects => {
                 "Make particle effects such as sparks, splashes, spell trails and portals."
+            }
+            Self::Sound => {
+                "Make short game sounds (jumps, pickups, hits) from presets and sliders, and save them to the Library."
             }
             Self::Animate => "Set what happens when, on the Timeline.",
         }
@@ -150,6 +157,7 @@ impl Mode {
             | Self::SkyWeather
             | Self::Characters
             | Self::Effects
+            | Self::Sound
             | Self::Animate => None,
         }
     }
@@ -246,6 +254,8 @@ impl EditorApp {
                     self.texture_canvas(ui);
                 } else if self.mode == Mode::Materials {
                     self.material_canvas(ui);
+                } else if self.mode == Mode::Sound {
+                    self.sound_mode_view(ui);
                 } else {
                     self.viewport(ui, frame);
                 }
@@ -761,6 +771,8 @@ impl EditorApp {
                 self.texture_library(ui);
             } else if self.mode == Mode::Materials {
                 self.material_library(ui);
+            } else if self.mode == Mode::Sound {
+                self.sound_library_panel(ui);
             } else {
                 self.library_drawer(ui);
             }
@@ -1021,6 +1033,7 @@ impl EditorApp {
             Mode::SkyWeather => self.weather_section(ui),
             Mode::Characters => self.character_inspector(ui),
             Mode::Effects => self.effects_inspector(ui),
+            Mode::Sound => self.maker_inspector(ui),
             Mode::Animate => self.timeline_inspector(ui),
         }
         ui.separator();
@@ -1117,6 +1130,9 @@ impl EditorApp {
         let mut fly_speed = self.camera.speed;
         fixed_window("Settings", ctx, &mut open, |ui| {
             settings_contents(ui, &mut self.settings, &mut fly_speed);
+            ui.separator();
+            ui.label(RichText::new("Sound").strong());
+            self.sound_settings(ui);
             ui.separator();
             crate::updater::settings_section(
                 ui,

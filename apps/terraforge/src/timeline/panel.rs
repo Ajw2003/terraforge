@@ -525,6 +525,93 @@ impl EditorApp {
                     }
                 }
             }
+            TrackKind::Sound { strips } => {
+                let strips = strips.clone();
+                for (i, s) in strips.iter().enumerate() {
+                    let r = Rect::from_min_max(
+                        Pos2::new(lanes.x(s.start), lane.top() + 1.0),
+                        Pos2::new(
+                            lanes.x(s.end()).max(lanes.x(s.start) + 4.0),
+                            lane.bottom() - 1.0,
+                        ),
+                    );
+                    let picked = self.tl.picked
+                        == Some(Picked::Item {
+                            track: id,
+                            index: i,
+                        });
+                    painter.rect_filled(r, CornerRadius::same(3), Color32::from_rgb(60, 82, 110));
+                    // A still outline of how loud the sound is, so strips
+                    // can be lined up by eye. It never moves.
+                    if let Some(outline) = self.sound.outline(&s.sound) {
+                        let shown = r.intersect(lane);
+                        let mut x = shown.left().max(r.left());
+                        while x < shown.right() {
+                            let t = lanes.time(x);
+                            if let Some(at) = s.sound_time(
+                                t,
+                                outline.len() as f32 / crate::sound::OUTLINE_PER_SECOND,
+                            ) {
+                                let k = ((at * crate::sound::OUTLINE_PER_SECOND) as usize)
+                                    .min(outline.len().saturating_sub(1));
+                                let h = outline.get(k).copied().unwrap_or(0.0)
+                                    * s.volume
+                                    * s.fade_gain(t)
+                                    * (r.height() * 0.45);
+                                painter.line_segment(
+                                    [
+                                        Pos2::new(x, r.center().y - h),
+                                        Pos2::new(x, r.center().y + h),
+                                    ],
+                                    Stroke::new(1.0, Color32::from_rgb(150, 190, 235)),
+                                );
+                            }
+                            x += 2.0;
+                        }
+                    }
+                    if picked {
+                        painter.rect_stroke(
+                            r,
+                            CornerRadius::same(3),
+                            Stroke::new(2.0, Color32::WHITE),
+                            StrokeKind::Inside,
+                        );
+                    }
+                    let mut caption = s.sound.clone();
+                    if s.looping {
+                        caption.push_str(" (loops)");
+                    }
+                    painter.with_clip_rect(r.intersect(lane)).text(
+                        r.left_center() + Vec2::new(6.0, 0.0),
+                        Align2::LEFT_CENTER,
+                        caption,
+                        FontId::proportional(12.0),
+                        Color32::WHITE,
+                    );
+                    let resp = ui
+                        .interact(
+                            r,
+                            ui.scope_id().with(("sound_strip", id, i)),
+                            Sense::click_and_drag(),
+                        )
+                        .note(format!(
+                            "The sound {} from {} to {}. Drag to move it. Delete removes it.",
+                            s.sound,
+                            secs(s.start),
+                            secs(s.end())
+                        ));
+                    if self.item_input(
+                        &resp,
+                        lanes,
+                        id,
+                        i,
+                        s.start,
+                        &format!("Moved the sound {}", s.sound),
+                    ) {
+                        return;
+                    }
+                }
+            }
             _ => {
                 let times = track.key_times();
                 let eases: Vec<_> = (0..times.len()).map(|i| track.ease_of(i)).collect();
@@ -641,6 +728,9 @@ fn track_help(kind: &TrackKind) -> &'static str {
         TrackKind::Scene { .. } => "Time of day, clouds, fog, rain, snow and wind over time.",
         TrackKind::Pose { .. } => {
             "Pose: the character's bone turns, keyed when you turn a bone in Animate mode."
+        }
+        TrackKind::Sound { .. } => {
+            "Sounds placed in time: music, voices and sound effects. They play with the Timeline and go into movies."
         }
     }
 }

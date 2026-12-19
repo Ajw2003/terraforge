@@ -31,6 +31,8 @@ pub struct RenderSettings {
     pub to: f32,
     /// Found once: ffmpeg's place, or None.
     pub ffmpeg: Option<PathBuf>,
+    /// Mix the scene's sound into the movie (MP4), or write it beside it.
+    pub sound: bool,
 }
 
 impl Default for RenderSettings {
@@ -47,6 +49,7 @@ impl Default for RenderSettings {
             from: 0.0,
             to: 0.0,
             ffmpeg,
+            sound: true,
         }
     }
 }
@@ -60,6 +63,8 @@ pub struct RenderJob {
     height: u32,
     path: PathBuf,
     started: Instant,
+    /// The MP4's sound, mixed before the first frame; removed at the end.
+    sound_file: Option<PathBuf>,
 }
 
 impl RenderJob {
@@ -149,6 +154,16 @@ impl EditorApp {
                     .color(ui.visuals().warn_fg_color),
             );
         }
+        let sound_help = match self.tl.render.format {
+            Format::Mp4 => {
+                "Puts the placed sounds, weather sound and the Timeline's Sound tracks into the movie, heard from the shot camera."
+            }
+            _ => {
+                "Writes the placed sounds, weather sound and the Timeline's Sound tracks as a WAV file beside the movie, heard from the shot camera."
+            }
+        };
+        ui.checkbox(&mut self.tl.render.sound, "Include sound")
+            .note(sound_help);
         let length = self.tl.seq.length;
         egui::CollapsingHeader::new("Advanced")
             .id_salt("render_adv")
@@ -213,7 +228,42 @@ impl EditorApp {
         }
         let path = self.movie_path();
         let (first, last) = self.render_range();
-        match MovieWriter::create(self.tl.render.format, &path, w, h, self.tl.seq.fps) {
+        let format = self.tl.render.format;
+        // Sound first, so it exists when ffmpeg starts.
+        let mut sound_file = None;
+        let mut sound_note = String::new();
+        if self.tl.render.sound {
+            let sound = self.movie_sound(first, last);
+            let wav = match format {
+                Format::Mp4 => path.with_extension("sound.wav"),
+                Format::Avi => path.with_extension("wav"),
+                Format::Images => {
+                    let stem = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    path.join(format!("{stem}.wav"))
+                }
+            };
+            match tf_sound::save_wav(&wav, &sound, tf_sound::Channels::Stereo) {
+                Ok(()) if format == Format::Mp4 => sound_file = Some(wav),
+                Ok(()) => sound_note = format!(" The sound is in {}.", wav.display()),
+                Err(e) => {
+                    let text = format!(
+                        "The movie's sound could not be written ({e}), so it will be silent."
+                    );
+                    self.notices.push(text);
+                }
+            }
+        }
+        match MovieWriter::create_with_sound(
+            format,
+            &path,
+            w,
+            h,
+            self.tl.seq.fps,
+            sound_file.as_deref(),
+        ) {
             Ok(writer) => {
                 self.tl.play.playing = false;
                 self.tl.job = Some(RenderJob {
@@ -225,12 +275,16 @@ impl EditorApp {
                     height: h,
                     path,
                     started: Instant::now(),
+                    sound_file,
                 });
-                self.message =
-                    "Rendering. The editor keeps working; Stop rendering is in the Inspector."
-                        .into();
+                self.message = format!(
+                    "Rendering. The editor keeps working; Stop rendering is in the Inspector.{sound_note}"
+                );
             }
             Err(e) => {
+                if let Some(f) = &sound_file {
+                    let _ = std::fs::remove_file(f);
+                }
                 let text = format!("Could not start the movie {}: {e}.", path.display());
                 self.notices.push(text.clone());
                 self.message = text;
@@ -256,6 +310,10 @@ impl EditorApp {
             }
             None => Ok(None),
         };
+        // The MP4 holds its sound now; the mixed file is not needed.
+        if let Some(f) = job.sound_file.take() {
+            let _ = std::fs::remove_file(f);
+        }
         self.message = match result {
             Ok(Some(path)) if by_user => {
                 format!("Stopped after {made} frames. Saved {}.", path.display())

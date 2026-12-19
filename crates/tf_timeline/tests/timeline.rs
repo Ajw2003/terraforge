@@ -537,7 +537,10 @@ fn sound_strips_trim_fade_and_loop() {
     assert_eq!(s.fade_gain(6.0), 0.0);
     // A 2 s sound, trimmed by 0.5 s: it runs out 1.5 s into the strip.
     assert_eq!(s.sound_time(2.0, 2.0), Some(0.5));
-    assert_eq!(s.sound_time(3.4, 2.0).map(|t| (t * 10.0).round()), Some(19.0));
+    assert_eq!(
+        s.sound_time(3.4, 2.0).map(|t| (t * 10.0).round()),
+        Some(19.0)
+    );
     assert_eq!(s.sound_time(4.0, 2.0), None);
     s.looping = true;
     // Looping goes back to the trim point, not the file's start.

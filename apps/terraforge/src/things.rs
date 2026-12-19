@@ -26,6 +26,8 @@ use tf_timeline::{Channel, Ease, Place, PoseKey, Sequence, Target, TrackKind};
 
 /// How close, in screen points, a click must be to a bone line to pick it.
 pub const BONE_PICK_RADIUS: f32 = 12.0;
+/// How close, in metres, a click must pass to a placed sound to pick it.
+pub const SOUND_PICK_RADIUS: f32 = 0.6;
 
 /// One thing in the scene that can be picked and changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -38,6 +40,8 @@ pub enum Thing {
     Character,
     /// A bone of the character, by its place in the skeleton.
     Bone(usize),
+    /// A placed sound, by its id. It only moves.
+    Sound(u64),
 }
 
 /// Where a thing is, in world space.
@@ -90,6 +94,7 @@ pub enum UndoPart {
     Characters,
     /// Animate mode keys changes on the Timeline instead.
     Timeline,
+    Sound,
 }
 
 /// A gizmo or drag-anywhere drag on picked things: what was picked and the
@@ -99,6 +104,8 @@ pub struct ThingsDrag {
     pub things: Vec<Thing>,
     pub objects: Option<Placements>,
     pub characters: Option<CharacterDoc>,
+    /// Placed sounds at the start, when a sound is picked.
+    pub sounds: Option<tf_sound::SceneSound>,
     /// The character's place at the start.
     pub character_home: Place,
     /// Model space to world space for the character at the start.
@@ -272,6 +279,7 @@ pub(crate) fn clear_picks(doc: &mut ModelDoc, items: &mut BTreeSet<ItemId>) {
     doc.picked_character = false;
     doc.picked_bone = None;
     doc.picked_ground = false;
+    doc.picked_sounds.clear();
     doc.active_thing = None;
 }
 
@@ -281,6 +289,7 @@ fn is_picked(doc: &ModelDoc, items: &BTreeSet<ItemId>, t: Thing) -> bool {
         Thing::Object(id) => items.contains(&object_item(id)),
         Thing::Character => doc.picked_character && doc.picked_bone.is_none(),
         Thing::Bone(b) => doc.picked_bone == Some(b),
+        Thing::Sound(id) => doc.picked_sounds.contains(&id),
     }
 }
 
@@ -312,6 +321,12 @@ fn set_picked(doc: &mut ModelDoc, items: &mut BTreeSet<ItemId>, t: Thing, on: bo
             doc.picked_bone = Some(b);
         }
         Thing::Bone(_) => doc.picked_bone = None,
+        Thing::Sound(id) if on => {
+            doc.picked_sounds.insert(id);
+        }
+        Thing::Sound(id) => {
+            doc.picked_sounds.remove(&id);
+        }
     }
 }
 
@@ -360,6 +375,7 @@ impl EditorApp {
             Thing::Object(id) => self.scatter.placements.get(id).is_some(),
             Thing::Character => self.chars.doc.character.is_some(),
             Thing::Bone(b) => self.bone_valid(b),
+            Thing::Sound(id) => self.sound.doc.source(id).is_some(),
         }
     }
 
@@ -412,6 +428,11 @@ impl EditorApp {
                     size: Vec3::ONE,
                 })
             }
+            Thing::Sound(id) => Some(ThingPlace {
+                position: self.sound.doc.source(id)?.position,
+                turn: Quat::IDENTITY,
+                size: Vec3::ONE,
+            }),
         }
     }
 
@@ -475,6 +496,11 @@ impl EditorApp {
                 }
                 self.put_bone_pose(&base, pose);
             }
+            Thing::Sound(id) => {
+                if let Some(s) = self.sound.doc.source_mut(id) {
+                    s.position = p.position;
+                }
+            }
         }
     }
 
@@ -497,6 +523,13 @@ impl EditorApp {
                     resizes_per_axis: false,
                 }
             }
+            Thing::Sound(_) => Moves {
+                moves: true,
+                turns: false,
+                turns_freely: false,
+                resizes: false,
+                resizes_per_axis: false,
+            },
         }
     }
 
@@ -516,6 +549,11 @@ impl EditorApp {
                 .skeleton()
                 .and_then(|s| s.bones.get(b))
                 .map_or_else(|| "a bone".into(), |bone| bone.label.clone()),
+            Thing::Sound(id) => self
+                .sound
+                .doc
+                .source(id)
+                .map_or_else(|| "a sound".into(), |s| format!("the sound {}", s.name)),
         }
     }
 
@@ -527,6 +565,7 @@ impl EditorApp {
             Thing::Model(_) => UndoPart::Models,
             Thing::Object(_) => UndoPart::Objects,
             Thing::Character | Thing::Bone(_) => UndoPart::Characters,
+            Thing::Sound(_) => UndoPart::Sound,
         }
     }
 
@@ -557,6 +596,15 @@ impl EditorApp {
         if doc.picked_character && self.chars.doc.character.is_some() {
             list.push(Thing::Character);
         }
+        // Sounds don't move on the Timeline.
+        if !animate {
+            list.extend(
+                doc.picked_sounds
+                    .iter()
+                    .map(|&id| Thing::Sound(id))
+                    .filter(|&t| self.thing_exists(t)),
+            );
+        }
         if let Some(a) = doc.active_thing
             && let Some(i) = list.iter().position(|&t| t == a)
         {
@@ -578,6 +626,7 @@ impl EditorApp {
             || !doc.picked.is_empty()
             || doc.picked_ground
             || doc.picked_character
+            || !doc.picked_sounds.is_empty()
     }
 
     /// "Cube", "the character" or "2 models and 3 objects", for the History.
@@ -598,6 +647,10 @@ impl EditorApp {
                 }
                 if things.contains(&Thing::Character) {
                     parts.push("the character".to_string());
+                }
+                let sounds = count(|t| matches!(t, Thing::Sound(_)));
+                if sounds > 0 {
+                    parts.push(plural(sounds, "sound"));
                 }
                 match parts.split_last() {
                     Some((last, [])) => last.clone(),
@@ -840,6 +893,20 @@ impl EditorApp {
                 take(Thing::Object(i.id), dist);
             }
         }
+        // Placed sounds: a ball of SOUND_PICK_RADIUS around each, not in Animate mode.
+        if self.mode != Mode::Animate {
+            for s in &self.sound.doc.sources {
+                let to = s.position - o;
+                let along = to.dot(d) / d.length_squared().max(1e-12);
+                if along <= 0.0 {
+                    continue;
+                }
+                let gap = (o + d * along).distance(s.position);
+                if gap <= SOUND_PICK_RADIUS {
+                    take(Thing::Sound(s.id), along);
+                }
+            }
+        }
         if let Some(ch) = &self.chars.doc.character {
             let pose = self.chars.view_pose();
             let (positions, _) = ch.deformed(pose.as_ref());
@@ -978,6 +1045,7 @@ impl EditorApp {
                 things,
                 objects: None,
                 characters: None,
+                sounds: None,
                 character_home: self.character_home(),
                 placement: self.character_placement(),
                 keys: Some(KeyDrag {
@@ -995,10 +1063,14 @@ impl EditorApp {
         let characters = parts
             .contains(&UndoPart::Characters)
             .then(|| self.chars.doc.clone());
+        let sounds = parts
+            .contains(&UndoPart::Sound)
+            .then(|| self.sound.doc.clone());
         ThingsDrag {
             things,
             objects,
             characters,
+            sounds,
             character_home: self.character_home(),
             placement: self.character_placement(),
             keys: None,
@@ -1072,6 +1144,19 @@ impl EditorApp {
                     self.chars.doc = start.clone();
                     if pose != base {
                         self.put_bone_pose(&base, pose);
+                    }
+                }
+                Thing::Sound(id) => {
+                    let Some(from) = drag
+                        .sounds
+                        .as_ref()
+                        .and_then(|s| s.source(id))
+                        .map(|s| s.position)
+                    else {
+                        continue;
+                    };
+                    if let Some(s) = self.sound.doc.source_mut(id) {
+                        s.position = op.transform_point3(from);
                     }
                 }
             }
@@ -1243,6 +1328,9 @@ impl EditorApp {
         if let Some(characters) = drag.characters {
             self.chars.doc = characters;
         }
+        if let Some(sounds) = drag.sounds {
+            self.sound.doc = sounds;
+        }
     }
 
     /// End a drag on picked things: one History line holding every part
@@ -1293,7 +1381,8 @@ impl EditorApp {
             .characters
             .as_ref()
             .is_some_and(|c| *c != self.chars.doc);
-        if !(models_changed || objects_changed || characters_changed) {
+        let sounds_changed = drag.sounds.as_ref().is_some_and(|s| *s != self.sound.doc);
+        if !(models_changed || objects_changed || characters_changed || sounds_changed) {
             return;
         }
         let mut label = format!("{verb} {}", self.describe_things(&drag.things));
@@ -1311,10 +1400,14 @@ impl EditorApp {
             models: has_models.then(|| Box::new(before)),
             objects: drag.objects,
             characters: drag.characters.map(Box::new),
+            sound: drag.sounds.map(Box::new),
             ..Default::default()
         };
         self.history.push(label.clone(), snapshot);
         self.models.committed = self.models.doc.clone();
+        if sounds_changed {
+            self.sound.after_drag();
+        }
         if characters_changed {
             self.chars.touched();
         }
@@ -1331,6 +1424,7 @@ impl EditorApp {
             UndoPart::Objects => Snapshot::objects(app.scatter.placements.clone()),
             UndoPart::Characters => Snapshot::characters(app.chars.doc.clone()),
             UndoPart::Timeline => Snapshot::timeline(app.tl.seq.clone()),
+            UndoPart::Sound => Snapshot::sound(app.sound.doc.clone()),
         };
         if r.drag_started() && self.models.row_edit.is_none() {
             self.models.row_edit = Some(RowEdit {
