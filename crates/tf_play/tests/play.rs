@@ -1,3 +1,7 @@
+//! Play mode's running game: rolling, walking, jumping, flying, problems,
+//! pause and step, and the same input giving the same game.
+//! docs/engine/play.md.
+
 use tf_core::glam::{Quat, Vec2, Vec3};
 use tf_physics::{Moves, Shape, resolve};
 use tf_play::{

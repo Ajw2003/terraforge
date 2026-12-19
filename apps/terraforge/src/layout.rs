@@ -1240,6 +1240,8 @@ impl EditorApp {
         fixed_window("Settings", ctx, &mut open, |ui| {
             settings_contents(ui, &mut self.settings, &mut fly_speed);
             ui.separator();
+            theme_file_section(ui, &mut self.theme_watch, &mut self.message);
+            ui.separator();
             ui.label(RichText::new("Sound").strong());
             self.sound_settings(ui);
             ui.separator();
@@ -1343,6 +1345,32 @@ fn fixed_window(
         .movable(false)
         .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
         .show(ctx, add);
+}
+
+/// Settings > Theme file: make the file that changes the look without
+/// rebuilding, and say where it is and whether it has a mistake.
+fn theme_file_section(
+    ui: &mut egui::Ui,
+    watch: &mut crate::theme::ThemeWatch,
+    message: &mut String,
+) {
+    ui.label(RichText::new("Theme file").strong());
+    if watch.exists() {
+        ui.label("Your theme file changes the colours and sizes of every theme. Change it in any text editor and save: TerraForge shows the change within a second.");
+        ui.label(RichText::new(watch.path.display().to_string()).weak().monospace());
+        if let Some(problem) = &watch.problem {
+            ui.colored_label(ui.visuals().warn_fg_color, problem);
+        }
+    } else if ui
+        .button("Make a theme file")
+        .note("Writes theme.json in TerraForge's folder with every colour and size of the three themes, ready to change in any text editor. Delete it to go back to the built-in look.")
+        .clicked()
+    {
+        *message = match watch.make() {
+            Ok(()) => format!("Made the theme file: {}", watch.path.display()),
+            Err(e) => e,
+        };
+    }
 }
 
 fn settings_contents(ui: &mut egui::Ui, s: &mut Settings, fly_speed: &mut f32) {

@@ -219,6 +219,8 @@ pub struct Stroke {
 pub struct EditorApp {
     pub settings: Settings,
     applied_settings: Option<Settings>,
+    /// The theme file (`theme.json`), read again whenever it is saved.
+    pub theme_watch: theme::ThemeWatch,
     pub camera: FlyCamera,
     pub terrain: Heightmap,
     /// Which ground material covers each point. Always the same size as `terrain`.
@@ -406,6 +408,7 @@ impl EditorApp {
         Self {
             settings,
             applied_settings: None,
+            theme_watch: theme::ThemeWatch::new(&work_dir),
             camera,
             terrain_view: crate::terrain_view::TerrainView::new(terrain.width(), terrain.depth()),
             terrain,
@@ -1239,8 +1242,13 @@ impl eframe::App for EditorApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        match self.theme_watch.poll() {
+            Some(Ok(())) => self.applied_settings = None,
+            Some(Err(problem)) => self.notices.push(problem),
+            None => {}
+        }
         if self.applied_settings.as_ref() != Some(&self.settings) {
-            theme::apply(ui.ctx(), &self.settings);
+            theme::apply(ui.ctx(), &self.settings, &self.theme_watch.file);
             self.applied_settings = Some(self.settings.clone());
         }
         // The Look panel sets this again while a look is under the mouse.

@@ -1,0 +1,1 @@
+- New: Change the colours, spacing and text sizes of every theme yourself. In Settings, press Make a theme file, then edit it in any text editor: TerraForge shows each save within a second.

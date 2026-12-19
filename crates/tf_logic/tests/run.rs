@@ -1,3 +1,7 @@
+//! Logic graphs running in Play mode: events, actions, Wait, Repeat,
+//! variables, timers, keys, mistakes that pause play, the same game every
+//! time, and C# behaviours beside the graphs. docs/engine/logic.md.
+
 use tf_core::glam::{Quat, Vec2, Vec3};
 use tf_graph::{Graph, InPin, NodeId, OutPin};
 use tf_logic::{Behaviour, Behaviours, Game, KeyChange, LogicNode, Op, SCENE, ThingRef, Value};
