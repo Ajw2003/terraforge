@@ -1,0 +1,10 @@
+[package]
+name = "tf_play"
+description = "Play mode for TerraForge: a copy of the scene that runs at fixed steps, with the players, and no window or graphics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tf_core.workspace = true
+tf_physics.workspace = true
