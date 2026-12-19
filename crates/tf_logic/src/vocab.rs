@@ -117,12 +117,15 @@ pub enum Op {
     SomethingTouches,
     TimerEnds,
     MessageArrives,
+    ButtonPressed,
     // ---- Actions ----
     MoveBy,
     SetPosition,
     Push,
     ShowText,
     SendMessage,
+    ShowScreen,
+    HideScreen,
     StartTimer,
     StopPlay,
     // ---- Flow ----
@@ -179,7 +182,7 @@ const THEN: &[Pin] = &[flow("Then")];
 const GO: Pin = flow("Go");
 
 impl Op {
-    pub const ALL: [Op; 43] = [
+    pub const ALL: [Op; 46] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::KeyPressed,
@@ -189,11 +192,14 @@ impl Op {
         Op::SomethingTouches,
         Op::TimerEnds,
         Op::MessageArrives,
+        Op::ButtonPressed,
         Op::MoveBy,
         Op::SetPosition,
         Op::Push,
         Op::ShowText,
         Op::SendMessage,
+        Op::ShowScreen,
+        Op::HideScreen,
         Op::StartTimer,
         Op::StopPlay,
         Op::If,
@@ -318,6 +324,15 @@ impl Op {
                 THEN,
                 Some("Message"),
             ),
+            Op::ButtonPressed => w(
+                "When a button is pressed",
+                "WhenButtonPressed",
+                G::Events,
+                "Starts its chain when the player presses the button with this name on a screen from Menus and HUD.",
+                &[],
+                THEN,
+                Some("Button"),
+            ),
             Op::MoveBy => w(
                 "Move",
                 "MoveBy",
@@ -369,6 +384,24 @@ impl Op {
                 const { &[GO] },
                 THEN,
                 Some("Message"),
+            ),
+            Op::ShowScreen => w(
+                "Show screen",
+                "ShowScreen",
+                G::Actions,
+                "Shows the screen with this name from Menus and HUD, such as Pause, on top of the others.",
+                const { &[GO] },
+                THEN,
+                Some("Screen"),
+            ),
+            Op::HideScreen => w(
+                "Hide screen",
+                "HideScreen",
+                G::Actions,
+                "Hides the screen with this name from Menus and HUD.",
+                const { &[GO] },
+                THEN,
+                Some("Screen"),
             ),
             Op::StartTimer => w(
                 "Start timer",

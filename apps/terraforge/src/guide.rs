@@ -190,14 +190,47 @@ pub const MAKE_A_SOUND: GuideDef = GuideDef {
     ],
 };
 
+pub const GAME_UI: GuideDef = GuideDef {
+    id: "game_ui",
+    title: "Make a main menu and a HUD",
+    result: "A main menu that waits for Play, and a score in the corner that a Logic graph keeps up to date, on every screen size.",
+    steps: &[
+        Step {
+            name: "Add the ready-made screens",
+            how: "Press Menus and HUD in the top bar. In the list on the left, press Add a ready-made screen and pick Main menu, then do the same for HUD. You can undo each one.",
+        },
+        Step {
+            name: "Name your game",
+            how: "Open Main menu, click the title on the canvas and type your game's name under What it says in the Inspector.",
+        },
+        Step {
+            name: "Look at it on other screens",
+            how: "Pick Phone on its side and Ultra-wide in Look at it on, above the canvas. Everything stays in its corner. Checks in the Inspector says if any text gets too small.",
+        },
+        Step {
+            name: "Keep the score",
+            how: "In Logic mode, add When play starts, then Set variable named Score. Add a When a button is pressed box named Play to start your game's rules if you like. The HUD's Score: {Score} shows it.",
+        },
+        Step {
+            name: "Play it",
+            how: "Press Play (F5). The main menu shows over the waiting game: press Play on it, or use the arrow keys and Enter. Quit stops playing.",
+        },
+        Step {
+            name: "Export it",
+            how: "File > Export game UI for Godot and Unity writes Godot scenes and the files the Unity companion builds a Canvas from, in exports/game_ui.",
+        },
+    ],
+};
+
 /// Every guide, in the order the Help menu lists them.
-pub const ALL: [&GuideDef; 6] = [
+pub const ALL: [&GuideDef; 7] = [
     &NEW_TERRAIN,
     &GAME_PROP,
     &SHORT_SHOT,
     &BIOMES,
     &SCENE_SOUND,
     &MAKE_A_SOUND,
+    &GAME_UI,
 ];
 
 pub fn find(id: &str) -> Option<&'static GuideDef> {

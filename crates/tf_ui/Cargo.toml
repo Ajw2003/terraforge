@@ -1,0 +1,10 @@
+[package]
+name = "tf_ui"
+description = "Game UI for TerraForge: screens, anchors, layout groups, screen-size scaling, checks, the running UI and Godot and Unity writers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

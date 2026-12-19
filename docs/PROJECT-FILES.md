@@ -3,7 +3,8 @@
 A scene is saved as one `.tfscene` file: the terrain and its paint, placed
 objects and pools, painted plants, sky and weather, the scene look, lakes
 and rivers, biome rules, the
-character, models and their painted textures, the effect, the timeline, the sound (placed sounds,
+character, models and their painted textures, the effect, the timeline, the game rules, the game's screens from Menus and HUD
+(`ui/screens.json`), the sound (placed sounds,
 weather sound, the sound maker's sound and every sound file used), the materials and textures the
 scene uses, and the camera and mode you were in.
 

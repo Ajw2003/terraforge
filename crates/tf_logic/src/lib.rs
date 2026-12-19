@@ -19,7 +19,7 @@ pub mod vocab;
 pub use check::{Issue, check};
 pub use csharp::{Line, class_name};
 pub use node::{Behaviour, Behaviours, LogicNode, SCENE, ThingRef, Value, script_class};
-pub use run::{Game, GameFrame, KeyChange, LogicError, MAX_RUNS_A_STEP};
+pub use run::{Game, GameFrame, KeyChange, LogicError, MAX_RUNS_A_STEP, ScreenChange};
 pub use scripts::{
     ScriptCommand, ScriptError, ScriptEvent, ScriptInstance, ScriptStart, ScriptStep, Scripts,
 };

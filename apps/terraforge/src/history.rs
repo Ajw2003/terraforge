@@ -76,6 +76,8 @@ pub struct Snapshot {
     pub physics: Option<PhysicsMap>,
     /// Game rules: every behaviour in the scene.
     pub logic: Option<Behaviours>,
+    /// Game UI: the screens made in Menus and HUD.
+    pub ui: Option<Box<tf_ui::UiDoc>>,
     /// Biomes: their rules (when they changed) and the record of what the
     /// rules made in the chunks a step changed.
     pub biomes: Option<BiomeUndo>,
@@ -215,6 +217,13 @@ impl Snapshot {
         }
     }
 
+    pub fn ui(d: tf_ui::UiDoc) -> Self {
+        Self {
+            ui: Some(Box::new(d)),
+            ..Default::default()
+        }
+    }
+
     pub fn logic(b: Behaviours) -> Self {
         Self {
             logic: Some(b),
@@ -297,6 +306,7 @@ impl Snapshot {
             painting: self.painting.is_some(),
             physics: self.physics.is_some(),
             logic: self.logic.is_some(),
+            ui: self.ui.is_some(),
             biomes: self.biomes.is_some(),
             sound: self.sound.is_some(),
         }
@@ -361,6 +371,7 @@ impl Snapshot {
             painting: self.painting.map(|u| u.swap(scene.painting)),
             physics: self.physics.map(|p| std::mem::replace(scene.physics, p)),
             logic: self.logic.map(|b| std::mem::replace(scene.logic, b)),
+            ui: self.ui.map(|d| Box::new(std::mem::replace(scene.ui, *d))),
             biomes: self.biomes.map(|b| b.swap(scene.biomes)),
             sound: self
                 .sound
@@ -395,6 +406,7 @@ pub struct SceneParts<'a> {
     pub painting: &'a mut PaintDoc,
     pub physics: &'a mut PhysicsMap,
     pub logic: &'a mut Behaviours,
+    pub ui: &'a mut tf_ui::UiDoc,
     pub biomes: &'a mut BiomeState,
     pub sound: &'a mut SceneSound,
 }
@@ -443,6 +455,8 @@ pub struct Changed {
     pub physics: bool,
     /// Game rules changed.
     pub logic: bool,
+    /// Game UI changed.
+    pub ui: bool,
     /// Biomes or the record of what they made changed.
     pub biomes: bool,
     /// Placed sounds, weather sound or the sound maker changed.
@@ -478,6 +492,7 @@ impl Changed {
             painting: true,
             physics: true,
             logic: true,
+            ui: true,
             biomes: true,
             sound: true,
         }
@@ -636,6 +651,7 @@ mod tests {
         painting: PaintDoc,
         physics: PhysicsMap,
         logic: Behaviours,
+        ui: tf_ui::UiDoc,
         biomes: BiomeState,
         sound: SceneSound,
     }
@@ -666,6 +682,7 @@ mod tests {
                 painting: PaintDoc::default(),
                 physics: PhysicsMap::new(),
                 logic: Behaviours::new(),
+                ui: tf_ui::UiDoc::default(),
                 biomes: BiomeState::default(),
                 sound: SceneSound::default(),
             }
@@ -696,6 +713,7 @@ mod tests {
                 painting: &mut self.painting,
                 physics: &mut self.physics,
                 logic: &mut self.logic,
+                ui: &mut self.ui,
                 biomes: &mut self.biomes,
                 sound: &mut self.sound,
             }

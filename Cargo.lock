@@ -3644,6 +3644,7 @@ dependencies = [
  "tf_terrain",
  "tf_texture",
  "tf_timeline",
+ "tf_ui",
  "tf_water",
  "tf_weather",
  "ureq",
@@ -3939,6 +3940,14 @@ dependencies = [
  "serde",
  "serde_json",
  "tf_anim",
+]
+
+[[package]]
+name = "tf_ui"
+version = "0.7.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

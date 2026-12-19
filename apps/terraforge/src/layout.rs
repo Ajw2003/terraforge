@@ -41,10 +41,12 @@ pub enum Mode {
     Animate,
     /// Game rules as Logic graphs.
     Logic,
+    /// The game's menus, HUD and other screens.
+    GameUi,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 11] = [
+    pub const ALL: [Mode; 12] = [
         Self::Scene,
         Self::Terrain,
         Self::Model,
@@ -56,6 +58,7 @@ impl Mode {
         Self::Sound,
         Self::Animate,
         Self::Logic,
+        Self::GameUi,
     ];
 
     pub fn label(self) -> &'static str {
@@ -71,6 +74,18 @@ impl Mode {
             Self::Sound => "Sound",
             Self::Animate => "Animate",
             Self::Logic => "Logic",
+            Self::GameUi => "Menus and HUD",
+        }
+    }
+
+    /// The tab's name in a narrow window: the same words, shortened.
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Self::PaintScatter => "Paint",
+            Self::SkyWeather => "Sky",
+            Self::Characters => "Characters",
+            Self::GameUi => "Menus",
+            other => other.label(),
         }
     }
 
@@ -100,6 +115,9 @@ impl Mode {
             Self::Animate => "Set what happens when, on the Timeline.",
             Self::Logic => {
                 "Make game rules by linking boxes: when something happens, do something. Play runs them."
+            }
+            Self::GameUi => {
+                "Make the game's menus, HUD and settings screens. They show over the game while playing."
             }
         }
     }
@@ -166,10 +184,14 @@ impl Mode {
             | Self::Effects
             | Self::Sound
             | Self::Animate
-            | Self::Logic => None,
+            | Self::Logic
+            | Self::GameUi => None,
         }
     }
 }
+
+/// Below this window width (points), long tab names use [`Mode::short_label`].
+const NARROW_TOP_BAR: f32 = 1760.0;
 
 /// Region sizes the user can drag. Saved between sessions.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -263,6 +285,8 @@ impl EditorApp {
                         ui.horizontal_centered(|ui| {
                             ui.label(crate::play::STOP_HINT);
                         });
+                    } else if self.mode == Mode::GameUi {
+                        self.game_ui_tool_options(ui);
                     } else if self.mode == Mode::Materials && self.textures.open {
                         self.texture_tool_options(ui);
                     } else if self.mode == Mode::Materials {
@@ -279,6 +303,8 @@ impl EditorApp {
                     self.viewport(ui, frame);
                 } else if self.mode == Mode::Logic {
                     self.logic_canvas(ui);
+                } else if self.mode == Mode::GameUi {
+                    self.game_ui_canvas(ui);
                 } else if self.mode == Mode::Materials && self.textures.open {
                     self.texture_canvas(ui);
                 } else if self.mode == Mode::Materials {
@@ -307,9 +333,22 @@ impl EditorApp {
             let editing = !self.playing();
             ui.add_enabled_ui(editing, |ui| self.menus(ui));
             ui.separator();
+            // Twelve tabs, Play and Undo don't fit a narrow window with the
+            // long names, so the longest names get short forms there.
+            let narrow = ui.ctx().content_rect().width() < NARROW_TOP_BAR;
             for mode in Mode::ALL {
-                let button = egui::Button::selectable(self.mode == mode, mode.label());
-                if ui.add_enabled(editing, button).note(mode.help()).clicked() {
+                let label = if narrow {
+                    mode.short_label()
+                } else {
+                    mode.label()
+                };
+                let button = egui::Button::selectable(self.mode == mode, label);
+                let note = if label == mode.label() {
+                    mode.help().to_owned()
+                } else {
+                    format!("{}: {}", mode.label(), mode.help())
+                };
+                if ui.add_enabled(editing, button).note(note).clicked() {
                     self.set_mode(mode);
                 }
             }
@@ -658,6 +697,18 @@ impl EditorApp {
                         self.export_effect_for_unity();
                     }
                 }
+                if self.file_menu_shows(&[Mode::GameUi]) {
+                    ui.separator();
+                    if ui
+                        .button("Export game UI for Godot and Unity")
+                        .note(
+                            "Every screen from Menus and HUD as Godot Control scenes, a screens.json for the Unity companion's Canvas with TextMeshPro, and UI Toolkit files, in the exports/game_ui folder.",
+                        )
+                        .clicked()
+                    {
+                        self.export_game_ui();
+                    }
+                }
                 if !self.settings.show_every_panel {
                     ui.label(RichText::new("Other modes list their own exports here.").weak())
                         .note(
@@ -825,6 +876,8 @@ impl EditorApp {
                 self.sound_library_panel(ui);
             } else if self.mode == Mode::Logic {
                 self.logic_library(ui);
+            } else if self.mode == Mode::GameUi {
+                self.game_ui_library(ui);
             } else {
                 self.library_drawer(ui);
             }
@@ -1090,6 +1143,7 @@ impl EditorApp {
             Mode::Sound => self.maker_inspector(ui),
             Mode::Animate => self.timeline_inspector(ui),
             Mode::Logic => self.logic_inspector(ui),
+            Mode::GameUi => self.game_ui_inspector(ui),
         }
         ui.separator();
         self.history_section(ui);
