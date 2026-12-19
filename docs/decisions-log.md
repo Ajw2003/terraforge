@@ -2,6 +2,18 @@
 
 Choices made while building Terra Forge and while writing its specs, newest first. Each entry says who decided and why, so later work can follow or undo it on purpose. Entries marked "Documentation agent proposal - needs the user's approval" are not approved yet.
 
+## 2026-12-19 - Sound in scenes and the sound maker (issues 46 and 47)
+
+- Mode: standard
+- Decided by: the user approved the design ("Yes, keep building"), docs/design/2026-12-19-scene-sound-design.md
+- Decision:
+  - Weather sound is made by TerraForge from numbers (rain, wind, water, birds, insects), with the user's own file allowed per layer; no recordings ship with the app.
+  - One fade curve everywhere: full volume within near, `(1 - t)^2` to silence at far. Unity gets it as a custom rolloff curve; Godot gets its nearest built-in model.
+  - `tf_sound` has no sound card code; the app plays through cpal. Linux builds need libasound2-dev and pkg-config.
+  - Movies mix their sound offline before the first frame; MP4 takes it as ffmpeg's second input, AVI and pictures get a WAV beside them.
+  - The sound maker is a tenth mode tab, Sound; editor sound starts on at 70 % and fades in.
+  - Builder's calls: Glossary gains five words only (it is kept to 65); FLAC is written as WAV in exports; saving over a Library sound moves the old file to `sounds/replaced/`; Godot's looping comes from its import settings, said in docs/SOUND.md.
+
 ## 2026-12-19 - Play mode, game rules, motion control and multiplayer
 
 - Decided by: the user (Eden)

@@ -185,7 +185,7 @@ impl SoundState {
                 });
             }
         }
-        list.sort_by(|a, b| a.file.to_lowercase().cmp(&b.file.to_lowercase()));
+        list.sort_by_key(|a| a.file.to_lowercase());
         self.library = list;
     }
 
@@ -283,11 +283,13 @@ impl EditorApp {
     pub fn sound_frame(&mut self) {
         if !self.settings.sound_on || cfg!(test) {
             if self.sound.out.is_some() || !self.sound.sources.is_empty() {
-                self.sound.silence(0.3);
-                // Keep the stream a moment so the fade is heard, then close.
+                self.sound.silence(0.0);
                 self.sound.out = None;
                 self.sound.out_tried = false;
             }
+            // Nothing is heard, so nothing is kept playing either.
+            self.sound.with_mixer(|m| m.clear());
+            self.sound.preview = None;
             return;
         }
         if !self.sound.out_tried {
@@ -573,7 +575,7 @@ impl EditorApp {
 
     /// Asks for a sound file. None when the user closes the window.
     pub fn pick_sound_file(&self) -> Option<PathBuf> {
-        rfd::FileDialog::new()
+        crate::file_dialog::FileDialog::new()
             .add_filter("Sound", &tf_sound::EXTENSIONS)
             .pick_file()
     }
@@ -630,7 +632,9 @@ impl EditorApp {
         self.sound_step(&format!("Removed the sound {name}"), |doc| {
             doc.remove(id);
         });
+        // Not a Model mode edit, so keep the model doc's record in step.
         self.models.doc.picked_sounds.remove(&id);
+        self.models.committed.picked_sounds.remove(&id);
     }
 
     /// Picks a placed sound in Model mode, alone.

@@ -103,6 +103,7 @@ crates/tf_engines      scene exports for Godot, Unreal and USD: ground, paint la
 crates/tf_look         painted and stylised looks: look settings and presets, toon, hatching, paper and ink shader maths (docs/LOOKS.md)
 crates/tf_export       whole-scene glTF export: a neutral scene model, the .glb writer and timeline baking (docs/EXPORT-SCENE.md)
 crates/tf_biome        biome rules: plants, objects and paint by height, slope, wetness and water, re-run per chunk (docs/BIOMES.md)
+crates/tf_sound        sound: reading files, the mixer, fade with distance, weather sound, the sound maker, WAV files (docs/SOUND.md)
 ```
 
 Planned crates, added when their milestone starts:
@@ -245,6 +246,10 @@ Each milestone ends with something you can use. Order can change.
   USD, each with the ground, its paint layers and every placed object. Next:
   plants, water and characters in these exports, reusing the glTF scene
   export once it lands. See docs/ENGINE-EXPORTS.md.
+- **Sound (issues 46 and 47):** *Built:* placed sounds, weather sound that
+  follows the weather and water, a Sound track on the Timeline, movies with
+  sound, the sound maker (Sound mode), and sound in the Godot, Unity and glTF
+  exports. See docs/SOUND.md.
 - **Interface helpers (across milestones):** *Built:* the Glossary (F1,
   opened at the words in any hover note), the Keyboard shortcuts list
   (Ctrl+/) and Focus mode (F11). See docs/HELP-AND-FOCUS.md.

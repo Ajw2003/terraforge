@@ -86,7 +86,11 @@ Size 1280×720, 1920×1080 or 3840×2160; MP4 (H.264, needs `ffmpeg` on the PATH
 motion JPEG, plays in VLC and imports into editors) or a folder of PNG pictures. Advanced lets you
 render part of the shot. Files go to `exports/movies/`. The editor keeps working while it renders;
 **Stop rendering** is in the Inspector. The end time is not rendered: a 10 s shot at 30 frames per
-second is 300 frames.
+second is 300 frames. **Include sound** puts placed sounds, weather sound and the Sound tracks into
+an MP4, or writes them as a WAV beside an AVI or the pictures (docs/SOUND.md).
+
+**Sound tracks** (Add track > Sound) hold sounds placed in time: music, voices and sound effects,
+each with a start, length, trim, volume, fades, loop and where it plays from. See docs/SOUND.md.
 
 ## timeline.json (format `terraforge-timeline`, version 1)
 
@@ -95,6 +99,7 @@ second is 300 frames.
 ```
 timeline.json
 characters/<name>.glb     the character, when a track uses it (same file as Export character for Unity)
+sounds/<file>             the sound files of Sound tracks (listed under "audio")
 ```
 
 Everything is in TerraForge space (right-handed, Y up, metres, degrees). The Unity side flips

@@ -670,9 +670,14 @@ impl EditorApp {
         }
         if changed.sound {
             self.sound.after_history_step();
+            // Not a Model mode edit, so keep the model doc's record in step.
             let doc = &self.sound.doc;
             self.models
                 .doc
+                .picked_sounds
+                .retain(|id| doc.source(*id).is_some());
+            self.models
+                .committed
                 .picked_sounds
                 .retain(|id| doc.source(*id).is_some());
         }

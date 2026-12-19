@@ -88,6 +88,9 @@ namespace TerraForge.EditorTools
             T("Skeleton", "The set of linked bones inside a character."),
             T("Skinning", "Joining a model to its skeleton so the surface bends with the bones."),
             T("Smooth shading", "Light makes a surface look rounded. A hard edge is where that rounding stops."),
+            T("Sound maker", "The part of TerraForge that makes short game sounds, like jumps and pickups, from presets and sliders."),
+            T("Sound source", "A sound placed in the world. It is loudest close by and fades with distance."),
+            T("Sound track", "A Timeline track that plays music, voices and sound effects at set times, and puts them in movies."),
             T("Sprite sheet", "The frames of an animation laid out in a grid in one picture, for 2D games."),
             T("Stencil", "A picture that limits paint to where the picture is light."),
             T("Sway", "How plants bend and move in the wind. Gusts are short, stronger pushes."),
@@ -99,6 +102,7 @@ namespace TerraForge.EditorTools
             T("Trigger zone", "An invisible area that notices when something goes in or out, so a game rule can react, such as opening a door."),
             T("URP", "Unity's Universal Render Pipeline, the Unity setup TerraForge exports to."),
             T("UV map", "How a model's surface is laid out flat, so a picture can be wrapped onto it."),
+            T("Weather sound", "Rain, wind, water, birds and insects that TerraForge plays to match the weather, the time of day and nearby water."),
             T("Wetness", "How much rain water runs to a spot, from the shape of the ground: valleys are wet, ridges dry."),
         };
 
