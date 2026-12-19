@@ -9,8 +9,9 @@
 
 use std::collections::BTreeMap;
 
-use eframe::egui;
+use eframe::egui::{self, Color32, Rect, Stroke};
 use tf_assets::Category;
+use tf_core::glam::Vec3;
 use tf_physics::{Moves, Settings, Shape};
 
 use crate::app::EditorApp;
@@ -28,7 +29,17 @@ pub struct PhysicsState {
     pub by_key: PhysicsMap,
     /// Draw each solid thing's shape as an outline in the 3D view.
     pub show_shapes: bool,
+    /// Outlines worked out per Library object, with the settings and mesh
+    /// revision they were made from.
+    outlines: std::collections::HashMap<String, (Settings, u32, Outline)>,
 }
+
+type Outline = std::sync::Arc<Vec<(Vec3, Vec3)>>;
+
+/// Show shapes draws objects only this close to the camera, in metres.
+const OUTLINE_DISTANCE: f32 = 150.0;
+/// And at most this many objects, nearest first.
+const OUTLINE_OBJECTS: usize = 400;
 
 /// The key for a Model-mode model.
 pub fn model_key(id: u64) -> String {
@@ -125,6 +136,121 @@ fn rows(ui: &mut egui::Ui, now: &Settings, full: bool) -> Option<Settings> {
             .note("Skips across lakes and rivers when it hits them fast and flat.");
     }
     (s != *now).then_some(s)
+}
+
+/// Calm blue for solid shapes; trigger zones are drawn dashed.
+const OUTLINE: Color32 = Color32::from_rgb(90, 200, 230);
+
+fn outline_of(settings: &Settings, points: &[Vec3], indices: &[u32]) -> Option<Outline> {
+    let shape = tf_physics::resolve(settings, points, indices).ok()?;
+    Some(std::sync::Arc::new(tf_physics::outline(&shape)))
+}
+
+impl EditorApp {
+    /// Show shapes: each solid thing's physics shape as a thin outline.
+    pub fn draw_physics_overlay(&mut self, ui: &egui::Ui, rect: Rect, aspect: f32) {
+        use crate::layout::Mode;
+        if !self.physics.show_shapes
+            || matches!(
+                self.mode,
+                Mode::Materials | Mode::Effects | Mode::Characters
+            )
+        {
+            return;
+        }
+        let screen = self.model_screen(rect, aspect);
+        let painter = ui.painter_at(rect);
+        let camera = self.camera.position;
+        let mut near: Vec<(f32, tf_scatter::Instance)> = self
+            .scatter
+            .placements
+            .iter()
+            .map(|i| {
+                let d = tf_core::glam::Vec2::new(i.x - camera.x, i.z - camera.z).length();
+                (d, *i)
+            })
+            .filter(|(d, _)| *d < OUTLINE_DISTANCE)
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        near.truncate(OUTLINE_OBJECTS);
+        let mut lines: Vec<(Vec3, Vec3, bool)> = Vec::new();
+        for (_, inst) in near {
+            let Some(asset) = self.scatter.library.get(tf_assets::AssetId(inst.object)) else {
+                continue;
+            };
+            let settings = self.physics.get(&asset.key, Some(asset.category));
+            if !settings.is_active() {
+                continue;
+            }
+            let cached = self
+                .physics
+                .outlines
+                .get(&asset.key)
+                .filter(|(s, rev, _)| *s == settings && *rev == asset.revision)
+                .map(|(_, _, o)| o.clone());
+            let outline = match cached {
+                Some(o) => o,
+                None => {
+                    let points: Vec<Vec3> = asset
+                        .mesh
+                        .vertices
+                        .iter()
+                        .map(|v| Vec3::from(v.position))
+                        .collect();
+                    let Some(o) = outline_of(&settings, &points, &asset.mesh.indices) else {
+                        continue;
+                    };
+                    self.physics
+                        .outlines
+                        .insert(asset.key.clone(), (settings, asset.revision, o.clone()));
+                    o
+                }
+            };
+            let (pos, rot, scale) = inst.placement(&self.terrain);
+            for (a, b) in outline.iter() {
+                lines.push((
+                    pos + rot * (*a * scale),
+                    pos + rot * (*b * scale),
+                    settings.trigger_zone,
+                ));
+            }
+        }
+        let models: Vec<(u64, Vec<Vec3>, Vec<u32>)> = self
+            .models
+            .world_meshes()
+            .iter()
+            .map(|(id, m)| {
+                let mut idx = Vec::new();
+                for f in 0..m.faces.len() as u32 {
+                    let verts = &m.faces[f as usize].verts;
+                    for t in m.triangulate_face(f) {
+                        idx.extend(t.iter().map(|&i| verts[i]));
+                    }
+                }
+                (*id, m.positions.clone(), idx)
+            })
+            .collect();
+        for (id, points, idx) in models {
+            let settings = self.physics.get(&model_key(id), None);
+            if !settings.is_active() {
+                continue;
+            }
+            if let Some(o) = outline_of(&settings, &points, &idx) {
+                lines.extend(o.iter().map(|(a, b)| (*a, *b, settings.trigger_zone)));
+            }
+        }
+        let stroke = Stroke::new(1.0, OUTLINE);
+        for (a, b, dashed) in lines {
+            let (Some(p), Some(q)) = (screen.project(a), screen.project(b)) else {
+                continue;
+            };
+            if dashed {
+                painter.extend(egui::Shape::dashed_line(&[p, q], stroke, 6.0, 4.0));
+            } else {
+                painter.line_segment([p, q], stroke);
+            }
+        }
+    }
 }
 
 impl EditorApp {

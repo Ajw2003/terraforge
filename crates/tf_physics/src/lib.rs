@@ -6,11 +6,13 @@
 //! words, so the editor, Play mode and the exporters never touch Rapier
 //! directly. No window, GPU or UI code lives here. See docs/PHYSICS.md.
 
+mod outline;
 mod settings;
 mod shape;
 mod walker;
 mod world;
 
+pub use outline::{MAX_LINES, outline};
 pub use settings::{Moves, Settings, Shape};
 pub use shape::{Resolved, ShapeError, resolve};
 pub use tf_core::glam;

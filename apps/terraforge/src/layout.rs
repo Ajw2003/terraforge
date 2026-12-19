@@ -646,6 +646,8 @@ impl EditorApp {
                     self.frame_terrain();
                 }
                 ui.checkbox(&mut self.settings.show_grid, "Grid lines");
+                ui.checkbox(&mut self.physics.show_shapes, "Physics shapes")
+                    .note("Draws the collision shape of each solid thing as a thin outline. Trigger zones are dashed.");
                 ui.checkbox(
                     &mut self.settings.show_hints,
                     "Control hints in the bottom bar",

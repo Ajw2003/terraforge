@@ -162,6 +162,7 @@ impl EditorApp {
         self.draw_selection(ui, rect, aspect);
         self.draw_model_overlay(ui, rect, aspect);
         self.draw_paint_overlay(ui, rect, aspect);
+        self.draw_physics_overlay(ui, rect, aspect);
         self.draw_camera_markers(ui, rect, aspect);
         self.shot_strip(ui, rect);
 
