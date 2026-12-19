@@ -3623,6 +3623,7 @@ dependencies = [
  "tf_assets",
  "tf_biome",
  "tf_core",
+ "tf_csharp",
  "tf_engines",
  "tf_export",
  "tf_foliage",
@@ -3700,6 +3701,18 @@ name = "tf_core"
 version = "0.6.0"
 dependencies = [
  "glam 0.30.10",
+]
+
+[[package]]
+name = "tf_csharp"
+version = "0.6.0"
+dependencies = [
+ "serde_json",
+ "tf_core",
+ "tf_graph",
+ "tf_logic",
+ "tf_physics",
+ "tf_play",
 ]
 
 [[package]]

@@ -1,0 +1,16 @@
+[package]
+name = "tf_csharp"
+description = "C# scripts for TerraForge: finds the .NET SDK, builds the scene's scripts, and runs them in Play mode in a program of their own"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tf_core.workspace = true
+tf_logic.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tf_graph.workspace = true
+tf_physics.workspace = true
+tf_play.workspace = true

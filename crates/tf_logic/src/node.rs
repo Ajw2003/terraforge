@@ -227,20 +227,42 @@ impl NodeKind for LogicNode {
     }
 }
 
-/// One set of game rules on a thing: a Logic graph with a name.
+/// One set of game rules on a thing: a Logic graph, or a C# script, with a name.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Behaviour {
     pub name: String,
     pub graph: Graph<LogicNode>,
+    /// The C# source, for a behaviour written in C#. Its graph is then unused.
+    pub script: Option<String>,
+    /// `[Tweak]` values changed in the Inspector, by field name.
+    pub tweaks: BTreeMap<String, f32>,
 }
 
 impl Behaviour {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
-            graph: Graph::new(),
+            ..Self::default()
         }
+    }
+
+    /// A behaviour written in C#.
+    pub fn script(name: impl Into<String>, source: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            script: Some(source.into()),
+            ..Self::default()
+        }
+    }
+
+    /// The C# class a script behaviour runs: the first `class X : Behaviour`
+    /// in its source, or one made from the behaviour's name.
+    pub fn class(&self) -> String {
+        self.script
+            .as_deref()
+            .and_then(script_class)
+            .unwrap_or_else(|| crate::csharp::class_name(&self.name))
     }
 
     /// Mend links and values after loading.
@@ -250,6 +272,39 @@ impl Behaviour {
         }
         self.graph.repair();
     }
+}
+
+/// The first `class Name : Behaviour` in C# source.
+pub fn script_class(source: &str) -> Option<String> {
+    // Words and colons, with // comments left out.
+    let mut tokens: Vec<&str> = Vec::new();
+    for line in source.lines() {
+        let line = line.split("//").next().unwrap_or("");
+        let mut start = None;
+        for (i, c) in line.char_indices() {
+            let word = c.is_alphanumeric() || c == '_' || c == '.';
+            match (word, start) {
+                (true, None) => start = Some(i),
+                (false, Some(s)) => {
+                    tokens.push(&line[s..i]);
+                    start = None;
+                }
+                _ => {}
+            }
+            if c == ':' {
+                tokens.push(":");
+            }
+        }
+        if let Some(s) = start {
+            tokens.push(&line[s..]);
+        }
+    }
+    tokens.windows(4).find_map(|w| match w {
+        ["class", name, ":", base] if *base == "Behaviour" || base.ends_with(".Behaviour") => {
+            Some((*name).to_owned())
+        }
+        _ => None,
+    })
 }
 
 /// The key for behaviours that belong to the whole scene, not to a thing.

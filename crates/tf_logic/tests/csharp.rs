@@ -30,6 +30,7 @@ fn the_door_as_csharp() {
     let b = Behaviour {
         name: "door opener".into(),
         graph: g,
+        ..Default::default()
     };
     let text = csharp::text(&b);
     for want in [
@@ -84,6 +85,7 @@ fn values_ifs_and_repeats() {
     let text = csharp::text(&Behaviour {
         name: "3 coins".into(),
         graph: g,
+        ..Default::default()
     });
     for want in [
         "public class Rules3Coins : Behaviour",
@@ -97,4 +99,16 @@ fn values_ifs_and_repeats() {
         assert!(text.contains(want), "missing {want} in\n{text}");
     }
     assert!(!text.contains("async"), "no Wait, so not async");
+}
+
+#[test]
+fn finds_the_script_class() {
+    use tf_logic::script_class;
+    let src = "using TerraForge;\n// class Old : Behaviour\npublic class Door : Behaviour\n{\n}\n";
+    assert_eq!(script_class(src).as_deref(), Some("Door"));
+    assert_eq!(
+        script_class("class Helper {}\nclass Spin:TerraForge.Behaviour{}").as_deref(),
+        Some("Spin")
+    );
+    assert_eq!(script_class("class Helper {}"), None);
 }
