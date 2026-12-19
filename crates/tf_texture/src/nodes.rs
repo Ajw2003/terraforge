@@ -408,6 +408,9 @@ impl NodeKind for TexNode {
     fn removable(&self) -> bool {
         !self.is_output()
     }
+    fn takes_settings_of(&self, other: &Self) -> bool {
+        std::mem::discriminant(&self.op) == std::mem::discriminant(&other.op)
+    }
 }
 
 /// Which input of the Texture output is which.

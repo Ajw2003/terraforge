@@ -209,6 +209,9 @@ impl NodeKind for MatNode {
     fn removable(&self) -> bool {
         self.op != Op::Output
     }
+    fn takes_settings_of(&self, other: &Self) -> bool {
+        std::mem::discriminant(&self.op) == std::mem::discriminant(&other.op)
+    }
 }
 
 impl MatNode {

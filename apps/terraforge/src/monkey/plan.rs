@@ -101,6 +101,40 @@ pub static SETUPS: &[Setup<EditorApp>] = &[
         run: |a| a.set_mode(Mode::Materials),
     },
     Setup {
+        name: "Materials mode, every node picked",
+        start: true,
+        run: |a| {
+            a.set_mode(Mode::Materials);
+            a.textures.open = false;
+            let ids = a
+                .materials
+                .material()
+                .graph
+                .nodes()
+                .iter()
+                .map(|n| n.id)
+                .collect();
+            a.materials.view.selected = ids;
+        },
+    },
+    Setup {
+        name: "Textures page, every node picked",
+        start: false,
+        run: |a| {
+            a.set_mode(Mode::Materials);
+            a.textures.open = true;
+            let ids = a
+                .textures
+                .doc()
+                .graph
+                .nodes()
+                .iter()
+                .map(|n| n.id)
+                .collect();
+            a.textures.view.selected = ids;
+        },
+    },
+    Setup {
         name: "Sky and Weather mode",
         start: true,
         run: |a| a.set_mode(Mode::SkyWeather),
@@ -230,7 +264,40 @@ fn texture_painting(a: &mut EditorApp) {
 
 // ---- Checks after every step ------------------------------------------------
 
+/// Every link joins pins that exist, and every picked node is in the graph.
+fn graph_holds<K: tf_material::tf_graph::NodeKind>(
+    graph: &tf_material::tf_graph::Graph<K>,
+    picked: &std::collections::BTreeSet<tf_material::tf_graph::NodeId>,
+) -> Result<(), String> {
+    for l in graph.links() {
+        let ok = |id, pin, input: bool| {
+            graph.node(id).is_some_and(|n| {
+                pin < if input {
+                    n.kind.input_count()
+                } else {
+                    n.kind.output_count()
+                }
+            })
+        };
+        if !ok(l.from.node, l.from.pin, false) || !ok(l.to.node, l.to.pin, true) {
+            return Err(format!("a link joins a missing node or pin: {l:?}"));
+        }
+    }
+    match picked.iter().find(|id| graph.node(**id).is_none()) {
+        Some(id) => Err(format!("node {id:?} is picked but not in the graph")),
+        None => Ok(()),
+    }
+}
+
 pub static CHECKS: &[Check<EditorApp>] = &[
+    Check {
+        name: "the material graph's links and picked nodes exist",
+        run: |a| graph_holds(&a.materials.material().graph, &a.materials.view.selected),
+    },
+    Check {
+        name: "the texture graph's links and picked nodes exist",
+        run: |a| graph_holds(&a.textures.doc().graph, &a.textures.view.selected),
+    },
     Check {
         name: "ground paint covers the terrain",
         run: |a| {
@@ -301,6 +368,8 @@ pub static KEYS: &[&str] = &[
     "copy",
     "cut",
     "paste",
+    "shift+copy",
+    "shift+paste",
     "F1",
     "F11",
     "Escape",

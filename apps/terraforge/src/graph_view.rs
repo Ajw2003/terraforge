@@ -9,11 +9,17 @@
 //! - drag a linked input dot away to unlink it, or onto another input to move it
 //! - drag empty space to move the view; mouse wheel to zoom
 //! - Delete removes the picked nodes
+//! - Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+D copy, cut, paste and duplicate the
+//!   picked nodes; Ctrl+Shift+C and Ctrl+Shift+V copy one node's settings
+//!   onto others of the same sort; Ctrl+A picks every node. The same are on
+//!   the right-click menus. The editor that owns the graph reads the keys
+//!   ([`NodeAction::from_keys`]) and keeps what was copied, so nodes paste
+//!   from one material or texture into another.
 
 use crate::help::Note;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
 use std::collections::BTreeSet;
-use tf_graph::{Graph, InPin, NodeId, NodeKind, OutPin};
+use tf_graph::{Clip, Graph, InPin, NodeId, NodeKind, OutPin};
 
 /// Sizes in graph units (one unit is one screen point at 100% zoom).
 pub const NODE_WIDTH: f32 = 184.0;
@@ -69,6 +75,153 @@ pub enum GraphEvent {
     Changed(String),
     /// A message for the bottom bar.
     Message(String),
+    /// Something picked from a right-click menu. `at` is where the menu
+    /// was opened, in graph units, so Paste lands there.
+    Action { action: NodeAction, at: [f32; 2] },
+}
+
+/// Copy, paste and the other things done to picked nodes, by key or from a
+/// right-click menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NodeAction {
+    Copy,
+    Cut,
+    Paste,
+    Duplicate,
+    CopySettings,
+    PasteSettings,
+    PickAll,
+    Delete,
+}
+
+impl NodeAction {
+    /// The menu words and hover card.
+    fn words(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Copy => (
+                "Copy",
+                "Copies the picked nodes and the links between them. Paste them here or in another one. Key: Ctrl+C",
+            ),
+            Self::Cut => (
+                "Cut",
+                "Copies the picked nodes, then takes them out of the graph. You can undo this. Key: Ctrl+X",
+            ),
+            Self::Paste => (
+                "Paste",
+                "Adds the copied nodes here, linked to each other as they were. You can undo this. Key: Ctrl+V",
+            ),
+            Self::Duplicate => (
+                "Duplicate",
+                "Adds a copy of the picked nodes next to them. You can undo this. Key: Ctrl+D",
+            ),
+            Self::CopySettings => (
+                "Copy settings",
+                "Copies this node's settings and values, to paste onto another node of the same sort. Key: Ctrl+Shift+C",
+            ),
+            Self::PasteSettings => (
+                "Paste settings",
+                "Gives the picked nodes of the same sort the copied settings and values. You can undo this. Key: Ctrl+Shift+V",
+            ),
+            Self::PickAll => (
+                "Pick every node",
+                "Picks every node in the graph. Key: Ctrl+A",
+            ),
+            Self::Delete => (
+                "Delete",
+                "Takes the picked nodes out of the graph. You can undo this. Key: Delete",
+            ),
+        }
+    }
+
+    /// The node actions pressed this frame: Ctrl+C, Ctrl+X, Ctrl+V,
+    /// Ctrl+D, Ctrl+A, and with Shift, Copy settings and Paste settings.
+    /// Only call this when nobody is typing in a text box.
+    pub fn from_keys(i: &mut egui::InputState) -> Vec<Self> {
+        use egui::{Event, Key, KeyboardShortcut, Modifiers};
+        let mut out = Vec::new();
+        let shift = i.modifiers.shift;
+        let mut pasted = false;
+        for e in &i.events {
+            match e {
+                Event::Copy => out.push(if shift {
+                    Self::CopySettings
+                } else {
+                    Self::Copy
+                }),
+                Event::Cut => out.push(Self::Cut),
+                // Ctrl+V comes as Paste when the system clipboard has text,
+                // and as a plain key press when it has none.
+                Event::Paste(_) => pasted = true,
+                Event::Key {
+                    key: Key::V,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if modifiers.command => pasted = true,
+                _ => {}
+            }
+        }
+        if pasted {
+            out.push(if shift {
+                Self::PasteSettings
+            } else {
+                Self::Paste
+            });
+        }
+        if i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::D)) {
+            out.push(Self::Duplicate);
+        }
+        if i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::A)) {
+            out.push(Self::PickAll);
+        }
+        out
+    }
+}
+
+/// What the Materials or Textures page last copied: nodes, one node's
+/// settings, or a whole material or texture (`D`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Copied<K, D> {
+    Nodes(Clip<K>),
+    Settings(K),
+    Whole(D),
+}
+
+/// What a node action did.
+#[derive(Debug, Default, PartialEq)]
+pub struct Done {
+    /// The History line, when the graph changed.
+    pub label: Option<String>,
+    /// For the bottom bar.
+    pub message: String,
+    /// Put this on the system clipboard, so Ctrl+V reaches TerraForge.
+    pub clipboard_text: Option<String>,
+}
+
+impl Done {
+    fn say(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            ..Self::default()
+        }
+    }
+
+    fn changed(label: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            label: Some(label.into()),
+            message: message.into(),
+            ..Self::default()
+        }
+    }
+}
+
+/// "1 node" or "3 nodes".
+pub fn nodes_word(n: usize) -> String {
+    if n == 1 {
+        "1 node".into()
+    } else {
+        format!("{n} nodes")
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -85,6 +238,8 @@ pub struct GraphView {
     moved: bool,
     fit_pending: bool,
     last_rect: Rect,
+    /// Where the last right-click menu was opened, in graph units.
+    menu_at: [f32; 2],
 }
 
 impl Default for GraphView {
@@ -97,6 +252,7 @@ impl Default for GraphView {
             moved: false,
             fit_pending: true,
             last_rect: Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0)),
+            menu_at: [0.0; 2],
         }
     }
 }
@@ -155,6 +311,221 @@ impl GraphView {
         self.pan = rect.size() * 0.5 - bounds.center().to_vec2() * self.zoom;
     }
 
+    /// Where a paste goes: under the mouse if it is over the graph, or else
+    /// the middle of the view.
+    pub fn paste_spot(&self, pointer: Option<Pos2>) -> [f32; 2] {
+        match pointer.filter(|p| self.last_rect.contains(*p)) {
+            Some(p) => {
+                let g = (p - self.last_rect.min - self.pan) / self.zoom;
+                [g.x, g.y]
+            }
+            None => self.centre(),
+        }
+    }
+
+    /// Do `action` to the picked nodes of `graph`, with `copied` as the
+    /// clipboard. `at` is where a paste lands (see [`Self::paste_spot`]).
+    /// Returns None when the action is not about nodes: Copy with no node
+    /// picked, or Paste when a whole material or texture was copied. The
+    /// editor then copies or pastes the whole thing instead.
+    pub fn act<K, D>(
+        &mut self,
+        graph: &mut Graph<K>,
+        copied: &mut Option<Copied<K, D>>,
+        action: NodeAction,
+        at: [f32; 2],
+        title: &dyn Fn(&K) -> String,
+    ) -> Option<Done>
+    where
+        K: NodeKind + Clone + PartialEq,
+    {
+        self.selected.retain(|id| graph.node(*id).is_some());
+        let done = match action {
+            NodeAction::Copy | NodeAction::Cut => {
+                if self.selected.is_empty() {
+                    return (action == NodeAction::Cut)
+                        .then(|| Done::say("Pick the nodes to cut first."));
+                }
+                let Some(clip) = graph.copy(&self.selected) else {
+                    return Some(Done::say(
+                        "The output node cannot be copied or cut. Every graph has one.",
+                    ));
+                };
+                let what = nodes_word(clip.len());
+                *copied = Some(Copied::Nodes(clip));
+                let mut done = if action == NodeAction::Cut {
+                    let (removed, _) = self.delete_picked(graph, title);
+                    Done::changed(
+                        format!("Cut {}", nodes_word(removed)),
+                        format!(
+                            "Cut {what}. Ctrl+V pastes them here or in another one. Ctrl+Z puts them back."
+                        ),
+                    )
+                } else {
+                    Done::say(format!(
+                        "Copied {what}. Ctrl+V pastes them here or in another one."
+                    ))
+                };
+                done.clipboard_text = Some(format!("TerraForge: {what}"));
+                done
+            }
+            NodeAction::Paste => match copied {
+                None => {
+                    Done::say("Nothing has been copied yet. Pick nodes and press Ctrl+C first.")
+                }
+                Some(Copied::Whole(_)) => return None,
+                Some(Copied::Settings(kind)) => {
+                    let kind = kind.clone();
+                    self.paste_settings(graph, &kind, title)
+                }
+                Some(Copied::Nodes(clip)) => {
+                    let tl = clip.top_left();
+                    let ids = graph.paste(clip, [at[0] - tl[0], at[1] - tl[1]]);
+                    let what = nodes_word(ids.len());
+                    self.selected = ids.into_iter().collect();
+                    Done::changed(
+                        format!("Pasted {what}"),
+                        format!("Pasted {what}. Ctrl+Z takes them out again."),
+                    )
+                }
+            },
+            NodeAction::Duplicate => {
+                let Some(clip) = graph.copy(&self.selected) else {
+                    return Some(Done::say(if self.selected.is_empty() {
+                        "Pick the nodes to duplicate first."
+                    } else {
+                        "The output node cannot be duplicated. Every graph has one."
+                    }));
+                };
+                let ids = graph.paste(&clip, [40.0, 40.0]);
+                let what = nodes_word(ids.len());
+                self.selected = ids.into_iter().collect();
+                Done::changed(
+                    format!("Duplicated {what}"),
+                    format!("Duplicated {what}. Ctrl+Z takes the copies out again."),
+                )
+            }
+            NodeAction::CopySettings => {
+                let mut picked = self.selected.iter();
+                match (picked.next(), picked.next()) {
+                    (Some(id), None) => {
+                        let node = graph.node(*id).expect("kept above");
+                        let name = title(&node.kind);
+                        *copied = Some(Copied::Settings(node.kind.clone()));
+                        Done {
+                            clipboard_text: Some(format!("TerraForge: {name} settings")),
+                            ..Done::say(format!(
+                                "Copied the settings of {name}. Pick another {name} node and press Ctrl+Shift+V."
+                            ))
+                        }
+                    }
+                    (None, _) => Done::say("Pick a node to copy its settings first."),
+                    (Some(_), Some(_)) => Done::say("Pick only one node to copy its settings."),
+                }
+            }
+            NodeAction::PasteSettings => match copied {
+                Some(Copied::Settings(kind)) => {
+                    let kind = kind.clone();
+                    self.paste_settings(graph, &kind, title)
+                }
+                Some(Copied::Nodes(clip)) if clip.len() == 1 => {
+                    let kind = clip.nodes[0].kind.clone();
+                    self.paste_settings(graph, &kind, title)
+                }
+                _ => Done::say("Copy one node's settings first: pick it and press Ctrl+Shift+C."),
+            },
+            NodeAction::PickAll => {
+                self.selected = graph.nodes().iter().map(|n| n.id).collect();
+                Done::say(format!("Picked {}.", nodes_word(self.selected.len())))
+            }
+            NodeAction::Delete => {
+                if self.selected.is_empty() {
+                    return Some(Done::say("Pick the nodes to delete first."));
+                }
+                let (removed, kept) = self.delete_picked(graph, title);
+                let mut done = Done::default();
+                if removed > 0 {
+                    done.label = Some(format!("Removed {}", nodes_word(removed)));
+                    done.message =
+                        format!("Removed {}. Ctrl+Z puts them back.", nodes_word(removed));
+                }
+                if let Some(k) = kept.first() {
+                    done.message = format!("{k} cannot be removed. Every graph needs one.");
+                }
+                done
+            }
+        };
+        Some(done)
+    }
+
+    /// Give the picked nodes of the same sort as `kind` its settings.
+    fn paste_settings<K>(
+        &mut self,
+        graph: &mut Graph<K>,
+        kind: &K,
+        title: &dyn Fn(&K) -> String,
+    ) -> Done
+    where
+        K: NodeKind + Clone + PartialEq,
+    {
+        let name = title(kind);
+        if self.selected.is_empty() {
+            return Done::say(format!(
+                "Pick the {name} nodes to give these settings, then paste."
+            ));
+        }
+        let mut changed = 0;
+        let mut other_sort = 0;
+        for id in self.selected.clone() {
+            let Some(node) = graph.node(id) else { continue };
+            if !node.kind.takes_settings_of(kind) {
+                other_sort += 1;
+            } else if graph.paste_settings(id, kind) {
+                changed += 1;
+            }
+        }
+        let skipped = if other_sort > 0 {
+            format!(" {} of another sort kept theirs.", nodes_word(other_sort))
+        } else {
+            String::new()
+        };
+        if changed == 0 {
+            return Done::say(if other_sort > 0 {
+                format!("Settings of {name} only fit {name} nodes.{skipped}")
+            } else {
+                format!("The picked nodes already have these {name} settings.")
+            });
+        }
+        Done::changed(
+            format!("Pasted {name} settings onto {}", nodes_word(changed)),
+            format!(
+                "Pasted {name} settings onto {}.{skipped}",
+                nodes_word(changed)
+            ),
+        )
+    }
+
+    /// Remove the picked nodes that may be removed. Returns how many went
+    /// and the names of those that stayed.
+    fn delete_picked<K: NodeKind>(
+        &mut self,
+        graph: &mut Graph<K>,
+        title: &dyn Fn(&K) -> String,
+    ) -> (usize, Vec<String>) {
+        let mut removed = 0;
+        let mut kept = Vec::new();
+        for id in self.selected.clone() {
+            let name = graph.node(id).map(|n| title(&n.kind)).unwrap_or_default();
+            if graph.remove(id).is_some() {
+                removed += 1;
+                self.selected.remove(&id);
+            } else {
+                kept.push(name);
+            }
+        }
+        (removed, kept)
+    }
+
     /// Draw the graph and handle the mouse. Fills the space it is given.
     pub fn show<K: NodeKind>(
         &mut self,
@@ -195,6 +566,14 @@ impl GraphView {
         if canvas.clicked() {
             self.selected.clear();
         }
+        if canvas.secondary_clicked()
+            && let Some(p) = canvas.interact_pointer_pos()
+        {
+            let g = (p - rect.min - self.pan) / self.zoom;
+            self.menu_at = [g.x, g.y];
+        }
+        let at = self.menu_at;
+        canvas.context_menu(|ui| node_menu(ui, false, at, &mut events));
 
         let zoom = self.zoom;
         let origin = rect.min + self.pan;
@@ -263,6 +642,20 @@ impl GraphView {
             if header.dragged() {
                 move_by += header.drag_delta() / zoom;
             }
+            // Right-click: pick the node if it is not picked, then the menu.
+            if (body.secondary_clicked() || header.secondary_clicked()) && !selected {
+                self.selected.clear();
+                self.selected.insert(id);
+            }
+            if (body.secondary_clicked() || header.secondary_clicked())
+                && let Some(p) = pointer
+            {
+                let g = (p - origin) / zoom;
+                self.menu_at = [g.x, g.y];
+            }
+            let at = self.menu_at;
+            body.context_menu(|ui| node_menu(ui, true, at, &mut events));
+            header.context_menu(|ui| node_menu(ui, true, at, &mut events));
 
             // Frame.
             let corner = 6.0 * zoom;
@@ -506,6 +899,30 @@ impl GraphView {
 
         let _ = weak_text;
         events
+    }
+}
+
+/// The right-click menu of a node (`on_node`) or of empty graph space.
+fn node_menu(ui: &mut egui::Ui, on_node: bool, at: [f32; 2], events: &mut Vec<GraphEvent>) {
+    let list: &[NodeAction] = if on_node {
+        &[
+            NodeAction::Copy,
+            NodeAction::Cut,
+            NodeAction::Paste,
+            NodeAction::Duplicate,
+            NodeAction::CopySettings,
+            NodeAction::PasteSettings,
+            NodeAction::Delete,
+        ]
+    } else {
+        &[NodeAction::Paste, NodeAction::PickAll]
+    };
+    for &action in list {
+        let (words, help) = action.words();
+        if ui.button(words).note(help).clicked() {
+            events.push(GraphEvent::Action { action, at });
+            ui.close();
+        }
     }
 }
 

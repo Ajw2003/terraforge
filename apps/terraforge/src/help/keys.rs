@@ -224,8 +224,16 @@ pub const SHORTCUTS: &[Shortcut] = &[
     k("Ctrl+T", "Triangulate the picked faces", Only(&[Model])),
     k("Shift+D", "Duplicate what is picked", Only(&[Model])),
     k("Shift+N", "Point the picked faces outside", Only(&[Model])),
-    k("Ctrl+C", "Copy the picked models", Only(&[Model])),
-    k("Ctrl+V", "Paste models", Only(&[Model])),
+    k(
+        "Ctrl+C",
+        "Copy the picked models; with Paint texture, the picked layer",
+        Only(&[Model]),
+    ),
+    k(
+        "Ctrl+V",
+        "Paste models; with Paint texture, paste the layer onto the picked model",
+        Only(&[Model]),
+    ),
     k("Enter", "Apply the edit", Only(&[Model])),
     k("Esc", "Cancel the edit", Only(&[Model])),
     k(
@@ -268,6 +276,34 @@ pub const SHORTCUTS: &[Shortcut] = &[
     k(
         "Shift + click",
         "Add a node to the picked nodes",
+        Only(&[Materials]),
+    ),
+    k(
+        "Ctrl+C",
+        "Copy the picked nodes; with no node picked, the whole material or texture",
+        Only(&[Materials]),
+    ),
+    k("Ctrl+X", "Cut the picked nodes", Only(&[Materials])),
+    k(
+        "Ctrl+V",
+        "Paste nodes under the mouse, or a copied material or texture as a new one",
+        Only(&[Materials]),
+    ),
+    k("Ctrl+D", "Duplicate the picked nodes", Only(&[Materials])),
+    k(
+        "Ctrl+Shift+C",
+        "Copy the picked node's settings",
+        Only(&[Materials]),
+    ),
+    k(
+        "Ctrl+Shift+V",
+        "Paste settings onto the picked nodes of the same sort",
+        Only(&[Materials]),
+    ),
+    k("Ctrl+A", "Pick every node", Only(&[Materials])),
+    k(
+        "Right-click",
+        "Copy and paste menu on nodes, the graph, the material and texture lists and Use this material on",
         Only(&[Materials]),
     ),
     // ---- Characters ----

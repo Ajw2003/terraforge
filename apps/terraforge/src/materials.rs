@@ -12,7 +12,9 @@
 //! (or a text box is left), and the material file is saved at the same time.
 
 use crate::app::EditorApp;
-use crate::graph_view::{self, GraphEvent, GraphLook, GraphView, PinLook};
+use crate::graph_view::{
+    self, Copied, Done, GraphEvent, GraphLook, GraphView, NodeAction, PinLook,
+};
 use crate::help::Note;
 use crate::history::Snapshot;
 use crate::material_uses::UsesState;
@@ -57,6 +59,14 @@ impl MaterialEntry {
     }
 }
 
+/// A whole material on the clipboard, with the key it is known by in the
+/// "Use this material on" list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CopiedMaterial {
+    pub key: String,
+    pub material: Material,
+}
+
 pub struct MaterialsState {
     pub library: Vec<MaterialEntry>,
     pub current: usize,
@@ -79,6 +89,8 @@ pub struct MaterialsState {
     pub load_problems: Vec<String>,
     /// Which placed objects use which material.
     pub uses: UsesState,
+    /// What Ctrl+C took: nodes, one node's settings or a whole material.
+    pub copied: Option<Copied<MatNode, CopiedMaterial>>,
 }
 
 impl MaterialsState {
@@ -117,6 +129,7 @@ impl MaterialsState {
             gpu_texture: None,
             load_problems,
             uses,
+            copied: None,
         };
         // Save the starter material straight away, without a History line.
         if fresh {
@@ -497,8 +510,8 @@ impl EditorApp {
                 m.label(format!("Made material {name}"));
             }
             if ui
-                .button("Copy")
-                .note("Makes a copy of the picked material to change.")
+                .button("Duplicate")
+                .note("Makes a copy of the picked material to change. To copy it and paste it somewhere else, right-click it in the list or press Ctrl+C with no node picked.")
                 .clicked()
             {
                 let mut copy = m.material().clone();
@@ -525,6 +538,8 @@ impl EditorApp {
             }
         });
         ui.separator();
+        let pasteable = matches!(m.copied, Some(Copied::Whole(_)));
+        let mut menu: Option<(usize, LibraryAction)> = None;
         egui::ScrollArea::vertical()
             .auto_shrink(false)
             .show(ui, |ui| {
@@ -532,13 +547,18 @@ impl EditorApp {
                 for (i, e) in m.library.iter().enumerate() {
                     let row = egui::Button::selectable(i == m.current, &e.material.name)
                         .min_size(egui::vec2(ui.available_width(), 28.0));
-                    if ui
-                        .add(row)
-                        .note(format!("Saved in {}", e.file.display()))
-                        .clicked()
-                    {
+                    let row = ui.add(row).note(format!(
+                        "Saved in {}. Right-click to copy it or paste over it.",
+                        e.file.display()
+                    ));
+                    if row.clicked() {
                         pick = Some(i);
                     }
+                    row.context_menu(|ui| {
+                        if let Some(a) = library_menu(ui, "material", pasteable) {
+                            menu = Some((i, a));
+                        }
+                    });
                 }
                 if let Some(i) = pick
                     && i != m.current
@@ -553,6 +573,139 @@ impl EditorApp {
                     );
                 }
             });
+        match menu {
+            Some((i, LibraryAction::Copy)) => self.copy_whole_material(ui.ctx(), i),
+            Some((_, LibraryAction::PasteNew)) => self.paste_material_as_new(),
+            Some((i, LibraryAction::PasteOver)) => self.paste_material_over(i),
+            None => {}
+        }
+    }
+
+    // ---- Copy and paste -------------------------------------------------------------
+
+    /// Materials mode keys: copy, cut, paste and duplicate nodes, copy and
+    /// paste node settings, pick every node; with no node picked, Ctrl+C
+    /// copies the whole material or texture.
+    pub fn graph_shortcuts(&mut self, ctx: &egui::Context) {
+        if ctx.egui_wants_keyboard_input() {
+            return; // typing in a text box: copy and paste are for the text
+        }
+        let actions = ctx.input_mut(NodeAction::from_keys);
+        for action in actions {
+            if self.textures.open {
+                self.texture_node_action(ctx, action, None);
+            } else {
+                self.material_node_action(ctx, action, None);
+            }
+        }
+    }
+
+    /// Ctrl+C, Ctrl+V and the other node keys on the Materials page, or a
+    /// pick from a right-click menu (`at`: where the menu was opened).
+    pub fn material_node_action(
+        &mut self,
+        ctx: &egui::Context,
+        action: NodeAction,
+        at: Option<[f32; 2]>,
+    ) {
+        let pointer = ctx.input(|i| i.pointer.hover_pos());
+        let m = &mut self.materials;
+        let at = at.unwrap_or_else(|| m.view.paste_spot(pointer));
+        let entry = &mut m.library[m.current];
+        let title = |k: &MatNode| k.op.title().to_string();
+        let done = m
+            .view
+            .act(&mut entry.material.graph, &mut m.copied, action, at, &title);
+        match done {
+            Some(done) => self.after_node_action(ctx, done, false),
+            None if action == NodeAction::Copy => {
+                let i = self.materials.current;
+                self.copy_whole_material(ctx, i);
+            }
+            None if action == NodeAction::Paste => self.paste_material_as_new(),
+            None => {}
+        }
+    }
+
+    /// Show what a node action did, and name its History line.
+    pub fn after_node_action(&mut self, ctx: &egui::Context, done: Done, texture: bool) {
+        if let Some(label) = done.label {
+            if texture {
+                self.textures.label(label);
+            } else {
+                self.materials.label(label);
+            }
+        }
+        if let Some(text) = done.clipboard_text {
+            ctx.copy_text(text);
+        }
+        if !done.message.is_empty() {
+            self.message = done.message;
+        }
+    }
+
+    /// Put material `i` of the library on the clipboard.
+    pub fn copy_whole_material(&mut self, ctx: &egui::Context, i: usize) {
+        let m = &mut self.materials;
+        let Some(entry) = m.library.get(i) else {
+            return;
+        };
+        let name = entry.material.name.clone();
+        m.copied = Some(Copied::Whole(CopiedMaterial {
+            key: crate::material_uses::material_key(entry),
+            material: entry.material.clone(),
+        }));
+        ctx.copy_text(format!("TerraForge: material {name}"));
+        self.message = format!(
+            "Copied material {name}. Ctrl+V adds it as a new material; right-click a material to paste over it, or a part under Use this material on to use it there."
+        );
+    }
+
+    /// Add the copied material to the library as a new one.
+    pub fn paste_material_as_new(&mut self) {
+        let m = &mut self.materials;
+        let Some(Copied::Whole(c)) = &m.copied else {
+            self.message =
+                "Copy a material first: right-click it in the list and pick Copy.".into();
+            return;
+        };
+        let mut material = c.material.clone();
+        material.name = m.unused_name(&format!("{} copy", c.material.name));
+        let file = m.unused_file(&material.name);
+        let name = material.name.clone();
+        m.library.push(MaterialEntry { file, material });
+        m.current = m.library.len() - 1;
+        m.view = GraphView::default();
+        m.label(format!("Pasted material {name}"));
+        self.message = format!("Pasted the copied material as {name}. Ctrl+Z takes it out again.");
+    }
+
+    /// Give material `i` the copied material's nodes and settings. It keeps
+    /// its own name and file, so the parts that use it now look like the copy.
+    pub fn paste_material_over(&mut self, i: usize) {
+        let m = &mut self.materials;
+        let Some(Copied::Whole(c)) = &m.copied else {
+            self.message =
+                "Copy a material first: right-click it in the list and pick Copy.".into();
+            return;
+        };
+        let Some(entry) = m.library.get_mut(i) else {
+            return;
+        };
+        let target = entry.material.name.clone();
+        let mut material = c.material.clone();
+        material.name = target.clone();
+        if entry.material == material {
+            self.message = format!("{target} is already the same as the copied material.");
+            return;
+        }
+        let from = c.material.name.clone();
+        entry.material = material;
+        m.current = i;
+        m.view = GraphView::default();
+        m.label(format!("Pasted {from} over {target}"));
+        self.message =
+            format!("{target} now has the nodes and settings of {from}. Ctrl+Z puts it back.");
     }
 
     // ---- Tool options strip ---------------------------------------------------------
@@ -620,12 +773,18 @@ impl EditorApp {
             graph: &snapshot,
         };
         let events = m.view.show(ui, &mut entry.material.graph, &look);
+        let mut actions = Vec::new();
         for e in events {
             match e {
                 GraphEvent::Changed(label) => m.edit_label = Some(label),
                 GraphEvent::Message(text) => self.message = text,
+                GraphEvent::Action { action, at } => actions.push((action, at)),
             }
         }
+        for (action, at) in actions {
+            self.material_node_action(ui.ctx(), action, Some(at));
+        }
+        let m = &mut self.materials;
         if ui.input(|i| i.key_pressed(egui::Key::F)) && !ui.ctx().egui_wants_keyboard_input() {
             m.view.fit_next_frame();
         }
@@ -1204,6 +1363,55 @@ impl EditorApp {
             self.notices.push(p);
         }
     }
+}
+
+/// A pick from the right-click menu of a material or texture in the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LibraryAction {
+    Copy,
+    PasteNew,
+    PasteOver,
+}
+
+/// The right-click menu of a material or texture (`what`) in the list.
+/// `pasteable`: a whole one has been copied.
+pub fn library_menu(ui: &mut egui::Ui, what: &str, pasteable: bool) -> Option<LibraryAction> {
+    let mut out = None;
+    if ui
+        .button("Copy")
+        .note(format!("Copies this {what}, to paste as a new one or over another. Key: Ctrl+C with no node picked"))
+        .clicked()
+    {
+        out = Some(LibraryAction::Copy);
+    }
+    let nothing = format!("Copy a {what} first.");
+    if ui
+        .add_enabled(
+            pasteable,
+            egui::Button::new(format!("Paste as a new {what}")),
+        )
+        .note(format!(
+            "Adds the copied {what} to the list. You can undo this. Key: Ctrl+V"
+        ))
+        .disabled_note(&nothing)
+        .clicked()
+    {
+        out = Some(LibraryAction::PasteNew);
+    }
+    if ui
+        .add_enabled(pasteable, egui::Button::new("Paste over this one"))
+        .note(format!(
+            "Gives this {what} the nodes and settings of the copied one. It keeps its name and file. You can undo this."
+        ))
+        .disabled_note(&nothing)
+        .clicked()
+    {
+        out = Some(LibraryAction::PasteOver);
+    }
+    if out.is_some() {
+        ui.close();
+    }
+    out
 }
 
 /// A colour button that changes `rgb` only when someone picks a colour.

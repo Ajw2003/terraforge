@@ -205,6 +205,9 @@ pub struct PaintState {
     last_mode: Option<Mode>,
     /// Smart materials picker choice.
     pub smart_choice: usize,
+    /// A copied layer and the size of the painting it came from, to paste
+    /// onto this model or another one.
+    pub layer_clip: Option<(tf_paint::Layer, usize)>,
 }
 
 impl Default for PaintState {
@@ -228,6 +231,7 @@ impl Default for PaintState {
             shown: HashSet::new(),
             last_mode: None,
             smart_choice: 0,
+            layer_clip: None,
         }
     }
 }
@@ -397,6 +401,53 @@ impl EditorApp {
             self.texpaint.committed = self.texpaint.doc.clone();
             self.message = format!("{label}. Ctrl+Z undoes it.");
         }
+    }
+
+    /// Ctrl+C with the Paint texture tool: copy the picked layer.
+    pub fn copy_paint_layer(&mut self, ctx: &egui::Context) {
+        let Some(id) = self.models.doc.active else {
+            self.message = "Pick a painted model first.".into();
+            return;
+        };
+        let Some(p) = self.texpaint.doc.projects.get(&id) else {
+            self.message = "This model is not painted yet, so there is no layer to copy.".into();
+            return;
+        };
+        let Some(layer) = p.active.and_then(|l| p.layer(l)) else {
+            self.message = "Pick a layer to copy first.".into();
+            return;
+        };
+        let name = layer.name.clone();
+        self.texpaint.layer_clip = Some((layer.clone(), p.resolution));
+        ctx.copy_text(format!("TerraForge: layer {name}"));
+        self.message = format!(
+            "Copied layer {name}. Ctrl+V pastes it onto this model or another painted one."
+        );
+    }
+
+    /// Ctrl+V with the Paint texture tool: paste the copied layer above the
+    /// picked one, on the picked model.
+    pub fn paste_paint_layer(&mut self) {
+        let Some((layer, from)) = self.texpaint.layer_clip.clone() else {
+            self.message =
+                "Nothing has been copied yet. Pick a layer and press Ctrl+C first.".into();
+            return;
+        };
+        let Some(id) = self
+            .models
+            .doc
+            .active
+            .filter(|id| self.texpaint.is_painted(*id))
+        else {
+            self.message = "Pick a painted model to paste the layer onto.".into();
+            return;
+        };
+        let name = layer.name.clone();
+        self.paint_step(&format!("Pasted layer {name}"), |doc| {
+            if let Some(p) = doc.projects.get_mut(&id) {
+                p.paste_layer(layer, from);
+            }
+        });
     }
 
     /// Record Inspector edits (sliders, names, colours) once the mouse is

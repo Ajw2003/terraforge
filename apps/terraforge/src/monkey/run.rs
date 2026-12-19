@@ -200,7 +200,7 @@ fn next_step<A: Target>(rng: &mut Rng, seen: &[Seen], pressed: &HashMap<Widget, 
         .filter(|s| s.text && !skipped::<A>(&s.widget))
         .collect();
     let kind = rng
-        .weighted(&[0.62, 0.14, 0.04, 0.15, 0.03, 0.02])
+        .weighted(&[0.59, 0.14, 0.04, 0.15, 0.03, 0.02, 0.03])
         .unwrap_or(0);
     match kind {
         1 if !numbers.is_empty() => {
@@ -231,6 +231,17 @@ fn next_step<A: Target>(rng: &mut Rng, seen: &[Seen], pressed: &HashMap<Widget, 
         3 if !plan.keys.is_empty() => Step::Key((*rng.pick(plan.keys).unwrap()).to_owned()),
         4 => Step::Wait(1 + rng.below(90) as u32),
         5 if !plan.setups.is_empty() => Step::Setup(rng.pick(plan.setups).unwrap().name.into()),
+        6 => {
+            let targets: Vec<&Seen> = clicks
+                .iter()
+                .copied()
+                .filter(|s| s.rect.is_some())
+                .collect();
+            match pick(rng, &targets) {
+                Some(w) => Step::RightClick(w),
+                None => Step::Wait(1),
+            }
+        }
         _ => match pick(rng, &clicks) {
             Some(w) => Step::Click(w),
             None => Step::Key((*rng.pick(plan.keys).unwrap_or(&"escape")).to_owned()),
@@ -375,16 +386,26 @@ pub fn explore<A: Target>(opts: &Options) -> Report {
         let outcome = catch(|| {
             let mut h = Harness::<A>::new(&dir);
             let mut i = 0;
+            // Controls a right-click just brought up (its menu), tried next.
+            let mut menu: Vec<Widget> = Vec::new();
             loop {
                 let step = if i < steps.len() {
                     steps[i].clone()
                 } else if steps.len() < opts.steps {
-                    let s = next_step::<A>(&mut rng, h.seen(), &report.pressed);
+                    let s = match std::mem::take(&mut menu) {
+                        m if !m.is_empty() && rng.below(5) != 0 => {
+                            Step::Click(m[rng.below(m.len())].clone())
+                        }
+                        _ => next_step::<A>(&mut rng, h.seen(), &report.pressed),
+                    };
                     steps.push(s.clone());
                     s
                 } else {
                     break;
                 };
+                let before: Option<std::collections::HashSet<Widget>> =
+                    matches!(step, Step::RightClick(_))
+                        .then(|| h.seen().iter().map(|s| s.widget.clone()).collect());
                 i += 1;
                 if let Some(w) = &opts.watch {
                     w.begin_step(&step);
@@ -394,6 +415,16 @@ pub fn explore<A: Target>(opts: &Options) -> Report {
                 }
                 let t = Instant::now();
                 let done = h.step(&step);
+                if let Some(before) = before {
+                    menu = h
+                        .seen()
+                        .iter()
+                        .filter(|s| {
+                            s.click && !before.contains(&s.widget) && !skipped::<A>(&s.widget)
+                        })
+                        .map(|s| s.widget.clone())
+                        .collect();
+                }
                 let took = t.elapsed();
                 if took > Duration::from_millis(200) {
                     slow.push((took, step.to_string()));
@@ -401,7 +432,10 @@ pub fn explore<A: Target>(opts: &Options) -> Report {
                 report.steps += 1;
                 if done {
                     match &step {
-                        Step::Click(w) | Step::Set(w, _) | Step::Type(w, _) => {
+                        Step::Click(w)
+                        | Step::RightClick(w)
+                        | Step::Set(w, _)
+                        | Step::Type(w, _) => {
                             *report.pressed.entry(w.clone()).or_default() += 1;
                         }
                         _ => {}

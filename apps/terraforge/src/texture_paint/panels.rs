@@ -412,17 +412,51 @@ impl EditorApp {
                 };
                 let row = egui::Button::selectable(active == Some(lid), words)
                     .min_size(egui::vec2(ui.available_width(), 22.0));
-                if ui
-                    .add(row)
-                    .note("Click to paint on this layer and change its settings.")
-                    .clicked()
-                {
-                    self.paint_step(&format!("Picked layer {name}"), |doc| {
+                let row = ui.add(row).note(
+                    "Click to paint on this layer and change its settings. Right-click to copy or paste a layer.",
+                );
+                let pick = |app: &mut Self| {
+                    app.paint_step(&format!("Picked layer {name}"), |doc| {
                         if let Some(p) = doc.projects.get_mut(&id) {
                             p.active = Some(lid);
                             p.on_mask = false;
                         }
                     });
+                };
+                if row.clicked() {
+                    pick(self);
+                }
+                let pasteable = self.texpaint.layer_clip.is_some();
+                let mut chosen = None;
+                row.context_menu(|ui| {
+                    if ui
+                        .button("Copy")
+                        .note("Copies this layer, to paste onto this model or another painted one. Key: Ctrl+C")
+                        .clicked()
+                    {
+                        chosen = Some(true);
+                    }
+                    if ui
+                        .add_enabled(pasteable, egui::Button::new("Paste"))
+                        .note("Adds the copied layer above this one. You can undo this. Key: Ctrl+V")
+                        .disabled_note("Copy a layer first.")
+                        .clicked()
+                    {
+                        chosen = Some(false);
+                    }
+                    if chosen.is_some() {
+                        ui.close();
+                    }
+                });
+                if let Some(copy) = chosen {
+                    if active != Some(lid) {
+                        pick(self);
+                    }
+                    if copy {
+                        self.copy_paint_layer(ui.ctx());
+                    } else {
+                        self.paste_paint_layer();
+                    }
                 }
             });
         }
@@ -442,8 +476,8 @@ impl EditorApp {
             ui.menu_button("Add fill layer", |ui| self.add_fill_menu(ui, id));
             if let Some(lid) = active {
                 if ui
-                    .button("Copy")
-                    .note("Duplicates the picked layer.")
+                    .button("Duplicate")
+                    .note("Makes a copy of the picked layer above it. To paste it onto another model, right-click the layer or press Ctrl+C, then Ctrl+V there.")
                     .clicked()
                 {
                     self.paint_step("Duplicated a layer", |doc| {

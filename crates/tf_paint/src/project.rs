@@ -147,17 +147,18 @@ impl Project {
         }
         self.resolution = size;
         for l in &mut self.layers {
-            if let LayerKind::Paint { planes } = &mut l.kind {
-                for p in planes.values_mut() {
-                    *p = Arc::new(p.resized(size));
-                }
-            }
-            if let Some(m) = &mut l.mask
-                && let Some(p) = &mut m.painted
-            {
-                *p = Arc::new(p.resized(size));
-            }
+            resize_planes(l, size);
         }
+    }
+
+    /// Add a layer copied from a project of `from` texels across (this one
+    /// or another model's), above the active layer. Its painted planes are
+    /// stretched to this project's size. Returns its new id.
+    pub fn paste_layer(&mut self, mut layer: Layer, from: usize) -> u64 {
+        if from != self.resolution {
+            resize_planes(&mut layer, self.resolution);
+        }
+        self.add_layer(layer)
     }
 
     /// The plane behind `part` of layer `id`, if it has been made.
@@ -241,6 +242,20 @@ impl PaintUndo {
     }
 }
 
+/// Stretch the painted planes and painted mask of `l` to `size` texels.
+fn resize_planes(l: &mut Layer, size: usize) {
+    if let LayerKind::Paint { planes } = &mut l.kind {
+        for p in planes.values_mut() {
+            *p = Arc::new(p.resized(size));
+        }
+    }
+    if let Some(m) = &mut l.mask
+        && let Some(p) = &mut m.painted
+    {
+        *p = Arc::new(p.resized(size));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,6 +275,36 @@ mod tests {
         p.remove_layer(id);
         assert_eq!(p.layers.len(), 2);
         assert!(p.active.is_some());
+    }
+
+    #[test]
+    fn a_pasted_layer_fits_the_other_projects_size() {
+        let mut from = Project::new(8);
+        let paint = from.layers[1].id;
+        from.replace_plane(
+            paint,
+            Part::Channel(Channel::Roughness),
+            Some(Arc::new(Plane::new(8, 1))),
+        );
+        let copied = from.layer(paint).unwrap().clone();
+        let mut to = Project::new(32);
+        let before = to.layers.len();
+        let id = to.paste_layer(copied, from.resolution);
+        assert_eq!(to.layers.len(), before + 1);
+        assert_eq!(to.active, Some(id));
+        assert_eq!(
+            to.plane(id, Part::Channel(Channel::Roughness))
+                .unwrap()
+                .size,
+            32
+        );
+        // The project it was copied from is left alone.
+        assert_eq!(
+            from.plane(paint, Part::Channel(Channel::Roughness))
+                .unwrap()
+                .size,
+            8
+        );
     }
 
     #[test]

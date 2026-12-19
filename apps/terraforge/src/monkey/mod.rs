@@ -34,6 +34,8 @@ pub enum Step {
     Setup(String),
     /// Click a control.
     Click(Widget),
+    /// Right-click a control, to open its right-click menu.
+    RightClick(Widget),
     /// Set a slider or number box.
     Set(Widget, f64),
     /// Type into a text box (replacing what is there).
@@ -68,6 +70,7 @@ impl fmt::Display for Step {
         match self {
             Step::Setup(name) => write!(f, "setup {}", quote(name)),
             Step::Click(w) => write!(f, "click {w}"),
+            Step::RightClick(w) => write!(f, "rightclick {w}"),
             Step::Set(w, v) => write!(f, "set {w} {v}"),
             Step::Type(w, text) => write!(f, "type {w} {}", quote(text)),
             Step::Key(k) => write!(f, "key {k}"),
@@ -146,6 +149,7 @@ impl std::str::FromStr for Step {
         match w.first().map(String::as_str) {
             Some("setup") => Ok(Step::Setup(w.get(1).ok_or_else(bad)?.clone())),
             Some("click") => Ok(Step::Click(widget(&w[1..])?.0)),
+            Some("rightclick") => Ok(Step::RightClick(widget(&w[1..])?.0)),
             Some("set") => {
                 let (wd, used) = widget(&w[1..])?;
                 let v = w.get(1 + used).ok_or_else(bad)?;
@@ -179,6 +183,8 @@ pub struct Seen {
     pub id: NodeId,
     pub widget: Widget,
     pub click: bool,
+    /// Where it is on screen, for a right-click.
+    pub rect: Option<egui::Rect>,
     /// A slider or number box: (lowest, highest) if it has them.
     pub number: Option<(Option<f64>, Option<f64>)>,
     pub text: bool,
@@ -295,6 +301,23 @@ impl<A: Target> Harness<A> {
                 let e = self.request(s.id, Action::Click, None);
                 self.run_frame(vec![e], none);
             }
+            Step::RightClick(w) => {
+                let Some(rect) = self.find(w).filter(|s| s.click).and_then(|s| s.rect) else {
+                    return false;
+                };
+                let pos = rect.center();
+                let button = |pressed| egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Secondary,
+                    pressed,
+                    modifiers: none,
+                };
+                self.run_frame(vec![egui::Event::PointerMoved(pos)], none);
+                self.run_frame(vec![button(true)], none);
+                self.run_frame(vec![button(false)], none);
+                // Let the menu appear.
+                self.run_frame(Vec::new(), none);
+            }
             Step::Set(w, v) => {
                 let Some(s) = self.find(w).filter(|s| s.number.is_some()) else {
                     return false;
@@ -363,6 +386,19 @@ fn key_event(key: egui::Key, pressed: bool, modifiers: egui::Modifiers) -> egui:
 fn key_events(name: &str, clipboard: &str) -> Option<(Vec<egui::Event>, egui::Modifiers)> {
     match name {
         "copy" => return Some((vec![egui::Event::Copy], egui::Modifiers::COMMAND)),
+        // Ctrl+Shift+C and Ctrl+Shift+V: copy and paste settings.
+        "shift+copy" => {
+            return Some((
+                vec![egui::Event::Copy],
+                egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+            ));
+        }
+        "shift+paste" => {
+            return Some((
+                vec![egui::Event::Paste(clipboard.to_owned())],
+                egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+            ));
+        }
         "cut" => return Some((vec![egui::Event::Cut], egui::Modifiers::COMMAND)),
         "paste" => {
             return Some((
@@ -452,6 +488,12 @@ fn read_tree(update: accesskit::TreeUpdate) -> Vec<Seen> {
                 nth: *n,
             },
             click,
+            rect: node.bounds().map(|b| {
+                egui::Rect::from_min_max(
+                    egui::pos2(b.x0 as f32, b.y0 as f32),
+                    egui::pos2(b.x1 as f32, b.y1 as f32),
+                )
+            }),
             number,
             text,
         });
