@@ -13,6 +13,7 @@ mod engine_exports;
 mod export_objects;
 mod export_scene;
 mod file_dialog;
+mod game_ui;
 mod gizmo;
 mod graph_view;
 mod ground_looks;

@@ -369,6 +369,12 @@ impl Game {
         self.buttons.extend(names.iter().cloned());
     }
 
+    /// A message from a screen's button. When a message arrives boxes and
+    /// `WhenMessageArrives` hear it on the next step.
+    pub fn send_message(&mut self, name: &str) {
+        self.messages.push(name.trim().to_owned());
+    }
+
     /// Show screen and Hide screen since the last call, oldest first.
     pub fn take_screen_changes(&mut self) -> Vec<ScreenChange> {
         std::mem::take(&mut self.screens)
