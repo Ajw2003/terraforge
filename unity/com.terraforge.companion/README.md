@@ -12,7 +12,7 @@ window on its **Start here** page.
 
 ## What you need
 
-- Unity 6 with the Universal Render Pipeline (URP 17), or Unity 2022.3 with URP 14.
+- Unity 6 or later with the Universal Render Pipeline (URP 17 or later).
 - Player settings: Color Space set to **Linear**.
 - No tonemapping, bloom or colour grading on the camera's post-processing, so colours match TerraForge.
 - Timeline (com.unity.timeline 1.7). The Package Manager adds it with this package.
@@ -165,7 +165,7 @@ TerraForge's Look panel (Ink on paper, Soft toon, Watercolour and others) comes 
 3. The ground and plants take the light bands by themselves. Give your own characters and props
    the **TerraForge/Look Lit** shader to get them too. Outlines and hatching reach everything.
 
-Works with URP 14 (Unity 2022.3) and URP 17 (Unity 6). In Unity 6 it uses the render graph; URP's
+Works with URP 17 and later (Unity 6 and later). It uses the render graph; URP's
 Compatibility Mode works too in Unity 6.0 to 6.2, and Unity 6.3 and later only have the render
 graph. Details: `docs/LOOKS.md` in the TerraForge repository.
 
@@ -186,7 +186,7 @@ ground and placed objects all line up. Details are in the shared export notes, s
 
 ## What has been tried in Unity
 
-CI compiles the C# with Unity's own compiler and the shaders against URP 14 and 17. The water and
+CI compiles the C# with Unity's own compiler and the shaders against URP 17. The water and
 look check has been run in Unity 6.3 and passed. The scene import, brushes, timeline, effects,
 pictures and Library parts have not been tried in the editor yet, so treat their first use as a
 test and say what looks wrong.

@@ -13,7 +13,7 @@ The CI workflow's Linux job takes their shader files out of a GameCI editor imag
 and hands them to the Windows job through the Actions cache.
 
     compile_shaders.py --collect <dir> --urp <URP> --core <Core> --config <URP config>
-    compile_shaders.py --library <dir> --unity 2022.3.76f1 [--fxc fxc.exe] [--dxc dxc.exe]
+    compile_shaders.py --library <dir> --unity 6000.0.87f1 [--fxc fxc.exe] [--dxc dxc.exe]
                        [--package <dir>] [--work <dir>]
     compile_shaders.py --urp <URP> --core <Core> --config <URP config> --unity ... (local copies)
 

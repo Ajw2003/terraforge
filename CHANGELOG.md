@@ -4,6 +4,7 @@ Newest first. One line per change.
 
 ## 2026-12-19
 
+- Changed: the Unity package needs Unity 6 or later (was 2022.3), and the Unity check compiles it on Unity 6.0 and 6.6 only, for changes under unity/, unity/com.terraforge.companion/package.json, .github/workflows/unity-check.yml
 - Added: designs for Play mode with physics, the Logic graph with C#, and phones as motion controllers with local and online multiplayer, and the build plan for stage 1 (physics); TerraForge now plans to run games itself, docs/design/2026-12-19-*.md, docs/DESIGN.md
 - Added: the app tester (`cargo monkey`): runs TerraForge with no window and uses every button, box, slider, text box and shortcut in every mode in random orders, stops at the first crash or broken check, and cuts it down to the fewest steps; it finds the New clip from the pose crash in under a minute with that fix taken out, apps/terraforge/src/monkey/, docs/TESTING.md
 - Added: Checks workflow on every pull request and push to main (formatting, clippy, all tests, 4 minutes of the app tester); the Windows release runs it with 10 minutes of the app tester before building the installer, .github/workflows/checks.yml, .github/workflows/windows-release.yml

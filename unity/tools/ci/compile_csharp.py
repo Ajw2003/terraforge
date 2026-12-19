@@ -8,7 +8,7 @@ project templates. It catches wrong names, wrong types and API changes between U
 
 Usage (the CI workflow copies these folders out of a GameCI unityci/editor image first):
 
-    compile_csharp.py --data <Editor/Data folder> --version 2022.3.76f1 [--package <dir>]
+    compile_csharp.py --data <Editor/Data folder> --version 6000.0.87f1 [--package <dir>]
                       [--project-editor <dir> ...] [--out <dir>]
 
 It compiles, in order:
@@ -135,7 +135,7 @@ def cs_files(folder):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True, help="the editor's Editor/Data folder")
-    ap.add_argument("--version", required=True, help="Unity version, e.g. 2022.3.76f1")
+    ap.add_argument("--version", required=True, help="Unity version, e.g. 6000.0.87f1")
     here = os.path.dirname(os.path.abspath(__file__))
     ap.add_argument("--package", default=os.path.join(here, "..", "..", "com.terraforge.companion"))
     ap.add_argument("--project-editor", action="append", default=[])
