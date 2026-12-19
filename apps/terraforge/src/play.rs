@@ -95,8 +95,9 @@ impl EditorApp {
                 scale,
             });
         }
-        // Models stand where they are and don't move yet: their shape is
-        // made from the model as it sits in the world.
+        // A model's shape is made from the model as it sits in the world,
+        // so its body starts at the world's origin with no turn: where
+        // physics takes the body is then the move to draw it with.
         let names: Vec<(u64, String)> = self
             .models
             .doc
@@ -107,11 +108,10 @@ impl EditorApp {
             .collect();
         for (id, mesh) in self.models.world_meshes().to_vec() {
             let key = crate::physics_ui::model_key(id);
-            let mut settings = self.physics.get(&key, None);
+            let settings = self.physics.get(&key, None);
             if !settings.is_active() && !self.logic.behaviours.contains_key(&key) {
                 continue;
             }
-            settings.moves = tf_physics::Moves::StaysStill;
             let mut triangles = Vec::new();
             for (f, face) in mesh.faces.iter().enumerate() {
                 for t in mesh.triangulate_face(f as u32) {
@@ -229,6 +229,9 @@ impl EditorApp {
             return;
         };
         self.camera = s.editor_camera;
+        if self.models.play_poses.take().is_some() {
+            self.models.redraw();
+        }
         self.scatter.play_poses = None;
         self.scatter.objects_dirty = true;
         if let Some(ctx) = ctx {
@@ -387,13 +390,41 @@ impl EditorApp {
             .game
             .world
             .moving()
+            .filter(|(id, _, _)| id & MODEL_BIT == 0)
             .map(|(id, pose, scale)| (id, (pose, scale)))
             .collect();
+        self.show_play_models();
         if !poses.is_empty() {
             self.scatter.play_poses = Some(poses);
             self.scatter.objects_dirty = true;
         }
         ctx.request_repaint();
+    }
+
+    /// Draw Model-mode models where play has moved them.
+    pub fn show_play_models(&mut self) {
+        let Some(s) = &self.play.session else {
+            return;
+        };
+        let moved: std::collections::HashMap<u64, tf_core::glam::Mat4> = s
+            .game
+            .world
+            .moving()
+            .filter(|(id, _, _)| id & MODEL_BIT != 0)
+            .map(|(id, pose, _)| {
+                let m =
+                    tf_core::glam::Mat4::from_rotation_translation(pose.rotation, pose.position);
+                (id & !MODEL_BIT, m)
+            })
+            .collect();
+        if moved.is_empty() {
+            return;
+        }
+        if self.models.play_poses.as_ref() != Some(&moved) {
+            self.models.play_poses = Some(moved);
+            // Send the models to the GPU again, in their new places.
+            self.models.redraw();
+        }
     }
 
     /// The strip on top of the 3D view while playing.
@@ -722,5 +753,48 @@ mod tests {
         assert!(a.playing());
         a.toggle_play_mode(None);
         assert!(!a.playing());
+    }
+
+    #[test]
+    fn a_model_set_to_pushed_by_physics_falls_and_is_drawn_where_it_is() {
+        let mut a = editor();
+        a.add_shape(
+            "Ball",
+            tf_model::Primitive::IcoSphere {
+                radius: 0.5,
+                subdivisions: 1,
+            },
+        );
+        let id = a.models.doc.active.unwrap();
+        // Lift it 3 m off the ground, so gravity has somewhere to take it.
+        let start = a.models.doc.list.models[0].transform.translation;
+        a.models.doc.list.models[0].transform.translation = start + Vec3::Y * 3.0;
+        a.models.generation += 1;
+        a.physics.by_key.insert(
+            crate::physics_ui::model_key(id),
+            tf_physics::Settings {
+                moves: tf_physics::Moves::PushedByPhysics,
+                ..Default::default()
+            },
+        );
+        let before = scene_bytes(&a);
+        a.start_play();
+        for _ in 0..120 {
+            let s = a.play.session.as_mut().unwrap();
+            s.game.frame(1.0 / 60.0, &Actions::default(), &[]);
+        }
+        let s = a.play.session.as_ref().unwrap();
+        let pose = s.game.world.pose(MODEL_BIT | id).expect("in play");
+        assert!(
+            pose.position.y < -2.0,
+            "fell: the body moved {}",
+            pose.position
+        );
+        a.show_play_models();
+        let m = a.models.play_poses.as_ref().expect("drawn from play")[&id];
+        assert!(m.w_axis.y < -2.0, "drawn where it fell: {}", m.w_axis);
+        a.stop_play(None);
+        assert!(a.models.play_poses.is_none());
+        assert_eq!(scene_bytes(&a), before, "the scene file is unchanged");
     }
 }

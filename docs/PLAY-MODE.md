@@ -38,9 +38,11 @@ by mistake. Stop first to change things.
 
 - **The ground**, as you shaped it.
 - **Placed objects** set to Solid or Trigger zone in their Physics settings (docs/PHYSICS.md).
-  Things set to Pushed by physics fall, roll and get pushed; the walker bumps into solid ones.
-- **Model-mode models** set to Solid, made from the model as it sits in the world. For now they
-  stay still whatever their Moves setting says.
+  Things set to Pushed by physics fall, roll and get pushed, also by the player walking into
+  them; the walker bumps into solid ones.
+- **Model-mode models** set to Solid, made from the model as it sits in the world. Ones set to
+  Pushed by physics fall, roll and get pushed, and are drawn where play has them; Stop puts them
+  back. A model with painted textures is drawn where it stood while it moves.
 - **Game rules** from Logic mode (docs/LOGIC.md), on the scene and on things. Things with rules
   take part even when they aren't solid.
 - Not yet: plants, water, the character (Third-person play), phones and Live values.
