@@ -3608,7 +3608,7 @@ dependencies = [
 
 [[package]]
 name = "terraforge"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "cpal",
  "eframe",
@@ -3651,7 +3651,7 @@ dependencies = [
 
 [[package]]
 name = "tf_anim"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "base64 0.22.1",
  "glam 0.30.10",
@@ -3664,7 +3664,7 @@ dependencies = [
 
 [[package]]
 name = "tf_art"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "png",
  "serde",
@@ -3674,7 +3674,7 @@ dependencies = [
 
 [[package]]
 name = "tf_assets"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "bytemuck",
  "gltf",
@@ -3685,7 +3685,7 @@ dependencies = [
 
 [[package]]
 name = "tf_biome"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3698,14 +3698,14 @@ dependencies = [
 
 [[package]]
 name = "tf_core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "glam 0.30.10",
 ]
 
 [[package]]
 name = "tf_csharp"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "serde_json",
  "tf_core",
@@ -3717,7 +3717,7 @@ dependencies = [
 
 [[package]]
 name = "tf_engines"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "png",
  "serde",
@@ -3730,7 +3730,7 @@ dependencies = [
 
 [[package]]
 name = "tf_export"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "glam 0.30.10",
  "gltf",
@@ -3742,7 +3742,7 @@ dependencies = [
 
 [[package]]
 name = "tf_foliage"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "bytemuck",
  "naga",
@@ -3755,7 +3755,7 @@ dependencies = [
 
 [[package]]
 name = "tf_fx"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "glam 0.30.10",
  "png",
@@ -3766,7 +3766,7 @@ dependencies = [
 
 [[package]]
 name = "tf_graph"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "ron",
  "serde",
@@ -3774,7 +3774,7 @@ dependencies = [
 
 [[package]]
 name = "tf_logic"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3786,7 +3786,7 @@ dependencies = [
 
 [[package]]
 name = "tf_look"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "bytemuck",
  "naga",
@@ -3796,7 +3796,7 @@ dependencies = [
 
 [[package]]
 name = "tf_material"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "bytemuck",
  "image",
@@ -3812,7 +3812,7 @@ dependencies = [
 
 [[package]]
 name = "tf_model"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "glam 0.30.10",
  "gltf",
@@ -3823,7 +3823,7 @@ dependencies = [
 
 [[package]]
 name = "tf_movie"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "jpeg-encoder",
  "png",
@@ -3831,7 +3831,7 @@ dependencies = [
 
 [[package]]
 name = "tf_paint"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "glam 0.30.10",
  "image",
@@ -3845,7 +3845,7 @@ dependencies = [
 
 [[package]]
 name = "tf_physics"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "rapier3d",
  "serde",
@@ -3855,7 +3855,7 @@ dependencies = [
 
 [[package]]
 name = "tf_play"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "tf_core",
  "tf_physics",
@@ -3863,7 +3863,7 @@ dependencies = [
 
 [[package]]
 name = "tf_render"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "bytemuck",
  "naga",
@@ -3882,7 +3882,7 @@ dependencies = [
 
 [[package]]
 name = "tf_scatter"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "serde",
  "tf_core",
@@ -3892,7 +3892,7 @@ dependencies = [
 
 [[package]]
 name = "tf_select"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "tf_core",
  "tf_terrain",
@@ -3900,7 +3900,7 @@ dependencies = [
 
 [[package]]
 name = "tf_sound"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "glam 0.30.10",
  "serde",
@@ -3912,7 +3912,7 @@ dependencies = [
 
 [[package]]
 name = "tf_terrain"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "bytemuck",
  "png",
@@ -3921,7 +3921,7 @@ dependencies = [
 
 [[package]]
 name = "tf_texture"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "image",
  "ron",
@@ -3932,7 +3932,7 @@ dependencies = [
 
 [[package]]
 name = "tf_timeline"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "glam 0.30.10",
  "serde",
@@ -3942,7 +3942,7 @@ dependencies = [
 
 [[package]]
 name = "tf_water"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "bytemuck",
  "glam 0.30.10",
@@ -3954,7 +3954,7 @@ dependencies = [
 
 [[package]]
 name = "tf_weather"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "bytemuck",
  "naga",
