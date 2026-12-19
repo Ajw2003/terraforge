@@ -3921,6 +3921,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tf_terrain_graph"
+version = "0.7.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tf_graph",
+ "tf_terrain",
+]
+
+[[package]]
 name = "tf_texture"
 version = "0.7.0"
 dependencies = [
