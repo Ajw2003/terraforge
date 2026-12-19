@@ -216,6 +216,7 @@ then run again.
 | Brush size | `[` and `]` |
 | Switch tool | 1 = Look around, 2 = Sculpt ground or Move joint markers, 3 = Paint ground or Pose bones (in Terrain mode: 3 = Add a lake, 4 = Draw a river, 5 = Test ripples; in Scene mode: 3 = Prepare models, 4 = Render images) |
 | Pose a character | Pose bones tool: drag a hand or foot and the arm or leg follows; drag any other bone to point it |
+| Play your scene, or stop | F5 or Ctrl+P (Esc stops too); while playing W A S D walk, Space jumps, Shift runs, Tab frees the mouse |
 | Play or pause a clip | Space (Characters mode) |
 | Apply or cancel a preview | Enter / Esc |
 | Undo / redo | Ctrl+Z / Ctrl+Y |

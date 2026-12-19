@@ -29,32 +29,44 @@ impl EditorApp {
         let aspect = rect.width() / rect.height().max(1.0);
         let dt = ui.input(|i| i.stable_dt).min(0.1);
 
-        self.camera_input(ui, &response, dt);
-        let flying = response.dragged_by(PointerButton::Secondary)
-            || response.dragged_by(PointerButton::Middle);
-        self.timeline_frame(ui, dt, flying);
-        self.sculpt_input(ui, &response, aspect, dt);
-        if matches!(
-            self.mode,
-            crate::layout::Mode::Model | crate::layout::Mode::Animate
-        ) {
-            // Animate mode picks and keys the character and objects the
-            // same way Model mode changes them.
-            self.model_input(ui, &response, aspect);
+        let playing = self.playing();
+        if playing {
+            // Playing: the controls drive the player, and nothing is edited.
+            self.play_frame(ui, &response, dt);
         } else {
-            self.select_input(ui, &response, aspect);
+            self.camera_input(ui, &response, dt);
+            let flying = response.dragged_by(PointerButton::Secondary)
+                || response.dragged_by(PointerButton::Middle);
+            self.timeline_frame(ui, dt, flying);
+            self.sculpt_input(ui, &response, aspect, dt);
+            if matches!(
+                self.mode,
+                crate::layout::Mode::Model | crate::layout::Mode::Animate
+            ) {
+                // Animate mode picks and keys the character and objects the
+                // same way Model mode changes them.
+                self.model_input(ui, &response, aspect);
+            } else {
+                self.select_input(ui, &response, aspect);
+            }
+            self.scatter_input(ui, &response);
+            self.library_drop_input(ui, &response, aspect);
+            self.plants_input(ui, &response, dt);
+            self.biomes_input();
+            self.water_input(ui, &response, aspect);
+            self.advance_playback(ui, dt);
+            self.character_input(ui, &response);
         }
-        self.scatter_input(ui, &response);
-        self.library_drop_input(ui, &response, aspect);
-        self.plants_input(ui, &response, dt);
-        self.biomes_input();
-        self.water_input(ui, &response, aspect);
-        self.advance_playback(ui, dt);
-        self.character_input(ui, &response);
         let character_placement = self.character_placement();
 
         // Weather moves only when allowed; otherwise its clock stands still.
-        if self.settings.weather_moves() {
+        // While playing it follows play's clock, so Pause stops it too.
+        let paused = self
+            .play
+            .session
+            .as_ref()
+            .is_some_and(|s| s.world.clock.paused);
+        if self.settings.weather_moves() && !paused {
             self.weather_clock += dt;
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(33));
@@ -173,7 +185,11 @@ impl EditorApp {
         {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }
-        self.preview_strip(ui, rect);
+        if playing {
+            self.play_strip(ui, rect);
+        } else {
+            self.preview_strip(ui, rect);
+        }
     }
 
     /// A one-row strip on top of the 3D view while a preview is shown:

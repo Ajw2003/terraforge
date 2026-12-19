@@ -53,6 +53,8 @@ use Modes::{AllBut, Every, Only};
 
 const NOT_MATERIALS: Modes = AllBut(&[Materials]);
 const NOT_MODEL_OR_MATERIALS: Modes = AllBut(&[Model, Materials]);
+/// Modes that show the world in the 3D view, where Play works.
+const PLAYS: Modes = AllBut(&[Materials, Effects, Sound]);
 
 /// Every shortcut. Rows for every mode first, then by mode.
 pub const SHORTCUTS: &[Shortcut] = &[
@@ -84,6 +86,26 @@ pub const SHORTCUTS: &[Shortcut] = &[
         "F11",
         "Focus mode on or off: hide every panel but the one in use",
         Every,
+    ),
+    // ---- Play mode ----
+    k("F5 or Ctrl+P", "Play your scene, or stop playing", PLAYS),
+    k("Esc while playing", "Stop playing", PLAYS),
+    k(
+        "W A S D while playing",
+        "Walk, or fly with the free camera",
+        PLAYS,
+    ),
+    k("Space while playing", "Jump", PLAYS),
+    k("Shift while playing", "Run, or fly faster", PLAYS),
+    k(
+        "E / Q while playing",
+        "Fly up or down with the free camera",
+        PLAYS,
+    ),
+    k(
+        "Tab while playing",
+        "Free the mouse; click the view to look with it again",
+        PLAYS,
     ),
     // ---- Every mode with a 3D view ----
     k("1", "Look around tool", NOT_MATERIALS),

@@ -71,6 +71,8 @@ pub struct Scatter {
     /// Objects the Timeline shows somewhere else (Animate mode and render
     /// out). Only the view uses these; the placements stay as they are.
     pub timeline_moves: Vec<Instance>,
+    /// While playing: where moving copies are now, by id. Not saved.
+    pub play_poses: Option<HashMap<u64, (tf_play::Pose, f32)>>,
     /// Object meshes the renderer has not received yet.
     pending_meshes: Vec<AssetId>,
     thumbnails: HashMap<AssetId, egui::TextureHandle>,
@@ -98,6 +100,7 @@ impl Scatter {
             preview: Preview::None,
             objects_dirty: true,
             timeline_moves: Vec::new(),
+            play_poses: None,
             thumbnails: HashMap::new(),
         };
         let problem = scatter.load_models_folder();
@@ -303,7 +306,10 @@ impl Scatter {
                 .placements
                 .iter()
                 .map(|i| moves.iter().find(|m| m.id == i.id).unwrap_or(i));
-            let batches = batch(shown, terrain, [0.0; 4]);
+            let batches = match &s.play_poses {
+                Some(poses) => play_batch(shown, terrain, poses),
+                None => batch(shown, terrain, [0.0; 4]),
+            };
             renderer.set_objects(device, queue, &batches);
         }
         let ghosts = match &s.preview {
@@ -979,6 +985,28 @@ fn batch<'a>(
             .entry(i.object)
             .or_default()
             .push(InstanceData::new(i.transform(ground), tint));
+    }
+    let mut out: Vec<_> = groups.into_iter().collect();
+    out.sort_by_key(|(k, _)| *k);
+    out
+}
+
+/// Like [`batch`], with moving copies where play has them.
+fn play_batch<'a>(
+    items: impl Iterator<Item = &'a Instance>,
+    ground: &tf_terrain::Heightmap,
+    poses: &HashMap<u64, (tf_play::Pose, f32)>,
+) -> Vec<(u32, Vec<InstanceData>)> {
+    let mut groups: HashMap<u32, Vec<InstanceData>> = HashMap::new();
+    for i in items {
+        let t = match poses.get(&i.id) {
+            Some((pose, scale)) => crate::play::play_transform(pose, *scale),
+            None => i.transform(ground),
+        };
+        groups
+            .entry(i.object)
+            .or_default()
+            .push(InstanceData::new(t, [0.0; 4]));
     }
     let mut out: Vec<_> = groups.into_iter().collect();
     out.sort_by_key(|(k, _)| *k);

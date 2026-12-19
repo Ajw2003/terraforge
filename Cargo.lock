@@ -3634,6 +3634,7 @@ dependencies = [
  "tf_movie",
  "tf_paint",
  "tf_physics",
+ "tf_play",
  "tf_render",
  "tf_scatter",
  "tf_select",
@@ -3824,6 +3825,14 @@ dependencies = [
  "serde",
  "serde_json",
  "tf_core",
+]
+
+[[package]]
+name = "tf_play"
+version = "0.5.0"
+dependencies = [
+ "tf_core",
+ "tf_physics",
 ]
 
 [[package]]

@@ -32,6 +32,7 @@ tf_art = { path = "crates/tf_art" }
 tf_engines = { path = "crates/tf_engines" }
 tf_export = { path = "crates/tf_export" }
 tf_physics = { path = "crates/tf_physics" }
+tf_play = { path = "crates/tf_play" }
 tf_biome = { path = "crates/tf_biome" }
 tf_sound = { path = "crates/tf_sound" }
 glam = { version = "0.30", features = ["bytemuck"] }
