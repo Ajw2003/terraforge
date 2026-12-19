@@ -85,6 +85,7 @@ know nothing about the screen, so they can be tested without a window.
 | `crates/tf_movie` | Writing rendered frames as pictures or a video | [Output](output.md) |
 | `crates/tf_art` | 2D art from scenes: icons, cards, sprite sheets | [Output](output.md) |
 | `crates/tf_sound` | Sound: placed sounds, weather sound, the sound maker | [Output](output.md) |
+| `crates/tf_budget` | Performance budgets: counting the game's way, lights, advice, the frame profiler | [docs/PERFORMANCE.md](../PERFORMANCE.md) |
 | `crates/tf_export` | Whole-scene export | [Output](output.md) |
 | `crates/tf_engines` | Exports for Godot, Unreal and USD | [Output](output.md) |
 

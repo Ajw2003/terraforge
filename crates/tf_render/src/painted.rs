@@ -291,7 +291,21 @@ impl PaintedModels {
         self.models.contains_key(&id)
     }
 
-    pub(crate) fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
+    /// Each painted model's (triangles, map size in pixels a side). Every
+    /// model has four maps: colour, roughness and metal, bumps, glow.
+    pub(crate) fn sizes(&self) -> Vec<(u64, u32)> {
+        self.models
+            .values()
+            .map(|m| {
+                (
+                    m.mesh.as_ref().map_or(0, |g| g.index_count as u64 / 3),
+                    m.size,
+                )
+            })
+            .collect()
+    }
+
+    pub(crate) fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, drawn: &mut crate::Drawn) {
         let mut first = true;
         for m in self.models.values() {
             let Some(mesh) = &m.mesh else {
@@ -305,6 +319,7 @@ impl PaintedModels {
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+            drawn.add(mesh.index_count, 1);
         }
     }
 }

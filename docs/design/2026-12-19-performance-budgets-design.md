@@ -1,5 +1,5 @@
 # Design: performance budgets and profiling
-Date: 2026-12-19. Mode: standard. Size: full. Issue #54, plus a profiler the owner asked for alongside it. Status: waiting for the owner's yes. Nothing is built.
+Date: 2026-12-19. Mode: standard. Size: full. Issue #54, plus a profiler the owner asked for alongside it. Approved by the owner on 2026-12-19 ("build them both as designed" in the main channel).
 
 ![Mockup: the light in the bottom bar, its hover card, and the Performance tab with the profiler open](performance-budgets/mockup.svg)
 
@@ -69,7 +69,7 @@ P2. **A "Check performance" tool in Scene mode**, with its own Inspector. Gains:
 Recommended: **P1**.
 
 ## 5 Decided
-5.1 **Approach A for counts, P1 for where they show.** (Builder's recommendation, waiting for the owner's yes)
+5.1 **Approach A for counts, P1 for where they show.** (owner)
 
 5.2 **The `tf_budget` crate.** No window, UI or GPU code; tested headless. (Builder's call)
 - `Target { name, triangles, draw_calls, texture_mb, plants }` and `Budgets { targets: Vec<Target>, picked: Vec<usize> }`, serde, saved with the scene.

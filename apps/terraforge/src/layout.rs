@@ -796,6 +796,13 @@ impl EditorApp {
                 {
                     self.open_keys();
                 }
+                if ui
+                    .button("Performance   Ctrl+Shift+P")
+                    .note("Whether this view would fit a phone, a Steam Deck or a PC, what to change when it doesn't, and where this computer spends each frame. At the top of the right column.")
+                    .clicked()
+                {
+                    self.open_performance();
+                }
                 ui.separator();
                 if ui
                     .button("What's new")
@@ -990,6 +997,7 @@ impl EditorApp {
             || self.help.glossary_open
             || self.help.keys_open
             || self.help.whats_new_open
+            || self.help.performance_open
         {
             GUIDE_RUNNING
         } else {
@@ -1029,6 +1037,7 @@ impl EditorApp {
                 HelpTab::Glossary => self.glossary_panel(ui),
                 HelpTab::Keys => self.keys_panel(ui),
                 HelpTab::WhatsNew => self.whats_new_panel(ui),
+                HelpTab::Performance => self.performance_panel(ui),
             });
     }
 
@@ -1212,6 +1221,7 @@ impl EditorApp {
                 {
                     self.notices_open = !self.notices_open;
                 }
+                self.performance_light(ui);
             });
         });
     }

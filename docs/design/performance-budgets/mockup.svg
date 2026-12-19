@@ -22,8 +22,8 @@
   <circle cx="714" cy="208" r="5" fill="#E0B96A"/><text x="727" y="213" font-size="15" fill="#E6E8EB">Texture memory: 220 MB of 256 MB</text><text x="1150" y="213" font-size="15" fill="#E0B96A" text-anchor="end">Close</text>
   <circle cx="714" cy="232" r="5" fill="#8CC98F"/><text x="727" y="237" font-size="15" fill="#E6E8EB">Plants in view: 1,900 of 3,000</text><text x="1150" y="237" font-size="15" fill="#8CC98F" text-anchor="end">Fine</text>
   <text x="708" y="264" font-size="12.5" fill="#A9B0B8">This computer: 14 ms a frame. Click for what to change. Ctrl+Shift+P</text>
-  <text x="40" y="140" font-size="15" fill="#A9B0B8">The light shows the strictest target you</text>
-  <text x="40" y="160" font-size="15" fill="#A9B0B8">picked, as a colour and a word, so it reads</text>
+  <text x="40" y="140" font-size="15" fill="#A9B0B8">The light shows the target you picked,</text>
+  <text x="40" y="160" font-size="15" fill="#A9B0B8">as a colour and a word, so it reads</text>
   <text x="40" y="180" font-size="15" fill="#A9B0B8">without colour too. Green means every count</text>
   <text x="40" y="200" font-size="15" fill="#A9B0B8">is under 75% of its budget, amber 75 to 100%,</text>
   <text x="40" y="220" font-size="15" fill="#A9B0B8">red over. The small grey number is how long</text>
@@ -63,9 +63,9 @@
   <rect x="58" y="654" width="528" height="168" rx="4" fill="#2E333A" stroke="#E07A7A"/>
   <text x="74" y="680" font-size="15" fill="#E6E8EB" font-weight="600">What to change: 112,000 triangles too many</text>
   <text x="74" y="706" font-size="15" fill="#E6E8EB">1. Pine tree: 180 copies in view, 1,800 triangles each</text>
-  <text x="92" y="726" font-size="15" fill="#A9B0B8">(324,000). Make detail levels for it in the Library.</text>
-  <text x="74" y="752" font-size="15" fill="#E6E8EB">2. Rock arch: 12 copies, 6,000 each (72,000). Spread</text>
-  <text x="92" y="772" font-size="15" fill="#A9B0B8">fewer, or make detail levels for it too.</text>
+  <text x="92" y="726" font-size="15" fill="#A9B0B8">(324,000). Far scenery detail levels drop detail sooner.</text>
+  <text x="74" y="752" font-size="15" fill="#E6E8EB">2. Rock arch: 12 copies, 6,000 each (72,000). It is on</text>
+  <text x="92" y="772" font-size="15" fill="#A9B0B8">Far scenery already, so spread fewer copies.</text>
   <text x="74" y="802" font-size="12.5" fill="#A9B0B8">The counts follow what a game camera here would draw.</text>
   <!-- closed sections, 46 px rows -->
   <g>

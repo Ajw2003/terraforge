@@ -42,6 +42,7 @@ tf_ui.workspace = true
 tf_csharp.workspace = true
 tf_biome.workspace = true
 tf_sound.workspace = true
+tf_budget.workspace = true
 # Plays sound through the sound card. On Linux it needs the ALSA dev files
 # (libasound2-dev) and pkg-config to build.
 cpal = "0.18"

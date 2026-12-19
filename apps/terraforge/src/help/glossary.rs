@@ -108,6 +108,11 @@ pub const GLOSSARY: &[Term] = &[
         &["distance from water"],
     ),
     t(
+        "Draw call",
+        "One request from a game to the graphics card to draw something. Each one costs the processor time, so a phone manages far fewer than a PC.",
+        &["draw call"],
+    ),
+    t(
         "Easing",
         "How a value speeds up or slows down between two keyframes, such as a smooth start.",
         &["easing"],
@@ -151,6 +156,11 @@ pub const GLOSSARY: &[Term] = &[
         "Fixed step",
         "Play runs physics and game rules sixty times a second, always the same length of time, so a game plays the same on a fast or a slow computer.",
         &["fixed step", "fixed steps"],
+    ),
+    t(
+        "Frame time",
+        "How long one picture of a game or of TerraForge takes to make, in milliseconds. Under 16.7 ms keeps up with 60 pictures a second.",
+        &["frame time"],
     ),
     t(
         "Glow (emission)",
@@ -284,6 +294,11 @@ pub const GLOSSARY: &[Term] = &[
         &["particle"],
     ),
     t(
+        "Performance budget",
+        "The most triangles, draw calls, texture memory and plants a device should have to handle, so the game runs smoothly on it.",
+        &["performance budget"],
+    ),
+    t(
         "Physics",
         "Making things fall, roll, bounce and bump into each other as they would in real life.",
         &["physics"],
@@ -312,6 +327,11 @@ pub const GLOSSARY: &[Term] = &[
         "Preset",
         "A ready-made set of settings to start from.",
         &["preset"],
+    ),
+    t(
+        "Profiler",
+        "Shows where the time in each frame goes, part by part, so you can see what makes TerraForge slow.",
+        &["profiler"],
     ),
     t(
         "Ramp",
@@ -397,6 +417,11 @@ pub const GLOSSARY: &[Term] = &[
         "Texture",
         "A picture that gives a surface its colour or bumps.",
         &["texture"],
+    ),
+    t(
+        "Texture memory",
+        "The memory every picture in a scene takes on the graphics card. Phones have the least.",
+        &["texture memory"],
     ),
     t(
         "Timeline",

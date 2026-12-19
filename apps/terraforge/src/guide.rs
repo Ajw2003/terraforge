@@ -222,9 +222,38 @@ pub const GAME_UI: GuideDef = GuideDef {
     ],
 };
 
+pub const CHECK_PERFORMANCE: GuideDef = GuideDef {
+    id: "check_performance",
+    title: "Check your scene fits a phone",
+    result: "Lights that show whether the view fits a phone, one change made from the advice, and a budget of your own.",
+    steps: &[
+        Step {
+            name: "Open Performance",
+            how: "Press Ctrl+Shift+P, or Help > Performance. It opens at the top of the right column. The small light next to Notices in the bottom bar opens it too.",
+        },
+        Step {
+            name: "Pick Phone",
+            how: "Press Phone next to Will this view fit on. Picking a target goes in the undo list, so Ctrl+Z picks the one before.",
+        },
+        Step {
+            name: "Read the lights",
+            how: "Each count has a light and a word: Fine, Close or Over. Hover a count to see what it means. Move the camera: the counts follow what a game camera there would see.",
+        },
+        Step {
+            name: "Follow one piece of advice",
+            how: "When a light says Over, the box under it names the biggest causes and what to do. Do one, for example pick Far scenery detail levels for the first model in Scene mode, Prepare models, and watch the light change. Ctrl+Z puts it back.",
+        },
+        Step {
+            name: "Change a budget",
+            how: "Open Change the budgets and drag one number. The lights move with it. Ctrl+Z undoes it, and Reset to the starting numbers puts every number back.",
+        },
+    ],
+};
+
 /// Every guide, in the order the Help menu lists them.
-pub const ALL: [&GuideDef; 7] = [
+pub const ALL: [&GuideDef; 8] = [
     &NEW_TERRAIN,
+    &CHECK_PERFORMANCE,
     &GAME_PROP,
     &SHORT_SHOT,
     &BIOMES,
