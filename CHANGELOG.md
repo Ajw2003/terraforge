@@ -2,6 +2,10 @@
 
 Newest first. One line per change.
 
+## 2026-12-19
+
+- Added: designs for Play mode with physics, the Logic graph with C#, and phones as motion controllers with local and online multiplayer, and the build plan for stage 1 (physics); TerraForge now plans to run games itself, docs/design/2026-12-19-*.md, docs/DESIGN.md
+
 ## 2026-12-18
 
 - Changed: Model mode's Inspector (Whole models and Edit shape) uses labelled sections, one open at a time, apps/terraforge/src/modeling/panels.rs
