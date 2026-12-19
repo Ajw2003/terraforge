@@ -30,6 +30,7 @@ mod render_art;
 mod scatter;
 mod select_tool;
 mod settings;
+mod start_folder;
 mod terrain_tools;
 mod terrain_view;
 mod texture_paint;
@@ -44,6 +45,13 @@ mod water_ui;
 mod weather_ui;
 
 fn main() -> eframe::Result {
+    // `terraforge --version` prints the version and stops; the release
+    // checks use it to see which version a package holds.
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("TerraForge {}", updater::CURRENT_VERSION);
+        return Ok(());
+    }
+    start_folder::use_documents_when_packaged();
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
         viewport: eframe::egui::ViewportBuilder::default()

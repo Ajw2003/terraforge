@@ -1,5 +1,17 @@
-//! Updates: checks GitHub Releases for a newer TerraForge, downloads its
-//! Windows installer and runs it, then the installer opens the new version.
+//! Updates: checks GitHub Releases for a newer TerraForge, downloads the
+//! file for this computer and installs it, then the new version opens.
+//!
+//! - Windows: runs the installer, which closes TerraForge, installs over it
+//!   and opens the new version.
+//! - Mac (Apple silicon): a helper script waits for TerraForge to close,
+//!   swaps `TerraForge.app` for the one in the new disk image and opens it
+//!   (packaging/macos/apply-update.sh).
+//! - Linux (x64): the new AppImage is downloaded next to the running one; a
+//!   helper script puts it in the old one's place and opens it
+//!   (packaging/linux/apply-update.sh).
+//!
+//! Anywhere else, or when the app's folder can't be written to, Settings >
+//! Updates offers the releases page instead.
 //!
 //! The check reads the public "latest release" page of the GitHub API, so it
 //! needs no sign-in. It runs on its own thread and never blocks the editor.
@@ -21,19 +33,39 @@ pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// cannot hide an older one that has.
 const RELEASES_API: &str = "https://api.github.com/repos/Ajw2003/terraforge/releases?per_page=20";
 pub const RELEASES_PAGE: &str = "https://github.com/Ajw2003/terraforge/releases";
-/// The end of the installer's file name on every release.
-const INSTALLER_SUFFIX: &str = "-windows-x64-setup.exe";
-/// Installers are a few megabytes; anything far bigger is not one.
+/// The end of each package's file name on every release. Each build uses
+/// its own; the tests use all three.
+pub const WINDOWS_SUFFIX: &str = "-windows-x64-setup.exe";
+#[allow(dead_code)]
+pub const MAC_SUFFIX: &str = "-macos-arm64.dmg";
+#[allow(dead_code)]
+pub const LINUX_SUFFIX: &str = "-linux-x64.AppImage";
+
+/// The package this build looks for. Builds with no package of their own
+/// (Intel Macs, Linux on ARM) look for the Windows installer, only to tell
+/// that a release is ready; they offer the releases page instead of
+/// installing it.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const PACKAGE_SUFFIX: &str = MAC_SUFFIX;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const PACKAGE_SUFFIX: &str = LINUX_SUFFIX;
+#[cfg(not(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "linux", target_arch = "x86_64")
+)))]
+const PACKAGE_SUFFIX: &str = WINDOWS_SUFFIX;
+
+/// Packages are tens of megabytes; anything far bigger is not one.
 const MAX_INSTALLER_BYTES: u64 = 512 * 1024 * 1024;
 
-/// A newer release that has a Windows installer.
+/// A newer release that has this computer's package.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Release {
     /// "0.2.0", without the leading "v".
     pub version: String,
     /// The release's page, with its notes.
     pub page: String,
-    /// The installer's file name and download address.
+    /// The package's file name and download address.
     pub file_name: String,
     pub url: String,
     pub size: u64,
@@ -44,8 +76,8 @@ pub struct Release {
 pub enum Found {
     UpToDate,
     Available(Release),
-    /// A newer release is published but has no installer: it is still
-    /// being built, or its build failed.
+    /// A newer release is published but has no package for this computer:
+    /// it is still being built, or its build failed.
     NoInstallerYet(String),
 }
 
@@ -62,7 +94,7 @@ pub enum Status {
         release: Release,
         done: u64,
     },
-    /// The installer is running and TerraForge is closing.
+    /// The installer or update helper is running and TerraForge is closing.
     Installing,
     Failed(String),
 }
@@ -82,6 +114,9 @@ pub struct Updater {
     /// can add one notice for it.
     pub found_at_start: Option<String>,
     started_at_launch: bool,
+    /// Why this copy can't install an update itself (see
+    /// [`install_problem`]), worked out when an update is found.
+    pub install_problem: Option<String>,
 }
 
 impl Updater {
@@ -108,7 +143,7 @@ impl Updater {
         });
     }
 
-    /// Downloads the installer of the release found by the last check.
+    /// Downloads the package of the release found by the last check.
     pub fn download(&mut self, ctx: &egui::Context) {
         let Status::Available(release) = &self.status else {
             return;
@@ -129,8 +164,9 @@ impl Updater {
     }
 
     /// Takes in what the background thread found. Call once a frame. When
-    /// the installer has been downloaded it is started and TerraForge is
-    /// asked to close; closing keeps unsaved changes in the autosave.
+    /// the package has been downloaded its install is started and
+    /// TerraForge is asked to close; closing keeps unsaved changes in the
+    /// autosave.
     pub fn poll(&mut self, ctx: &egui::Context) {
         let Some(rx) = &self.rx else { return };
         while let Ok(msg) = rx.try_recv() {
@@ -139,6 +175,7 @@ impl Updater {
                     if self.started_at_launch {
                         self.found_at_start = Some(release.version.clone());
                     }
+                    self.install_problem = install_problem();
                     self.status = Status::Available(release);
                 }
                 Msg::Checked(Ok(Found::UpToDate)) => self.status = Status::UpToDate,
@@ -158,7 +195,7 @@ impl Updater {
                         *d = done;
                     }
                 }
-                Msg::Downloaded(Ok(path)) => match run_installer(&path) {
+                Msg::Downloaded(Ok(path)) => match start_install(&path) {
                     Ok(()) => {
                         self.status = Status::Installing;
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -208,7 +245,7 @@ pub fn settings_section(ui: &mut egui::Ui, updater: &mut Updater, check_on_start
         }
         Status::NoInstallerYet(version) => {
             ui.label(format!(
-                "TerraForge {version} is on the releases page, but its installer is not there yet. It usually appears about 20 minutes after the release is published. If it does not, that release's build failed."
+                "TerraForge {version} is on the releases page, but its download for this computer is not there yet. It usually appears about 20 minutes after the release is published. If it does not, that release's build for this computer failed."
             ));
             ui.horizontal(|ui| {
                 if ui.button("Check again").clicked() {
@@ -227,12 +264,15 @@ pub fn settings_section(ui: &mut egui::Ui, updater: &mut Updater, check_on_start
                 ))
                 .color(ui.visuals().hyperlink_color),
             );
+            if let Some(problem) = &updater.install_problem {
+                ui.label(problem);
+            }
             ui.horizontal(|ui| {
-                if cfg!(windows) {
+                if updater.install_problem.is_none() {
                     if ui
                         .button("Install and restart")
                         .note(format!(
-                            "Downloads the installer ({}), closes TerraForge and opens the new version. Changes not saved are kept in the autosave.",
+                            "Downloads the new version ({}), closes TerraForge and opens the new version. Changes not saved are kept in the autosave.",
                             megabytes(release.size)
                         ))
                         .clicked()
@@ -305,8 +345,17 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
 
 /// The best update in the GitHub API's list of releases: the newest
 /// published release (not a draft or pre-release) that is newer than
-/// `current` and has its Windows installer.
+/// `current` and has this computer's package.
 pub fn pick_from_list(json: &serde_json::Value, current: &str) -> Result<Found, String> {
+    pick_from_list_for(json, current, PACKAGE_SUFFIX)
+}
+
+/// [`pick_from_list`] for the package whose file name ends with `suffix`.
+pub fn pick_from_list_for(
+    json: &serde_json::Value,
+    current: &str,
+    suffix: &str,
+) -> Result<Found, String> {
     let list = json
         .as_array()
         .ok_or("the releases page gave an answer TerraForge does not understand")?;
@@ -323,7 +372,7 @@ pub fn pick_from_list(json: &serde_json::Value, current: &str) -> Result<Found, 
         if !is_newer(tag, current) {
             continue;
         }
-        match pick_release(r, current) {
+        match pick_release_for(r, current, suffix) {
             Ok(Some(release)) => {
                 if best
                     .as_ref()
@@ -353,8 +402,12 @@ pub fn pick_from_list(json: &serde_json::Value, current: &str) -> Result<Found, 
 }
 
 /// One release from the GitHub API, if it is newer than `current` and
-/// already has its Windows installer.
-pub fn pick_release(json: &serde_json::Value, current: &str) -> Result<Option<Release>, String> {
+/// already has the package whose file name ends with `suffix`.
+pub fn pick_release_for(
+    json: &serde_json::Value,
+    current: &str,
+    suffix: &str,
+) -> Result<Option<Release>, String> {
     let tag = json["tag_name"]
         .as_str()
         .ok_or("the releases page gave an answer TerraForge does not understand")?;
@@ -363,13 +416,11 @@ pub fn pick_release(json: &serde_json::Value, current: &str) -> Result<Option<Re
     }
     let version = tag.trim_start_matches(['v', 'V']).to_string();
     let installer = json["assets"].as_array().and_then(|assets| {
-        assets.iter().find(|a| {
-            a["name"]
-                .as_str()
-                .is_some_and(|n| n.ends_with(INSTALLER_SUFFIX))
-        })
+        assets
+            .iter()
+            .find(|a| a["name"].as_str().is_some_and(|n| n.ends_with(suffix)))
     });
-    // A new release gets its installer about 20 minutes after it is made.
+    // A new release gets its packages about 20 minutes after it is made.
     // Until then it counts as not there yet.
     let Some(installer) = installer else {
         return Ok(None);
@@ -378,11 +429,11 @@ pub fn pick_release(json: &serde_json::Value, current: &str) -> Result<Option<Re
         .as_str()
         .unwrap_or_default();
     if !url.starts_with("https://github.com/") {
-        return Err("the installer's download address is not on GitHub".into());
+        return Err("the download address is not on GitHub".into());
     }
     let file_name = installer["name"].as_str().unwrap_or_default().to_string();
     if file_name.contains(['/', '\\']) || file_name.contains("..") {
-        return Err("the installer's file name is not usable".into());
+        return Err("the download's file name is not usable".into());
     }
     Ok(Some(Release {
         version,
@@ -399,7 +450,7 @@ pub fn pick_release(json: &serde_json::Value, current: &str) -> Result<Option<Re
 
 // ring is used instead of rustls's default (aws-lc), which needs extra
 // build tools on Windows. ring lacks post-quantum key exchange, which does
-// not matter for downloading a public installer from GitHub.
+// not matter for downloading a public package from GitHub.
 #[allow(deprecated)]
 fn agent() -> ureq::Agent {
     let tls = ureq::tls::TlsConfig::builder()
@@ -447,9 +498,17 @@ fn plain_error(e: &ureq::Error) -> String {
     }
 }
 
-/// The folder downloaded installers go in.
-fn download_dir() -> PathBuf {
-    std::env::temp_dir().join("TerraForge-update")
+/// Where the downloaded package goes. On Linux that is next to the
+/// running AppImage, so it can be renamed over it in one step.
+fn download_path(release: &Release) -> Result<PathBuf, String> {
+    if cfg!(target_os = "linux") {
+        let app = install_target()?;
+        let dir = app.parent().ok_or("the AppImage has no folder")?;
+        return Ok(dir.join(".TerraForge-update.AppImage"));
+    }
+    let dir = std::env::temp_dir().join("TerraForge-update");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join(&release.file_name))
 }
 
 fn download_installer(
@@ -457,9 +516,7 @@ fn download_installer(
     tx: &Sender<Msg>,
     ctx: &egui::Context,
 ) -> Result<PathBuf, String> {
-    let dir = download_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(&release.file_name);
+    let path = download_path(release)?;
     let part = path.with_extension("part");
     let response = agent()
         .get(&release.url)
@@ -493,10 +550,73 @@ fn download_installer(
     Ok(path)
 }
 
+/// What an update replaces: the running AppImage on Linux, the
+/// `TerraForge.app` folder on a Mac. Windows' installer finds its own way.
+fn install_target() -> Result<PathBuf, String> {
+    if cfg!(target_os = "linux") {
+        return match std::env::var_os("APPIMAGE") {
+            Some(app) if !app.is_empty() => Ok(PathBuf::from(app)),
+            _ => Err(
+                "TerraForge installs its own updates only when it runs from its AppImage.".into(),
+            ),
+        };
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    mac_install_target(&exe)
+}
+
+/// The `TerraForge.app` an update can replace, for the program `exe`.
+pub fn mac_install_target(exe: &Path) -> Result<PathBuf, String> {
+    let Some(bundle) = crate::start_folder::mac_app_bundle(exe) else {
+        return Err(
+            "TerraForge installs its own updates only when it runs as TerraForge.app.".into(),
+        );
+    };
+    // macOS runs an app it has not seen moved from a read-only copy ("App
+    // Translocation"), and an app opened inside its disk image is on a
+    // read-only volume; neither can be replaced.
+    let text = bundle.to_string_lossy();
+    if text.contains("/AppTranslocation/") || text.starts_with("/Volumes/") {
+        return Err("Move TerraForge into the Applications folder and open it from there, and it can install its own updates.".into());
+    }
+    Ok(bundle)
+}
+
+/// Why this copy of TerraForge can't install an update itself, or `None`
+/// when it can. Then Settings > Updates offers the releases page instead.
+pub fn install_problem() -> Option<String> {
+    if cfg!(windows) {
+        return None;
+    }
+    if PACKAGE_SUFFIX == WINDOWS_SUFFIX {
+        return Some("TerraForge installs its own updates on Windows, Macs with Apple silicon and 64-bit Linux. Get the new version from the releases page.".into());
+    }
+    let target = match install_target() {
+        Ok(t) => t,
+        Err(e) => return Some(e),
+    };
+    let dir = target.parent()?;
+    if !folder_is_writable(dir) {
+        return Some(format!(
+            "TerraForge can't write to {}, so it can't replace itself there. Get the new version from the releases page.",
+            dir.display()
+        ));
+    }
+    None
+}
+
+/// Whether a file can be made in `dir`.
+fn folder_is_writable(dir: &Path) -> bool {
+    let probe = dir.join(format!(".terraforge-write-check-{}", std::process::id()));
+    let ok = std::fs::File::create(&probe).is_ok();
+    std::fs::remove_file(&probe).ok();
+    ok
+}
+
 /// Starts the installer: it shows its progress, asks nothing, closes
 /// TerraForge if it is still open, and opens the new version when done.
 #[cfg(windows)]
-fn run_installer(path: &Path) -> Result<(), String> {
+fn start_install(path: &Path) -> Result<(), String> {
     std::process::Command::new(path)
         .args([
             "/SILENT",
@@ -510,10 +630,50 @@ fn run_installer(path: &Path) -> Result<(), String> {
         .map_err(|e| format!("Could not start the installer: {e}"))
 }
 
-#[cfg(not(windows))]
-fn run_installer(path: &Path) -> Result<(), String> {
+/// The script that finishes the update once TerraForge has closed.
+#[cfg(target_os = "macos")]
+const APPLY_UPDATE: &str = include_str!("../../../packaging/macos/apply-update.sh");
+#[cfg(all(unix, not(target_os = "macos")))]
+const APPLY_UPDATE: &str = include_str!("../../../packaging/linux/apply-update.sh");
+
+/// Starts the helper script that waits for TerraForge to close, puts the
+/// downloaded package in place and opens the new version.
+#[cfg(unix)]
+fn start_install(path: &Path) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    if PACKAGE_SUFFIX == WINDOWS_SUFFIX {
+        return Err(format!(
+            "TerraForge can't install updates on this computer. The download was saved to {}.",
+            path.display()
+        ));
+    }
+    let target = install_target()?;
+    std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg(APPLY_UPDATE)
+        .arg("terraforge-update")
+        .arg(std::process::id().to_string())
+        .arg(path)
+        .arg(&target)
+        // The AppImage sets these for the copy that is closing; the new one
+        // sets its own.
+        .env_remove("APPIMAGE")
+        .env_remove("APPDIR")
+        .env_remove("ARGV0")
+        .env_remove("OWD")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        // Its own process group, so closing TerraForge does not stop it.
+        .process_group(0)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Could not start the update: {e}"))
+}
+
+#[cfg(not(any(windows, unix)))]
+fn start_install(path: &Path) -> Result<(), String> {
     Err(format!(
-        "Installing updates works on Windows only. The installer was saved to {}.",
+        "TerraForge can't install updates on this computer. The download was saved to {}.",
         path.display()
     ))
 }
@@ -563,7 +723,9 @@ mod tests {
                 installer("TerraForge-0.2.0-windows-x64-setup.exe"),
             ]),
         );
-        let r = pick_release(&json, "0.1.0").unwrap().unwrap();
+        let r = pick_release_for(&json, "0.1.0", WINDOWS_SUFFIX)
+            .unwrap()
+            .unwrap();
         assert_eq!(r.version, "0.2.0");
         assert_eq!(r.file_name, "TerraForge-0.2.0-windows-x64-setup.exe");
         assert_eq!(r.size, 9_028_931);
@@ -574,11 +736,15 @@ mod tests {
     fn the_same_or_older_release_is_not_offered() {
         let assets = json!([installer("TerraForge-0.1.0-windows-x64-setup.exe")]);
         assert_eq!(
-            pick_release(&release_json("v0.1.0", assets.clone()), "0.1.0"),
+            pick_release_for(
+                &release_json("v0.1.0", assets.clone()),
+                "0.1.0",
+                WINDOWS_SUFFIX
+            ),
             Ok(None)
         );
         assert_eq!(
-            pick_release(&release_json("v0.0.5", assets), "0.1.0"),
+            pick_release_for(&release_json("v0.0.5", assets), "0.1.0", WINDOWS_SUFFIX),
             Ok(None)
         );
     }
@@ -586,7 +752,7 @@ mod tests {
     #[test]
     fn a_release_still_building_its_installer_waits() {
         let json = release_json("v0.2.0", json!([]));
-        assert_eq!(pick_release(&json, "0.1.0"), Ok(None));
+        assert_eq!(pick_release_for(&json, "0.1.0", WINDOWS_SUFFIX), Ok(None));
     }
 
     fn listed(tag: &str, assets: serde_json::Value) -> serde_json::Value {
@@ -611,15 +777,18 @@ mod tests {
                 json!([installer("TerraForge-0.2.0-windows-x64-setup.exe")])
             ),
         ]);
-        match pick_from_list(&list, "0.2.0").unwrap() {
+        match pick_from_list_for(&list, "0.2.0", WINDOWS_SUFFIX).unwrap() {
             Found::Available(r) => assert_eq!(r.version, "0.3.0"),
             other => panic!("expected 0.3.0, got {other:?}"),
         }
         assert_eq!(
-            pick_from_list(&list, "0.3.0"),
+            pick_from_list_for(&list, "0.3.0", WINDOWS_SUFFIX),
             Ok(Found::NoInstallerYet("0.4.0".into()))
         );
-        assert_eq!(pick_from_list(&list, "0.4.0"), Ok(Found::UpToDate));
+        assert_eq!(
+            pick_from_list_for(&list, "0.4.0", WINDOWS_SUFFIX),
+            Ok(Found::UpToDate)
+        );
     }
 
     #[test]
@@ -646,20 +815,103 @@ mod tests {
                 json!([installer("TerraForge-0.5.0-windows-x64-setup.exe")])
             ),
         ]);
-        match pick_from_list(&list, "0.2.0").unwrap() {
+        match pick_from_list_for(&list, "0.2.0", WINDOWS_SUFFIX).unwrap() {
             Found::Available(r) => assert_eq!(r.version, "0.5.0"),
             other => panic!("expected 0.5.0, got {other:?}"),
         }
-        assert_eq!(pick_from_list(&json!([]), "0.2.0"), Ok(Found::UpToDate));
-        assert!(pick_from_list(&json!({"message": "Not Found"}), "0.2.0").is_err());
+        assert_eq!(
+            pick_from_list_for(&json!([]), "0.2.0", WINDOWS_SUFFIX),
+            Ok(Found::UpToDate)
+        );
+        assert!(
+            pick_from_list_for(&json!({"message": "Not Found"}), "0.2.0", WINDOWS_SUFFIX).is_err()
+        );
+    }
+
+    #[test]
+    fn each_computer_picks_its_own_package() {
+        let assets = json!([
+            installer("TerraForge-0.6.0-windows-x64-setup.exe"),
+            installer("TerraForge-0.6.0-macos-arm64.dmg"),
+            installer("TerraForge-0.6.0-linux-x64.AppImage"),
+        ]);
+        let json = release_json("v0.6.0", assets);
+        for suffix in [WINDOWS_SUFFIX, MAC_SUFFIX, LINUX_SUFFIX] {
+            let r = pick_release_for(&json, "0.5.0", suffix).unwrap().unwrap();
+            assert_eq!(r.file_name, format!("TerraForge-0.6.0{suffix}"));
+        }
+    }
+
+    #[test]
+    fn a_failed_mac_build_does_not_hide_the_update_from_linux() {
+        // v0.7.0's Mac build failed: Mac copies are offered 0.6.0 and told
+        // 0.7.0 is not there yet; Linux copies are offered 0.7.0.
+        let list = json!([
+            listed(
+                "v0.7.0",
+                json!([
+                    installer("TerraForge-0.7.0-windows-x64-setup.exe"),
+                    installer("TerraForge-0.7.0-linux-x64.AppImage"),
+                ])
+            ),
+            listed(
+                "v0.6.0",
+                json!([
+                    installer("TerraForge-0.6.0-macos-arm64.dmg"),
+                    installer("TerraForge-0.6.0-linux-x64.AppImage"),
+                ])
+            ),
+        ]);
+        match pick_from_list_for(&list, "0.5.0", MAC_SUFFIX).unwrap() {
+            Found::Available(r) => assert_eq!(r.version, "0.6.0"),
+            other => panic!("expected 0.6.0, got {other:?}"),
+        }
+        assert_eq!(
+            pick_from_list_for(&list, "0.6.0", MAC_SUFFIX),
+            Ok(Found::NoInstallerYet("0.7.0".into()))
+        );
+        match pick_from_list_for(&list, "0.5.0", LINUX_SUFFIX).unwrap() {
+            Found::Available(r) => assert_eq!(r.version, "0.7.0"),
+            other => panic!("expected 0.7.0, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_mac_app_that_can_replace_itself_is_found() {
+        assert_eq!(
+            mac_install_target(Path::new(
+                "/Applications/TerraForge.app/Contents/MacOS/terraforge"
+            )),
+            Ok(PathBuf::from("/Applications/TerraForge.app"))
+        );
+        assert!(mac_install_target(Path::new("/Users/aj/bin/terraforge")).is_err());
+        assert!(
+            mac_install_target(Path::new(
+                "/Volumes/TerraForge/TerraForge.app/Contents/MacOS/terraforge"
+            ))
+            .is_err()
+        );
+        assert!(
+            mac_install_target(Path::new(
+                "/private/var/folders/x/T/AppTranslocation/1234/d/TerraForge.app/Contents/MacOS/terraforge"
+            ))
+            .is_err()
+        );
     }
 
     #[test]
     fn odd_answers_fail() {
-        assert!(pick_release(&serde_json::Value::Null, "0.1.0").is_err());
+        assert!(pick_release_for(&serde_json::Value::Null, "0.1.0", WINDOWS_SUFFIX).is_err());
         let mut bad = installer("TerraForge-0.2.0-windows-x64-setup.exe");
         bad["browser_download_url"] = json!("https://example.com/setup.exe");
-        assert!(pick_release(&release_json("v0.2.0", json!([bad])), "0.1.0").is_err());
+        assert!(
+            pick_release_for(
+                &release_json("v0.2.0", json!([bad])),
+                "0.1.0",
+                WINDOWS_SUFFIX
+            )
+            .is_err()
+        );
     }
 
     /// Asks the real GitHub releases page. Run with `cargo test -p terraforge

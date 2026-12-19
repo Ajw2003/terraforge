@@ -64,9 +64,9 @@ replays just the cut-down steps.
   seed 1, plus a replay of every saved crash.
 - **Every pull request and every push to main** (the Checks workflow):
   formatting, clippy, all tests, then 4 minutes of the app tester.
-- **Every release**: the Windows release workflow runs the same checks with
-  10 minutes of the app tester first, and builds the installer only if they
-  pass.
+- **Every release**: the Release workflow runs the same checks with
+  10 minutes of the app tester first, and builds the Windows, Mac and Linux
+  files only if they pass.
 
 ### When it finds something
 

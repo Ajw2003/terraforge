@@ -1,6 +1,6 @@
 ; Inno Setup script for the TerraForge Windows installer.
 ;
-; The release workflow (.github/workflows/windows-release.yml) builds
+; The release workflow (.github/workflows/release.yml) builds
 ; target\release\terraforge.exe and then runs:
 ;
 ;   iscc /DAppVersion=0.1.0 packaging\windows\terraforge.iss

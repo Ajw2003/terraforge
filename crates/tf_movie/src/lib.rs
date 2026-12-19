@@ -59,7 +59,8 @@ impl Format {
     }
 }
 
-/// Where `ffmpeg` is, if it can be found: next to TerraForge, or on the PATH.
+/// Where `ffmpeg` is, if it can be found: next to TerraForge, on the PATH,
+/// or on a Mac in Homebrew's folders.
 pub fn find_ffmpeg() -> Option<PathBuf> {
     let exe = if cfg!(windows) {
         "ffmpeg.exe"
@@ -73,7 +74,17 @@ pub fn find_ffmpeg() -> Option<PathBuf> {
         .into_iter()
         .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
         .map(|d| d.join(exe));
-    beside.into_iter().chain(on_path).find(|p| p.is_file())
+    // A Mac app opened from Finder does not get Homebrew's folders on its
+    // PATH, so look there too.
+    let homebrew = ["/opt/homebrew/bin", "/usr/local/bin"]
+        .into_iter()
+        .filter(|_| cfg!(target_os = "macos"))
+        .map(|d| Path::new(d).join(exe));
+    beside
+        .into_iter()
+        .chain(on_path)
+        .chain(homebrew)
+        .find(|p| p.is_file())
 }
 
 /// Round down to an even number of pixels (at least 2). H.264 needs it.

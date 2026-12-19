@@ -1,9 +1,8 @@
 name: Checks
 
 # Formatting, clippy, every test, and the app tester (docs/TESTING.md), on
-# every pull request and every push to main. The Windows release workflow
-# runs this too, with a longer app tester session, before it builds the
-# installer.
+# every pull request and every push to main. The Release workflow runs this
+# too, with a longer app tester session, before it builds anything.
 on:
   pull_request:
   push:

@@ -1,6 +1,6 @@
 # Design: Mac and Linux builds
 Date: 2026-12-19. Issue #56. Size: M. Not approved yet: waiting for the owner's yes.
-Date: 2026-12-19. Issue #56. Size: M. Approved by the owner on 2026-12-19 ("Build it"); building is on hold until pull request #69 (app tester) is merged.
+Date: 2026-12-19. Issue #56. Size: M. Approved by the owner on 2026-12-19 ("Build it") and built; choices made while building are in docs/decisions-log.md.
 ## 1 Intent
 Ship TerraForge for macOS (Apple silicon) and Linux (x64) beside the Windows installer, built by the same release workflow, with the in-app updater working on each. Success: pushing a tag like `v0.6.0` puts three files on the release, and an installed copy on any of the three offers and installs the next release by itself.
 

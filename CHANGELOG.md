@@ -4,6 +4,13 @@ Newest first. One line per change.
 
 ## 2026-12-19
 
+- Added: Mac (Apple silicon) disk image and Linux (x64) AppImage built and checked beside the Windows installer by one Release workflow, which replaces the Windows release workflow; each platform's file goes on the release by itself, so one failed build does not hold back the others, .github/workflows/release.yml, packaging/macos/, packaging/linux/, packaging/icons/terraforge.png (issue #56)
+- Added: the updater installs updates on Mac (swaps TerraForge.app for the one in the new disk image) and Linux (replaces the AppImage file), and offers the releases page when it can't write there, apps/terraforge/src/updater.rs, packaging/macos/apply-update.sh, packaging/linux/apply-update.sh
+- Added: on Mac and Linux the packaged app starts in Documents/TerraForge, as the Windows shortcut does; `terraforge --version` prints the version, apps/terraforge/src/start_folder.rs, apps/terraforge/src/main.rs
+- Added: Mac signing and notarising switch on by themselves once the five Apple secrets exist (README, "Sign the Mac app")
+- Changed: on a Mac, MP4 export also finds ffmpeg in Homebrew's folders, crates/tf_movie/src/lib.rs
+- Added: README install steps for Mac and Linux, and how to build their packages
+
 - Added: the app tester (`cargo monkey`): runs TerraForge with no window and uses every button, box, slider, text box and shortcut in every mode in random orders, stops at the first crash or broken check, and cuts it down to the fewest steps; it finds the New clip from the pose crash in under a minute with that fix taken out, apps/terraforge/src/monkey/, docs/TESTING.md
 - Added: Checks workflow on every pull request and push to main (formatting, clippy, all tests, 4 minutes of the app tester); the Windows release runs it with 10 minutes of the app tester before building the installer, .github/workflows/checks.yml, .github/workflows/windows-release.yml
 - Fixed: copying a ground paint layer and then undoing crashed the app; the brush kept pointing at the layer that undo took away (found by the app tester), apps/terraforge/src/terrain_tools.rs, apps/terraforge/src/app.rs

@@ -2,6 +2,20 @@
 
 Choices made while building Terra Forge and while writing its specs, newest first. Each entry says who decided and why, so later work can follow or undo it on purpose. Entries marked "Documentation agent proposal - needs the user's approval" are not approved yet.
 
+## 2026-12-19 - Mac and Linux builds (issue #56)
+
+- Mode: approved design, built by Claude
+- Decided by: the owner approved the design (docs/design/2026-12-19-mac-linux-builds-design.md): one Release workflow, unsigned Apple silicon disk image for now, Linux AppImage, no in-app install guide. Choices made while building, by Claude:
+  - A failed platform build no longer marks the release as a pre-release. The updater skips pre-releases, so that would hide the update from the platforms that built. The release is marked a pre-release only when all three builds fail; otherwise copies on the failed platform keep the newest release that has their file (the updater already looks past a release without its file).
+  - The Mac and Linux swaps run as small shell scripts (packaging/macos/apply-update.sh, packaging/linux/apply-update.sh) that wait for TerraForge to close, so the release workflow can check the same script the app runs. The app embeds them.
+  - On Linux the new AppImage keeps the old file's name, so shortcuts and launchers still work.
+  - The Release workflow runs the app tester checks (checks.yml) before anything is built, as the Windows release did after pull request #69.
+  - The Mac and Linux jobs don't repeat the full test run on Linux (the checks job does that); the Mac job runs it, since the checks job runs on Linux only.
+  - The AppImage is built with appimagetool 1.9.1 and the type 2 runtime of 2025-11-08, pinned by SHA-256. The runtime needs only fusermount, not libfuse2.
+  - The ALSA sound library is not put inside the AppImage (AppImage leaves it out on purpose; every desktop Linux has it). The Linux job installs libasound2-dev and pkg-config so the sound work can build.
+  - "Disk image" and "AppImage" were not added to the Glossary: no text in the app uses them, and every Glossary word has to be in the Unity companion's Glossary too.
+- Why: keep updates flowing on every platform whose build works, and check what users will run.
+
 ## 2026-12-19 - The app tester
 
 - Mode: unattended
