@@ -69,6 +69,10 @@ pub struct Release {
     pub file_name: String,
     pub url: String,
     pub size: u64,
+    /// (version, notes) of every published release newer than this
+    /// TerraForge, newest first, as written on the releases page. Notes can
+    /// be empty. Shown in Help > What's new.
+    pub notes: Vec<(String, String)>,
 }
 
 /// What a check found.
@@ -209,6 +213,14 @@ impl Updater {
         }
     }
 
+    /// The release waiting to be installed, if any.
+    pub fn waiting_release(&self) -> Option<&Release> {
+        match &self.status {
+            Status::Available(r) | Status::Downloading { release: r, .. } => Some(r),
+            _ => None,
+        }
+    }
+
     /// The version waiting to be installed, if any.
     pub fn ready_version(&self) -> Option<&str> {
         match &self.status {
@@ -218,10 +230,25 @@ impl Updater {
     }
 }
 
-/// The Updates section of the Settings window.
-pub fn settings_section(ui: &mut egui::Ui, updater: &mut Updater, check_on_start: &mut bool) {
+/// The Updates section of the Settings window. Returns true when What's new
+/// was pressed, to open it in the help panel.
+pub fn settings_section(
+    ui: &mut egui::Ui,
+    updater: &mut Updater,
+    check_on_start: &mut bool,
+) -> bool {
+    let mut whats_new = false;
     ui.label(RichText::new("Updates").strong());
-    ui.label(format!("This is TerraForge {CURRENT_VERSION}."));
+    ui.horizontal(|ui| {
+        ui.label(format!("This is TerraForge {CURRENT_VERSION}."));
+        if ui
+            .button(format!("What's new in {CURRENT_VERSION}"))
+            .note("What changed in this version and the ones before, at the top of the right column. Works with no internet.")
+            .clicked()
+        {
+            whats_new = true;
+        }
+    });
     ui.checkbox(check_on_start, "Check for updates when TerraForge opens")
         .note("Looks for a newer version on the TerraForge releases page. It never installs anything without asking.");
     let ctx = ui.ctx().clone();
@@ -284,10 +311,13 @@ pub fn settings_section(ui: &mut egui::Ui, updater: &mut Updater, check_on_start
                 }
                 if ui
                     .button("What's new")
-                    .note("Opens the release notes in your browser.")
+                    .note(format!(
+                        "What changed in TerraForge {}, at the top of the right column.",
+                        release.version
+                    ))
                     .clicked()
                 {
-                    ctx.open_url(egui::OpenUrl::new_tab(&release.page));
+                    whats_new = true;
                 }
             });
         }
@@ -314,6 +344,7 @@ pub fn settings_section(ui: &mut egui::Ui, updater: &mut Updater, check_on_start
             }
         }
     }
+    whats_new
 }
 
 fn megabytes(bytes: u64) -> String {
@@ -362,6 +393,7 @@ pub fn pick_from_list_for(
     let mut best: Option<Release> = None;
     let mut without_installer: Option<String> = None;
     let mut problem = None;
+    let mut notes: Vec<(String, String)> = Vec::new();
     for r in list {
         if r["draft"].as_bool() == Some(true) || r["prerelease"].as_bool() == Some(true) {
             continue;
@@ -372,6 +404,10 @@ pub fn pick_from_list_for(
         if !is_newer(tag, current) {
             continue;
         }
+        notes.push((
+            tag.trim_start_matches(['v', 'V']).to_string(),
+            r["body"].as_str().unwrap_or_default().to_string(),
+        ));
         match pick_release_for(r, current, suffix) {
             Ok(Some(release)) => {
                 if best
@@ -394,7 +430,13 @@ pub fn pick_from_list_for(
         }
     }
     match (best, without_installer, problem) {
-        (Some(release), _, _) => Ok(Found::Available(release)),
+        (Some(mut release), _, _) => {
+            // Only the versions this update brings: not one newer than it.
+            notes.retain(|(v, _)| !is_newer(v, &release.version));
+            notes.sort_by_key(|n| std::cmp::Reverse(parse_version(&n.0)));
+            release.notes = notes;
+            Ok(Found::Available(release))
+        }
         (None, _, Some(e)) => Err(e),
         (None, Some(version), None) => Ok(Found::NoInstallerYet(version)),
         (None, None, None) => Ok(Found::UpToDate),
@@ -445,6 +487,10 @@ pub fn pick_release_for(
         file_name,
         url: url.to_string(),
         size: installer["size"].as_u64().unwrap_or(0),
+        notes: vec![(
+            tag.trim_start_matches(['v', 'V']).to_string(),
+            json["body"].as_str().unwrap_or_default().to_string(),
+        )],
     }))
 }
 
@@ -788,6 +834,40 @@ mod tests {
         assert_eq!(
             pick_from_list_for(&list, "0.4.0", WINDOWS_SUFFIX),
             Ok(Found::UpToDate)
+        );
+    }
+
+    #[test]
+    fn an_update_brings_the_notes_of_every_version_it_skips() {
+        let mut v5 = listed(
+            "v0.5.0",
+            json!([installer("TerraForge-0.5.0-windows-x64-setup.exe")]),
+        );
+        v5["body"] = json!("## New\n\n- Five");
+        let mut v4 = listed(
+            "v0.4.0",
+            json!([installer("TerraForge-0.4.0-windows-x64-setup.exe")]),
+        );
+        v4["body"] = json!("## New\n\n- Four");
+        // Still being built, so not the update, and its notes stay out.
+        let mut v6 = listed("v0.6.0", json!([]));
+        v6["body"] = json!("## New\n\n- Six");
+        let old = listed(
+            "v0.2.0",
+            json!([installer("TerraForge-0.2.0-windows-x64-setup.exe")]),
+        );
+        let list = json!([v6, v4, old, v5]);
+        let Found::Available(r) = pick_from_list_for(&list, "0.2.0", WINDOWS_SUFFIX).unwrap()
+        else {
+            panic!("expected an update");
+        };
+        assert_eq!(r.version, "0.5.0");
+        assert_eq!(
+            r.notes,
+            vec![
+                ("0.5.0".to_string(), "## New\n\n- Five".to_string()),
+                ("0.4.0".to_string(), "## New\n\n- Four".to_string()),
+            ]
         );
     }
 

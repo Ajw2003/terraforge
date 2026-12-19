@@ -1,6 +1,6 @@
-# Glossary, Keyboard shortcuts and Focus mode
+# Glossary, Keyboard shortcuts, What's new and Focus mode
 
-Three helpers that keep the screen calm and keep answers one key away.
+Helpers that keep the screen calm and keep answers one key away.
 The code lives in `apps/terraforge/src/help/`. The design and the research
 behind it are in `docs/design/2026-12-18-interface-extras-design.md` and
 `docs/design/2026-12-18-interface-extras-research.md`.
@@ -14,7 +14,8 @@ work.
   the top of the right column, above the Inspector, next to the Guide tab
   ("Rigging steps" in Characters mode). Tabs only show when there is more
   than one thing to show. Each tab has a close button.
-- In a mode that has no help panel (Terrain, for example), opening either tab
+- **What's new** is a tab there too (see below).
+- In a mode that has no help panel (Terrain, for example), opening any of these tabs
   brings the help panel in until you close it. No other panel moves.
 - **Focus mode** hides panels; it never moves them.
 
@@ -47,6 +48,26 @@ Every hover note goes through `crate::help::Note` (`.note("...")` and
 `.disabled_note("...")`), which adds the Glossary line and lets F1 find the
 words. `apps/terraforge/clippy.toml` makes clippy warn when code calls
 egui's `on_hover_text` directly, so new controls cannot skip it.
+
+## What's new
+
+- **Help > What's new**, or **What's new in ...** in Settings > Updates,
+  opens the release notes: what changed in each version, in plain words. They
+  are built into the app, so this works with no internet.
+- After an update, a notice says so ("TerraForge was updated to ..."). What's
+  new then shows every version since TerraForge last ran open, marked "New
+  since you last opened TerraForge". With nothing new, this version shows
+  open. Earlier versions are folded under "Earlier versions".
+- When an update is ready to install, its notes from the releases page show
+  at the top, so you can read them before you install. A release with no
+  notes on its page offers the releases page instead.
+- A build made between releases also lists the lines waiting for the next
+  version, under "In this build, not released yet".
+- The notes are `release-notes/` at the top of the repository;
+  `release-notes/README.md` says how to add a line. The code is
+  `apps/terraforge/src/release_notes.rs` and `whats_new_panel` in
+  `help/mod.rs`. The last version whose notes count as seen is saved in
+  Settings (`notes_seen`).
 
 ## Keyboard shortcuts (Ctrl+/)
 

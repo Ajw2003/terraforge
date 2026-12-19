@@ -4,6 +4,13 @@ description = "TerraForge editor: terrain, scenes and cinematics, engine-agnosti
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+# src/bin/release-notes.rs is a tool for making a release; `cargo run` runs the editor.
+default-run = "terraforge"
+
+[[bin]]
+name = "release-notes"
+path = "src/bin/release-notes.rs"
+test = false
 
 [dependencies]
 tf_core.workspace = true
