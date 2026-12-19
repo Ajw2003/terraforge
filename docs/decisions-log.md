@@ -2,6 +2,18 @@
 
 Choices made while building Terra Forge and while writing its specs, newest first. Each entry says who decided and why, so later work can follow or undo it on purpose. Entries marked "Documentation agent proposal - needs the user's approval" are not approved yet.
 
+## 2026-12-19 - The engine guide: changing TerraForge without knowing Rust
+
+- Mode: approved design, built by Claude
+- Decided by: the owner asked for every part of TerraForge (the interface, physics and logic) to be easy to read and change themselves, knowing C# and not Rust; "in rust is fine as long as there is an explanation for everything and an easy way to compare it to say c# or python", and left the approach to Claude ("whatever fits that goal best"). Design: docs/design/2026-12-19-engine-guide-design.md. Choices made by Claude:
+  - The engine stays in Rust; nothing moves to C#. Logic split across two languages and two programs is harder to debug alone, and moving only the game rules would leave the interface and physics out.
+  - A guide in docs/engine/ with C# and Python beside the Rust, rather than comments in the code or an in-app code viewer. The viewer can come later on top of the guide.
+  - VS Code with rust-analyzer and CodeLLDB is the set-up the guide assumes, because it debugs Rust the way Visual Studio debugs C# on Windows, Mac and Linux, for free.
+  - A test (crates/tf_core/tests/engine_guide.rs) fails when the guide names a file or a name that has moved, so the guide can't quietly go out of date.
+  - An `optimised-debug` build profile, so the debugger can stop on lines in a build as fast as a release. Release builds are unchanged.
+  - Built in three parts: Play, physics and Logic first, then the interface (with its look moved into a file), then the rest.
+- Why: let the owner change the engine without asking for help.
+
 ## 2026-12-19 - Mac and Linux builds (issue #56)
 
 - Mode: approved design, built by Claude

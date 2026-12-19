@@ -1,3 +1,6 @@
+//! Show as C#: small graphs written as C#, checked against the lines they
+//! should give. docs/engine/logic.md.
+
 use tf_graph::{Graph, InPin, OutPin};
 use tf_logic::{Behaviour, LogicNode, Op, Value, csharp};
 
