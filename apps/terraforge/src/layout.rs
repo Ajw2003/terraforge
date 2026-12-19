@@ -78,6 +78,17 @@ impl Mode {
         }
     }
 
+    /// The tab's name in a narrow window: the same words, shortened.
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Self::PaintScatter => "Paint",
+            Self::SkyWeather => "Sky",
+            Self::Characters => "Characters",
+            Self::GameUi => "Menus",
+            other => other.label(),
+        }
+    }
+
     pub fn help(self) -> &'static str {
         match self {
             Self::Scene => {
@@ -178,6 +189,9 @@ impl Mode {
         }
     }
 }
+
+/// Below this window width (points), long tab names use [`Mode::short_label`].
+const NARROW_TOP_BAR: f32 = 1760.0;
 
 /// Region sizes the user can drag. Saved between sessions.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -319,9 +333,22 @@ impl EditorApp {
             let editing = !self.playing();
             ui.add_enabled_ui(editing, |ui| self.menus(ui));
             ui.separator();
+            // Twelve tabs, Play and Undo don't fit a narrow window with the
+            // long names, so the longest names get short forms there.
+            let narrow = ui.ctx().content_rect().width() < NARROW_TOP_BAR;
             for mode in Mode::ALL {
-                let button = egui::Button::selectable(self.mode == mode, mode.label());
-                if ui.add_enabled(editing, button).note(mode.help()).clicked() {
+                let label = if narrow {
+                    mode.short_label()
+                } else {
+                    mode.label()
+                };
+                let button = egui::Button::selectable(self.mode == mode, label);
+                let note = if label == mode.label() {
+                    mode.help().to_owned()
+                } else {
+                    format!("{}: {}", mode.label(), mode.help())
+                };
+                if ui.add_enabled(editing, button).note(note).clicked() {
                     self.set_mode(mode);
                 }
             }

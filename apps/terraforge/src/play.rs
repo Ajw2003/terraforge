@@ -404,7 +404,7 @@ impl EditorApp {
             s.mouse_held = false;
             free_mouse(&ctx);
         }
-        if response.clicked() && !s.mouse_held && !screens.wants_mouse {
+        if response.clicked() && !s.mouse_held && !screens.wants_mouse && !screens.used_mouse {
             s.mouse_held = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(egui::CursorGrab::Locked));
             ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(false));

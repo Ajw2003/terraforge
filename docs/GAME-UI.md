@@ -95,7 +95,7 @@ preview screen, contrast under 4.5 to 1 (3 to 1 at 24 px and up) with the panel 
 the game with no outline, shadow or panel, buttons smaller than 44 px, elements going off the
 edge, buttons that do nothing and that nothing listens for, two buttons of one name on one
 screen, actions naming screens that don't exist, fill-ins and bars naming no variable, and no
-screen shown at start. **Show me** picks the element. The ready-made screens pass every check.
+screen shown at start. **Show me** picks the element. The ready-made screens pass every check once the variables they show exist (the HUD shows Score and Health).
 
 ## Exports
 

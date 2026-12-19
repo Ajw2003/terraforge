@@ -39,6 +39,9 @@ pub struct PlayUi {
     pub wants_mouse: bool,
     /// A Stop play button was pressed.
     pub stop: bool,
+    /// The mouse was used on a screen this frame, so its click doesn't
+    /// also lock the mouse for looking.
+    pub used_mouse: bool,
 }
 
 impl EditorApp {
@@ -109,6 +112,11 @@ impl EditorApp {
             })
         };
         let out = s.ui.frame(doc, &laid, &input, &values);
+        let used_mouse = !out.pressed.is_empty()
+            || !out.set.is_empty()
+            || out.changed
+            || s.ui.held().is_some()
+            || (input.went_up && s.ui.hovered().is_some());
         s.game.press_buttons(&out.pressed);
         for (n, v) in &out.set {
             s.game.set_ui_value(n, *v);
@@ -130,6 +138,7 @@ impl EditorApp {
             pauses: s.ui.pauses_game(doc),
             wants_mouse,
             stop: out.stop,
+            used_mouse,
         }
     }
 

@@ -115,6 +115,10 @@ fn the_main_menu_holds_the_game_until_play_is_pressed() {
     let after = frame(&ctx, &mut a, vec![Event::PointerMoved(at), press(false)]);
     assert!(!after.pauses, "Play hid the main menu");
     assert!(!after.wants_mouse, "the HUD has nothing to press");
+    assert!(
+        after.used_mouse,
+        "the click pressed Play, so it doesn't lock the mouse"
+    );
     // The press reaches the rules on the next step.
     let s = a.play.session.as_mut().unwrap();
     s.game.step_once(&tf_play::Actions::default());
@@ -152,7 +156,7 @@ fn show_screen_from_the_rules_brings_up_pause() {
         .step_once(&tf_play::Actions::default());
     let now = frame(&ctx, &mut a, vec![]);
     assert!(now.pauses && now.wants_mouse);
-    // Quit stops play.
+    // The Pause screen is up, found by its name in any case.
     let s = a.play.session.as_mut().unwrap();
     let pause = a.game_ui.doc.screen_index("Pause").unwrap();
     assert!(s.ui.is_shown(pause));

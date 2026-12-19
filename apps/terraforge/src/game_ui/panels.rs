@@ -297,11 +297,20 @@ impl EditorApp {
                 }
                 _ => {
                     ui.label(RichText::new("Pick where it sticks: it keeps that distance from that point on every screen.").weak());
-                    egui::Grid::new("game_ui_presets").spacing([4.0, 4.0]).show(ui, |ui| {
+                    // Three narrow columns, so the Inspector keeps its width.
+                    let col = ((ui.available_width() - 8.0) / 3.0).max(40.0);
+                    egui::Grid::new("game_ui_presets")
+                        .spacing([4.0, 4.0])
+                        .min_col_width(col)
+                        .max_col_width(col)
+                        .show(ui, |ui| {
                         for (n, p) in Preset::ALL.into_iter().enumerate() {
                             let on = Preset::of(&e.place) == Some(p);
                             if ui
-                                .add(egui::Button::selectable(on, p.word()))
+                                .add(
+                                    egui::Button::selectable(on, RichText::new(p.word()).small())
+                                        .truncate(),
+                                )
                                 .note("Sticks to this point, or stretches along this edge. It stays where it is on the screen you're looking at.")
                                 .clicked()
                                 && let Some(it) = item
