@@ -32,6 +32,7 @@ tf_art = { path = "crates/tf_art" }
 tf_engines = { path = "crates/tf_engines" }
 tf_export = { path = "crates/tf_export" }
 tf_physics = { path = "crates/tf_physics" }
+tf_biome = { path = "crates/tf_biome" }
 glam = { version = "0.30", features = ["bytemuck"] }
 bytemuck = { version = "1", features = ["derive"] }
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "persistence", "x11", "wayland"] }
@@ -46,6 +47,10 @@ opt-level = 2
 
 # Plant building runs every brush stroke; keep it quick in debug builds too.
 [profile.dev.package.tf_foliage]
+opt-level = 2
+
+# Biome rules re-run when a stroke ends; keep them quick in debug builds too.
+[profile.dev.package.tf_biome]
 opt-level = 2
 
 # Brush strokes and layer mixing run while dragging; keep them quick in

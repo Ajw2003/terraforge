@@ -96,6 +96,11 @@ impl TerrainPatch {
         self.chunks.len()
     }
 
+    /// Indices of the held chunks, smallest first ([`ChunkGrid::index`]).
+    pub fn chunks(&self) -> impl Iterator<Item = usize> + '_ {
+        self.chunks.keys().copied()
+    }
+
     /// True when any chunk holds heights.
     pub fn holds_heights(&self) -> bool {
         self.chunks.values().any(|c| c.heights.is_some())

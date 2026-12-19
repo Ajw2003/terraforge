@@ -508,7 +508,9 @@ impl EditorApp {
             .take()
             .unwrap_or_else(|| "Changed the water".into());
         let before = std::mem::replace(&mut self.water.committed, self.water.doc.clone());
-        self.history.push(label.clone(), Snapshot::water(before));
+        let mut before = Snapshot::water(before);
+        self.biomes_follow(&mut before);
+        self.history.push(label.clone(), before);
         self.message = format!("{label}. Ctrl+Z undoes it.");
     }
 
@@ -518,7 +520,9 @@ impl EditorApp {
             return;
         };
         let label = format!("Removed {}", body.name);
-        self.history.push(label.clone(), Snapshot::water(before));
+        let mut before = Snapshot::water(before);
+        self.biomes_follow(&mut before);
+        self.history.push(label.clone(), before);
         self.water.after_history_step();
         self.selected = SceneItem::Terrain;
         self.message = format!("{label}. Ctrl+Z undoes it.");

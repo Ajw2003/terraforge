@@ -162,6 +162,24 @@ fn change_everything(a: &mut EditorApp, rock: &std::path::Path) {
             ..tf_physics::Settings::default()
         },
     );
+    // Biomes and a record of what they made.
+    a.biomes.doc.add((tf_biome::PRESETS[0].make)());
+    a.biomes.doc.keep_up_to_date = true;
+    a.biomes.doc.add_waiting([3, 1]);
+    a.biomes.made.fit_to(a.terrain.width(), a.terrain.depth());
+    a.biomes.made.chunks.insert(
+        1,
+        tf_biome::ChunkMade {
+            plants: vec![tf_biome::MadePlant {
+                kind: 1,
+                x: 70,
+                z: 2,
+                before: 0,
+                made: 153,
+            }],
+            ..Default::default()
+        },
+    );
     // The view.
     a.set_mode(Mode::SkyWeather);
     a.camera.position = Vec3::new(1.0, 2.0, 3.0);
@@ -219,6 +237,9 @@ fn check_everything(a: &EditorApp, b: &EditorApp) {
     assert_eq!(b.texpaint.doc, a.texpaint.doc, "painting");
     assert_eq!(b.fx.effect, a.fx.effect, "effect");
     assert_eq!(b.tl.seq, a.tl.seq, "timeline");
+    assert_eq!(b.biomes.doc, a.biomes.doc, "biomes");
+    assert!(!a.biomes.made.is_empty());
+    assert_eq!(b.biomes.made, a.biomes.made, "what the biomes made");
     for e in &a.materials.library {
         let key = crate::material_uses::material_key(e);
         let got = b

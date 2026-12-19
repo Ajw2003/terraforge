@@ -125,6 +125,9 @@ them, and scenes saved before ids existed number their layers 1, 2, 3...
 Outside the terrain, `sample`, `sample_normal` and `paint.sample` use the
 nearest edge, so check `contains` first when that matters.
 
+Biome rules (docs/BIOMES.md) read the ground through these lookups too, and re-run on the chunks
+a sculpt stroke, paste, erosion or water change touched.
+
 ## Big terrains and chunks
 
 **In short:** the terrain is drawn in square pieces called chunks, so big

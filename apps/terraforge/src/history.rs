@@ -1,3 +1,4 @@
+use crate::biomes_ui::{BiomeState, BiomeUndo};
 use crate::characters::{CharacterDoc, CharacterView};
 use crate::material_uses::MaterialUses;
 use crate::materials::MaterialEntry;
@@ -71,6 +72,9 @@ pub struct Snapshot {
     pub painting: Option<PaintUndo>,
     /// Physics settings of objects and models.
     pub physics: Option<PhysicsMap>,
+    /// Biomes: their rules (when they changed) and the record of what the
+    /// rules made in the chunks a step changed.
+    pub biomes: Option<BiomeUndo>,
 }
 
 impl Snapshot {
@@ -272,6 +276,7 @@ impl Snapshot {
             models: self.models.is_some(),
             painting: self.painting.is_some(),
             physics: self.physics.is_some(),
+            biomes: self.biomes.is_some(),
         }
     }
 
@@ -333,6 +338,7 @@ impl Snapshot {
                 .map(|m| Box::new(std::mem::replace(scene.models, *m))),
             painting: self.painting.map(|u| u.swap(scene.painting)),
             physics: self.physics.map(|p| std::mem::replace(scene.physics, p)),
+            biomes: self.biomes.map(|b| b.swap(scene.biomes)),
         }
     }
 }
@@ -362,6 +368,7 @@ pub struct SceneParts<'a> {
     pub models: &'a mut ModelDoc,
     pub painting: &'a mut PaintDoc,
     pub physics: &'a mut PhysicsMap,
+    pub biomes: &'a mut BiomeState,
 }
 
 /// Which parts an undo or redo changed, so the editor refreshes only those.
@@ -406,6 +413,8 @@ pub struct Changed {
     pub painting: bool,
     /// Physics settings changed.
     pub physics: bool,
+    /// Biomes or the record of what they made changed.
+    pub biomes: bool,
 }
 
 impl Changed {
@@ -436,6 +445,7 @@ impl Changed {
             models: true,
             painting: true,
             physics: true,
+            biomes: true,
         }
     }
 }
@@ -591,6 +601,7 @@ mod tests {
         models: ModelDoc,
         painting: PaintDoc,
         physics: PhysicsMap,
+        biomes: BiomeState,
     }
 
     impl Scene {
@@ -618,6 +629,7 @@ mod tests {
                 models: ModelDoc::default(),
                 painting: PaintDoc::default(),
                 physics: PhysicsMap::new(),
+                biomes: BiomeState::default(),
             }
         }
 
@@ -645,6 +657,7 @@ mod tests {
                 models: &mut self.models,
                 painting: &mut self.painting,
                 physics: &mut self.physics,
+                biomes: &mut self.biomes,
             }
         }
     }

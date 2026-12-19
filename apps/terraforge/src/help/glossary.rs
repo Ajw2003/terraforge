@@ -48,6 +48,16 @@ pub const GLOSSARY: &[Term] = &[
         &["bevel"],
     ),
     t(
+        "Biome",
+        "A kind of place, such as a lake shore or a pine slope, with its own plants, objects and ground paint.",
+        &["biome"],
+    ),
+    t(
+        "Biome rule",
+        "One line of a biome: what it places (plants, objects or paint), how much, and where.",
+        &["biome rule"],
+    ),
+    t(
         "Bone",
         "One stiff part of a skeleton that moves the part of the model around it.",
         &["bone"],
@@ -76,6 +86,11 @@ pub const GLOSSARY: &[Term] = &[
         "Detail levels (LOD)",
         "Simpler copies of a model that a game draws when the model is small on screen.",
         &["detail level", "lod"],
+    ),
+    t(
+        "Distance from water",
+        "How far a spot is from the nearest lake or river, in metres.",
+        &["distance from water"],
     ),
     t(
         "Easing",
@@ -343,6 +358,11 @@ pub const GLOSSARY: &[Term] = &[
         "How a model's surface is laid out flat, so a picture can be wrapped onto it.",
         &["uv map", "uv"],
     ),
+    t(
+        "Wetness",
+        "How much rain water runs to a spot, from the shape of the ground: valleys are wet, ridges dry.",
+        &["wetness"],
+    ),
 ];
 
 /// The most Glossary words a hover note lists.
@@ -460,7 +480,7 @@ mod tests {
                 assert_eq!(words(s).join(" "), *s, "{s} should be plain words");
             }
         }
-        assert!((40..=65).contains(&GLOSSARY.len()));
+        assert!((40..=75).contains(&GLOSSARY.len()));
     }
 
     #[test]

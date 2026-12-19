@@ -47,6 +47,7 @@ impl EditorApp {
         self.scatter_input(ui, &response);
         self.library_drop_input(ui, &response, aspect);
         self.plants_input(ui, &response, dt);
+        self.biomes_input();
         self.water_input(ui, &response, aspect);
         self.advance_playback(ui, dt);
         self.character_input(ui, &response);
@@ -398,8 +399,9 @@ impl EditorApp {
             && stroke.changed
         {
             self.message = format!("{}. Ctrl+Z undoes it.", stroke.label);
-            self.history
-                .push(stroke.label, Snapshot::terrain_patch(stroke.patch));
+            let mut before = Snapshot::terrain_patch(stroke.patch);
+            self.biomes_follow(&mut before);
+            self.history.push(stroke.label, before);
         }
     }
 
@@ -465,7 +467,10 @@ impl EditorApp {
     fn plants_input(&mut self, ui: &egui::Ui, response: &egui::Response, dt: f32) {
         if self.tool != Tool::Plants {
             self.end_plant_stroke();
-            if self.plant_preview.take().is_some() {
+            // The Biomes tool shows its own plant ghosts while it previews.
+            if (self.tool != Tool::Biomes || self.biomes.pending.is_none())
+                && self.plant_preview.take().is_some()
+            {
                 self.plant_preview_dirty = true;
             }
             return;
@@ -572,6 +577,7 @@ impl EditorApp {
                     | Tool::Knife
                     | Tool::PaintTexture
                     | Tool::Prepare
+                    | Tool::Biomes
                     | Tool::RenderImages => None,
                     Tool::River => Some((h.x, h.z, self.water.river_width * 0.5)),
                     Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),

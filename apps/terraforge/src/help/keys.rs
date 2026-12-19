@@ -256,6 +256,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     k("4", "Scatter objects tool", Only(&[PaintScatter])),
     k("5", "Erase objects tool", Only(&[PaintScatter])),
     k("6", "Paint plants tool", Only(&[PaintScatter])),
+    k("7", "Biomes tool", Only(&[PaintScatter])),
     k(
         "Shift + drag",
         "Do the opposite: remove paint or plants, or swap placing and erasing",

@@ -3290,6 +3290,7 @@ dependencies = [
  "tf_anim",
  "tf_art",
  "tf_assets",
+ "tf_biome",
  "tf_core",
  "tf_engines",
  "tf_export",
@@ -3345,6 +3346,19 @@ dependencies = [
  "serde",
  "serde_json",
  "tf_core",
+]
+
+[[package]]
+name = "tf_biome"
+version = "0.5.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tf_core",
+ "tf_foliage",
+ "tf_scatter",
+ "tf_terrain",
+ "tf_water",
 ]
 
 [[package]]

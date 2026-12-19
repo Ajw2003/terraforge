@@ -100,6 +100,32 @@ pub const SECTIONS: &[Section] = &[
         },
         reset: |app| app.water.doc = Default::default(),
     },
+    // After objects: the record names the objects the rules placed.
+    Section {
+        key: "biomes",
+        what: "biome rules",
+        save: |app, out| {
+            out.json("biomes.json", &app.biomes.doc)?;
+            out.put("made.bin", app.biomes.made.to_bytes());
+            Ok(())
+        },
+        load: |app, i| {
+            let doc = i.json("biomes.json")?;
+            let made = match i.get("made.bin") {
+                Some(b) => tf_biome::Made::from_bytes(b)?,
+                None => Default::default(),
+            };
+            app.biomes.opened(doc, made, &app.scatter.placements);
+            Ok(())
+        },
+        reset: |app| {
+            app.biomes.opened(
+                Default::default(),
+                Default::default(),
+                &app.scatter.placements,
+            )
+        },
+    },
     Section {
         key: "characters",
         what: "the character",
