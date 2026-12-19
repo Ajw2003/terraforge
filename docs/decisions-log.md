@@ -480,3 +480,25 @@ step 4), asked for by the owner.
    its files are in Terra Forge.
 6. **Imported characters take their colours from their colour picture**, one colour per point,
    so a textured model no longer shows white. Real texturing on characters is later work.
+
+## 2026-12-19: Game UI is drawn with egui's painter, and its anchors are said one axis at a time
+
+Design: docs/design/2026-12-19-game-ui-design.md, asked for by the owner ("menus and hud maker and a ui system in general", "similar to Unity's TMP Pro and Canvas systems but better and less finicky").
+
+1. **Screens are drawn with egui's painter over the 3D view**, not a new wgpu UI renderer. All the
+   layout, scaling and checks live in `tf_ui` with a small `Measure` trait for text, so a renderer
+   of its own can come later without changing saved screens.
+2. **Each axis either sticks to a point or stretches between two** (`tf_ui::Axis`), instead of
+   Unity's anchors, pivot, anchored position and size delta, whose numbers change meaning when an
+   anchor changes. Godot's anchors and offsets map onto it directly; the Unity importer turns the
+   down axis over.
+3. **Screens that pause the game draw on top** and take the mouse and keys alone, so a menu is
+   never hidden under the HUD whatever the list order.
+4. **The game waits by not stepping** while a pausing screen is up, rather than pausing the play
+   clock, so the Pause button in the play strip keeps meaning what it says.
+5. **Unity gets both** a Canvas with TextMeshPro built by the companion package (what Unity games
+   use today) and UI Toolkit files. The companion package now depends on com.unity.ugui 2.0.0.
+6. **Esc still stops play** in the editor; a pause menu opens from a Logic key box (the guide
+   uses P).
+7. Not built yet: pictures and icons, other fonts, transitions, text boxes and drop-down lists,
+   gamepad buttons, name tags in the world, languages, and UI in the Unreal, USD and glTF exports.

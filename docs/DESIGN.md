@@ -104,6 +104,7 @@ crates/tf_look         painted and stylised looks: look settings and presets, to
 crates/tf_export       whole-scene glTF export: a neutral scene model, the .glb writer and timeline baking (docs/EXPORT-SCENE.md)
 crates/tf_biome        biome rules: plants, objects and paint by height, slope, wetness and water, re-run per chunk (docs/BIOMES.md)
 crates/tf_sound        sound: reading files, the mixer, fade with distance, weather sound, the sound maker, WAV files (docs/SOUND.md)
+crates/tf_ui           game UI: screens, anchors, layout groups, screen-size scaling, checks, the running UI, Godot and Unity writers (docs/GAME-UI.md)
 ```
 
 Planned crates, added when their milestone starts:
@@ -256,6 +257,7 @@ Each milestone ends with something you can use. Order can change.
 - **M8 Low-poly modelling:** make and edit simple meshes in the app
   (extrude, bevel, loop cut, vertex colours), with the same calm interface.
 - **M9 Play and game rules** (designs 2026-12-19): stage 1 physics (plan: docs/design/2026-12-19-physics-plan.md), stage 2 Play mode, stage 3 the Logic graph, stage 4 C#, stage 5 phones as motion controllers, stage 6 multiplayer.
+- **Game UI (issue #53):** *Built:* Menus and HUD mode (screens with anchors, layout groups, screen-size scaling, ready-made main menu, pause, settings and HUD, checks for small text and contrast), screens over Play with buttons that reach the Logic graph and C#, and Godot, Unity (Canvas with TextMeshPro) and UI Toolkit exports. See docs/GAME-UI.md.
 
 ## 8. Open decisions
 

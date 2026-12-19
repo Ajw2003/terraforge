@@ -36,7 +36,7 @@ pub fn readme(doc: &UiDoc) -> String {
         "\n4. Each screen sends button_pressed(button_name) when a button is pressed, and does the\n   button's own actions. Call set_value(\"Score\", 10) on a screen to update its fill-ins and bars.\n\n\
          UNITY (Canvas with TextMeshPro)\n\
          1. Install the TerraForge companion package (unity/com.terraforge.companion).\n\
-         2. Tools > TerraForge > Build UI from TerraForge, and pick screens.json.\n\
+         2. TerraForge > Build game UI from screens.json, and pick screens.json.\n\
          3. Each screen becomes a Canvas with a Canvas Scaler set to the same reference size, and a\n   TerraForgeUiEvents component whose On Button Pressed event names the button.\n\n\
          UNITY (UI Toolkit)\n\
          1. Copy the unity_ui_toolkit folder into Assets.\n\
