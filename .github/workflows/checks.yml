@@ -44,8 +44,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@stable
+      # A fixed Rust version, so a new Rust release can't fail these checks
+      # with new clippy warnings overnight. To move up: change it here, run
+      # `cargo +<version> clippy --workspace --all-targets -- -D warnings`
+      # and fix what it finds in the same pull request.
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.97.0"
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
