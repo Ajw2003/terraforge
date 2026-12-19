@@ -13,6 +13,8 @@ namespace TerraForge
         public WaterLook look = new WaterLook();
         public bool isRiver;
         [HideInInspector] public long id;
+        /// <summary>How far apart the mesh's points are (m); waves too short for it are left out of its shape.</summary>
+        [HideInInspector] public float meshSpacing;
 
         static readonly int Shallow = Shader.PropertyToID("_Shallow");
         static readonly int Deep = Shader.PropertyToID("_Deep");
@@ -22,6 +24,7 @@ namespace TerraForge
         static readonly int Paper = Shader.PropertyToID("_Paper");
         static readonly int WaveSpeed = Shader.PropertyToID("_WaveSpeed");
         static readonly int WaveShape = Shader.PropertyToID("_WaveShape");
+        static readonly int WavePhase = Shader.PropertyToID("_WavePhase");
         static readonly int[] WaveIds =
         {
             Shader.PropertyToID("_Wave0"), Shader.PropertyToID("_Wave1"),
@@ -67,7 +70,8 @@ namespace TerraForge
                 speeds[i] = w.speed;
             }
             block.SetVector(WaveSpeed, speeds);
-            block.SetVector(WaveShape, new Vector4(waves[0].steepness, 0f, 0f, 0f));
+            block.SetVector(WaveShape, new Vector4(waves[0].steepness, meshSpacing, 0f, 0f));
+            block.SetVector(WavePhase, WaterMath.WavePhases(waves, TerraForgeRipples.Now, isRiver, look.flow_speed));
             meshRenderer.SetPropertyBlock(block);
         }
     }

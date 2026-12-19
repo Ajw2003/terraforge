@@ -27,6 +27,31 @@ impl WaterMesh {
     pub fn is_empty(&self) -> bool {
         self.indices.is_empty()
     }
+
+    /// How far apart the points are, metres: the average of each
+    /// triangle's two shorter sides (a lake's grid spacing; a river's step
+    /// along and across). The shader leaves out waves too short for it.
+    /// Looks at up to 4096 triangles spread over the mesh. 0 when empty.
+    pub fn spacing(&self) -> f32 {
+        let tris = self.indices.len() / 3;
+        if tris == 0 {
+            return 0.0;
+        }
+        let stride = tris.div_ceil(4096);
+        let (mut sum, mut count) = (0.0f64, 0u32);
+        for t in (0..tris).step_by(stride) {
+            let p = |k: usize| {
+                let v = self.vertices[self.indices[3 * t + k] as usize].position;
+                Vec2::new(v[0], v[2])
+            };
+            let (a, b, c) = (p(0), p(1), p(2));
+            let mut sides = [a.distance(b), b.distance(c), c.distance(a)];
+            sides.sort_by(f32::total_cmp);
+            sum += f64::from(sides[0] + sides[1]) * 0.5;
+            count += 1;
+        }
+        (sum / f64::from(count)) as f32
+    }
 }
 
 /// Across a river, this many strips of triangles.
@@ -218,6 +243,18 @@ mod tests {
         assert!(winding_signs(&m).iter().all(|&s| s == sign));
         // No vertex is used by nothing, none is duplicated.
         assert!(m.indices.iter().all(|&i| (i as usize) < m.vertices.len()));
+    }
+
+    #[test]
+    fn spacing_is_the_grid_step() {
+        let hm = bowl();
+        let lake = Lake {
+            level: 4.0,
+            seed: Vec2::new(16.0, 16.0),
+        };
+        let m = build_mesh(&body(WaterShape::Lake(lake), WaterLook::default()), &hm).unwrap();
+        assert!((m.spacing() - 1.0).abs() < 1e-5, "{}", m.spacing());
+        assert_eq!(WaterMesh::default().spacing(), 0.0);
     }
 
     #[test]

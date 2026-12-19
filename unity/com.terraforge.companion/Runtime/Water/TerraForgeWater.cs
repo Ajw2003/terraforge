@@ -150,6 +150,7 @@ namespace TerraForge
                 b.look = body.look;
                 b.isRiver = body.IsRiver;
                 b.id = body.id;
+                b.meshSpacing = WaterMath.MeshSpacing(body.mesh.positions, body.mesh.indices);
                 b.Apply();
             }
         }

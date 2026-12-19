@@ -91,6 +91,72 @@ namespace TerraForge
             return waves;
         }
 
+        /// <summary>The shader's small-wave clock goes back to 0 after this many seconds (tf_water CLOCK_WRAP).</summary>
+        public const float ClockWrap = 3600f;
+        /// <summary>Seconds before the wrap over which the pattern after it is mixed in (CLOCK_FADE).</summary>
+        public const float ClockFade = 8f;
+
+        /// <summary>
+        /// The water clock as the shader takes it (tf_water::gpu::water_clock): x the clock wrapped to
+        /// <see cref="ClockWrap"/>, y how far into the fade before the wrap.
+        /// </summary>
+        public static Vector4 WaterClock(float now)
+        {
+            double w = ClockWrap;
+            float t = (float)(((double)now % w + w) % w);
+            float x = Mathf.Clamp01((t - (ClockWrap - ClockFade)) / ClockFade);
+            return new Vector4(t, x * x * (3f - 2f * x), 0f, 0f);
+        }
+
+        /// <summary>
+        /// How far each wave has travelled at clock <paramref name="seconds"/>, as an angle 0..2pi
+        /// (tf_water BodyUniforms::at). Worked out in double precision: in the shader the number
+        /// gets too big for 32 bits after a few hours and the waves break up into blocks. River
+        /// waves also travel downstream at <paramref name="flowSpeed"/>.
+        /// </summary>
+        public static Vector4 WavePhases(WaterWave[] waves, float seconds, bool river, float flowSpeed)
+        {
+            const double tau = 2.0 * System.Math.PI;
+            double t = seconds;
+            double flow = river ? flowSpeed : 0.0;
+            var phase = Vector4.zero;
+            for (int i = 0; i < WaveCount; i++)
+            {
+                double k = tau / System.Math.Max(waves[i].wavelength, 0.05f);
+                double speed = waves[i].speed + flow * waves[i].dir.x;
+                double a = k * speed * t % tau;
+                phase[i] = (float)(a < 0 ? a + tau : a);
+            }
+            return phase;
+        }
+
+        /// <summary>
+        /// How far apart a water mesh's points are (WaterMesh::spacing): the average of each
+        /// triangle's two shorter sides, over up to 4096 triangles. Positions are TerraForge x, y, z.
+        /// </summary>
+        public static float MeshSpacing(float[] positions, int[] indices)
+        {
+            int tris = indices.Length / 3;
+            if (tris == 0) return 0f;
+            int stride = (tris + 4095) / 4096;
+            double sum = 0;
+            int count = 0;
+            for (int t = 0; t < tris; t += stride)
+            {
+                Vector2 P(int k)
+                {
+                    int v = indices[3 * t + k];
+                    return new Vector2(positions[3 * v], positions[3 * v + 2]);
+                }
+                Vector2 a = P(0), b = P(1), c = P(2);
+                float ab = Vector2.Distance(a, b), bc = Vector2.Distance(b, c), ca = Vector2.Distance(c, a);
+                float longest = Mathf.Max(ab, Mathf.Max(bc, ca));
+                sum += (ab + bc + ca - longest) * 0.5;
+                count++;
+            }
+            return (float)(sum / count);
+        }
+
         /// <summary>Height of one ring at distance d, age seconds after it started (WGSL ripple_height).</summary>
         public static float RingHeight(float d, float age, float strength)
         {

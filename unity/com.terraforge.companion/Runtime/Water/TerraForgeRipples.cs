@@ -23,6 +23,7 @@ namespace TerraForge
         static readonly List<Ring> Rings = new List<Ring>();
         static readonly Vector4[] Gpu = new Vector4[WaterMath.MaxRipples];
         static readonly int RipplesId = Shader.PropertyToID("tf_ripples");
+        static readonly int ClockId = Shader.PropertyToID("tf_water_clock");
 
         /// <summary>The water clock: the weather's clock when TerraForgeWeather runs.</summary>
         public static float Now => TerraForgeWeather.Active != null ? TerraForgeWeather.Active.clock : Time.time;
@@ -98,6 +99,7 @@ namespace TerraForge
                 Gpu[i] = new Vector4(r.center.x, r.center.y, age, r.strength);
             }
             Shader.SetGlobalVectorArray(RipplesId, Gpu);
+            Shader.SetGlobalVector(ClockId, WaterMath.WaterClock(now));
         }
     }
 }
