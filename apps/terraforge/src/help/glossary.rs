@@ -68,6 +68,11 @@ pub const GLOSSARY: &[Term] = &[
         &["clip"],
     ),
     t(
+        "Collision shape",
+        "The simple shape (a box, ball or capsule, or the model itself) that stands in for a thing when other things bump into it.",
+        &["collision shape", "collider"],
+    ),
+    t(
         "Detail levels (LOD)",
         "Simpler copies of a model that a game draws when the model is small on screen.",
         &["detail level", "lod"],
@@ -219,6 +224,11 @@ pub const GLOSSARY: &[Term] = &[
         &["particle"],
     ),
     t(
+        "Physics",
+        "Making things fall, roll, bounce and bump into each other as they would in real life.",
+        &["physics"],
+    ),
+    t(
         "Play head",
         "The line on the Timeline that marks the moment you are looking at.",
         &["play head", "playhead"],
@@ -317,6 +327,11 @@ pub const GLOSSARY: &[Term] = &[
         "Triangulate",
         "Cuts faces into triangles, the smallest faces there are.",
         &["triangulate", "triangle"],
+    ),
+    t(
+        "Trigger zone",
+        "An invisible area that notices when something goes in or out, so a game rule can react, such as opening a door.",
+        &["trigger zone"],
     ),
     t(
         "URP",

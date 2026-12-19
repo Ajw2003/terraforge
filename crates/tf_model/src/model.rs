@@ -68,7 +68,16 @@ impl Model {
     /// The shape after every switched-on modifier. `others` finds other
     /// models (for Boolean).
     pub fn evaluated(&self, others: &dyn Fn(u64) -> Option<(Mesh, Mat4)>) -> Mesh {
-        modifiers::evaluate(&self.mesh, &self.modifiers, self.transform.matrix(), others)
+        self.evaluated_noting(others).0
+    }
+
+    /// [`Model::evaluated`], also saying for each modifier whether it was
+    /// held back or cut short for making too many faces.
+    pub fn evaluated_noting(
+        &self,
+        others: &dyn Fn(u64) -> Option<(Mesh, Mat4)>,
+    ) -> (Mesh, Vec<bool>) {
+        modifiers::evaluate_noting(&self.mesh, &self.modifiers, self.transform.matrix(), others)
     }
 }
 
@@ -110,6 +119,13 @@ impl ModelList {
     /// the other models (one level deep, so two models cutting each other
     /// cannot loop forever).
     pub fn evaluated(&self, id: u64) -> Option<Mesh> {
+        self.evaluated_noting(id).map(|(m, _)| m)
+    }
+
+    /// [`ModelList::evaluated`], also saying for each of the model's
+    /// modifiers whether it was held back or cut short for making too many
+    /// faces.
+    pub fn evaluated_noting(&self, id: u64) -> Option<(Mesh, Vec<bool>)> {
         let m = self.get(id)?;
         let lookup = |other: u64| -> Option<(Mesh, Mat4)> {
             if other == id {
@@ -119,6 +135,6 @@ impl ModelList {
             let none = |_: u64| None;
             Some((o.evaluated(&none), o.transform.matrix()))
         };
-        Some(m.evaluated(&lookup))
+        Some(m.evaluated_noting(&lookup))
     }
 }

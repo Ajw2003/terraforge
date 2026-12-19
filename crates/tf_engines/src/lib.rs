@@ -52,6 +52,37 @@ pub struct SceneObject<'a> {
     /// unique in this scene, like `pine_tree`.
     pub stem: String,
     pub mesh: &'a MeshData,
+    /// How the object takes part in physics. `None` when it is neither solid
+    /// nor a trigger zone: it is then only something to look at.
+    pub physics: Option<ObjectPhysics>,
+}
+
+/// A library object's physics settings and the shape they give its model.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ObjectPhysics {
+    pub settings: tf_physics::Settings,
+    /// In the model's own space, before a placed copy's size.
+    pub shape: tf_physics::Resolved,
+}
+
+impl ObjectPhysics {
+    /// The physics for a model, or `None` when it takes no part in physics
+    /// or no shape fits its points (a model with nothing in it, or a flat one).
+    pub fn for_mesh(settings: &tf_physics::Settings, mesh: &MeshData) -> Option<Self> {
+        if !settings.is_active() {
+            return None;
+        }
+        let points: Vec<Vec3> = mesh
+            .vertices
+            .iter()
+            .map(|v| Vec3::from_array(v.position))
+            .collect();
+        let shape = tf_physics::resolve(settings, &points, &mesh.indices).ok()?;
+        Some(Self {
+            settings: *settings,
+            shape,
+        })
+    }
 }
 
 /// One placed copy of an object, in TerraForge's axes (metres, +Y up,
@@ -168,12 +199,20 @@ pub(crate) mod test_scene {
                         name: pine.name.clone(),
                         stem: "pine_tree".into(),
                         mesh: &pine.mesh,
+                        physics: ObjectPhysics::for_mesh(
+                            &tf_physics::Settings::for_plant(true),
+                            &pine.mesh,
+                        ),
                     },
                     SceneObject {
                         key: bush.key.clone(),
                         name: bush.name.clone(),
                         stem: "bush".into(),
                         mesh: &bush.mesh,
+                        physics: ObjectPhysics::for_mesh(
+                            &tf_physics::Settings::for_plant(false),
+                            &bush.mesh,
+                        ),
                     },
                 ],
                 instances: vec![

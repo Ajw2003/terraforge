@@ -3,10 +3,11 @@
 
 use std::collections::BTreeMap;
 
-use tf_engines::{Scene, SceneInstance, SceneObject, Written};
+use tf_engines::{ObjectPhysics, Scene, SceneInstance, SceneObject, Written};
 
 use crate::app::EditorApp;
 use crate::export_objects::mesh_file_stem;
+use crate::physics_ui::PhysicsState;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Engine {
@@ -58,10 +59,12 @@ impl Engine {
 }
 
 /// The scene as the engine exports see it: each placed object's library
-/// object once, and every placed copy with its world place, turn and size.
+/// object once, with its physics, and every placed copy with its world
+/// place, turn and size.
 pub fn collect<'a>(
     library: &'a tf_assets::Library,
     placements: &tf_scatter::Placements,
+    physics: &PhysicsState,
     terrain: &'a tf_terrain::Heightmap,
     paint: &'a tf_terrain::PaintLayers,
 ) -> Scene<'a> {
@@ -78,6 +81,10 @@ pub fn collect<'a>(
                 name: asset.name.clone(),
                 stem: mesh_file_stem(asset),
                 mesh: &asset.mesh,
+                physics: ObjectPhysics::for_mesh(
+                    &physics.get(&asset.key, Some(asset.category)),
+                    &asset.mesh,
+                ),
             });
             objects.len() - 1
         });
@@ -104,6 +111,7 @@ impl EditorApp {
         let scene = collect(
             &self.scatter.library,
             &self.scatter.placements,
+            &self.physics,
             &self.terrain,
             &self.paint,
         );
@@ -157,8 +165,16 @@ mod tests {
             scale: 1.5,
         };
         placements.extend([tree(3.0, 4.0), tree(6.0, 6.0)]);
-        let scene = collect(&library, &placements, &terrain, &paint);
+        let scene = collect(
+            &library,
+            &placements,
+            &PhysicsState::default(),
+            &terrain,
+            &paint,
+        );
         assert_eq!(scene.objects.len(), 1);
+        let physics = scene.objects[0].physics.as_ref().expect("a solid trunk");
+        assert!(physics.settings.solid, "trees default to a solid trunk");
         assert_eq!(scene.objects[0].stem, "pine_tree");
         assert_eq!(scene.instances.len(), 2);
         assert_eq!(scene.instances[0].position.y, 2.0, "stands on the ground");

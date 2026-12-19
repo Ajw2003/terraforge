@@ -59,8 +59,16 @@ TerraForgeScene (Node3D)
 ├─ GroundBody      StaticBody3D
 │  └─ GroundShape  CollisionShape3D using ground_shape.tres
 └─ Objects (Node3D)
-   └─ <name>_<id>  instance of meshes/<name>.glb, one per placed copy
+   ├─ <name>_<id>  instance of meshes/<name>.glb, one per placed copy
+   └─ <name>_<id>  a solid copy: StaticBody3D, RigidBody3D, AnimatableBody3D or Area3D
+      ├─ Model     instance of meshes/<name>.glb
+      └─ Shape     CollisionShape3D
 ```
+
+A copy of an object set to Solid or Trigger zone is a body. The body holds the place and turn; the
+model and its shape under it hold the size, because Godot bodies should not be scaled. Each object
+kind's shape (and, for Pushed by physics, its `PhysicsMaterial`) is written once in the scene as a
+`[sub_resource]` and shared by its copies. docs/PHYSICS.md has the full table.
 
 All paths in the scene are relative, so the folder works anywhere inside a Godot project.
 `Transform3D(...)` is written the way Godot writes it: the three basis rows, then the origin.
@@ -171,6 +179,7 @@ not.
   planned glTF scene export (M7); the engine exports will reuse it rather than repeat it.
 - **Materials made in Materials mode.** Objects keep their vertex colours.
 - **Importing USD.** Only writing is built.
+- **Physics in Unreal and USD.** Godot has it; the other two come later.
 
 ## Checked so far
 

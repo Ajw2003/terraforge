@@ -151,6 +151,15 @@ fn change_everything(a: &mut EditorApp, rock: &std::path::Path) {
         .library
         .push(crate::textures::TextureEntry { file, doc });
     a.flush_texture_edits();
+    // Physics: every pine tree is pushed around and bouncy.
+    a.physics.by_key.insert(
+        "builtin:pine_tree".into(),
+        tf_physics::Settings {
+            moves: tf_physics::Moves::PushedByPhysics,
+            bounce: 0.9,
+            ..tf_physics::Settings::default()
+        },
+    );
     // The view.
     a.set_mode(Mode::SkyWeather);
     a.camera.position = Vec3::new(1.0, 2.0, 3.0);
@@ -197,6 +206,8 @@ fn check_everything(a: &EditorApp, b: &EditorApp) {
     assert_eq!(b.foliage, a.foliage, "plants");
     assert_eq!(b.weather, a.weather, "weather");
     assert_eq!(b.look, a.look, "look");
+    assert_eq!(b.physics.by_key, a.physics.by_key, "physics settings");
+    assert!(!b.physics.by_key.is_empty());
     assert_ne!(b.look, tf_look::LookSettings::default());
     assert_eq!(b.water.doc, a.water.doc, "water");
     assert_eq!(b.chars.doc, a.chars.doc, "character");

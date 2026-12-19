@@ -217,6 +217,9 @@ pub struct ModelState {
     cache_generation: Option<u64>,
     /// Finished shapes in world space, by model id.
     cache: Vec<(u64, Mesh)>,
+    /// For each model in `cache`, which modifiers were held back or cut
+    /// short for making too many faces.
+    held_back: Vec<(u64, Vec<bool>)>,
     pub pending: Option<Pending>,
     pub drag: Option<Drag>,
     pub box_from: Option<egui::Pos2>,
@@ -251,6 +254,7 @@ impl Default for ModelState {
             uploaded: None,
             cache_generation: None,
             cache: Vec::new(),
+            held_back: Vec::new(),
             pending: None,
             drag: None,
             box_from: None,
@@ -292,21 +296,30 @@ impl ModelState {
     /// picking and export. Hidden models are left out.
     pub fn world_meshes(&mut self) -> &[(u64, Mesh)] {
         if self.cache_generation != Some(self.generation) {
-            self.cache = self
-                .doc
-                .list
-                .models
-                .iter()
-                .filter(|m| m.visible)
-                .filter_map(|m| {
-                    let mut mesh = self.doc.list.evaluated(m.id)?;
-                    mesh.transform(m.transform.matrix());
-                    Some((m.id, mesh))
-                })
-                .collect();
+            self.cache.clear();
+            self.held_back.clear();
+            for m in self.doc.list.models.iter().filter(|m| m.visible) {
+                let Some((mut mesh, held)) = self.doc.list.evaluated_noting(m.id) else {
+                    continue;
+                };
+                mesh.transform(m.transform.matrix());
+                self.cache.push((m.id, mesh));
+                self.held_back.push((m.id, held));
+            }
             self.cache_generation = Some(self.generation);
         }
         &self.cache
+    }
+
+    /// Which of a model's modifiers were held back or cut short for making
+    /// too many faces (by place in its list). Empty for a hidden model.
+    pub fn held_back(&mut self, id: u64) -> Vec<bool> {
+        self.world_meshes();
+        self.held_back
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, h)| h.clone())
+            .unwrap_or_default()
     }
 
     pub fn world_mesh(&mut self, id: u64) -> Option<&Mesh> {

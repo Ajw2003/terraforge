@@ -131,6 +131,8 @@ namespace TerraForge.EditorTools
         string materialsFile = "";
         string materialsProblem;
         List<MaterialImporter.ExportMaterial> materialMatches;
+        string physicsProblem;
+        List<PhysicsImporter.ExportPhysics> physicsMatches;
         string status = "Ready.";
 
         // The parts of the frame that change.

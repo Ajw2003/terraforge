@@ -99,6 +99,8 @@ mouse on any button or setting to read what it does.
   reshape the ground. **Check materials in an objects export…** reads the `objects.json` from
   TerraForge's **Export objects for Unity**, lists which objects get which node-graph material, and
   **Use these materials** makes them and puts them on (new objects from the brush get them too).
+  **Check physics in an objects export…** does the same for TerraForge's physics settings, and
+  **Use this physics** gives those objects their colliders and Rigidbodies.
 - **Plants**: a brush that paints how thick each plant kind grows, plus how far away plants are drawn.
 - **Ground paint**: a brush that paints the ground layers (grass, dirt, rock and so on).
 - **Particle effects**: pick an `.effect.json` and build its prefab.

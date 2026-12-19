@@ -26,6 +26,8 @@ mod mode_panels;
 mod modeling;
 #[cfg(test)]
 mod monkey;
+mod physics_export;
+mod physics_ui;
 mod plants_ui;
 mod project;
 mod render_art;
