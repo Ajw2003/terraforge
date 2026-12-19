@@ -500,7 +500,7 @@ impl EditorApp {
                 self.paint_layer_with_texture(t, id);
             }
             if picture
-                && let Some(file) = rfd::FileDialog::new()
+                && let Some(file) = crate::file_dialog::FileDialog::new()
                     .add_filter("Picture", &["png", "jpg", "jpeg", "tga", "bmp"])
                     .pick_file()
             {
@@ -747,6 +747,7 @@ impl EditorApp {
     fn move_layer(&mut self, from: usize, to: usize) {
         let before = self.paint.clone();
         let name = self.paint.layers()[from].name.clone();
+        self.keep_paint_layer_in_range();
         let painting_with = self.paint.layers()[self.paint_brush.layer].id;
         if self.paint.move_layer(from, to) {
             let label = match to.abs_diff(from) {
