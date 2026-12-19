@@ -805,7 +805,7 @@ fn look(ui: &mut egui::Ui, e: &mut Emitter, me: usize, materials: &[String], ful
             if ui
                 .selectable_label(false, "A picture file (.png)...")
                 .clicked()
-                && let Some(path) = rfd::FileDialog::new()
+                && let Some(path) = crate::file_dialog::FileDialog::new()
                     .add_filter("Picture", &["png"])
                     .pick_file()
             {

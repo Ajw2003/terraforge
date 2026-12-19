@@ -1,0 +1,6 @@
+# The crash fixed in 0.5.0 (commit 9706c5a): New clip from the pose looked up
+# the new clip in the clip list it read before the click.
+# Found again by the app tester with that fix taken out (MONKEY_SEED=1, 47 s):
+# Failure: crashed: index out of bounds: the len is 4 but the index is 4 (at apps/terraforge/src/characters/clip_edit.rs:753)
+setup "Characters mode, practice person with starter clips, Play step"
+click Button "New clip from the pose"

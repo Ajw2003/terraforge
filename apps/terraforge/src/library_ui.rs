@@ -1189,7 +1189,7 @@ impl EditorApp {
             .button("Pick the Unity project…")
             .note("Pick the Unity project\nThe folder that holds Assets and ProjectSettings. TerraForge remembers it.")
             .clicked()
-            && let Some(folder) = rfd::FileDialog::new().pick_folder()
+            && let Some(folder) = crate::file_dialog::FileDialog::new().pick_folder()
         {
             match unity_library::find_unity_project(&folder) {
                 Ok(p) => {

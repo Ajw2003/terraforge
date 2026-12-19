@@ -1089,7 +1089,7 @@ impl EditorApp {
 
     /// Load a picture file for the stencil or the projection tool.
     pub fn load_paint_picture(&mut self, ctx: &egui::Context, stencil: bool) {
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = crate::file_dialog::FileDialog::new()
             .add_filter("Pictures", &["png", "jpg", "jpeg", "tga", "bmp"])
             .pick_file()
         else {

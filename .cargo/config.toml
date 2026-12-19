@@ -1,0 +1,4 @@
+[alias]
+# The app tester: five minutes of TerraForge's controls in random orders.
+# docs/TESTING.md has the settings (MONKEY_SECONDS, MONKEY_SEED, MONKEY_REPLAY...).
+monkey = "test -p terraforge --locked -- monkey::tests::explore_more --exact --ignored --nocapture"

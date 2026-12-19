@@ -5,4 +5,6 @@ disallowed-methods = [
     { path = "egui::Response::on_disabled_hover_text", reason = "use .disabled_note(...) from crate::help::Note" },
     { path = "egui::Response::on_hover_ui", reason = "use .note(...) from crate::help::Note" },
     { path = "egui::Response::on_hover_text_at_pointer", reason = "use .note(...) from crate::help::Note" },
+    # Dialogs go through crate::file_dialog, so tests never wait on a window.
+    { path = "rfd::FileDialog::new", reason = "use crate::file_dialog::FileDialog, which tests can answer" },
 ]

@@ -696,10 +696,15 @@ impl EditorApp {
         }
     }
 
-    pub fn paint_panel(&mut self, ui: &mut egui::Ui) {
-        // Undo can take layers away; keep the chosen one in range.
+    /// Undo, redo and opening a scene can take layers away; keep the
+    /// chosen one in range.
+    pub(crate) fn keep_paint_layer_in_range(&mut self) {
         let count = self.paint.layers().len();
-        self.paint_brush.layer = self.paint_brush.layer.min(count - 1);
+        self.paint_brush.layer = self.paint_brush.layer.min(count.saturating_sub(1));
+    }
+
+    pub fn paint_panel(&mut self, ui: &mut egui::Ui) {
+        self.keep_paint_layer_in_range();
         if self.tool != Tool::Paint {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new("Pick Paint ground in the Tool shelf to paint.").small());
@@ -984,7 +989,7 @@ impl EditorApp {
                 "Opens a file and shows it as a preview first. Reads 16-bit RAW and 8 or 16-bit PNG. You can also drop a file on the window.",
             )
             .clicked()
-            && let Some(path) = rfd::FileDialog::new()
+            && let Some(path) = crate::file_dialog::FileDialog::new()
                 .add_filter("Heightmap", &["raw", "r16", "png"])
                 .pick_file()
         {
