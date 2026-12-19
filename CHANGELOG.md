@@ -4,6 +4,11 @@ Newest first. One line per change.
 
 ## 2026-12-19
 
+- Added: ground paint layers can look like a texture from the Textures page (baked in the background into a material) or a picture file, from the layer's Looks like menu; one undo step, apps/terraforge/src/ground_looks.rs, apps/terraforge/src/terrain_tools.rs, apps/terraforge/src/textures.rs, docs/TERRAIN.md
+- Added: drag a layer's name up or down the Layers list to move it; a line shows where it lands and the brush keeps its layer, apps/terraforge/src/terrain_tools.rs, docs/TERRAIN.md
+- Changed: a terrain can have up to 16 paint layers (was 8), also in the Unity companion's Ground paint page, crates/tf_terrain/src/layers.rs, unity/com.terraforge.companion/Editor/TerraForgeWindowPaint.cs
+- Added: each paint layer has a fixed id (`PaintLayer::id`, `PaintLayers::index_of`) that survives moves and renames and is never reused; scenes save it in `terrain/grid.json` as `layer_ids`, and older scenes open with layers numbered 1, 2, 3..., crates/tf_terrain/src/layers.rs, apps/terraforge/src/project/sections.rs, docs/TERRAIN.md
+- Added: design note, docs/design/2026-12-19-terrain-paint-textures-design.md
 - Fixed: Boolean on a rounded model (a subdivided or smooth shape) never finished; its slightly bent four-sided faces are now cut into triangles first. Bevel on big shapes is several times faster. Modifiers stop at 200,000 faces (Boolean at 20,000 for both shapes together) and the Inspector says when one was held back; found by the app tester, crates/tf_model/src/csg.rs, crates/tf_model/src/ops.rs, crates/tf_model/src/modifiers.rs, apps/terraforge/src/modeling/panels.rs, docs/MODELING.md
 - Added: physics shapes in the exports: Godot bodies (StaticBody3D, RigidBody3D, AnimatableBody3D, Area3D) with collision shapes, a `physics` record in objects.json (version 2) and `extras.terraforge_physics` on glTF object nodes, crates/tf_engines/src/godot.rs, apps/terraforge/src/physics_export.rs, docs/PHYSICS.md, docs/ENGINE-EXPORTS.md, docs/export-objects.md, docs/EXPORT-SCENE.md
 - Added: Unity: Physics from TerraForge on the Objects page turns objects.json's physics into colliders, Rigidbodies and physics materials, unity/com.terraforge.companion/Editor/PhysicsImporter.cs

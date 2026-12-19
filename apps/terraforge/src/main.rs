@@ -13,6 +13,7 @@ mod export_scene;
 mod file_dialog;
 mod gizmo;
 mod graph_view;
+mod ground_looks;
 mod guide;
 mod help;
 mod history;

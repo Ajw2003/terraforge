@@ -65,6 +65,8 @@ fn change_everything(a: &mut EditorApp, rock: &std::path::Path) {
     a.paint.layer_mut(1).name = "Mud".into();
     a.paint
         .add_layer(tf_terrain::PaintLayer::new("Moss", [10, 120, 20]));
+    // Moved to the top, so layer ids are out of order and must come back.
+    a.paint.move_layer(4, 0);
     // Objects: built-in trees, an imported model, and a pool with both.
     let pine = a.scatter.library.by_key("builtin:pine_tree").unwrap().id.0;
     let rock_id = a.scatter.import(rock).unwrap().0;
@@ -510,4 +512,28 @@ fn a_2049_terrain_saves_and_opens() {
     assert!(b.terrain == a.terrain, "heights come back");
     assert!(b.paint == a.paint, "paint comes back");
     assert_eq!(b.terrain_view.grid().count(), 1024);
+}
+
+#[test]
+fn a_scene_saved_before_layer_ids_opens_with_numbered_layers() {
+    let d = temp_dir("old_ids");
+    let mut a = editor(&d);
+    a.paint
+        .add_layer(tf_terrain::PaintLayer::new("Moss", [10, 120, 20]));
+    let mut file = a.scene_file(None).unwrap();
+    // Take the ids out of grid.json, as an older TerraForge wrote it.
+    let grid: serde_json::Value =
+        serde_json::from_slice(file.get("terrain/grid.json").unwrap()).unwrap();
+    let mut grid = grid.as_object().unwrap().clone();
+    assert!(grid.remove("layer_ids").is_some(), "new files save ids");
+    file.put(
+        "terrain/grid.json",
+        serde_json::to_vec(&serde_json::Value::Object(grid)).unwrap(),
+    );
+    let mut b = editor(&temp_dir("old_ids_b"));
+    assert!(b.load_scene_file(&file).is_empty());
+    let ids: Vec<u32> = b.paint.layers().iter().map(|l| l.id).collect();
+    assert_eq!(ids, [1, 2, 3, 4, 5]);
+    assert_eq!(b.paint.layers()[4].name, "Moss");
+    let _ = std::fs::remove_dir_all(d);
 }
