@@ -117,6 +117,16 @@ pub const SECTIONS: &[Section] = &[
         reset: |app| app.models.doc = Default::default(),
     },
     Section {
+        key: "physics",
+        what: "physics settings",
+        save: |app, out| out.json("objects.json", &app.physics.by_key),
+        load: |app, i| {
+            app.physics.by_key = i.json("objects.json")?;
+            Ok(())
+        },
+        reset: |app| app.physics.by_key.clear(),
+    },
+    Section {
         key: "painting",
         what: "painted textures on models",
         save: painting::save,

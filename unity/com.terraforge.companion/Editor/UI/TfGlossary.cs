@@ -31,6 +31,7 @@ namespace TerraForge.EditorTools
             T("Brush", "A circle you drag over the scene that changes what is under it."),
             T("Camera cut", "A jump from one camera to another at a moment in the shot."),
             T("Clip", "A recorded animation, such as a walk, that can be played on a character."),
+            T("Collision shape", "The simple shape (a box, ball or capsule, or the model itself) that stands in for a thing when other things bump into it."),
             T("Colour space", "How Unity mixes colours. TerraForge needs Linear, so colours match the app.", true),
             T("Depth texture", "A picture of how far away everything is, which URP makes so water can see the ground under it.", true),
             T("Detail levels (LOD)", "Simpler copies of a model that a game draws when the model is small on screen."),
@@ -66,6 +67,7 @@ namespace TerraForge.EditorTools
             T("Package", "An add-on for a Unity project, added with the Package Manager (Window > Package Manager).", true),
             T("Paint layer", "A ground material painted on the terrain. A splat map stores where each layer is."),
             T("Particle", "One of the tiny pieces, such as sparks or drops, that make up an effect."),
+            T("Physics", "Making things fall, roll, bounce and bump into each other as they would in real life."),
             T("Play head", "The line on the Timeline that marks the moment you are looking at."),
             T("Points, edges and faces", "A corner, a line between two corners, and a flat piece of surface."),
             T("Pose", "One position of all a character's bones."),
@@ -90,6 +92,7 @@ namespace TerraForge.EditorTools
             T("Timeline", "A strip of time where you set what happens when."),
             T("Track", "One row on the Timeline for one thing, such as the camera, a character or the weather."),
             T("Triangulate", "Cuts faces into triangles, the smallest faces there are."),
+            T("Trigger zone", "An invisible area that notices when something goes in or out, so a game rule can react, such as opening a door."),
             T("URP", "Unity's Universal Render Pipeline, the Unity setup TerraForge exports to."),
             T("UV map", "How a model's surface is laid out flat, so a picture can be wrapped onto it."),
         };

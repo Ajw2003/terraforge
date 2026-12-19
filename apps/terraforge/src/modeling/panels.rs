@@ -367,6 +367,22 @@ impl EditorApp {
         {
             self.make_editable_copy(id);
         }
+        let asset = self
+            .scatter
+            .library
+            .get(tf_assets::AssetId(inst.object))
+            .map(|a| (a.key.clone(), a.category, a.name.clone()));
+        if let Some((key, category, object_name)) = asset {
+            ui.separator();
+            let sections = ui_kit::Sections::new("object_physics");
+            self.physics_section(
+                ui,
+                &sections,
+                &key,
+                Some(category),
+                &format!("every {object_name}"),
+            );
+        }
     }
 
     fn character_rows(&mut self, ui: &mut egui::Ui) {
@@ -748,6 +764,19 @@ impl EditorApp {
         sections.show(ui, "materials", Kind::Look, "Materials", summary, |ui| {
             self.material_section(ui, id)
         });
+        let model_name = self
+            .models
+            .doc
+            .list
+            .get(id)
+            .map_or_else(|| "the model".to_owned(), |m| m.name.clone());
+        self.physics_section(
+            ui,
+            &sections,
+            &crate::physics_ui::model_key(id),
+            None,
+            &model_name,
+        );
         sections.show(
             ui,
             "copy_settings",

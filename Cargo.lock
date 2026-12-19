@@ -3301,6 +3301,7 @@ dependencies = [
  "tf_model",
  "tf_movie",
  "tf_paint",
+ "tf_physics",
  "tf_render",
  "tf_scatter",
  "tf_select",

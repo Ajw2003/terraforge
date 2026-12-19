@@ -308,6 +308,8 @@ pub struct EditorApp {
     pub project: crate::project::ProjectState,
     /// The Glossary, the Keyboard shortcuts list and Focus mode.
     pub help: crate::help::HelpState,
+    /// Physics settings for objects and models.
+    pub physics: crate::physics_ui::PhysicsState,
 }
 
 impl EditorApp {
@@ -424,6 +426,7 @@ impl EditorApp {
             art: Default::default(),
             project: crate::project::ProjectState::new(work_dir),
             help: Default::default(),
+            physics: Default::default(),
         }
     }
 
@@ -539,6 +542,7 @@ impl EditorApp {
             water: &mut self.water.doc,
             models: &mut self.models.doc,
             painting: &mut self.texpaint.doc,
+            physics: &mut self.physics.by_key,
         };
         let done = if back {
             self.history.undo(parts)
