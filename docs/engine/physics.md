@@ -145,6 +145,10 @@ def step_moving(self, world, velocity: Vec2, jump: float | None):
 height: rising `h` metres against gravity `g` needs a speed of the square root of `2gh`.
 `Walker::step` is a simpler way in, used by tests: a direction and a jump key.
 
+Two more things happen in `step_moving`: it keeps what the capsule bumped into, so the player can
+push things that are Pushed by physics, and a walker standing still on ground it can climb stays
+exactly where it is (`STANDING_JITTER`), instead of creeping down the slope a little each step.
+
 ## To change...
 
 | To change | Open | Change |
