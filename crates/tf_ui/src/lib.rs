@@ -6,6 +6,7 @@
 //! works out. docs/GAME-UI.md has the rest.
 
 pub mod check;
+pub mod export;
 pub mod godot;
 pub mod layout;
 pub mod model;
