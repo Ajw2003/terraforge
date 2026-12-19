@@ -380,6 +380,33 @@ impl<A: Target> Harness<A> {
         }
     }
 
+    /// Whether a control has the keyboard (keys then go to it, not to play).
+    pub fn keyboard_taken(&self) -> bool {
+        self.ctx.egui_wants_keyboard_input()
+    }
+
+    /// Let `n` frames pass with nothing pressed.
+    pub fn frames(&mut self, n: u32) {
+        for _ in 0..n {
+            self.run_frame(Vec::new(), egui::Modifiers::NONE);
+        }
+    }
+
+    /// Hold keys down for `n` frames, then let them go, as a person holds W
+    /// to walk. Keys are egui key names: "W", "Space", "E".
+    pub fn hold(&mut self, keys: &[&str], n: u32) {
+        let none = egui::Modifiers::NONE;
+        let keys: Vec<egui::Key> = keys
+            .iter()
+            .map(|k| egui::Key::from_name(k).unwrap_or_else(|| panic!("no key {k}")))
+            .collect();
+        let down = keys.iter().map(|k| key_event(*k, true, none)).collect();
+        self.run_frame(down, none);
+        self.frames(n.saturating_sub(1));
+        let up = keys.iter().map(|k| key_event(*k, false, none)).collect();
+        self.run_frame(up, none);
+    }
+
     fn find(&self, w: &Widget) -> Option<&Seen> {
         self.seen.iter().find(|s| s.widget == *w)
     }
