@@ -15,8 +15,8 @@ cargo monkey
 ```
 
 It starts TerraForge with no window, presses buttons, ticks boxes, sets
-sliders and number boxes, types into text boxes and presses keyboard
-shortcuts, in a random order, about 150 steps a run, then starts again from a
+sliders and number boxes, types into text boxes, right-clicks controls and
+tries the menu that opens, and presses keyboard shortcuts, in a random order, about 150 steps a run, then starts again from a
 fresh app. Each run starts from the next ready-made state in turn (Terrain
 mode, Model mode with shapes, a rigged character in the Play step, a timeline
 with tracks, a lake and a river, texture painting...), so every mode gets

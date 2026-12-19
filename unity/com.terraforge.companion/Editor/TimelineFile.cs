@@ -23,6 +23,8 @@ namespace TerraForge.EditorTools
         public List<ObjectTrack> objects = new List<ObjectTrack>();
         public List<CharacterTrack> characters = new List<CharacterTrack>();
         public SettingsTrack settings;
+        /// <summary>Sound tracks (optional "audio" key; older files have none). Sound files are in sounds/ next to timeline.json.</summary>
+        public List<SoundTrack> audio = new List<SoundTrack>();
 
         public class Key
         {
@@ -85,6 +87,22 @@ namespace TerraForge.EditorTools
             public Dictionary<string, float> wrap = new Dictionary<string, float>();
         }
 
+        public class SoundStrip
+        {
+            public string file = "";
+            public float start, duration, clipIn, volume = 1f, fadeIn, fadeOut;
+            public bool loop;
+            /// <summary>The placed sound it plays from (heard with distance), or null: heard everywhere.</summary>
+            public long? from;
+        }
+
+        public class SoundTrack
+        {
+            public long track;
+            public string name = "";
+            public List<SoundStrip> clips = new List<SoundStrip>();
+        }
+
         // ---------- reading ----------
 
         public static TimelineFile Parse(string json)
@@ -134,6 +152,24 @@ namespace TerraForge.EditorTools
                     foreach (var kv in wd)
                         if (kv.Value is double v)
                             f.settings.wrap[kv.Key] = (float)v;
+            }
+            foreach (var a in Objs(d, "audio"))
+            {
+                var at = new SoundTrack { track = (long)Num(a, "track"), name = Str(a, "name") };
+                foreach (var s in Objs(a, "clips"))
+                    at.clips.Add(new SoundStrip
+                    {
+                        file = Str(s, "file"),
+                        start = Num(s, "start"),
+                        duration = Num(s, "duration"),
+                        clipIn = Num(s, "clip_in"),
+                        volume = Num(s, "volume", 1f),
+                        fadeIn = Num(s, "fade_in"),
+                        fadeOut = Num(s, "fade_out"),
+                        loop = s.TryGetValue("loop", out object l) && l is bool b && b,
+                        from = s.TryGetValue("from", out object fr) && fr is double id ? (long)Math.Round(id) : (long?)null,
+                    });
+                f.audio.Add(at);
             }
             return f;
         }

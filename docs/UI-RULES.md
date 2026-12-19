@@ -4,7 +4,7 @@ Every feature (terrain, scatter, weather, rigging, timeline and later ones) foll
 The layout itself is built in `apps/terraforge/src/layout.rs`.
 
 ## Fixed layout (never moves)
-- Top bar: menus in words, nine mode tabs (Scene, Terrain, Model, Paint and Scatter, Materials, Sky and Weather, Characters and Rigging, Effects, Animate), save state, Undo/Redo, Settings.
+- Top bar: menus in words, ten mode tabs (Scene, Terrain, Model, Paint and Scatter, Materials, Sky and Weather, Characters and Rigging, Effects, Sound, Animate), save state, Undo/Redo, Settings.
 - Left edge: Tool shelf (tools for the current mode, icon + name).
 - Left column: Scene list (top), Library drawer of placeable objects (bottom).
 - Centre: Viewport, with a one-row tool options strip on top.
@@ -15,6 +15,7 @@ The layout itself is built in `apps/terraforge/src/layout.rs`.
 - Focus mode (F11, View > Focus mode) hides every region except the Top bar, tool options strip, Viewport, Status bar and the region last clicked. It hides; it never moves. See docs/HELP-AND-FOCUS.md.
 - Materials mode shows its node graph in the Viewport region and its material list in the Library region; the regions stay where they are.
 - Effects mode shows its stage in the Viewport region; presets, emitters and their settings are in the Inspector.
+- Sound mode shows the made sound's shape and Play in the Viewport region, its presets and sliders in the Inspector, and saved sounds in the Library region.
 
 ## Checklist for every feature
 1. Uses the fixed regions only: tools in the Tool shelf, settings in the Inspector, no new floating window.
@@ -79,6 +80,7 @@ The rest is declared per mode in `Mode::panels` in `apps/terraforge/src/mode_pan
 | Sky and Weather | | | | | |
 | Characters and Rigging | yes | | | yes (rigging steps) | |
 | Effects | | | | | |
+| Sound | | | yes (saved sounds) | | |
 | Animate | yes | | | | yes |
 
 A guide started from Help > Guides shows in every mode until it is stopped. The Glossary (F1) and Keyboard shortcuts (Ctrl+/) bring the Guide region in the same way until they are closed.

@@ -100,6 +100,32 @@ pub const SECTIONS: &[Section] = &[
         },
         reset: |app| app.water.doc = Default::default(),
     },
+    // After objects: the record names the objects the rules placed.
+    Section {
+        key: "biomes",
+        what: "biome rules",
+        save: |app, out| {
+            out.json("biomes.json", &app.biomes.doc)?;
+            out.put("made.bin", app.biomes.made.to_bytes());
+            Ok(())
+        },
+        load: |app, i| {
+            let doc = i.json("biomes.json")?;
+            let made = match i.get("made.bin") {
+                Some(b) => tf_biome::Made::from_bytes(b)?,
+                None => Default::default(),
+            };
+            app.biomes.opened(doc, made, &app.scatter.placements);
+            Ok(())
+        },
+        reset: |app| {
+            app.biomes.opened(
+                Default::default(),
+                Default::default(),
+                &app.scatter.placements,
+            )
+        },
+    },
     Section {
         key: "characters",
         what: "the character",
@@ -115,6 +141,16 @@ pub const SECTIONS: &[Section] = &[
         save: models::save,
         load: models::load,
         reset: |app| app.models.doc = Default::default(),
+    },
+    Section {
+        key: "physics",
+        what: "physics settings",
+        save: |app, out| out.json("objects.json", &app.physics.by_key),
+        load: |app, i| {
+            app.physics.by_key = i.json("objects.json")?;
+            Ok(())
+        },
+        reset: |app| app.physics.by_key.clear(),
     },
     Section {
         key: "painting",
@@ -144,6 +180,13 @@ pub const SECTIONS: &[Section] = &[
         reset: |app| app.tl.seq = Default::default(),
     },
     Section {
+        key: "sound",
+        what: "the sound",
+        save: sound::save,
+        load: sound::load,
+        reset: sound::reset,
+    },
+    Section {
         key: "view",
         what: "the camera and mode",
         save: view::save,
@@ -151,6 +194,43 @@ pub const SECTIONS: &[Section] = &[
         reset: view::reset,
     },
 ];
+
+/// Placed sounds, weather sound, the sound maker's sound, and every sound
+/// file the scene uses (`sound/files/<name>`), so the scene opens anywhere.
+mod sound {
+    use super::*;
+
+    pub fn save(app: &EditorApp, out: &mut Out<'_>) -> Result<(), String> {
+        out.json("sound.json", &app.sound.doc)?;
+        for name in app.used_sound_names() {
+            if let Some(bytes) = app.sound.store.bytes(&name) {
+                out.put(&format!("files/{name}"), bytes.to_vec());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn load(app: &mut EditorApp, i: &In<'_>) -> Result<(), String> {
+        app.sound.doc = i.json("sound.json")?;
+        let files: Vec<(String, Vec<u8>)> = i
+            .starting_with("files/")
+            .map(|(n, d)| (n.to_string(), d.to_vec()))
+            .collect();
+        for (name, bytes) in files {
+            app.sound.store.insert(&name, bytes);
+        }
+        app.sound.after_history_step();
+        Ok(())
+    }
+
+    pub fn reset(app: &mut EditorApp) {
+        app.sound.silence(0.3);
+        app.sound.doc = Default::default();
+        app.sound.store.clear();
+        app.sound.after_history_step();
+        app.models.doc.picked_sounds.clear();
+    }
+}
 
 /// For libraries shared by every scene (materials, textures): a scene that
 /// does not hold them leaves the library as it is.
@@ -238,6 +318,10 @@ mod terrain {
         depth: usize,
         spacing: f32,
         layers: Vec<(String, [u8; 3])>,
+        /// Each layer's fixed id, in the same order as `layers`. Scenes saved
+        /// before layers had ids have none; their layers get 1, 2, 3...
+        #[serde(default)]
+        layer_ids: Vec<u32>,
     }
 
     pub fn save(app: &EditorApp, out: &mut Out<'_>) -> Result<(), String> {
@@ -253,6 +337,7 @@ mod terrain {
                     .iter()
                     .map(|l| (l.name.clone(), l.color))
                     .collect(),
+                layer_ids: p.layers().iter().map(|l| l.id).collect(),
             },
         )?;
         out.put(
@@ -275,7 +360,13 @@ mod terrain {
         let layers: Vec<PaintLayer> = grid
             .layers
             .into_iter()
-            .map(|(name, color)| PaintLayer::new(name, color))
+            .enumerate()
+            .map(|(i, (name, color))| {
+                let mut layer = PaintLayer::new(name, color);
+                // A missing id stays 0, and from_parts then numbers them all.
+                layer.id = grid.layer_ids.get(i).copied().unwrap_or(0);
+                layer
+            })
             .collect();
         let all = read_u16s(i.need("paint.bin")?)?;
         let n = grid.width * grid.depth;

@@ -1,7 +1,9 @@
+use crate::biomes_ui::{BiomeState, BiomeUndo};
 use crate::characters::{CharacterDoc, CharacterView};
 use crate::material_uses::MaterialUses;
 use crate::materials::MaterialEntry;
 use crate::modeling::ModelDoc;
+use crate::physics_ui::PhysicsMap;
 use crate::textures::TextureEntry;
 use tf_assets::Catalog;
 use tf_foliage::{FoliageCache, FoliageDiff, FoliageMap};
@@ -10,6 +12,7 @@ use tf_look::LookSettings;
 use tf_paint::{PaintDoc, PaintUndo};
 use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
+use tf_sound::SceneSound;
 use tf_terrain::{Heightmap, PaintLayers, TerrainPatch};
 use tf_timeline::Sequence;
 use tf_water::WaterDoc;
@@ -68,6 +71,13 @@ pub struct Snapshot {
     /// Texture painting: a whole paint document, or the tiles one brush
     /// stroke changed.
     pub painting: Option<PaintUndo>,
+    /// Physics settings of objects and models.
+    pub physics: Option<PhysicsMap>,
+    /// Biomes: their rules (when they changed) and the record of what the
+    /// rules made in the chunks a step changed.
+    pub biomes: Option<BiomeUndo>,
+    /// Placed sounds, weather sound and the sound maker's sound.
+    pub sound: Option<Box<SceneSound>>,
 }
 
 impl Snapshot {
@@ -195,6 +205,13 @@ impl Snapshot {
         }
     }
 
+    pub fn physics(m: PhysicsMap) -> Self {
+        Self {
+            physics: Some(m),
+            ..Default::default()
+        }
+    }
+
     pub fn painting(undo: PaintUndo) -> Self {
         Self {
             painting: Some(undo),
@@ -205,6 +222,13 @@ impl Snapshot {
     pub fn timeline(seq: Sequence) -> Self {
         Self {
             timeline: Some(Box::new(seq)),
+            ..Default::default()
+        }
+    }
+
+    pub fn sound(s: SceneSound) -> Self {
+        Self {
+            sound: Some(Box::new(s)),
             ..Default::default()
         }
     }
@@ -261,6 +285,9 @@ impl Snapshot {
             water: self.water.is_some(),
             models: self.models.is_some(),
             painting: self.painting.is_some(),
+            physics: self.physics.is_some(),
+            biomes: self.biomes.is_some(),
+            sound: self.sound.is_some(),
         }
     }
 
@@ -321,6 +348,11 @@ impl Snapshot {
                 .models
                 .map(|m| Box::new(std::mem::replace(scene.models, *m))),
             painting: self.painting.map(|u| u.swap(scene.painting)),
+            physics: self.physics.map(|p| std::mem::replace(scene.physics, p)),
+            biomes: self.biomes.map(|b| b.swap(scene.biomes)),
+            sound: self
+                .sound
+                .map(|s| Box::new(std::mem::replace(scene.sound, *s))),
         }
     }
 }
@@ -349,6 +381,9 @@ pub struct SceneParts<'a> {
     pub water: &'a mut WaterDoc,
     pub models: &'a mut ModelDoc,
     pub painting: &'a mut PaintDoc,
+    pub physics: &'a mut PhysicsMap,
+    pub biomes: &'a mut BiomeState,
+    pub sound: &'a mut SceneSound,
 }
 
 /// Which parts an undo or redo changed, so the editor refreshes only those.
@@ -391,6 +426,12 @@ pub struct Changed {
     pub models: bool,
     /// Texture painting changed.
     pub painting: bool,
+    /// Physics settings changed.
+    pub physics: bool,
+    /// Biomes or the record of what they made changed.
+    pub biomes: bool,
+    /// Placed sounds, weather sound or the sound maker changed.
+    pub sound: bool,
 }
 
 impl Changed {
@@ -420,6 +461,9 @@ impl Changed {
             water: true,
             models: true,
             painting: true,
+            physics: true,
+            biomes: true,
+            sound: true,
         }
     }
 }
@@ -574,6 +618,9 @@ mod tests {
         water: WaterDoc,
         models: ModelDoc,
         painting: PaintDoc,
+        physics: PhysicsMap,
+        biomes: BiomeState,
+        sound: SceneSound,
     }
 
     impl Scene {
@@ -600,6 +647,9 @@ mod tests {
                 water: WaterDoc::default(),
                 models: ModelDoc::default(),
                 painting: PaintDoc::default(),
+                physics: PhysicsMap::new(),
+                biomes: BiomeState::default(),
+                sound: SceneSound::default(),
             }
         }
 
@@ -626,6 +676,9 @@ mod tests {
                 water: &mut self.water,
                 models: &mut self.models,
                 painting: &mut self.painting,
+                physics: &mut self.physics,
+                biomes: &mut self.biomes,
+                sound: &mut self.sound,
             }
         }
     }
@@ -761,6 +814,25 @@ mod tests {
         assert_eq!(s.h, hm(4.0), "weather undo leaves the ground alone");
         assert_eq!(h.undo(s.parts()).unwrap().0, "Raised ground");
         assert_eq!(s.h, hm(0.0));
+    }
+
+    #[test]
+    fn a_physics_change_is_one_step() {
+        let mut h = History::default();
+        let mut s = Scene::new(0.0);
+        h.push(
+            "Changed physics for every boulder",
+            Snapshot::physics(s.physics.clone()),
+        );
+        s.physics.insert(
+            "builtin:boulder".into(),
+            tf_physics::Settings::for_plant(false),
+        );
+        let (_, changed) = h.undo(s.parts()).unwrap();
+        assert!(changed.physics && !changed.objects);
+        assert!(s.physics.is_empty());
+        h.redo(s.parts()).unwrap();
+        assert!(!s.physics["builtin:boulder"].solid);
     }
 
     #[test]

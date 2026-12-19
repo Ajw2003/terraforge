@@ -125,6 +125,8 @@ impl EditorApp {
             });
         }
 
+        self.sound_list_rows(ui, shift);
+
         ui.add_space(4.0);
         ui.label(RichText::new("Ground").small().strong());
         let row = egui::Button::selectable(self.models.doc.picked_ground, "Ground")
@@ -205,11 +207,13 @@ impl EditorApp {
             return;
         }
         self.add_shape_section(ui);
+        self.add_sound_section(ui);
         ui.separator();
         match self.active_thing() {
             Some(Thing::Object(id)) => return self.object_rows(ui, id),
             Some(Thing::Character) => return self.character_rows(ui),
             Some(Thing::Bone(b)) => return self.bone_rows(ui, b),
+            Some(Thing::Sound(id)) => return self.sound_rows(ui, id),
             _ => {}
         }
         if self.models.doc.picked_ground {
@@ -366,6 +370,22 @@ impl EditorApp {
             .clicked()
         {
             self.make_editable_copy(id);
+        }
+        let asset = self
+            .scatter
+            .library
+            .get(tf_assets::AssetId(inst.object))
+            .map(|a| (a.key.clone(), a.category, a.name.clone()));
+        if let Some((key, category, object_name)) = asset {
+            ui.separator();
+            let sections = ui_kit::Sections::new("object_physics");
+            self.physics_section(
+                ui,
+                &sections,
+                &key,
+                Some(category),
+                &format!("every {object_name}"),
+            );
         }
     }
 
@@ -748,6 +768,19 @@ impl EditorApp {
         sections.show(ui, "materials", Kind::Look, "Materials", summary, |ui| {
             self.material_section(ui, id)
         });
+        let model_name = self
+            .models
+            .doc
+            .list
+            .get(id)
+            .map_or_else(|| "the model".to_owned(), |m| m.name.clone());
+        self.physics_section(
+            ui,
+            &sections,
+            &crate::physics_ui::model_key(id),
+            None,
+            &model_name,
+        );
         sections.show(
             ui,
             "copy_settings",
@@ -847,6 +880,7 @@ impl EditorApp {
                 Ok(())
             });
         }
+        let held_back = self.models.held_back(id);
         let Some(model) = self.models.doc.list.get_mut(id) else {
             return;
         };
@@ -858,6 +892,12 @@ impl EditorApp {
                     ui.checkbox(&mut slot.enabled, "").note("Switch this modifier on or off.");
                     ui.label(RichText::new(slot.modifier.label()).strong()).note(slot.modifier.help());
                 });
+                if slot.enabled && held_back.get(i).copied().unwrap_or(false) {
+                    ui.label(
+                        RichText::new(held_back_note(&slot.modifier))
+                            .color(ui.visuals().warn_fg_color),
+                    );
+                }
                 modifier_settings(ui, &mut slot.modifier, others);
                 ui.horizontal(|ui| {
                     if ui.add_enabled(i > 0, egui::Button::new("Up")).clicked() {
@@ -1526,6 +1566,24 @@ impl EditorApp {
 }
 
 /// The settings of one modifier, simple words first.
+/// Why a modifier was held back or cut short, for the Inspector.
+fn held_back_note(m: &Modifier) -> String {
+    // Whole thousands, written with a comma.
+    let faces = |n: usize| format!("{},{:03} faces", n / 1000, n % 1000);
+    let limit = faces(tf_model::modifiers::FACE_LIMIT);
+    match m {
+        Modifier::Subdivision { .. } => {
+            format!("Stopped at fewer levels: more would pass {limit}.")
+        }
+        Modifier::Array { .. } => format!("Makes fewer copies: more would pass {limit}."),
+        Modifier::Boolean { .. } => format!(
+            "Not used: the two shapes have more than {} together.",
+            faces(tf_model::modifiers::BOOLEAN_FACE_LIMIT)
+        ),
+        _ => format!("Not used: the shape would pass {limit}."),
+    }
+}
+
 fn modifier_settings(ui: &mut egui::Ui, m: &mut Modifier, others: &[(u64, String)]) {
     match m {
         Modifier::Mirror {

@@ -16,10 +16,11 @@
 //! (or a text box is left), and the texture file is saved at the same time.
 
 use crate::app::EditorApp;
-use crate::graph_view::{self, GraphEvent, GraphLook, GraphView, PinLook};
+use crate::graph_view::{self, Copied, GraphEvent, GraphLook, GraphView, NodeAction, PinLook};
 use crate::help::Note;
 use crate::history::Snapshot;
 use crate::materials::MaterialEntry;
+use crate::materials::{LibraryAction, library_menu};
 use crate::settings::Detail;
 use crate::ui_kit::{self, Kind, Sections};
 use eframe::egui::{self, Color32, RichText};
@@ -205,6 +206,10 @@ impl MapView {
 enum JobKind {
     Export,
     Material,
+    /// Make a material and draw this ground paint layer (by id) with it.
+    Ground {
+        layer: u32,
+    },
 }
 
 struct Job {
@@ -242,6 +247,8 @@ pub struct TexturesState {
     job: Option<Job>,
     /// Files that could not be read when TerraForge started.
     pub load_problems: Vec<String>,
+    /// What Ctrl+C took: nodes, one node's settings or a whole texture.
+    pub copied: Option<Copied<TexNode, TextureDoc>>,
 }
 
 impl TexturesState {
@@ -303,6 +310,7 @@ impl TexturesState {
             gpu_texture: None,
             job: None,
             load_problems,
+            copied: None,
         };
         // Save the starter texture straight away, without a History line.
         if fresh {
@@ -556,10 +564,42 @@ impl TexturesState {
 
     /// Start baking the current texture at its own size in the background.
     fn start_job(&mut self, kind: JobKind, root: PathBuf) {
+        self.start_job_for(self.current, kind, root);
+    }
+
+    /// Bake texture `index` in the background into its maps folder, then
+    /// draw ground paint layer `layer` (by id) with a material that reads
+    /// them. Returns false when another bake is still running.
+    pub(crate) fn bake_for_ground(&mut self, index: usize, layer: u32) -> bool {
+        if self.job.is_some() || index >= self.library.len() {
+            return false;
+        }
+        self.start_job_for(index, JobKind::Ground { layer }, self.folder.clone());
+        true
+    }
+
+    /// The texture being baked for a ground layer, and that layer's id.
+    pub(crate) fn ground_bake(&self) -> Option<(&str, u32)> {
+        match &self.job {
+            Some(Job {
+                kind: JobKind::Ground { layer },
+                name,
+                ..
+            }) => Some((name, *layer)),
+            _ => None,
+        }
+    }
+
+    /// True while any bake runs in the background.
+    pub(crate) fn baking(&self) -> bool {
+        self.job.is_some()
+    }
+
+    fn start_job_for(&mut self, index: usize, kind: JobKind, root: PathBuf) {
         if self.job.is_some() {
             return;
         }
-        let doc = self.doc().clone();
+        let doc = self.library[index].doc.clone();
         let painted = painted_dir(&self.folder, &doc.name);
         let textures = self.folder.clone();
         let (tx, rx) = mpsc::channel();
@@ -570,7 +610,7 @@ impl TexturesState {
             let result = match kind {
                 JobKind::Export => tf_texture::export::export_unity(&doc, &maps, &root)
                     .map(|r| (r.folder, r.files)),
-                JobKind::Material => {
+                JobKind::Material | JobKind::Ground { .. } => {
                     let stem = tf_texture::texture::file_stem(&doc.name);
                     let folder = textures.join(&stem);
                     tf_texture::export::write_maps(&maps, &folder, &stem).map(|f| (folder, f))
@@ -580,6 +620,18 @@ impl TexturesState {
         });
         self.job = Some(Job { kind, name, rx });
     }
+}
+
+/// The material in `library` that reads pictures from `folder` (made by
+/// "Make a material from this" or for a ground layer), if there is one.
+pub(crate) fn material_reading(library: &[MaterialEntry], folder: &Path) -> Option<usize> {
+    let prefix = folder.to_string_lossy().into_owned();
+    library.iter().position(|e| {
+        e.material.graph.nodes().iter().any(|n| match &n.kind.op {
+            Op::Image { path, .. } => path.starts_with(&prefix),
+            _ => false,
+        })
+    })
 }
 
 /// Where a texture's painted layers are read from:
@@ -1179,8 +1231,8 @@ impl EditorApp {
         ui.label(RichText::new("Textures").strong());
         ui.horizontal_wrapped(|ui| {
             if ui
-                .button("Copy")
-                .note("Makes a copy of the picked texture to change.")
+                .button("Duplicate")
+                .note("Makes a copy of the picked texture to change. To copy it and paste it somewhere else, right-click it in the list or press Ctrl+C with no node picked.")
                 .clicked()
             {
                 let mut copy = t.doc().clone();
@@ -1203,6 +1255,8 @@ impl EditorApp {
                 t.label(format!("Removed texture {}", gone.doc.name));
             }
         });
+        let pasteable = matches!(t.copied, Some(Copied::Whole(_)));
+        let mut menu: Option<(usize, LibraryAction)> = None;
         egui::ScrollArea::vertical()
             .auto_shrink(false)
             .show(ui, |ui| {
@@ -1210,13 +1264,18 @@ impl EditorApp {
                 for (i, e) in t.library.iter().enumerate() {
                     let row = egui::Button::selectable(i == t.current, &e.doc.name)
                         .min_size(egui::vec2(ui.available_width(), 28.0));
-                    if ui
-                        .add(row)
-                        .note(format!("Saved in {}", e.file.display()))
-                        .clicked()
-                    {
+                    let row = ui.add(row).note(format!(
+                        "Saved in {}. Right-click to copy it or paste over it.",
+                        e.file.display()
+                    ));
+                    if row.clicked() {
                         pick = Some(i);
                     }
+                    row.context_menu(|ui| {
+                        if let Some(a) = library_menu(ui, "texture", pasteable) {
+                            menu = Some((i, a));
+                        }
+                    });
                 }
                 if let Some(i) = pick
                     && i != t.current
@@ -1227,6 +1286,96 @@ impl EditorApp {
                     ui.label(RichText::new(format!("Problem: {p}")).color(PROBLEM));
                 }
             });
+        match menu {
+            Some((i, LibraryAction::Copy)) => self.copy_whole_texture(ui.ctx(), i),
+            Some((_, LibraryAction::PasteNew)) => self.paste_texture_as_new(),
+            Some((i, LibraryAction::PasteOver)) => self.paste_texture_over(i),
+            None => {}
+        }
+    }
+
+    // ---- Copy and paste -------------------------------------------------------------
+
+    /// Ctrl+C, Ctrl+V and the other node keys on the Textures page, or a
+    /// pick from a right-click menu (`at`: where the menu was opened).
+    pub fn texture_node_action(
+        &mut self,
+        ctx: &egui::Context,
+        action: NodeAction,
+        at: Option<[f32; 2]>,
+    ) {
+        let pointer = ctx.input(|i| i.pointer.hover_pos());
+        let t = &mut self.textures;
+        let at = at.unwrap_or_else(|| t.view.paste_spot(pointer));
+        let entry = &mut t.library[t.current];
+        let title = |k: &TexNode| k.op.title().to_string();
+        let done = t
+            .view
+            .act(&mut entry.doc.graph, &mut t.copied, action, at, &title);
+        match done {
+            Some(done) => self.after_node_action(ctx, done, true),
+            None if action == NodeAction::Copy => {
+                let i = self.textures.current;
+                self.copy_whole_texture(ctx, i);
+            }
+            None if action == NodeAction::Paste => self.paste_texture_as_new(),
+            None => {}
+        }
+    }
+
+    /// Put texture `i` of the library on the clipboard.
+    pub fn copy_whole_texture(&mut self, ctx: &egui::Context, i: usize) {
+        let t = &mut self.textures;
+        let Some(entry) = t.library.get(i) else {
+            return;
+        };
+        let name = entry.doc.name.clone();
+        t.copied = Some(Copied::Whole(entry.doc.clone()));
+        ctx.copy_text(format!("TerraForge: texture {name}"));
+        self.message = format!(
+            "Copied texture {name}. Ctrl+V adds it as a new texture; right-click a texture to paste over it."
+        );
+    }
+
+    /// Add the copied texture to the library as a new one.
+    pub fn paste_texture_as_new(&mut self) {
+        let t = &mut self.textures;
+        let Some(Copied::Whole(doc)) = &t.copied else {
+            self.message = "Copy a texture first: right-click it in the list and pick Copy.".into();
+            return;
+        };
+        let mut doc = doc.clone();
+        doc.name = format!("{} copy", doc.name);
+        let label = format!("Pasted texture {}", doc.name);
+        t.add_doc(doc, label);
+        let name = t.doc().name.clone();
+        self.message = format!("Pasted the copied texture as {name}. Ctrl+Z takes it out again.");
+    }
+
+    /// Give texture `i` the copied texture's nodes and size. It keeps its
+    /// own name and file.
+    pub fn paste_texture_over(&mut self, i: usize) {
+        let t = &mut self.textures;
+        let Some(Copied::Whole(copied)) = &t.copied else {
+            self.message = "Copy a texture first: right-click it in the list and pick Copy.".into();
+            return;
+        };
+        let Some(entry) = t.library.get(i) else {
+            return;
+        };
+        let target = entry.doc.name.clone();
+        let mut doc = copied.clone();
+        doc.name = target.clone();
+        if entry.doc == doc {
+            self.message = format!("{target} is already the same as the copied texture.");
+            return;
+        }
+        let from = copied.name.clone();
+        t.library[i].doc = doc;
+        t.pick(i);
+        t.view.fit_next_frame();
+        t.label(format!("Pasted {from} over {target}"));
+        self.message = format!("{target} now has the nodes of {from}. Ctrl+Z puts it back.");
     }
 
     // ---- Tool options strip ---------------------------------------------------------
@@ -1290,12 +1439,18 @@ impl EditorApp {
         };
         let entry = &mut t.library[t.current];
         let events = t.view.show(ui, &mut entry.doc.graph, &look);
+        let mut actions = Vec::new();
         for e in events {
             match e {
                 GraphEvent::Changed(label) => t.edit_label = Some(label),
                 GraphEvent::Message(text) => self.message = text,
+                GraphEvent::Action { action, at } => actions.push((action, at)),
             }
         }
+        for (action, at) in actions {
+            self.texture_node_action(ui.ctx(), action, Some(at));
+        }
+        let t = &mut self.textures;
         if ui.input(|i| i.key_pressed(egui::Key::F)) && !ui.ctx().egui_wants_keyboard_input() {
             t.view.fit_next_frame();
         }
@@ -2256,6 +2411,9 @@ impl EditorApp {
                 );
             }
             JobKind::Material => self.use_baked_maps(&name, &folder, &files),
+            JobKind::Ground { layer } => {
+                self.ground_layer_from_texture(&name, &folder, &files, layer)
+            }
         }
     }
 
@@ -2264,13 +2422,7 @@ impl EditorApp {
     fn use_baked_maps(&mut self, name: &str, folder: &Path, files: &[WrittenMap]) {
         let m = &mut self.materials;
         m.images.reload();
-        let prefix = folder.to_string_lossy().into_owned();
-        let existing = m.library.iter().position(|e| {
-            e.material.graph.nodes().iter().any(|n| match &n.kind.op {
-                Op::Image { path, .. } => path.starts_with(&prefix),
-                _ => false,
-            })
-        });
+        let existing = material_reading(&m.library, folder);
         let shown = match existing {
             Some(i) => {
                 m.current = i;

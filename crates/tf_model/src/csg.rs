@@ -168,8 +168,23 @@ impl Tree {
             if polys.is_empty() {
                 continue;
             }
-            let plane = *self.nodes[at].plane.get_or_insert(polys[0].plane);
+            let mut polys = polys.into_iter();
             let mut co_f = Vec::new();
+            let plane = match self.nodes[at].plane {
+                Some(plane) => plane,
+                None => {
+                    // The first face gives the node its plane and stays at
+                    // the node. Splitting it by its own plane could send it
+                    // (or a piece of it) down to a child that picks the same
+                    // plane again, for ever, if rounding put a point of it a
+                    // hair off that plane.
+                    let first = polys.next().expect("polys is not empty");
+                    let plane = first.plane;
+                    self.nodes[at].plane = Some(plane);
+                    co_f.push(first);
+                    plane
+                }
+            };
             let mut co_b = Vec::new();
             let mut front = Vec::new();
             let mut back = Vec::new();
@@ -277,6 +292,14 @@ fn to_polys(mesh: &Mesh) -> Vec<Poly> {
                 .map(|t| t.to_vec())
                 .collect()
         };
+        // A face whose corners are not all on one plane (a bent four-sided
+        // face on a rounded shape) is cut into triangles, which always are,
+        // so splitting it never leaves a piece that is off its own plane.
+        let pieces = if pieces.len() == 1 && ps.len() > 3 && !is_flat(&ps) {
+            (1..ps.len() - 1).map(|i| vec![0, i, i + 1]).collect()
+        } else {
+            pieces
+        };
         for piece in pieces {
             let verts: Vec<Vert> = piece
                 .iter()
@@ -303,6 +326,16 @@ fn to_polys(mesh: &Mesh) -> Vec<Poly> {
         }
     }
     out
+}
+
+/// Whether every corner is on the face's plane, as `split` tells it.
+fn is_flat(ps: &[Vec3]) -> bool {
+    let n = polygon_normal(ps);
+    if n.length_squared() < 0.5 {
+        return true;
+    }
+    let w = n.dot(ps[0]);
+    ps.iter().all(|p| (n.dot(*p) - w).abs() <= EPS * 0.5)
 }
 
 fn is_convex(ps: &[Vec3]) -> bool {
@@ -588,5 +621,19 @@ mod tests {
         assert!(crate::check::open_edges(&r).is_empty());
         let v = signed_volume(&r);
         assert!(v < 8.0 - 1.4 && v > 8.0 - 1.6, "{v}");
+    }
+
+    #[test]
+    fn bent_faces_do_not_hang() {
+        // A subdivided sphere's four-sided faces are slightly bent. Before
+        // they were cut into triangles, building the tree from them never
+        // finished.
+        let sphere = crate::subdiv::subdivide(&crate::primitives::uv_sphere(1.0, 32, 16), true);
+        assert!(sphere.faces.iter().any(|f| f.len() == 4));
+        let r = boolean(&sphere, &cube(1.2), BoolOp::Cut);
+        assert!(crate::check::open_edges(&r).is_empty());
+        let v = signed_volume(&r);
+        // The sphere (a little under 4.19) less the cube inside it (1.728).
+        assert!(v > 2.2 && v < 2.5, "{v}");
     }
 }

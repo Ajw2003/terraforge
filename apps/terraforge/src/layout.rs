@@ -36,11 +36,13 @@ pub enum Mode {
     SkyWeather,
     Characters,
     Effects,
+    /// Make short game sounds (the sound maker).
+    Sound,
     Animate,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 9] = [
+    pub const ALL: [Mode; 10] = [
         Self::Scene,
         Self::Terrain,
         Self::Model,
@@ -49,6 +51,7 @@ impl Mode {
         Self::SkyWeather,
         Self::Characters,
         Self::Effects,
+        Self::Sound,
         Self::Animate,
     ];
 
@@ -62,6 +65,7 @@ impl Mode {
             Self::SkyWeather => "Sky and Weather",
             Self::Characters => "Characters and Rigging",
             Self::Effects => "Effects",
+            Self::Sound => "Sound",
             Self::Animate => "Animate",
         }
     }
@@ -85,6 +89,9 @@ impl Mode {
             Self::Characters => "Bring in characters and give them a skeleton so they can move.",
             Self::Effects => {
                 "Make particle effects such as sparks, splashes, spell trails and portals."
+            }
+            Self::Sound => {
+                "Make short game sounds (jumps, pickups, hits) from presets and sliders, and save them to the Library."
             }
             Self::Animate => "Set what happens when, on the Timeline.",
         }
@@ -118,6 +125,7 @@ impl Mode {
                 Tool::Scatter,
                 Tool::Erase,
                 Tool::Plants,
+                Tool::Biomes,
             ],
             Self::Characters => &[Tool::Look, Tool::Markers, Tool::Pose],
             Self::Animate => &[
@@ -149,6 +157,7 @@ impl Mode {
             | Self::SkyWeather
             | Self::Characters
             | Self::Effects
+            | Self::Sound
             | Self::Animate => None,
         }
     }
@@ -245,6 +254,8 @@ impl EditorApp {
                     self.texture_canvas(ui);
                 } else if self.mode == Mode::Materials {
                     self.material_canvas(ui);
+                } else if self.mode == Mode::Sound {
+                    self.sound_mode_view(ui);
                 } else {
                     self.viewport(ui, frame);
                 }
@@ -440,6 +451,16 @@ impl EditorApp {
                         .clicked()
                     {
                         self.export_water();
+                    }
+                }
+                if self.file_menu_shows(&[Mode::Scene, Mode::Model, Mode::SkyWeather, Mode::Sound]) {
+                    ui.separator();
+                    if ui
+                        .button("Export sound for Unity (sound.json)")
+                        .note("Placed sounds and weather sound, with their files, for the Sound page of the TerraForge package in Unity.")
+                        .clicked()
+                    {
+                        self.export_sound_for_unity();
                     }
                 }
                 if self.file_menu_shows(&[Mode::Scene, Mode::SkyWeather]) {
@@ -646,6 +667,8 @@ impl EditorApp {
                     self.frame_terrain();
                 }
                 ui.checkbox(&mut self.settings.show_grid, "Grid lines");
+                ui.checkbox(&mut self.physics.show_shapes, "Physics shapes")
+                    .note("Draws the collision shape of each solid thing as a thin outline. Trigger zones are dashed.");
                 ui.checkbox(
                     &mut self.settings.show_hints,
                     "Control hints in the bottom bar",
@@ -758,6 +781,8 @@ impl EditorApp {
                 self.texture_library(ui);
             } else if self.mode == Mode::Materials {
                 self.material_library(ui);
+            } else if self.mode == Mode::Sound {
+                self.sound_library_panel(ui);
             } else {
                 self.library_drawer(ui);
             }
@@ -832,6 +857,9 @@ impl EditorApp {
                         "Paints {} under the circle. Hold Shift to remove plants.",
                         self.plant_brush.mix_name()
                     ));
+                }
+                Tool::Biomes => {
+                    ui.label(self.biomes_strip_text());
                 }
                 Tool::Select if self.mode == Mode::Animate => {
                     ui.label("Click the character or a placed object, or drag a box. Shift adds, Ctrl takes away.");
@@ -1006,6 +1034,7 @@ impl EditorApp {
             Mode::PaintScatter => match self.tool {
                 Tool::Scatter | Tool::Erase => self.scatter_options(ui),
                 Tool::Plants => self.plants_section(ui),
+                Tool::Biomes => self.biomes_panel(ui),
                 _ => self.paint_panel(ui),
             },
             Mode::Materials if self.textures.open => self.texture_inspector(ui, frame),
@@ -1014,6 +1043,7 @@ impl EditorApp {
             Mode::SkyWeather => self.weather_section(ui),
             Mode::Characters => self.character_inspector(ui),
             Mode::Effects => self.effects_inspector(ui),
+            Mode::Sound => self.maker_inspector(ui),
             Mode::Animate => self.timeline_inspector(ui),
         }
         ui.separator();
@@ -1110,6 +1140,9 @@ impl EditorApp {
         let mut fly_speed = self.camera.speed;
         fixed_window("Settings", ctx, &mut open, |ui| {
             settings_contents(ui, &mut self.settings, &mut fly_speed);
+            ui.separator();
+            ui.label(RichText::new("Sound").strong());
+            self.sound_settings(ui);
             ui.separator();
             crate::updater::settings_section(
                 ui,
@@ -1315,5 +1348,6 @@ mod tests {
         }
         assert_eq!(Mode::Model.tools().last(), Some(&Tool::Sculpt));
         assert_eq!(Mode::Terrain.tool_for_key("2"), Some(Tool::Sculpt));
+        assert_eq!(Mode::PaintScatter.tool_for_key("7"), Some(Tool::Biomes));
     }
 }

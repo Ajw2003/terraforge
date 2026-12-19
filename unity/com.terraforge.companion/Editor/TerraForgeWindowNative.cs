@@ -36,7 +36,8 @@ namespace TerraForge.EditorTools
                 urp != null ? TerraForgeWater.DepthProblem() : "-", urp != null && SetupUrp.LookFeatureMissing(),
                 HasType("GLTFast.GltfImport"), HasType("UnityEditor.U2D.Sprites.SpriteDataProviderFactories"),
                 TerraForgeFind.All<TerraForgeScene>().Length, WeatherBridge.Installed && WeatherBridge.FindInScene() != null,
-                TerraForgeFind.All<TerraForgeWater>().Length, TerraForgeFind.All<TerraForgeLook>().Length);
+                TerraForgeFind.All<TerraForgeWater>().Length, TerraForgeFind.All<TerraForgeLook>().Length,
+                TerraForgeFind.All<TerraForgeSound>().Length + TerraForgeFind.All<TerraForgeWeatherSound>().Length);
         }
 
         VisualElement StartPage()
@@ -110,6 +111,7 @@ namespace TerraForge.EditorTools
             parts.Add(SceneRow(WeatherBridge.Installed && WeatherBridge.FindInScene() != null, "Sky and weather", Page.SkyAndWeather));
             parts.Add(SceneRow(TerraForgeFind.All<TerraForgeWater>().Length > 0, "Lakes and rivers", Page.Water));
             parts.Add(SceneRow(TerraForgeFind.All<TerraForgeLook>().Length > 0, "Painted look", Page.Look));
+            parts.Add(SceneRow(TerraForgeFind.All<TerraForgeSound>().Length + TerraForgeFind.All<TerraForgeWeatherSound>().Length > 0, "Sound", Page.Sound));
             page.Add(parts);
 
             // Jobs.
@@ -128,6 +130,7 @@ namespace TerraForge.EditorTools
             Job(Page.Plants, "Paint grass and plants", "A brush that paints how thick plants grow.");
             Job(Page.GroundPaint, "Paint the ground", "A brush for grass, dirt and rock colours.");
             Job(Page.Effects, "Make a particle effect", "Sparks, smoke and splashes, ready-made or from the Effects tab.");
+            Job(Page.Sound, "Bring in sound", "Placed sounds and the weather's sound from sound.json.");
             Job(Page.Pictures, "Bring in pictures and sprite sheets", "From TerraForge's Render images tool.");
             Job(Page.Library, "Bring in models from the Library", "Prefabs with detail levels, from Send to Unity.");
             page.Add(jobs);

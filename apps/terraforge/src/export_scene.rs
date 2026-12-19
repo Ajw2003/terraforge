@@ -221,6 +221,7 @@ impl EditorApp {
         if options.objects && !self.scatter.placements.is_empty() {
             let group = scene.add_group("Objects", None);
             let mut meshes: BTreeMap<u32, Option<tf_export::MeshId>> = BTreeMap::new();
+            let mut physics: BTreeMap<u32, serde_json::Value> = BTreeMap::new();
             let instances: Vec<Instance> = self.scatter.placements.iter().cloned().collect();
             for i in &instances {
                 let Some(asset) = self.scatter.library.get(tf_assets::AssetId(i.object)) else {
@@ -270,11 +271,21 @@ impl EditorApp {
                     placement(i, &self.terrain),
                 );
                 n.mesh = Some(mesh);
-                n.extras = Some(json!({ "terraforge": {
+                let mut extras = json!({ "terraforge": {
                     "kind": "object",
                     "instance_id": i.id,
                     "object_key": asset.key,
-                }}));
+                }});
+                // Solid objects and trigger zones carry their physics.
+                let p = physics.entry(i.object).or_insert_with(|| {
+                    crate::physics_export::PhysicsInfo::for_asset(&self.physics, asset)
+                        .and_then(|p| serde_json::to_value(p).ok())
+                        .unwrap_or_default()
+                });
+                if !p.is_null() {
+                    extras["terraforge_physics"] = p.clone();
+                }
+                n.extras = Some(extras);
                 object_nodes.insert(i.id, scene.add_node(n));
                 counts.objects += 1;
             }
@@ -407,6 +418,28 @@ impl EditorApp {
                 });
                 scene.add_node(n);
             }
+        }
+
+        // ---- Placed sounds: empty nodes with their settings in extras,
+        // since glTF has no finished standard for sound yet ----
+        for s in &self.sound.doc.sources {
+            let mut n = Node::new(
+                format!("Sound: {}", s.name),
+                None,
+                Transform {
+                    translation: s.position,
+                    ..Transform::IDENTITY
+                },
+            );
+            n.extras = Some(json!({ "terraforgeSound": {
+                "id": s.id,
+                "file": s.sound,
+                "volume": s.volume,
+                "near": s.falloff.near,
+                "far": s.falloff.far,
+                "loop": s.looping,
+            }}));
+            scene.add_node(n);
         }
 
         // ---- Cameras and the timeline ----

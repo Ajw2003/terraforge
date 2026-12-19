@@ -257,6 +257,12 @@ impl EditorApp {
             }
             return;
         }
+        if let TrackKind::Sound { strips } = &t.kind {
+            if let Some(s) = strips.get(index).cloned() {
+                self.sound_strip_section(ui, track, index, s);
+            }
+            return;
+        }
         let time = t.key_times().get(index).copied().unwrap_or(0.0);
         let ease = t.ease_of(index).unwrap_or_default();
         ui_kit::heading(ui, Kind::Start, &format!("Picked: key at {}", secs(time)));
@@ -560,6 +566,7 @@ impl EditorApp {
                 ui.label(RichText::new(text).weak());
                 ui.label("Turn a bone with the Turn tool in the 3D view to key the pose here.");
             }
+            TrackKind::Sound { strips } => self.sound_track_section(ui, id, &strips, t),
         }
         egui::CollapsingHeader::new("Advanced").id_salt(("track_adv", id)).show(ui, |ui| {
             if let Some(new_name) = name_field(ui, ("track_name", id), &name) {
@@ -879,6 +886,13 @@ impl EditorApp {
             .clicked()
         {
             self.add_scene_track();
+        }
+        if ui
+            .button("Sound")
+            .note("A track for music, voices and sound effects. They play with the Timeline and go into movies.")
+            .clicked()
+        {
+            self.add_sound_track();
         }
     }
 

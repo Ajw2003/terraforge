@@ -40,6 +40,41 @@ pub struct Scene<'a> {
     /// Each object used by at least one placed copy, once.
     pub objects: Vec<SceneObject<'a>>,
     pub instances: Vec<SceneInstance>,
+    /// Placed sounds. Written by the Godot export; the others leave them out.
+    pub sounds: Vec<SceneSound>,
+    /// Weather sound layers at the scene's current weather.
+    pub ambience: Vec<AmbienceLayer>,
+}
+
+/// A sound placed in the world, in TerraForge's axes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SceneSound {
+    /// Never changes while the sound exists; used in node names.
+    pub id: u64,
+    pub name: String,
+    /// File name inside the export's `sounds/` folder (WAV, OGG or MP3).
+    pub file: String,
+    pub bytes: Vec<u8>,
+    pub position: Vec3,
+    /// 0 to 1.
+    pub volume: f32,
+    /// Full volume within this many metres.
+    pub near: f32,
+    /// Silent beyond this many metres.
+    pub far: f32,
+    pub looping: bool,
+}
+
+/// One weather sound layer (rain, wind...), as one loop at one loudness.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AmbienceLayer {
+    /// "Rain", "Wind"...
+    pub name: String,
+    /// File name inside the export's `sounds/` folder.
+    pub file: String,
+    pub bytes: Vec<u8>,
+    /// 0 to 1: what the weather says now, times the layer's volume.
+    pub volume: f32,
 }
 
 /// One object from the Library.
@@ -52,6 +87,37 @@ pub struct SceneObject<'a> {
     /// unique in this scene, like `pine_tree`.
     pub stem: String,
     pub mesh: &'a MeshData,
+    /// How the object takes part in physics. `None` when it is neither solid
+    /// nor a trigger zone: it is then only something to look at.
+    pub physics: Option<ObjectPhysics>,
+}
+
+/// A library object's physics settings and the shape they give its model.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ObjectPhysics {
+    pub settings: tf_physics::Settings,
+    /// In the model's own space, before a placed copy's size.
+    pub shape: tf_physics::Resolved,
+}
+
+impl ObjectPhysics {
+    /// The physics for a model, or `None` when it takes no part in physics
+    /// or no shape fits its points (a model with nothing in it, or a flat one).
+    pub fn for_mesh(settings: &tf_physics::Settings, mesh: &MeshData) -> Option<Self> {
+        if !settings.is_active() {
+            return None;
+        }
+        let points: Vec<Vec3> = mesh
+            .vertices
+            .iter()
+            .map(|v| Vec3::from_array(v.position))
+            .collect();
+        let shape = tf_physics::resolve(settings, &points, &mesh.indices).ok()?;
+        Some(Self {
+            settings: *settings,
+            shape,
+        })
+    }
 }
 
 /// One placed copy of an object, in TerraForge's axes (metres, +Y up,
@@ -168,12 +234,20 @@ pub(crate) mod test_scene {
                         name: pine.name.clone(),
                         stem: "pine_tree".into(),
                         mesh: &pine.mesh,
+                        physics: ObjectPhysics::for_mesh(
+                            &tf_physics::Settings::for_plant(true),
+                            &pine.mesh,
+                        ),
                     },
                     SceneObject {
                         key: bush.key.clone(),
                         name: bush.name.clone(),
                         stem: "bush".into(),
                         mesh: &bush.mesh,
+                        physics: ObjectPhysics::for_mesh(
+                            &tf_physics::Settings::for_plant(false),
+                            &bush.mesh,
+                        ),
                     },
                 ],
                 instances: vec![
@@ -199,6 +273,23 @@ pub(crate) mod test_scene {
                         scale: 0.5,
                     },
                 ],
+                sounds: vec![SceneSound {
+                    id: 7,
+                    name: "Campfire".into(),
+                    file: "fire.ogg".into(),
+                    bytes: b"OggS not really".to_vec(),
+                    position: Vec3::new(5.0, 1.0, 5.0),
+                    volume: 0.5,
+                    near: 2.0,
+                    far: 20.0,
+                    looping: true,
+                }],
+                ambience: vec![AmbienceLayer {
+                    name: "Wind".into(),
+                    file: "weather_wind.wav".into(),
+                    bytes: b"RIFF not really".to_vec(),
+                    volume: 0.25,
+                }],
             }
         }
     }

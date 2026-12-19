@@ -8,8 +8,9 @@
 use crate::{Falloff, Heightmap};
 use tf_core::glam::Vec2;
 
-/// Most layers a terrain can have. Two RGBA splat images hold eight.
-pub const MAX_LAYERS: usize = 8;
+/// Most layers a terrain can have. Four RGBA splat images hold sixteen;
+/// each layer costs 2 bytes per grid point (about 32 MiB at 4097 x 4097).
+pub const MAX_LAYERS: usize = 16;
 /// Weight that means "all of this point". Weights are stored as `u16`
 /// so slow, gentle painting still adds up.
 const FULL: f32 = u16::MAX as f32;
@@ -21,6 +22,12 @@ pub struct PaintLayer {
     pub name: String,
     /// Preview colour in the 3D view (sRGB, 0..=255).
     pub color: [u8; 3],
+    /// Stays the same while the layer is moved, renamed or recoloured, and
+    /// is never given to another layer of the same terrain. Tools that keep
+    /// a layer in mind (biome rules, saved records) should keep this, not
+    /// the layer's place in the list. 0 means "not given yet":
+    /// [`PaintLayers`] gives one when the layer is added.
+    pub id: u32,
 }
 
 impl PaintLayer {
@@ -28,6 +35,7 @@ impl PaintLayer {
         Self {
             name: name.into(),
             color,
+            id: 0,
         }
     }
 }
@@ -186,21 +194,39 @@ pub struct PaintLayers {
     layers: Vec<PaintLayer>,
     /// `weights[layer][z * width + x]`. Per point they add up to `u16::MAX`.
     weights: Vec<Vec<u16>>,
+    /// The id the next added layer gets. Only grows, so ids are not reused.
+    next_id: u32,
 }
 
 impl PaintLayers {
     /// Layers for a `width` x `depth` grid, all covered by the first layer.
-    pub fn new(width: usize, depth: usize, layers: Vec<PaintLayer>) -> Self {
+    /// The layers get ids 1, 2, 3... in order.
+    pub fn new(width: usize, depth: usize, mut layers: Vec<PaintLayer>) -> Self {
         assert!(!layers.is_empty() && layers.len() <= MAX_LAYERS);
         let n = width * depth;
         let mut weights = vec![vec![0u16; n]; layers.len()];
         weights[0].fill(u16::MAX);
+        for (i, l) in layers.iter_mut().enumerate() {
+            l.id = i as u32 + 1;
+        }
         Self {
             width,
             depth,
+            next_id: layers.len() as u32 + 1,
             layers,
             weights,
         }
+    }
+
+    /// Where the layer with this id is in the list now, if it still exists.
+    pub fn index_of(&self, id: u32) -> Option<usize> {
+        self.layers.iter().position(|l| l.id == id)
+    }
+
+    /// Give `layer` a fresh id.
+    fn take_id(&mut self, layer: &mut PaintLayer) {
+        layer.id = self.next_id;
+        self.next_id += 1;
     }
 
     /// Default layers sized to fit `hm`.
@@ -231,21 +257,25 @@ impl PaintLayers {
 
     /// Add an empty layer at the end. Returns its index, or `None` when
     /// there are already [`MAX_LAYERS`].
-    pub fn add_layer(&mut self, layer: PaintLayer) -> Option<usize> {
+    /// The layer gets a fresh id, whatever id it had.
+    pub fn add_layer(&mut self, mut layer: PaintLayer) -> Option<usize> {
         if self.layers.len() >= MAX_LAYERS {
             return None;
         }
+        self.take_id(&mut layer);
         self.layers.push(layer);
         self.weights.push(vec![0; self.width * self.depth]);
         Some(self.layers.len() - 1)
     }
 
     /// Add an empty layer at position `at` (0 = first). Returns its index,
-    /// or `None` when there are already [`MAX_LAYERS`].
-    pub fn insert_layer(&mut self, at: usize, layer: PaintLayer) -> Option<usize> {
+    /// or `None` when there are already [`MAX_LAYERS`]. The layer gets a
+    /// fresh id, whatever id it had.
+    pub fn insert_layer(&mut self, at: usize, mut layer: PaintLayer) -> Option<usize> {
         if self.layers.len() >= MAX_LAYERS {
             return None;
         }
+        self.take_id(&mut layer);
         let at = at.min(self.layers.len());
         self.layers.insert(at, layer);
         self.weights.insert(at, vec![0; self.width * self.depth]);
@@ -305,10 +335,13 @@ impl PaintLayers {
     /// `width * depth` long. Returns `None` when the parts do not fit
     /// together. Points whose weights do not add up to full cover are
     /// topped up with the first layer, so a damaged file still paints.
+    ///
+    /// The layers keep their ids. If any id is 0 or used twice (a file
+    /// saved before layers had ids), every layer gets a new one, 1, 2, 3...
     pub fn from_parts(
         width: usize,
         depth: usize,
-        layers: Vec<PaintLayer>,
+        mut layers: Vec<PaintLayer>,
         weights: Vec<Vec<u16>>,
     ) -> Option<Self> {
         let n = width.checked_mul(depth)?;
@@ -319,11 +352,19 @@ impl PaintLayers {
         {
             return None;
         }
+        let mut seen = std::collections::HashSet::new();
+        if !layers.iter().all(|l| l.id != 0 && seen.insert(l.id)) {
+            for (i, l) in layers.iter_mut().enumerate() {
+                l.id = i as u32 + 1;
+            }
+        }
+        let next_id = layers.iter().map(|l| l.id).max().unwrap_or(0) + 1;
         let mut p = Self {
             width,
             depth,
             layers,
             weights,
+            next_id,
         };
         for i in 0..n {
             let total: u32 = p.weights.iter().map(|w| w[i] as u32).sum();
@@ -1026,11 +1067,73 @@ mod tests {
             1.0,
             "removed layer's ground goes to the first"
         );
-        for _ in 0..10 {
+        for _ in 0..MAX_LAYERS {
             p.add_layer(PaintLayer::new("x", [0, 0, 0]));
         }
         assert_eq!(p.layers().len(), MAX_LAYERS);
+        assert_eq!(p.splat_count(), 4, "sixteen layers fill four splat images");
         assert!(sums_are_full(&p));
+    }
+
+    #[test]
+    fn layer_ids_stay_put_and_are_never_reused() {
+        let mut p = PaintLayers::new(3, 3, default_layers());
+        let ids: Vec<u32> = p.layers().iter().map(|l| l.id).collect();
+        assert_eq!(ids, [1, 2, 3, 4]);
+        // Moving keeps every id with its layer.
+        let rock = p.layers()[2].id;
+        assert!(p.move_layer(2, 0));
+        assert_eq!(p.index_of(rock), Some(0));
+        assert_eq!(p.layers()[0].name, "Rock");
+        // New, inserted and copied layers get new ids, even after a removal.
+        let sand = p.layers()[3].id;
+        assert!(p.remove_layer(3));
+        assert_eq!(p.index_of(sand), None);
+        let snow = p.add_layer(PaintLayer::new("Snow", [9, 9, 9])).unwrap();
+        let moss = p
+            .insert_layer(1, PaintLayer::new("Moss", [1, 1, 1]))
+            .unwrap();
+        let copy = p.duplicate_layer(0, "Rock 2", false).unwrap();
+        let mut all: Vec<u32> = p.layers().iter().map(|l| l.id).collect();
+        assert!(
+            !all.contains(&sand),
+            "a removed layer's id is not given again"
+        );
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(all.len(), p.layers().len(), "ids are unique");
+        let _ = (snow, moss, copy);
+        // A layer handed in with an id of its own still gets a fresh one.
+        let mut taken = PaintLayer::new("Clash", [0, 0, 0]);
+        taken.id = rock;
+        let at = p.add_layer(taken).unwrap();
+        assert_ne!(p.layers()[at].id, rock);
+        assert_eq!(p.index_of(rock), Some(0));
+    }
+
+    #[test]
+    fn saved_ids_come_back_and_old_files_get_new_ones() {
+        let mut p = PaintLayers::new(3, 3, default_layers());
+        p.move_layer(3, 0);
+        p.add_layer(PaintLayer::new("Snow", [9, 9, 9]));
+        let weights: Vec<Vec<u16>> = (0..p.layers().len())
+            .map(|i| p.layer_weights(i).to_vec())
+            .collect();
+        let back = PaintLayers::from_parts(3, 3, p.layers().to_vec(), weights.clone()).unwrap();
+        assert_eq!(back, p, "ids and the next id come back");
+        // Next new layer after loading does not reuse an id.
+        let mut back = back;
+        let i = back.add_layer(PaintLayer::new("Mud", [5, 5, 5])).unwrap();
+        assert_eq!(back.layers()[i].id, 6);
+        // A file from before ids: every layer has id 0.
+        let old: Vec<PaintLayer> = p
+            .layers()
+            .iter()
+            .map(|l| PaintLayer::new(l.name.clone(), l.color))
+            .collect();
+        let back = PaintLayers::from_parts(3, 3, old, weights).unwrap();
+        let ids: Vec<u32> = back.layers().iter().map(|l| l.id).collect();
+        assert_eq!(ids, [1, 2, 3, 4, 5]);
     }
 
     #[test]

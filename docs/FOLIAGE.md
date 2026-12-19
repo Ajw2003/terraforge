@@ -31,6 +31,9 @@ not here.
   you see is what you get.
 - **Undo:** one step per stroke. The stroke stores only the cells it changed (`Snapshot::Plants`).
 - **Speed:** plants are rebuilt only in the 32 x 32 m tiles a stroke touched.
+- **Biomes:** the Biomes tool (docs/BIOMES.md) writes into the same coverage grids by rules, so
+  its plants follow this placement rule and export the same way. `tf_foliage::change_preview`
+  shows what such a change adds before it is applied.
 
 ## 2. Plant kinds
 

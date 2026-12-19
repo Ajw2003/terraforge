@@ -101,6 +101,40 @@ pub static SETUPS: &[Setup<EditorApp>] = &[
         run: |a| a.set_mode(Mode::Materials),
     },
     Setup {
+        name: "Materials mode, every node picked",
+        start: true,
+        run: |a| {
+            a.set_mode(Mode::Materials);
+            a.textures.open = false;
+            let ids = a
+                .materials
+                .material()
+                .graph
+                .nodes()
+                .iter()
+                .map(|n| n.id)
+                .collect();
+            a.materials.view.selected = ids;
+        },
+    },
+    Setup {
+        name: "Textures page, every node picked",
+        start: false,
+        run: |a| {
+            a.set_mode(Mode::Materials);
+            a.textures.open = true;
+            let ids = a
+                .textures
+                .doc()
+                .graph
+                .nodes()
+                .iter()
+                .map(|n| n.id)
+                .collect();
+            a.textures.view.selected = ids;
+        },
+    },
+    Setup {
         name: "Sky and Weather mode",
         start: true,
         run: |a| a.set_mode(Mode::SkyWeather),
@@ -143,7 +177,36 @@ pub static SETUPS: &[Setup<EditorApp>] = &[
         start: true,
         run: texture_painting,
     },
+    Setup {
+        name: "Sound mode",
+        start: true,
+        run: |a| a.set_mode(Mode::Sound),
+    },
+    Setup {
+        name: "Model mode with a placed sound picked and a Sound track",
+        start: true,
+        run: placed_sound,
+    },
 ];
+
+/// A short tone in the scene's sounds, placed and picked, and on a Sound
+/// track of the Timeline.
+fn placed_sound(a: &mut EditorApp) {
+    let tone: Vec<f32> = (0..4800).map(|i| (i as f32 * 0.06).sin() * 0.4).collect();
+    let data = tf_sound::SoundData::from_mono(&tone);
+    let name = a.sound.store.insert(
+        "tone.wav",
+        tf_sound::wav_bytes(&data.frames, tf_sound::Channels::Mono),
+    );
+    a.set_mode(Mode::Animate);
+    a.add_sound_track();
+    if let Some(id) = a.tl.seq.tracks.last().map(|t| t.id) {
+        a.add_sound_strip(id, &name, 0.5);
+    }
+    a.set_mode(Mode::Model);
+    a.add_placed_sound(&name);
+    a.tool = Tool::Move;
+}
 
 fn model_shapes(a: &mut EditorApp) {
     a.set_mode(Mode::Model);
@@ -230,7 +293,40 @@ fn texture_painting(a: &mut EditorApp) {
 
 // ---- Checks after every step ------------------------------------------------
 
+/// Every link joins pins that exist, and every picked node is in the graph.
+fn graph_holds<K: tf_material::tf_graph::NodeKind>(
+    graph: &tf_material::tf_graph::Graph<K>,
+    picked: &std::collections::BTreeSet<tf_material::tf_graph::NodeId>,
+) -> Result<(), String> {
+    for l in graph.links() {
+        let ok = |id, pin, input: bool| {
+            graph.node(id).is_some_and(|n| {
+                pin < if input {
+                    n.kind.input_count()
+                } else {
+                    n.kind.output_count()
+                }
+            })
+        };
+        if !ok(l.from.node, l.from.pin, false) || !ok(l.to.node, l.to.pin, true) {
+            return Err(format!("a link joins a missing node or pin: {l:?}"));
+        }
+    }
+    match picked.iter().find(|id| graph.node(**id).is_none()) {
+        Some(id) => Err(format!("node {id:?} is picked but not in the graph")),
+        None => Ok(()),
+    }
+}
+
 pub static CHECKS: &[Check<EditorApp>] = &[
+    Check {
+        name: "the material graph's links and picked nodes exist",
+        run: |a| graph_holds(&a.materials.material().graph, &a.materials.view.selected),
+    },
+    Check {
+        name: "the texture graph's links and picked nodes exist",
+        run: |a| graph_holds(&a.textures.doc().graph, &a.textures.view.selected),
+    },
     Check {
         name: "ground paint covers the terrain",
         run: |a| {
@@ -267,6 +363,17 @@ pub static CHECKS: &[Check<EditorApp>] = &[
         },
     },
     Check {
+        name: "picked sounds are in the scene",
+        run: |a| {
+            for id in &a.models.doc.picked_sounds {
+                if a.sound.doc.source(*id).is_none() {
+                    return Err(format!("sound {id} is picked, but it is gone"));
+                }
+            }
+            Ok(())
+        },
+    },
+    Check {
         name: "the picked bone is in the skeleton",
         run: |a| {
             let Some(b) = a.chars.selected_bone else {
@@ -298,9 +405,12 @@ pub static KEYS: &[&str] = &[
     "ctrl+D",
     "ctrl+A",
     "ctrl+/",
+    "ctrl+shift+M",
     "copy",
     "cut",
     "paste",
+    "shift+copy",
+    "shift+paste",
     "F1",
     "F11",
     "Escape",

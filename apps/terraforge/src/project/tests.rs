@@ -65,6 +65,8 @@ fn change_everything(a: &mut EditorApp, rock: &std::path::Path) {
     a.paint.layer_mut(1).name = "Mud".into();
     a.paint
         .add_layer(tf_terrain::PaintLayer::new("Moss", [10, 120, 20]));
+    // Moved to the top, so layer ids are out of order and must come back.
+    a.paint.move_layer(4, 0);
     // Objects: built-in trees, an imported model, and a pool with both.
     let pine = a.scatter.library.by_key("builtin:pine_tree").unwrap().id.0;
     let rock_id = a.scatter.import(rock).unwrap().0;
@@ -130,6 +132,30 @@ fn change_everything(a: &mut EditorApp, rock: &std::path::Path) {
             keys: Default::default(),
         },
     );
+    // Sound: a placed sound, a Timeline sound, weather sound and the maker.
+    let beep = tf_sound::SoundData::from_mono(&[0.0, 0.5, -0.5, 0.25]);
+    a.sound.store.insert(
+        "beep.wav",
+        tf_sound::wav_bytes(&beep.frames, tf_sound::Channels::Mono),
+    );
+    a.sound.store.insert(
+        "unused.wav",
+        tf_sound::wav_bytes(&beep.frames, tf_sound::Channels::Mono),
+    );
+    a.sound.doc.add(tf_sound::SoundSource {
+        name: "Campfire".into(),
+        sound: "beep.wav".into(),
+        position: Vec3::new(4.0, 5.0, 6.0),
+        ..Default::default()
+    });
+    a.sound.doc.ambience.wind.volume = 0.25;
+    a.sound.doc.maker = tf_sound::maker::randomise(tf_sound::Preset::Splash, 3);
+    a.tl.seq.add_track(
+        "Sound",
+        tf_timeline::TrackKind::Sound {
+            strips: vec![tf_timeline::SoundStrip::new("beep.wav", 1.0, 0.5)],
+        },
+    );
     // Materials, textures and which object uses which material.
     let stem = {
         let entry = crate::materials::MaterialEntry::new_in(
@@ -151,6 +177,33 @@ fn change_everything(a: &mut EditorApp, rock: &std::path::Path) {
         .library
         .push(crate::textures::TextureEntry { file, doc });
     a.flush_texture_edits();
+    // Physics: every pine tree is pushed around and bouncy.
+    a.physics.by_key.insert(
+        "builtin:pine_tree".into(),
+        tf_physics::Settings {
+            moves: tf_physics::Moves::PushedByPhysics,
+            bounce: 0.9,
+            ..tf_physics::Settings::default()
+        },
+    );
+    // Biomes and a record of what they made.
+    a.biomes.doc.add((tf_biome::PRESETS[0].make)());
+    a.biomes.doc.keep_up_to_date = true;
+    a.biomes.doc.add_waiting([3, 1]);
+    a.biomes.made.fit_to(a.terrain.width(), a.terrain.depth());
+    a.biomes.made.chunks.insert(
+        1,
+        tf_biome::ChunkMade {
+            plants: vec![tf_biome::MadePlant {
+                kind: 1,
+                x: 70,
+                z: 2,
+                before: 0,
+                made: 153,
+            }],
+            ..Default::default()
+        },
+    );
     // The view.
     a.set_mode(Mode::SkyWeather);
     a.camera.position = Vec3::new(1.0, 2.0, 3.0);
@@ -197,6 +250,8 @@ fn check_everything(a: &EditorApp, b: &EditorApp) {
     assert_eq!(b.foliage, a.foliage, "plants");
     assert_eq!(b.weather, a.weather, "weather");
     assert_eq!(b.look, a.look, "look");
+    assert_eq!(b.physics.by_key, a.physics.by_key, "physics settings");
+    assert!(!b.physics.by_key.is_empty());
     assert_ne!(b.look, tf_look::LookSettings::default());
     assert_eq!(b.water.doc, a.water.doc, "water");
     assert_eq!(b.chars.doc, a.chars.doc, "character");
@@ -206,6 +261,18 @@ fn check_everything(a: &EditorApp, b: &EditorApp) {
     assert_eq!(b.texpaint.doc, a.texpaint.doc, "painting");
     assert_eq!(b.fx.effect, a.fx.effect, "effect");
     assert_eq!(b.tl.seq, a.tl.seq, "timeline");
+    assert_eq!(b.biomes.doc, a.biomes.doc, "biomes");
+    assert!(!a.biomes.made.is_empty());
+    assert_eq!(b.biomes.made, a.biomes.made, "what the biomes made");
+    assert_eq!(b.sound.doc, a.sound.doc, "sound");
+    assert!(
+        b.sound.store.contains("beep.wav"),
+        "the sound file goes with the scene"
+    );
+    assert!(
+        !b.sound.store.contains("unused.wav"),
+        "files nothing uses are left out"
+    );
     for e in &a.materials.library {
         let key = crate::material_uses::material_key(e);
         let got = b
@@ -499,4 +566,28 @@ fn a_2049_terrain_saves_and_opens() {
     assert!(b.terrain == a.terrain, "heights come back");
     assert!(b.paint == a.paint, "paint comes back");
     assert_eq!(b.terrain_view.grid().count(), 1024);
+}
+
+#[test]
+fn a_scene_saved_before_layer_ids_opens_with_numbered_layers() {
+    let d = temp_dir("old_ids");
+    let mut a = editor(&d);
+    a.paint
+        .add_layer(tf_terrain::PaintLayer::new("Moss", [10, 120, 20]));
+    let mut file = a.scene_file(None).unwrap();
+    // Take the ids out of grid.json, as an older TerraForge wrote it.
+    let grid: serde_json::Value =
+        serde_json::from_slice(file.get("terrain/grid.json").unwrap()).unwrap();
+    let mut grid = grid.as_object().unwrap().clone();
+    assert!(grid.remove("layer_ids").is_some(), "new files save ids");
+    file.put(
+        "terrain/grid.json",
+        serde_json::to_vec(&serde_json::Value::Object(grid)).unwrap(),
+    );
+    let mut b = editor(&temp_dir("old_ids_b"));
+    assert!(b.load_scene_file(&file).is_empty());
+    let ids: Vec<u32> = b.paint.layers().iter().map(|l| l.id).collect();
+    assert_eq!(ids, [1, 2, 3, 4, 5]);
+    assert_eq!(b.paint.layers()[4].name, "Moss");
+    let _ = std::fs::remove_dir_all(d);
 }

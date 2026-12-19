@@ -5,7 +5,7 @@
 
 use tf_assets::Library;
 use tf_core::glam::{Quat, Vec3};
-use tf_engines::{Scene, SceneInstance, SceneObject, godot, unreal, usd};
+use tf_engines::{ObjectPhysics, Scene, SceneInstance, SceneObject, godot, unreal, usd};
 use tf_terrain::{Heightmap, PaintLayers};
 
 fn main() -> std::io::Result<()> {
@@ -36,12 +36,17 @@ fn main() -> std::io::Result<()> {
                 name: pine.name.clone(),
                 stem: "pine_tree".into(),
                 mesh: &pine.mesh,
+                physics: ObjectPhysics::for_mesh(
+                    &tf_physics::Settings::for_plant(true),
+                    &pine.mesh,
+                ),
             },
             SceneObject {
                 key: rock.key.clone(),
                 name: rock.name.clone(),
                 stem: tf_engines::file_safe(rock.key.trim_start_matches("builtin:")),
                 mesh: &rock.mesh,
+                physics: ObjectPhysics::for_mesh(&tf_physics::Settings::default(), &rock.mesh),
             },
         ],
         instances: vec![
@@ -68,6 +73,8 @@ fn main() -> std::io::Result<()> {
                 scale: 0.5,
             },
         ],
+        sounds: Vec::new(),
+        ambience: Vec::new(),
     };
     for (name, written) in [
         ("godot", godot::write(&scene, &out.join(godot::FOLDER))?),

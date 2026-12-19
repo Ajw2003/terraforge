@@ -244,6 +244,10 @@ impl EditorApp {
         });
         let what = clip.describe();
         self.selection = result.selection;
+        let mut before = before;
+        if clip.ground.is_some() {
+            self.biomes_follow(&mut before);
+        }
         self.history.push(format!("Pasted {what}"), before);
         if clip.ground.is_some() {
             if let Some(rect) = rect {

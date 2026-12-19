@@ -95,6 +95,11 @@ impl WaterState {
         self.meshes_dirty = true;
     }
 
+    /// Lakes as last filled: id, level and which points are wet.
+    pub fn lake_shapes(&self) -> &[(u64, f32, LakeShape)] {
+        &self.lakes
+    }
+
     fn problem(&self, id: u64) -> Option<&str> {
         self.problems
             .iter()
@@ -508,7 +513,9 @@ impl EditorApp {
             .take()
             .unwrap_or_else(|| "Changed the water".into());
         let before = std::mem::replace(&mut self.water.committed, self.water.doc.clone());
-        self.history.push(label.clone(), Snapshot::water(before));
+        let mut before = Snapshot::water(before);
+        self.biomes_follow(&mut before);
+        self.history.push(label.clone(), before);
         self.message = format!("{label}. Ctrl+Z undoes it.");
     }
 
@@ -518,7 +525,9 @@ impl EditorApp {
             return;
         };
         let label = format!("Removed {}", body.name);
-        self.history.push(label.clone(), Snapshot::water(before));
+        let mut before = Snapshot::water(before);
+        self.biomes_follow(&mut before);
+        self.history.push(label.clone(), before);
         self.water.after_history_step();
         self.selected = SceneItem::Terrain;
         self.message = format!("{label}. Ctrl+Z undoes it.");

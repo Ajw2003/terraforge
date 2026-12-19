@@ -48,6 +48,16 @@ pub const GLOSSARY: &[Term] = &[
         &["bevel"],
     ),
     t(
+        "Biome",
+        "A kind of place, such as a lake shore or a pine slope, with its own plants, objects and ground paint.",
+        &["biome"],
+    ),
+    t(
+        "Biome rule",
+        "One line of a biome: what it places (plants, objects or paint), how much, and where.",
+        &["biome rule"],
+    ),
+    t(
         "Bone",
         "One stiff part of a skeleton that moves the part of the model around it.",
         &["bone"],
@@ -68,9 +78,19 @@ pub const GLOSSARY: &[Term] = &[
         &["clip"],
     ),
     t(
+        "Collision shape",
+        "The simple shape (a box, ball or capsule, or the model itself) that stands in for a thing when other things bump into it.",
+        &["collision shape", "collider"],
+    ),
+    t(
         "Detail levels (LOD)",
         "Simpler copies of a model that a game draws when the model is small on screen.",
         &["detail level", "lod"],
+    ),
+    t(
+        "Distance from water",
+        "How far a spot is from the nearest lake or river, in metres.",
+        &["distance from water"],
     ),
     t(
         "Easing",
@@ -210,13 +230,18 @@ pub const GLOSSARY: &[Term] = &[
     ),
     t(
         "Paint layer",
-        "A ground material painted on the terrain. A splat map stores where each layer is.",
+        "A ground material painted on the terrain, drawn in a flat colour, a material, a texture or a picture. A splat map stores where each layer is. Drag a layer's name in the Layers list to move it.",
         &["paint layer", "splat map", "splatmap"],
     ),
     t(
         "Particle",
         "One of the tiny pieces, such as sparks or drops, that make up an effect.",
         &["particle"],
+    ),
+    t(
+        "Physics",
+        "Making things fall, roll, bounce and bump into each other as they would in real life.",
+        &["physics"],
     ),
     t(
         "Play head",
@@ -284,6 +309,21 @@ pub const GLOSSARY: &[Term] = &[
         &["smooth shading", "hard edge"],
     ),
     t(
+        "Sound maker",
+        "The part of TerraForge that makes short game sounds, like jumps and pickups, from presets and sliders.",
+        &["sound maker"],
+    ),
+    t(
+        "Sound source",
+        "A sound placed in the world. It is loudest close by and fades with distance.",
+        &["sound source", "placed sound"],
+    ),
+    t(
+        "Sound track",
+        "A Timeline track that plays music, voices and sound effects at set times, and puts them in movies.",
+        &["sound track"],
+    ),
+    t(
         "Sprite sheet",
         "The frames of an animation laid out in a grid in one picture, for 2D games.",
         &["sprite sheet"],
@@ -319,6 +359,11 @@ pub const GLOSSARY: &[Term] = &[
         &["triangulate", "triangle"],
     ),
     t(
+        "Trigger zone",
+        "An invisible area that notices when something goes in or out, so a game rule can react, such as opening a door.",
+        &["trigger zone"],
+    ),
+    t(
         "URP",
         "Unity's Universal Render Pipeline, the Unity setup TerraForge exports to.",
         &["urp"],
@@ -327,6 +372,16 @@ pub const GLOSSARY: &[Term] = &[
         "UV map",
         "How a model's surface is laid out flat, so a picture can be wrapped onto it.",
         &["uv map", "uv"],
+    ),
+    t(
+        "Weather sound",
+        "Rain, wind, water, birds and insects that TerraForge plays to match the weather, the time of day and nearby water.",
+        &["weather sound"],
+    ),
+    t(
+        "Wetness",
+        "How much rain water runs to a spot, from the shape of the ground: valleys are wet, ridges dry.",
+        &["wetness"],
     ),
 ];
 
@@ -445,7 +500,7 @@ mod tests {
                 assert_eq!(words(s).join(" "), *s, "{s} should be plain words");
             }
         }
-        assert!((40..=65).contains(&GLOSSARY.len()));
+        assert!((40..=75).contains(&GLOSSARY.len()));
     }
 
     #[test]

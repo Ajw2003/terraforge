@@ -7,6 +7,7 @@ mod inspector;
 mod overlay;
 mod panel;
 mod render;
+mod sound;
 
 use crate::app::EditorApp;
 use crate::history::Snapshot;

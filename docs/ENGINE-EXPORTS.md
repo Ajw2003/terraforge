@@ -48,6 +48,7 @@ The heightmap and layer images all use plain grid order: image column = TerraFor
 | `ground/ground_shape.tres` | a `HeightMapShape3D` for collision |
 | `ground/heightmap.r16`, `ground/heightmap.png` | 16-bit heightmaps (for Terrain3D or other terrain add-ons) |
 | `ground/layer_N_Name.png` | one 8-bit weight map per paint layer; the layers add up to 255 at every point |
+| `sounds/` | placed sounds and weather sound layers, played by the **Sounds** node's players (docs/SOUND.md) |
 | `meshes/<name>.glb` | each used object's mesh |
 | `README-godot.txt` | the steps, the heightmap's height range and spacing |
 
@@ -59,8 +60,16 @@ TerraForgeScene (Node3D)
 ├─ GroundBody      StaticBody3D
 │  └─ GroundShape  CollisionShape3D using ground_shape.tres
 └─ Objects (Node3D)
-   └─ <name>_<id>  instance of meshes/<name>.glb, one per placed copy
+   ├─ <name>_<id>  instance of meshes/<name>.glb, one per placed copy
+   └─ <name>_<id>  a solid copy: StaticBody3D, RigidBody3D, AnimatableBody3D or Area3D
+      ├─ Model     instance of meshes/<name>.glb
+      └─ Shape     CollisionShape3D
 ```
+
+A copy of an object set to Solid or Trigger zone is a body. The body holds the place and turn; the
+model and its shape under it hold the size, because Godot bodies should not be scaled. Each object
+kind's shape (and, for Pushed by physics, its `PhysicsMaterial`) is written once in the scene as a
+`[sub_resource]` and shared by its copies. docs/PHYSICS.md has the full table.
 
 All paths in the scene are relative, so the folder works anywhere inside a Godot project.
 `Transform3D(...)` is written the way Godot writes it: the three basis rows, then the origin.
@@ -170,7 +179,10 @@ not.
 - **Water, characters, effects and the timeline.** Whole scenes with animation come through the
   planned glTF scene export (M7); the engine exports will reuse it rather than repeat it.
 - **Materials made in Materials mode.** Objects keep their vertex colours.
+- **Sound in Unreal and USD.** Godot places every sound; Unity has its own sound export
+  (docs/SOUND.md).
 - **Importing USD.** Only writing is built.
+- **Physics in Unreal and USD.** Godot has it; the other two come later.
 
 ## Checked so far
 

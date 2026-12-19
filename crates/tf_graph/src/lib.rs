@@ -50,6 +50,43 @@ pub trait NodeKind {
     fn removable(&self) -> bool {
         true
     }
+    /// True when `other`'s settings can be pasted onto this node: the same
+    /// sort of node, such as two Noise nodes. Only the editor knows, so the
+    /// default says no.
+    fn takes_settings_of(&self, _other: &Self) -> bool {
+        false
+    }
+}
+
+/// Copied nodes and the links between them, ready to paste into this graph
+/// or another one with the same kind of nodes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(bound(serialize = "K: Serialize", deserialize = "K: Deserialize<'de>"))]
+pub struct Clip<K> {
+    /// With the ids they had where they were copied from.
+    pub nodes: Vec<Node<K>>,
+    /// Only links with both ends among `nodes`.
+    pub links: Vec<Link>,
+}
+
+impl<K> Clip<K> {
+    pub fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+
+    /// The top-left corner of the copied nodes on the canvas.
+    pub fn top_left(&self) -> [f32; 2] {
+        let mut min = [f32::INFINITY; 2];
+        for n in &self.nodes {
+            min[0] = min[0].min(n.pos[0]);
+            min[1] = min[1].min(n.pos[1]);
+        }
+        if min[0].is_finite() { min } else { [0.0; 2] }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -218,6 +255,82 @@ impl<K: NodeKind> Graph<K> {
         out
     }
 
+    /// Copy the nodes in `ids` that may be removed, with the links between
+    /// them. Nodes every graph keeps one of (such as the material output)
+    /// are left out. None when nothing is left to copy.
+    pub fn copy(&self, ids: &BTreeSet<NodeId>) -> Option<Clip<K>>
+    where
+        K: Clone,
+    {
+        let nodes: Vec<Node<K>> = self
+            .nodes
+            .iter()
+            .filter(|n| ids.contains(&n.id) && n.kind.removable())
+            .cloned()
+            .collect();
+        if nodes.is_empty() {
+            return None;
+        }
+        let kept: BTreeSet<NodeId> = nodes.iter().map(|n| n.id).collect();
+        let links = self
+            .links
+            .iter()
+            .filter(|l| kept.contains(&l.from.node) && kept.contains(&l.to.node))
+            .copied()
+            .collect();
+        Some(Clip { nodes, links })
+    }
+
+    /// Add copies of a clip's nodes with new ids, moved by `offset`, linked
+    /// to each other as they were. Returns the new ids in the clip's order.
+    pub fn paste(&mut self, clip: &Clip<K>, offset: [f32; 2]) -> Vec<NodeId>
+    where
+        K: Clone,
+    {
+        let mut new_ids = BTreeMap::new();
+        let mut out = Vec::with_capacity(clip.nodes.len());
+        for n in &clip.nodes {
+            let id = self.add(n.kind.clone(), [n.pos[0] + offset[0], n.pos[1] + offset[1]]);
+            new_ids.insert(n.id, id);
+            out.push(id);
+        }
+        for l in &clip.links {
+            if let (Some(&a), Some(&b)) = (new_ids.get(&l.from.node), new_ids.get(&l.to.node)) {
+                // The copied links never loop, so this only fails on a pin
+                // the node no longer has; such a link is left out.
+                let _ = self.connect(
+                    OutPin {
+                        node: a,
+                        pin: l.from.pin,
+                    },
+                    InPin {
+                        node: b,
+                        pin: l.to.pin,
+                    },
+                );
+            }
+        }
+        out
+    }
+
+    /// Give node `id` the settings of `from` (same sort of node only, see
+    /// [`NodeKind::takes_settings_of`]). Its links stay where its pins still
+    /// exist. Returns true if the node changed.
+    pub fn paste_settings(&mut self, id: NodeId, from: &K) -> bool
+    where
+        K: Clone + PartialEq,
+    {
+        let Some(node) = self.node_mut(id) else {
+            return false;
+        };
+        if !node.kind.takes_settings_of(from) || node.kind == *from {
+            return false;
+        }
+        node.kind = from.clone();
+        self.repair();
+        true
+    }
+
     /// Drop links that point at missing nodes or pins. Used after loading a
     /// file written by an older version whose nodes had more pins.
     pub fn repair(&mut self) {
@@ -257,6 +370,9 @@ mod tests {
         }
         fn removable(&self) -> bool {
             !self.fixed
+        }
+        fn takes_settings_of(&self, other: &Self) -> bool {
+            self.ins == other.ins && self.outs == other.outs
         }
     }
 
@@ -368,5 +484,83 @@ mod tests {
         assert!(g.links().is_empty());
         let c = g.add(t(0, 0), [0.0; 2]);
         assert!(c.0 > b.0);
+    }
+
+    #[test]
+    fn copy_and_paste_keeps_inner_links_with_new_ids() {
+        let mut g = Graph::new();
+        let fixed = g.add(
+            T {
+                ins: 1,
+                outs: 0,
+                fixed: true,
+            },
+            [500.0, 0.0],
+        );
+        let a = g.add(t(0, 1), [10.0, 20.0]);
+        let b = g.add(t(1, 1), [200.0, 50.0]);
+        let c = g.add(t(0, 1), [0.0, 300.0]);
+        g.connect(out(a, 0), inp(b, 0)).unwrap();
+        g.connect(out(b, 0), inp(fixed, 0)).unwrap();
+        // c is picked but feeds nothing; the output is picked but stays.
+        let picked = BTreeSet::from([a, b, c, fixed]);
+        let clip = g.copy(&picked).unwrap();
+        assert_eq!(clip.len(), 3, "the output is left out");
+        assert_eq!(clip.links.len(), 1, "only the a to b link is inside");
+        assert_eq!(clip.top_left(), [0.0, 20.0]);
+
+        let new = g.paste(&clip, [100.0, 0.0]);
+        assert_eq!(new.len(), 3);
+        assert!(new.iter().all(|id| ![a, b, c, fixed].contains(id)));
+        assert_eq!(g.nodes().len(), 7);
+        assert_eq!(g.node(new[0]).unwrap().pos, [110.0, 20.0]);
+        assert_eq!(g.source(inp(new[1], 0)), Some(out(new[0], 0)));
+        // The originals keep their links.
+        assert_eq!(g.source(inp(fixed, 0)), Some(out(b, 0)));
+        assert_eq!(g.links().len(), 3);
+    }
+
+    #[test]
+    fn a_clip_pastes_into_another_graph() {
+        let mut g = Graph::new();
+        let a = g.add(t(0, 1), [0.0; 2]);
+        let b = g.add(t(1, 0), [0.0; 2]);
+        g.connect(out(a, 0), inp(b, 0)).unwrap();
+        let clip = g.copy(&BTreeSet::from([a, b])).unwrap();
+        let mut other = Graph::new();
+        other.add(t(0, 0), [0.0; 2]);
+        let new = other.paste(&clip, [0.0; 2]);
+        assert_eq!(other.nodes().len(), 3);
+        assert_eq!(other.links().len(), 1);
+        assert_eq!(other.source(inp(new[1], 0)), Some(out(new[0], 0)));
+    }
+
+    #[test]
+    fn nothing_to_copy_gives_none() {
+        let mut g: Graph<T> = Graph::new();
+        let fixed = g.add(
+            T {
+                ins: 0,
+                outs: 0,
+                fixed: true,
+            },
+            [0.0; 2],
+        );
+        assert!(g.copy(&BTreeSet::new()).is_none());
+        assert!(g.copy(&BTreeSet::from([fixed])).is_none());
+    }
+
+    #[test]
+    fn paste_settings_only_onto_the_same_sort() {
+        let mut g = Graph::new();
+        let a = g.add(t(1, 1), [0.0; 2]);
+        let b = g.add(t(2, 1), [0.0; 2]);
+        let mut from = t(1, 1);
+        from.fixed = true;
+        assert!(g.paste_settings(a, &from));
+        assert!(g.node(a).unwrap().kind.fixed);
+        assert!(!g.paste_settings(a, &from), "already the same");
+        assert!(!g.paste_settings(b, &from), "another sort of node");
+        assert!(!g.paste_settings(NodeId(99), &from));
     }
 }

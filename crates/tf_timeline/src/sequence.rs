@@ -3,6 +3,7 @@
 
 use crate::channel::{CameraPose, Channel, Place, SAME_TIME, Settings};
 use crate::pose::PoseKey;
+use crate::sound::SoundStrip;
 use serde::{Deserialize, Serialize};
 
 /// What an object or character track moves.
@@ -91,6 +92,8 @@ pub enum TrackKind {
         target: Target,
         keys: Channel<PoseKey>,
     },
+    /// Sounds placed in time: music, voices and sound effects.
+    Sound { strips: Vec<SoundStrip> },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -113,6 +116,7 @@ impl Track {
             TrackKind::Clips { strips, .. } => {
                 strips.iter().flat_map(|s| [s.start, s.end()]).collect()
             }
+            TrackKind::Sound { strips } => strips.iter().flat_map(|s| [s.start, s.end()]).collect(),
         }
     }
 
@@ -123,6 +127,7 @@ impl Track {
             TrackKind::Scene { keys } => keys.len(),
             TrackKind::Pose { keys, .. } => keys.len(),
             TrackKind::Clips { strips, .. } => strips.len(),
+            TrackKind::Sound { strips } => strips.len(),
         }
     }
 
@@ -134,6 +139,9 @@ impl Track {
             TrackKind::Scene { keys } => keys.remove(index).is_some(),
             TrackKind::Pose { keys, .. } => keys.remove(index).is_some(),
             TrackKind::Clips { strips, .. } => (index < strips.len())
+                .then(|| strips.remove(index))
+                .is_some(),
+            TrackKind::Sound { strips } => (index < strips.len())
                 .then(|| strips.remove(index))
                 .is_some(),
         }
@@ -155,6 +163,13 @@ impl Track {
                 strips.insert(i, moved);
                 Some(i)
             }
+            TrackKind::Sound { strips } => {
+                strips.get_mut(index)?.start = time;
+                let moved = strips.remove(index);
+                let i = strips.partition_point(|s| s.start <= time);
+                strips.insert(i, moved);
+                Some(i)
+            }
         }
     }
 
@@ -165,7 +180,7 @@ impl Track {
             TrackKind::Place { keys, .. } => keys.keys.get_mut(index).map(|k| &mut k.ease),
             TrackKind::Scene { keys } => keys.keys.get_mut(index).map(|k| &mut k.ease),
             TrackKind::Pose { keys, .. } => keys.keys.get_mut(index).map(|k| &mut k.ease),
-            TrackKind::Clips { .. } => None,
+            TrackKind::Clips { .. } | TrackKind::Sound { .. } => None,
         };
         slot.map(|s| *s = ease).is_some()
     }
@@ -176,7 +191,7 @@ impl Track {
             TrackKind::Place { keys, .. } => keys.keys.get(index).map(|k| k.ease),
             TrackKind::Scene { keys } => keys.keys.get(index).map(|k| k.ease),
             TrackKind::Pose { keys, .. } => keys.keys.get(index).map(|k| k.ease),
-            TrackKind::Clips { .. } => None,
+            TrackKind::Clips { .. } | TrackKind::Sound { .. } => None,
         }
     }
 }
@@ -386,6 +401,8 @@ impl Sequence {
                         out.poses.push((target.clone(), v));
                     }
                 }
+                // Sound is mixed by the editor and the movie render, not sampled here.
+                TrackKind::Sound { .. } => {}
             }
         }
         out.shot = self

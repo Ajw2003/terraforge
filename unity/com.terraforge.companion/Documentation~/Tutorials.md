@@ -396,6 +396,14 @@ TerraForge scene first.
 2. Press **Check materials in an objects export…** and pick its `objects.json`.
 3. Read the list, then press **Use these materials**. New objects from the brush get them too.
 
+### Physics from TerraForge
+
+1. In TerraForge, set **Physics** on your objects in the Inspector, then use **Export objects for Unity**.
+2. Press **Check physics in an objects export…** and pick its `objects.json`.
+3. Read the list, then press **Use this physics**. Each object gets its collider, and things that
+   move get a Rigidbody. This replaces the colliders they had. Ctrl+Z puts them back.
+4. Objects you spread later with the brush need the button again.
+
 ## Paint grass and plants
 
 The Plants brush paints how thick each plant grows. Import a TerraForge scene first.
@@ -444,7 +452,7 @@ TerraForge scene first. If the ground has no layers yet, press **Make paint laye
 2. Click a colour to change it, or type a new name and press Enter.
 3. Use **Up** and **Down** to reorder, **Copy** to split a layer in two, and **Remove…** to
    remove one; you pick the layer that takes over its ground.
-4. Press **Add a layer** for an empty one (up to 8).
+4. Press **Add a layer** for an empty one (up to 16).
 5. Open **Whole ground** to **Auto paint by slope** (grass, dirt, rock and sand from the first
    four layers) or **Fill** the ground with one layer.
 
@@ -539,6 +547,33 @@ TerraForge's Effects tab does. Each effect is a prefab of Unity Particle Systems
 
 You can also right-click the `.effect.json` file in the Project window and choose
 **TerraForge > Build particle effect**.
+
+## Bring in sound
+
+Sound comes from TerraForge's **File > Export sound for Unity (sound.json)**. A TerraForge scene
+import brings the sound in by itself when the export's `scene.json` names a `sound.json`.
+
+1. In TerraForge, use **File > Export sound for Unity**. It writes `sound.json` and a `sounds`
+   folder with the sound files.
+2. Open the **Sound** page and pick that folder (drag it from the Project window, or press
+   **Choose a folder** for one outside the project).
+3. Press **Check what this will make** and read the list.
+4. Press **Import the sound**. You get a **TerraForge Sounds** object with one child for each
+   placed sound and a **Weather sound** child. Sound files from outside the project are copied
+   into `Assets/TerraForge/Sounds`.
+5. Press **Play** to hear it. Unity plays sound only while the game runs.
+
+### How it sounds
+
+- A placed sound is at full loudness within its **Near** distance and fades to silence at its
+  **Far** distance, as in TerraForge.
+- The weather sound's rain, wind, water, birds and insects follow **TerraForge Weather**: rain
+  gets louder in a storm, birds sing by day and insects at night. Water is louder near rivers
+  and lakes. Without TerraForge Weather in the scene it sounds like a calm, clear day.
+- Importing the same `sound.json` again replaces the sounds it made before.
+
+Sound tracks on a TerraForge timeline come in with the timeline (**Import and save** page,
+**Bring a TerraForge timeline into Unity**), as Unity Audio Tracks.
 
 ## Bring in pictures and sprite sheets
 

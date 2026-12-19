@@ -106,8 +106,99 @@ pub const SHORT_SHOT: GuideDef = GuideDef {
     ],
 };
 
+pub const BIOMES: GuideDef = GuideDef {
+    id: "biomes",
+    title: "Fill a world with biomes",
+    result: "Ground covered with plants, objects and paint that fit its height, slope and water, and that follow it when you sculpt.",
+    steps: &[
+        Step {
+            name: "Open the Biomes tool",
+            how: "Pick Paint and Scatter at the top, then Biomes in the Tool shelf (key 7).",
+        },
+        Step {
+            name: "Add biomes",
+            how: "In the Inspector under Ready-made biomes, press Add for each biome you want, such as Lake shore and Meadow valley. The one higher in the list wins where two fit. You can undo each one.",
+        },
+        Step {
+            name: "Say where and what",
+            how: "Pick a biome in the list. Under Where it grows, tick height, slope, wetness or distance from water and set from and to. Under What it places, change or add plants, objects and paint.",
+        },
+        Step {
+            name: "Preview and apply",
+            how: "Press Preview the biomes. Blue shows what they add, and the Inspector says how much. Press Apply (Enter) to keep it or Cancel (Esc). Ctrl+Z undoes it in one step.",
+        },
+        Step {
+            name: "Sculpt and keep it right",
+            how: "With Keep biomes up to date on, sculpting or changing water runs the biomes again where the ground changed. What you painted, moved or deleted by hand stays.",
+        },
+    ],
+};
+
+pub const SCENE_SOUND: GuideDef = GuideDef {
+    id: "scene_sound",
+    title: "Add sound to a scene",
+    result: "A scene with a placed sound, weather sound, and a sound on the Timeline that goes into movies.",
+    steps: &[
+        Step {
+            name: "Add a sound",
+            how: "Press Model in the top bar, then Add a sound... in the Inspector and pick a WAV, OGG, MP3 or FLAC file. It appears in front of the camera. You can undo it.",
+        },
+        Step {
+            name: "Move it",
+            how: "With the sound picked, choose the Move tool (W) and drag the arrows in the 3D view. Each drag is one undo step.",
+        },
+        Step {
+            name: "Set how far it reaches",
+            how: "In the Inspector, set Full volume within and Silent beyond. The two rings in the 3D view show them. Press Play to hear it.",
+        },
+        Step {
+            name: "Turn on weather sound",
+            how: "Press Sky and Weather in the top bar and open the Sound section. Weather sound follows rain, wind, nearby water and the time of day.",
+        },
+        Step {
+            name: "Put a sound on the Timeline",
+            how: "Press Animate, add a Sound track in the Inspector, then press Add a sound file... with the play head where it should start. Render movie puts the sound into the MP4.",
+        },
+    ],
+};
+
+pub const MAKE_A_SOUND: GuideDef = GuideDef {
+    id: "make_a_sound",
+    title: "Make a sound",
+    result: "A short game sound saved as a WAV file in the Library, ready for a placed sound or the Timeline.",
+    steps: &[
+        Step {
+            name: "Pick a preset",
+            how: "Press Sound in the top bar, then a preset such as Jump or Pickup in the Inspector. It plays straight away. You can undo it.",
+        },
+        Step {
+            name: "Change two sliders",
+            how: "Drag Pitch and Fade out. The sound plays again when you let go of a slider.",
+        },
+        Step {
+            name: "Vary it",
+            how: "Press Vary for a sound that is nearly the same, or Randomise for a new one of the same kind. Ctrl+Z goes back.",
+        },
+        Step {
+            name: "Save it to the Library",
+            how: "Type a name under Save and press Save to Library. It is listed in the Library on the left.",
+        },
+        Step {
+            name: "Use it in the scene",
+            how: "In Model mode, press Add a Library sound in the Inspector, or add it to a Sound track in Animate mode.",
+        },
+    ],
+};
+
 /// Every guide, in the order the Help menu lists them.
-pub const ALL: [&GuideDef; 3] = [&NEW_TERRAIN, &GAME_PROP, &SHORT_SHOT];
+pub const ALL: [&GuideDef; 6] = [
+    &NEW_TERRAIN,
+    &GAME_PROP,
+    &SHORT_SHOT,
+    &BIOMES,
+    &SCENE_SOUND,
+    &MAKE_A_SOUND,
+];
 
 pub fn find(id: &str) -> Option<&'static GuideDef> {
     ALL.into_iter().find(|g| g.id == id)

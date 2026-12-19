@@ -34,6 +34,10 @@ Unity as a URP Lit texture set or inside the model's `.glb`.
   values, a texture from the texture maker or a material from the material
   editor, repeated and tinted as you like.
 - Opacity, nine blend modes, and which channels each layer changes.
+- **Duplicate** copies the picked layer above it. To take a layer to another
+  model, press Ctrl+C (or right-click the layer and pick **Copy**), pick the
+  other painted model and press Ctrl+V. Painted layers are stretched to the
+  other model's texture size. Each paste is one undo step.
 - Masks: show all, hide all, or smart masks worked out from the model's shape
   (worn edges, dirt in gaps, shadowed places, facing up, from the bottom up)
   with amount, softness and breakup. Tick **Paint on the mask** to show or

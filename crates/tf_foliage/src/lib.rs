@@ -21,7 +21,8 @@ mod mesh;
 mod sway;
 
 pub use instances::{
-    FoliageCache, FoliageInstance, KindRanges, Preview, SINK, TILE, plant_hash, preview,
+    FoliageCache, FoliageInstance, KindRanges, Preview, SINK, TILE, change_preview, plant_hash,
+    preview,
 };
 pub use kinds::{KIND_COUNT, Mix, MixPreset, PlantKind};
 pub use map::{CELL, CellValue, Dab, FoliageDiff, FoliageMap, StrokeRecord, paint, slope_degrees};

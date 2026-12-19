@@ -43,6 +43,8 @@ pub enum Tool {
     Erase,
     /// Paint grass, flowers, bushes and trees that react to the weather.
     Plants,
+    /// Fill the ground with plants, objects and paint by biome rules.
+    Biomes,
     /// Drag the joint markers before the skeleton is made.
     Markers,
     /// Click and drag bones to pose a character.
@@ -84,6 +86,7 @@ impl Tool {
             Self::Scatter => "Scatter objects",
             Self::Erase => "Erase objects",
             Self::Plants => "Paint plants",
+            Self::Biomes => "Biomes",
             Self::Select => "Select",
             Self::Prepare => "Prepare models",
             Self::Lake => "Add a lake",
@@ -114,6 +117,9 @@ impl Tool {
             Self::Erase => "Remove placed objects under the circle with the left mouse button.",
             Self::Plants => {
                 "Paint grass, flowers, bushes and trees. They sway in wind and get wet or snowy."
+            }
+            Self::Biomes => {
+                "Fill the ground with plants, objects and paint by rules about height, slope and water."
             }
             Self::Select => "Drag a box to pick things and ground, then copy and paste them.",
             Self::Prepare => {
@@ -155,7 +161,7 @@ impl Tool {
             Self::Erase | Self::Ripple | Self::Resize => "5",
             Self::Plants | Self::Knife => "6",
             Self::Transform => "T",
-            Self::PaintTexture => "7",
+            Self::PaintTexture | Self::Biomes => "7",
         }
     }
 }
@@ -308,6 +314,12 @@ pub struct EditorApp {
     pub project: crate::project::ProjectState,
     /// The Glossary, the Keyboard shortcuts list and Focus mode.
     pub help: crate::help::HelpState,
+    /// Physics settings for objects and models.
+    pub physics: crate::physics_ui::PhysicsState,
+    /// Biome rules: biomes, what they made, and their preview.
+    pub biomes: crate::biomes_ui::BiomeState,
+    /// Placed sounds, weather sound, the sound maker and the sound card.
+    pub sound: crate::sound::SoundState,
 }
 
 impl EditorApp {
@@ -422,8 +434,11 @@ impl EditorApp {
             gizmo: Default::default(),
             texpaint: Default::default(),
             art: Default::default(),
+            biomes: crate::biomes_ui::BiomeState::new(work_dir.join("biomes")),
+            sound: crate::sound::SoundState::new(&work_dir),
             project: crate::project::ProjectState::new(work_dir),
             help: Default::default(),
+            physics: Default::default(),
         }
     }
 
@@ -539,6 +554,9 @@ impl EditorApp {
             water: &mut self.water.doc,
             models: &mut self.models.doc,
             painting: &mut self.texpaint.doc,
+            physics: &mut self.physics.by_key,
+            biomes: &mut self.biomes,
+            sound: &mut self.sound.doc,
         };
         let done = if back {
             self.history.undo(parts)
@@ -642,10 +660,26 @@ impl EditorApp {
             // Lakes refill over new ground.
             self.water.after_history_step();
         }
+        if changed.biomes {
+            self.biomes.after_history_step();
+        }
         if let SceneItem::Water(id) = self.selected
             && self.water.doc.get(id).is_none()
         {
             self.selected = SceneItem::Terrain;
+        }
+        if changed.sound {
+            self.sound.after_history_step();
+            // Not a Model mode edit, so keep the model doc's record in step.
+            let doc = &self.sound.doc;
+            self.models
+                .doc
+                .picked_sounds
+                .retain(|id| doc.source(*id).is_some());
+            self.models
+                .committed
+                .picked_sounds
+                .retain(|id| doc.source(*id).is_some());
         }
     }
 
@@ -939,6 +973,11 @@ impl EditorApp {
         if n {
             self.new_scene();
         }
+        // Sound in the editor on or off.
+        let sound_key = KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::M);
+        if ctx.input_mut(|i| i.consume_shortcut(&sound_key)) {
+            self.toggle_editor_sound();
+        }
         // F1 Glossary, F11 Focus mode, Ctrl+/ Keyboard shortcuts (help/mod.rs).
         self.help_shortcuts(ctx);
         if self.mode == Mode::Model {
@@ -948,6 +987,9 @@ impl EditorApp {
         } else if self.mode != Mode::Materials {
             // Copy and paste of scene things; the material graph has its own keys.
             self.select_shortcuts(ctx);
+        } else {
+            // Copy and paste of nodes, materials and textures.
+            self.graph_shortcuts(ctx);
         }
 
         if self.mode == Mode::Materials {
@@ -1063,6 +1105,7 @@ impl EditorApp {
             match self.mode {
                 Mode::Characters => self.toggle_playing(),
                 Mode::Effects => self.toggle_effect_playing(),
+                Mode::Sound => self.toggle_maker_playing(),
                 _ => {}
             }
         }
@@ -1133,6 +1176,7 @@ impl EditorApp {
 
     pub fn weather_section(&mut self, ui: &mut egui::Ui) {
         crate::weather_ui::sky_and_weather_panel(ui, &mut self.weather);
+        self.weather_sound_section(ui);
     }
 }
 
@@ -1171,6 +1215,9 @@ impl eframe::App for EditorApp {
         self.commit_water_change(ui.ctx());
         self.commit_model_edits(ui.ctx());
         self.commit_paint_edits(ui.ctx());
+        self.commit_sound_change(ui.ctx());
+        self.maker_live_preview(ui.ctx());
+        self.sound_frame();
         self.autosave_tick(ui.ctx());
         self.update_title(ui.ctx());
     }

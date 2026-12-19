@@ -79,6 +79,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
         Every,
     ),
     k("Ctrl+/", "Open this list of keyboard shortcuts", Every),
+    k("Ctrl+Shift+M", "Turn sound in the editor on or off", Every),
     k(
         "F11",
         "Focus mode on or off: hide every panel but the one in use",
@@ -224,8 +225,16 @@ pub const SHORTCUTS: &[Shortcut] = &[
     k("Ctrl+T", "Triangulate the picked faces", Only(&[Model])),
     k("Shift+D", "Duplicate what is picked", Only(&[Model])),
     k("Shift+N", "Point the picked faces outside", Only(&[Model])),
-    k("Ctrl+C", "Copy the picked models", Only(&[Model])),
-    k("Ctrl+V", "Paste models", Only(&[Model])),
+    k(
+        "Ctrl+C",
+        "Copy the picked models; with Paint texture, the picked layer",
+        Only(&[Model]),
+    ),
+    k(
+        "Ctrl+V",
+        "Paste models; with Paint texture, paste the layer onto the picked model",
+        Only(&[Model]),
+    ),
     k("Enter", "Apply the edit", Only(&[Model])),
     k("Esc", "Cancel the edit", Only(&[Model])),
     k(
@@ -248,6 +257,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     k("4", "Scatter objects tool", Only(&[PaintScatter])),
     k("5", "Erase objects tool", Only(&[PaintScatter])),
     k("6", "Paint plants tool", Only(&[PaintScatter])),
+    k("7", "Biomes tool", Only(&[PaintScatter])),
     k(
         "Shift + drag",
         "Do the opposite: remove paint or plants, or swap placing and erasing",
@@ -270,6 +280,34 @@ pub const SHORTCUTS: &[Shortcut] = &[
         "Add a node to the picked nodes",
         Only(&[Materials]),
     ),
+    k(
+        "Ctrl+C",
+        "Copy the picked nodes; with no node picked, the whole material or texture",
+        Only(&[Materials]),
+    ),
+    k("Ctrl+X", "Cut the picked nodes", Only(&[Materials])),
+    k(
+        "Ctrl+V",
+        "Paste nodes under the mouse, or a copied material or texture as a new one",
+        Only(&[Materials]),
+    ),
+    k("Ctrl+D", "Duplicate the picked nodes", Only(&[Materials])),
+    k(
+        "Ctrl+Shift+C",
+        "Copy the picked node's settings",
+        Only(&[Materials]),
+    ),
+    k(
+        "Ctrl+Shift+V",
+        "Paste settings onto the picked nodes of the same sort",
+        Only(&[Materials]),
+    ),
+    k("Ctrl+A", "Pick every node", Only(&[Materials])),
+    k(
+        "Right-click",
+        "Copy and paste menu on nodes, the graph, the material and texture lists and Use this material on",
+        Only(&[Materials]),
+    ),
     // ---- Characters ----
     k("2", "Move joint markers tool", Only(&[Characters])),
     k("3", "Pose bones tool", Only(&[Characters])),
@@ -281,6 +319,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     k("Space", "Play or pause the clip", Only(&[Characters])),
     // ---- Effects ----
     k("Space", "Play or pause the effect", Only(&[Effects])),
+    k("Space", "Play or stop the made sound", Only(&[Sound])),
     // ---- Animate ----
     k("2", "Select tool", Only(&[Animate])),
     k("3", "Move tool", Only(&[Animate])),

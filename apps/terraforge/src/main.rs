@@ -3,7 +3,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")] // no console window in release builds
 
 mod app;
+mod biomes_ui;
 mod characters;
+#[cfg(test)]
+mod copy_paste_tests;
 mod effects;
 mod engine_exports;
 mod export_objects;
@@ -11,6 +14,7 @@ mod export_scene;
 mod file_dialog;
 mod gizmo;
 mod graph_view;
+mod ground_looks;
 mod guide;
 mod help;
 mod history;
@@ -24,12 +28,15 @@ mod mode_panels;
 mod modeling;
 #[cfg(test)]
 mod monkey;
+mod physics_export;
+mod physics_ui;
 mod plants_ui;
 mod project;
 mod render_art;
 mod scatter;
 mod select_tool;
 mod settings;
+mod sound;
 mod start_folder;
 mod terrain_tools;
 mod terrain_view;

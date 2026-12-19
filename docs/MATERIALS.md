@@ -12,7 +12,7 @@ the material to Unity URP.
 | Where | What is there |
 |---|---|
 | Tool shelf | **Add node**. Click a node to add it to the graph. The short starting list covers most materials; **Show more nodes** opens the rest. |
-| Library (left column) | Your materials. **New material**, **Copy**, **Remove** (removed files move to `materials/Removed/`, nothing is deleted). |
+| Library (left column) | Your materials. **New material**, **Duplicate**, **Remove** (removed files move to `materials/Removed/`, nothing is deleted). Right-click a material to **Copy** it, **Paste as a new material** or **Paste over this one** (it keeps its name and file, so the parts that use it change too). |
 | Tool options strip | Material name, **Tidy up** (auto-arrange), **Show whole graph** (F), and a one-line hint. |
 | Viewport | The node graph. |
 | Inspector | Live preview (Ball, Box, Flat square; drag to turn it), the material's settings (surface Solid / See-through / Cut out, two-sided), the selected node's settings, **Export for Unity**, and the History list. |
@@ -21,6 +21,17 @@ Controls in the graph: drag a node's title to move it, drag from a dot on
 the right of a node to a dot on the left of another to link them, drag a
 linked input dot to unlink or move the line, drag empty space to move the
 view, wheel to zoom, Shift+click to select more, Delete to remove.
+
+Copy and paste: Ctrl+C copies the picked nodes and the links between them,
+Ctrl+X cuts them, Ctrl+V pastes them under the mouse (in this material or
+another one), Ctrl+D duplicates them and Ctrl+A picks every node. Ctrl+Shift+C
+copies one node's settings and values, and Ctrl+Shift+V gives them to the
+picked nodes of the same sort (such as a picture from one Picture node to
+another). With no node picked, Ctrl+C copies the whole material and Ctrl+V
+adds it as a new one. The same are on the right-click menus of nodes and of
+empty graph space. In **Use this material on**, right-click a part to
+**Copy its material** or **Paste material** onto it. The material output is
+never copied. Every paste is one undo step.
 A filled dot is linked, a hollow one is not. Every node and every dot has
 a hover card with a plain one-line explanation. Every node shows a small
 preview of its result, and **Material output** shows the live GPU preview.
