@@ -62,8 +62,14 @@ fn check(op: Op) -> R {
         Op::Subtract => sum(Op::Subtract, 7.0, 2.0, 5.0),
         Op::Multiply => sum(Op::Multiply, 7.0, 2.0, 14.0),
         Op::Divide => sum(Op::Divide, 7.0, 2.0, 3.5).and_then(|_| sum(Op::Divide, 7.0, 0.0, 0.0)),
-        Op::IsMore => yes_no(Op::IsMore, &[(3.0, 2.0, true), (2.0, 3.0, false), (2.0, 2.0, false)]),
-        Op::IsLess => yes_no(Op::IsLess, &[(2.0, 3.0, true), (3.0, 2.0, false), (2.0, 2.0, false)]),
+        Op::IsMore => yes_no(
+            Op::IsMore,
+            &[(3.0, 2.0, true), (2.0, 3.0, false), (2.0, 2.0, false)],
+        ),
+        Op::IsLess => yes_no(
+            Op::IsLess,
+            &[(2.0, 3.0, true), (3.0, 2.0, false), (2.0, 2.0, false)],
+        ),
         Op::IsEqual => yes_no(Op::IsEqual, &[(2.0, 2.0, true), (2.0, 3.0, false)]),
         Op::Not => not(),
         Op::And => both(Op::And, [false, false, false, true]),
@@ -102,7 +108,12 @@ fn play_starts() -> R {
     r.set(n, 1, Value::Number(1.0));
     r.link(start, 0, n, 0);
     let s = scene(r, 1.0)?;
-    expect(&s, "runs", 1.0, "When play starts should start its chain once in a second of play")
+    expect(
+        &s,
+        "runs",
+        1.0,
+        "When play starts should start its chain once in a second of play",
+    )
 }
 
 fn every_step() -> R {
@@ -118,25 +129,38 @@ fn every_step() -> R {
     want((steps - ran).abs() <= 1.0 && ran >= 59.0, || {
         format!("Every step ran its chain {steps} times in {ran} steps")
     })?;
-    expect(&s, "seconds", 1.0 / 60.0, "Every step's Seconds should be one step long")
+    expect(
+        &s,
+        "seconds",
+        1.0 / 60.0,
+        "Every step's Seconds should be one step long",
+    )
 }
 
 fn key(pressed: bool) -> R {
     let mut r = Rules::new();
-    let op = if pressed { Op::KeyPressed } else { Op::KeyReleased };
+    let op = if pressed {
+        Op::KeyPressed
+    } else {
+        Op::KeyReleased
+    };
     let k = r.named(op, "E");
     let set = r.named(Op::SetVariable, "at");
     r.link(k, 0, set, 0);
     let secs = r.add(Op::SecondsPlayed);
     r.link(secs, 0, set, 1);
     let mut s = scene(r, 0.5)?;
-    want(var(&s, "at").is_none(), || "the key's chain ran before the key was touched".into())?;
+    want(var(&s, "at").is_none(), || {
+        "the key's chain ran before the key was touched".into()
+    })?;
     // Hold E for half a second.
     s.h.hold(&["E"], 30);
     s.wait(0.2);
     let at = var(&s, "at");
     let word = if pressed { "pressed" } else { "let go" };
-    want(at.is_some(), || format!("E was {word}, but the box's chain didn't start"))?;
+    want(at.is_some(), || {
+        format!("E was {word}, but the box's chain didn't start")
+    })?;
     let at = at.unwrap_or_default();
     let (lo, hi) = if pressed { (0.45, 0.6) } else { (0.95, 1.1) };
     want((lo..hi).contains(&at), || {
@@ -249,7 +273,12 @@ fn message() -> R {
     let other = r.named(Op::MessageArrives, "nothing sent");
     r.keep((other, 0), "wrong", None);
     let s = scene(r, 0.5)?;
-    expect(&s, "got", 1.0, "Send message \"go\" should start When a message arrives \"go\"")?;
+    expect(
+        &s,
+        "got",
+        1.0,
+        "Send message \"go\" should start When a message arrives \"go\"",
+    )?;
     want(var(&s, "wrong").is_none(), || {
         "a message nobody sent arrived".into()
     })
@@ -304,7 +333,10 @@ fn push() -> R {
     s.wait(1.0);
     let b = s.pose(&p)?.position;
     want(b.x - a.x > 0.5, || {
-        format!("a push across should move it across; it went {:.2} m", b.x - a.x)
+        format!(
+            "a push across should move it across; it went {:.2} m",
+            b.x - a.x
+        )
     })
 }
 
@@ -340,9 +372,13 @@ fn stop_play() -> R {
     s.rules(SCENE, r.done("Stop"));
     s.play()?;
     s.wait(0.3);
-    want(s.h.app.playing(), || "play stopped before the Wait ended".into())?;
+    want(s.h.app.playing(), || {
+        "play stopped before the Wait ended".into()
+    })?;
     s.wait(0.5);
-    want(!s.h.app.playing(), || "Stop play should stop playing, as the Stop button does; it's still playing".into())
+    want(!s.h.app.playing(), || {
+        "Stop play should stop playing, as the Stop button does; it's still playing".into()
+    })
 }
 
 fn if_box() -> R {
@@ -357,8 +393,15 @@ fn if_box() -> R {
         r.keep((is, 1), "no", None);
         let s = scene(r, 0.2)?;
         let (went, not) = if yes { ("yes", "no") } else { ("no", "yes") };
-        expect(&s, went, 1.0, &format!("If with {went} should go along {went}"))?;
-        want(var(&s, not).is_none(), || format!("If with {went} also went along {not}"))?;
+        expect(
+            &s,
+            went,
+            1.0,
+            &format!("If with {went} should go along {went}"),
+        )?;
+        want(var(&s, not).is_none(), || {
+            format!("If with {went} also went along {not}")
+        })?;
     }
     Ok(())
 }
@@ -375,7 +418,12 @@ fn repeat() -> R {
     let count = r.named(Op::GetVariable, "n");
     r.keep((rep, 1), "after", Some((count, 0)));
     let s = scene(r, 0.2)?;
-    expect(&s, "n", 5.0, "Repeat 5 times should run Each time five times")?;
+    expect(
+        &s,
+        "n",
+        5.0,
+        "Repeat 5 times should run Each time five times",
+    )?;
     expect(&s, "after", 5.0, "Then should go on after all five")
 }
 
@@ -462,10 +510,22 @@ fn the_player() -> R {
     r.link(ppos, 0, d, 0);
     r.keep((start, 0), "d", Some((d, 0)));
     let s = scene(r, 0.2)?;
-    expect(&s, "player is player", 1.0, "Is the player of The player should be yes")?;
-    want(var(&s, "nobody is player").is_none(), || "Is the player said yes for no thing at all".into())?;
+    expect(
+        &s,
+        "player is player",
+        1.0,
+        "Is the player of The player should be yes",
+    )?;
+    want(var(&s, "nobody is player").is_none(), || {
+        "Is the player said yes for no thing at all".into()
+    })?;
     let feet = s.game().world.player_position();
-    expect(&s, "d", feet.length(), "Distance from the player to (0, 0, 0)")
+    expect(
+        &s,
+        "d",
+        feet.length(),
+        "Distance from the player to (0, 0, 0)",
+    )
 }
 
 fn sum(op: Op, a: f32, b: f32, out: f32) -> R {
@@ -493,7 +553,11 @@ fn yes_no(op: Op, cases: &[(f32, f32, bool)]) -> R {
         let s = scene(r, 0.2)?;
         let got = var(&s, "yes").is_some();
         want(got == yes, || {
-            format!("{} with {a} and {b} said {}", op.word().title, if got { "yes" } else { "no" })
+            format!(
+                "{} with {a} and {b} said {}",
+                op.word().title,
+                if got { "yes" } else { "no" }
+            )
         })?;
     }
     Ok(())
@@ -510,13 +574,18 @@ fn not() -> R {
         r.link(x, 0, go, 1);
         r.keep((go, 0), "yes", None);
         let s = scene(r, 0.2)?;
-        want(var(&s, "yes").is_some() == !v, || format!("Not of {v} gave {v}"))?;
+        want(var(&s, "yes").is_some() == !v, || {
+            format!("Not of {v} gave {v}")
+        })?;
     }
     Ok(())
 }
 
 fn both(op: Op, table: [bool; 4]) -> R {
-    for (i, (a, b)) in [(false, false), (false, true), (true, false), (true, true)].into_iter().enumerate() {
+    for (i, (a, b)) in [(false, false), (false, true), (true, false), (true, true)]
+        .into_iter()
+        .enumerate()
+    {
         let mut r = Rules::new();
         let start = r.add(Op::PlayStarts);
         let x = r.add(op);
@@ -528,7 +597,9 @@ fn both(op: Op, table: [bool; 4]) -> R {
         r.keep((go, 0), "yes", None);
         let s = scene(r, 0.2)?;
         let got = var(&s, "yes").is_some();
-        want(got == table[i], || format!("{} of {a} and {b} gave {got}", op.word().title))?;
+        want(got == table[i], || {
+            format!("{} of {a} and {b} gave {got}", op.word().title)
+        })?;
     }
     Ok(())
 }
@@ -575,9 +646,10 @@ fn seconds_played() -> R {
     let s = scene(r, 2.0)?;
     let played = s.game().world.clock.seconds() as f32;
     let got = var(&s, "s").unwrap_or(-1.0);
-    want((got - played).abs() <= 1.0 / 60.0 + 1e-3 && played > 1.9, || {
-        format!("Seconds played said {got:.3} after {played:.3} s of play")
-    })
+    want(
+        (got - played).abs() <= 1.0 / 60.0 + 1e-3 && played > 1.9,
+        || format!("Seconds played said {got:.3} after {played:.3} s of play"),
+    )
 }
 
 fn variables() -> R {

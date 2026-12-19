@@ -38,7 +38,7 @@ fn every_promise_is_kept() {
                         Keep::NotYet(_) => continue,
                     };
                     let t = std::time::Instant::now();
-                    let r = crate::monkey::catch(|| f()).and_then(|r| r);
+                    let r = crate::monkey::catch(f).and_then(|r| r);
                     results.lock().unwrap().push((*n, r, t.elapsed()));
                 }
             });
@@ -84,7 +84,12 @@ fn every_promise_is_kept() {
     let not_yet: Vec<String> = promises
         .iter()
         .filter_map(|p| match p.keep {
-            Keep::NotYet(why) => Some(format!("{}\n    it says: {}\n    not yet: {}", p.name(), p.says, why)),
+            Keep::NotYet(why) => Some(format!(
+                "{}\n    it says: {}\n    not yet: {}",
+                p.name(),
+                p.says,
+                why
+            )),
             Keep::Check(_) | Keep::KnownBroken(..) => None,
         })
         .collect();
@@ -144,7 +149,12 @@ fn physics_controls(owner: Owner) -> BTreeSet<String> {
     let mut tried = BTreeSet::new();
     while let Some(next) = found
         .iter()
-        .find(|l| !tried.contains(*l) && s.find(l).iter().any(|w| w.click && w.widget.role == "Button"))
+        .find(|l| {
+            !tried.contains(*l)
+                && s.find(l)
+                    .iter()
+                    .any(|w| w.click && w.widget.role == "Button")
+        })
         .cloned()
     {
         tried.insert(next.clone());
@@ -172,13 +182,12 @@ fn every_control_has_a_promise() {
     }
     // How you play, in the top bar.
     let mut s = Stage::new();
-    let combo = s
-        .h
-        .seen()
-        .iter()
-        .find(|w| w.widget.label.starts_with("How you play"))
-        .map(|w| w.widget.label.clone())
-        .expect("the How you play list");
+    let combo =
+        s.h.seen()
+            .iter()
+            .find(|w| w.widget.label.starts_with("How you play"))
+            .map(|w| w.widget.label.clone())
+            .expect("the How you play list");
     let shut = labels(&s);
     s.click(&combo).unwrap();
     for label in labels(&s).difference(&shut) {
@@ -223,6 +232,8 @@ fn every_logic_box_has_a_promise() {
         .map(|op| op.word().title)
         .filter(|t| !promised.contains(t))
         .collect();
-    assert!(missing.is_empty(), "Logic boxes with no promise: {missing:?}");
+    assert!(
+        missing.is_empty(),
+        "Logic boxes with no promise: {missing:?}"
+    );
 }
-

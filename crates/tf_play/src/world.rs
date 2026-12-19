@@ -67,6 +67,8 @@ struct Tracked {
     /// The settings play was given for it, kept so tests and the app
     /// tester can check they are the ones the Inspector shows.
     settings: Settings,
+    /// Where it stood when play started.
+    start: Pose,
     before: Pose,
     now: Pose,
     /// In the physics world.
@@ -124,6 +126,7 @@ impl PlayWorld {
                 key: t.key.clone(),
                 scale: t.scale,
                 settings: t.settings,
+                start: t.pose,
                 before: t.pose,
                 now: t.pose,
                 in_physics,
@@ -332,6 +335,11 @@ impl PlayWorld {
     /// Inspector said when Play was pressed. (Play never changes them.)
     pub fn settings_of(&self, id: u64) -> Option<Settings> {
         self.find(id).map(|m| m.settings)
+    }
+
+    /// Where a thing stood when play started.
+    pub fn start_pose(&self, id: u64) -> Option<Pose> {
+        self.find(id).map(|m| m.start)
     }
 
     /// Whether physics took the thing in. False for a thing that isn't

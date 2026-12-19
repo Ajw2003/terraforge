@@ -210,7 +210,12 @@ fn trigger_zone(owner: Owner) -> R {
 
 /// Lift a prop 3 m, set how it moves, play for `seconds` and say where its
 /// base went.
-fn dropped(owner: Owner, clicks: &[&str], rules: Option<Rules>, seconds: f32) -> Result<(Prop, Vec3), String> {
+fn dropped(
+    owner: Owner,
+    clicks: &[&str],
+    rules: Option<Rules>,
+    seconds: f32,
+) -> Result<(Prop, Vec3), String> {
     let (mut s, p) = stage_with(owner, 12.0, 3.0);
     s.physics(&p, clicks)?;
     if let Some(r) = rules {
@@ -253,7 +258,10 @@ fn moved_by_logic(owner: Owner) -> R {
     let (p, now) = dropped(owner, &["Moved by logic"], Some(r), 1.0)?;
     let d = now - p.start;
     want((2.5..3.5).contains(&d.x), || {
-        format!("game rules moved it 5 cm a step for 60 steps, but it went {:.2} m, not 3 m", d.x)
+        format!(
+            "game rules moved it 5 cm a step for 60 steps, but it went {:.2} m, not 3 m",
+            d.x
+        )
     })?;
     want(d.y.abs() < 0.05, || {
         format!(
@@ -265,7 +273,12 @@ fn moved_by_logic(owner: Owner) -> R {
 
 /// How far a prop slides in 1.5 seconds after one push across, given once
 /// it has landed and settled.
-fn pushed_across(owner: Owner, clicks: &[&str], setting: Option<(&str, f64)>, strength: f32) -> Result<f32, String> {
+fn pushed_across(
+    owner: Owner,
+    clicks: &[&str],
+    setting: Option<(&str, f64)>,
+    strength: f32,
+) -> Result<f32, String> {
     let (mut s, p) = stage_with(owner, 12.0, 0.3);
     s.physics(&p, clicks)?;
     if let Some((label, v)) = setting {
@@ -290,8 +303,18 @@ fn pushed_across(owner: Owner, clicks: &[&str], setting: Option<(&str, f64)>, st
 }
 
 fn weight(owner: Owner) -> R {
-    let light = pushed_across(owner, &["Pushed by physics", "Box"], Some((WEIGHT, 1.0)), 20.0)?;
-    let heavy = pushed_across(owner, &["Pushed by physics", "Box"], Some((WEIGHT, 1000.0)), 20.0)?;
+    let light = pushed_across(
+        owner,
+        &["Pushed by physics", "Box"],
+        Some((WEIGHT, 1.0)),
+        20.0,
+    )?;
+    let heavy = pushed_across(
+        owner,
+        &["Pushed by physics", "Box"],
+        Some((WEIGHT, 1000.0)),
+        20.0,
+    )?;
     want(light > 0.5 && light > heavy * 5.0, || {
         format!(
             "the same push moved a 1 kg one {light:.2} m and a 1000 kg one {heavy:.2} m: heavy things should be much harder to push"
@@ -330,7 +353,9 @@ fn bounce(owner: Owner) -> R {
     let dead = rebound(owner, 0.0)?;
     let lively = rebound(owner, 1.0)?;
     want(dead < 0.1, || {
-        format!("with Bounce 0 it came back up {dead:.2} m after landing: it should land without bouncing")
+        format!(
+            "with Bounce 0 it came back up {dead:.2} m after landing: it should land without bouncing"
+        )
     })?;
     // As high as it fell, give or take what a box loses to turning.
     want(lively > 3.0 * 0.7, || {
@@ -339,8 +364,18 @@ fn bounce(owner: Owner) -> R {
 }
 
 fn grip(owner: Owner) -> R {
-    let ice = pushed_across(owner, &["Pushed by physics", "Box"], Some((GRIP, 0.0)), 40.0)?;
-    let sticky = pushed_across(owner, &["Pushed by physics", "Box"], Some((GRIP, 1.0)), 40.0)?;
+    let ice = pushed_across(
+        owner,
+        &["Pushed by physics", "Box"],
+        Some((GRIP, 0.0)),
+        40.0,
+    )?;
+    let sticky = pushed_across(
+        owner,
+        &["Pushed by physics", "Box"],
+        Some((GRIP, 1.0)),
+        40.0,
+    )?;
     // A push to 4 m/s: on ice that slides many metres; sticking, it barely moves.
     want(ice > 1.0 && sticky < ice * 0.5, || {
         format!(
@@ -483,7 +518,11 @@ fn ring() -> tf_model::Primitive {
 
 /// What the player would stand on at these spots across a still model, as
 /// (hit the model?, height) for each, after picking a shape.
-fn probe(model: tf_model::Primitive, clicks: &[&str], spots: &[(f32, f32)]) -> Result<Vec<(bool, f32)>, String> {
+fn probe(
+    model: tf_model::Primitive,
+    clicks: &[&str],
+    spots: &[(f32, f32)],
+) -> Result<Vec<(bool, f32)>, String> {
     let mut s = Stage::new();
     s.start_player(1.7);
     let at = s.spot(15.0);
@@ -526,14 +565,17 @@ fn ball() -> R {
 
 fn capsule() -> R {
     let hits = probe(tall(), &["Capsule"], &[MIDDLE, CORNER, WIDE])?;
-    want(hits[0].0 && (hits[0].1 - 2.0).abs() < 0.1 && !hits[1].0 && !hits[2].0, || {
-        format!("a Capsule on a 2 m post should be round (no corners) and 2 m tall: {hits:?}")
-    })
+    want(
+        hits[0].0 && (hits[0].1 - 2.0).abs() < 0.1 && !hits[1].0 && !hits[2].0,
+        || format!("a Capsule on a 2 m post should be round (no corners) and 2 m tall: {hits:?}"),
+    )
 }
 
 fn automatic() -> R {
     let block = probe(cube(), &["Automatic"], &[CORNER])?;
-    want(block[0].0, || format!("Automatic on a cube should pick a box: {block:?}"))?;
+    want(block[0].0, || {
+        format!("Automatic on a cube should pick a box: {block:?}")
+    })?;
     let post = probe(taller(), &["Automatic"], &[CORNER, MIDDLE])?;
     want(!post[0].0 && post[1].0, || {
         format!("Automatic on a tall post should pick a capsule (no corners): {post:?}")
@@ -549,6 +591,8 @@ fn exact() -> R {
     // Moving, Exact can't be used, so Automatic (a wrapped shape) is.
     let moving = probe(ring(), &["Exact", "Moved by logic"], &[MIDDLE])?;
     want(moving[0].0, || {
-        format!("Exact on a moving ring should fall back to Automatic, which covers the hole: {moving:?}")
+        format!(
+            "Exact on a moving ring should fall back to Automatic, which covers the hole: {moving:?}"
+        )
     })
 }
