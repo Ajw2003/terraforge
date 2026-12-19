@@ -8,12 +8,14 @@
 
 mod settings;
 mod shape;
+mod walker;
 mod world;
 
 pub use settings::{Moves, Settings, Shape};
 pub use shape::{Resolved, ShapeError, resolve};
-pub use world::{AddError, Event, Hit, Pose, ThingId, World};
 pub use tf_core::glam;
+pub use walker::{Walker, WalkerSettings};
+pub use world::{AddError, Event, Hit, Pose, ThingId, World};
 
 /// One physics step, in seconds. Physics always runs at 60 steps a second.
 pub const STEP: f32 = 1.0 / 60.0;

@@ -46,7 +46,10 @@ pub enum Event {
     /// `other` left the trigger zone `zone`.
     Left { zone: ThingId, other: ThingId },
     /// Two solid things started touching. `None` is the ground.
-    Touched { a: Option<ThingId>, b: Option<ThingId> },
+    Touched {
+        a: Option<ThingId>,
+        b: Option<ThingId>,
+    },
 }
 
 /// Why a thing could not be added.
@@ -120,7 +123,10 @@ impl World {
     /// point every `spacing` metres from world (0, 0), as in `tf_terrain`.
     pub fn set_ground(&mut self, heights: &[f32], width: usize, depth: usize, spacing: f32) {
         assert_eq!(heights.len(), width * depth, "heights don't match the size");
-        assert!(width >= 2 && depth >= 2, "the ground needs at least 2x2 points");
+        assert!(
+            width >= 2 && depth >= 2,
+            "the ground needs at least 2x2 points"
+        );
         if let Some(old) = self.ground.take() {
             self.inner.remove_collider(old);
         }
@@ -181,7 +187,8 @@ impl World {
             .active_events(ActiveEvents::COLLISION_EVENTS);
         if settings.trigger_zone {
             collider = collider.sensor(true).active_collision_types(
-                ActiveCollisionTypes::default() | ActiveCollisionTypes::FIXED_FIXED
+                ActiveCollisionTypes::default()
+                    | ActiveCollisionTypes::FIXED_FIXED
                     | ActiveCollisionTypes::KINEMATIC_FIXED,
             );
         }
@@ -299,7 +306,9 @@ impl World {
             filter = filter.exclude_collider(c);
         }
         let ray = Ray::new(to_r(origin), to_r(dir));
-        let (handle, hit) = self.inner.cast_ray_and_get_normal(&ray, max, true, filter)?;
+        let (handle, hit) = self
+            .inner
+            .cast_ray_and_get_normal(&ray, max, true, filter)?;
         let collider = self.inner.colliders.get(handle)?;
         Some(Hit {
             thing: thing_of(collider.user_data),

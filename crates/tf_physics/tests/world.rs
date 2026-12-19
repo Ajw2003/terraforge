@@ -49,7 +49,14 @@ fn a_dropped_ball_lands_on_flat_ground() {
     flat(&mut w);
     let s = ball_settings();
     let shape = resolve(&s, &unit_points(), &[]).unwrap();
-    w.add(ThingId(1), &s, &shape, Pose::at(Vec3::new(16.0, 5.0, 16.0)), 1.0).unwrap();
+    w.add(
+        ThingId(1),
+        &s,
+        &shape,
+        Pose::at(Vec3::new(16.0, 5.0, 16.0)),
+        1.0,
+    )
+    .unwrap();
     run(&mut w, 3.0);
     let y = w.pose(ThingId(1)).unwrap().position.y;
     assert!((y - 0.5).abs() < 0.02, "ball rests at its radius, got {y}");
@@ -62,11 +69,20 @@ fn a_ball_rolls_downhill() {
     let s = ball_settings();
     let shape = resolve(&s, &unit_points(), &[]).unwrap();
     let start = Vec3::new(8.0, 32.0, 16.0);
-    let start = Vec3::new(start.x, (32.0 - start.x) * 20f32.to_radians().tan() + 1.0, start.z);
+    let start = Vec3::new(
+        start.x,
+        (32.0 - start.x) * 20f32.to_radians().tan() + 1.0,
+        start.z,
+    );
     w.add(ThingId(1), &s, &shape, Pose::at(start), 1.0).unwrap();
     run(&mut w, 1.5);
     let p = w.pose(ThingId(1)).unwrap().position;
-    assert!(p.x > start.x + 1.0, "rolled downhill: {} -> {}", start.x, p.x);
+    assert!(
+        p.x > start.x + 1.0,
+        "rolled downhill: {} -> {}",
+        start.x,
+        p.x
+    );
 }
 
 #[test]
@@ -115,7 +131,11 @@ fn rays_find_the_ground_at_the_heightmap_heights() {
         let hit = w.ray(Vec3::new(wx, 50.0, wz), Vec3::NEG_Y, 100.0).unwrap();
         let want = h[z * 5 + x];
         assert!(hit.thing.is_none());
-        assert!((hit.point.y - want).abs() < 0.05, "({x},{z}): {} vs {want}", hit.point.y);
+        assert!(
+            (hit.point.y - want).abs() < 0.05,
+            "({x},{z}): {} vs {want}",
+            hit.point.y
+        );
     }
 }
 
@@ -131,14 +151,28 @@ fn a_trigger_zone_reports_one_enter_and_one_leave() {
     };
     let cube = unit_points();
     let zone_shape = resolve(&zone, &cube, &[]).unwrap();
-    w.add(ThingId(10), &zone, &zone_shape, Pose::at(Vec3::new(16.0, 2.0, 16.0)), 2.0).unwrap();
+    w.add(
+        ThingId(10),
+        &zone,
+        &zone_shape,
+        Pose::at(Vec3::new(16.0, 2.0, 16.0)),
+        2.0,
+    )
+    .unwrap();
     let mover = Settings {
         shape: Shape::Ball,
         moves: Moves::MovedByLogic,
         ..Settings::default()
     };
     let ball = resolve(&mover, &cube, &[]).unwrap();
-    w.add(ThingId(1), &mover, &ball, Pose::at(Vec3::new(10.0, 2.0, 16.0)), 0.5).unwrap();
+    w.add(
+        ThingId(1),
+        &mover,
+        &ball,
+        Pose::at(Vec3::new(10.0, 2.0, 16.0)),
+        0.5,
+    )
+    .unwrap();
     let mut events = Vec::new();
     for i in 0..240 {
         let x = 10.0 + i as f32 * 0.05;
@@ -148,11 +182,27 @@ fn a_trigger_zone_reports_one_enter_and_one_leave() {
     }
     let entered = events
         .iter()
-        .filter(|e| matches!(e, Event::Entered { zone: ThingId(10), other: ThingId(1) }))
+        .filter(|e| {
+            matches!(
+                e,
+                Event::Entered {
+                    zone: ThingId(10),
+                    other: ThingId(1)
+                }
+            )
+        })
         .count();
     let left = events
         .iter()
-        .filter(|e| matches!(e, Event::Left { zone: ThingId(10), other: ThingId(1) }))
+        .filter(|e| {
+            matches!(
+                e,
+                Event::Left {
+                    zone: ThingId(10),
+                    other: ThingId(1)
+                }
+            )
+        })
         .count();
     assert_eq!((entered, left), (1, 1), "{events:?}");
 }
@@ -168,7 +218,14 @@ fn a_falling_box_touches_the_ground_once() {
         ..Settings::default()
     };
     let shape = resolve(&s, &unit_points(), &[]).unwrap();
-    w.add(ThingId(3), &s, &shape, Pose::at(Vec3::new(16.0, 2.0, 16.0)), 1.0).unwrap();
+    w.add(
+        ThingId(3),
+        &s,
+        &shape,
+        Pose::at(Vec3::new(16.0, 2.0, 16.0)),
+        1.0,
+    )
+    .unwrap();
     let mut touches = 0;
     for _ in 0..180 {
         w.step();
@@ -189,11 +246,19 @@ fn the_same_setup_gives_the_same_result_twice() {
         let s = ball_settings();
         let shape = resolve(&s, &unit_points(), &[]).unwrap();
         for i in 0..5 {
-            w.add(ThingId(i), &s, &shape, Pose::at(Vec3::new(4.0 + i as f32, 12.0, 16.0)), 1.0)
-                .unwrap();
+            w.add(
+                ThingId(i),
+                &s,
+                &shape,
+                Pose::at(Vec3::new(4.0 + i as f32, 12.0, 16.0)),
+                1.0,
+            )
+            .unwrap();
         }
         run(&mut w, 10.0);
-        (0..5).map(|i| w.pose(ThingId(i)).unwrap().position).collect::<Vec<_>>()
+        (0..5)
+            .map(|i| w.pose(ThingId(i)).unwrap().position)
+            .collect::<Vec<_>>()
     };
     assert_eq!(poses(), poses());
 }
@@ -203,6 +268,9 @@ fn walk_through_things_are_not_added() {
     let mut w = World::new();
     let s = Settings::for_plant(false);
     let shape = resolve(&s, &unit_points(), &[]).unwrap();
-    assert!(w.add(ThingId(1), &s, &shape, Pose::at(Vec3::ZERO), 1.0).is_err());
+    assert!(
+        w.add(ThingId(1), &s, &shape, Pose::at(Vec3::ZERO), 1.0)
+            .is_err()
+    );
     assert!(!w.contains(ThingId(1)));
 }

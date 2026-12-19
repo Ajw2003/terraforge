@@ -7,8 +7,14 @@ use tf_core::glam::Vec3;
 /// The shape physics uses, in the object's own space (before its size).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Resolved {
-    Box { center: Vec3, half: Vec3 },
-    Ball { center: Vec3, radius: f32 },
+    Box {
+        center: Vec3,
+        half: Vec3,
+    },
+    Ball {
+        center: Vec3,
+        radius: f32,
+    },
     /// Upright: `half_height` is the straight part, not counting the caps.
     Capsule {
         center: Vec3,
@@ -66,7 +72,11 @@ fn hull_volume(points: &[Vec3]) -> Option<f32> {
 
 /// The shape for an object with these settings and this model.
 /// `indices` are triangle corners (three per triangle), used by Exact.
-pub fn resolve(settings: &Settings, points: &[Vec3], indices: &[u32]) -> Result<Resolved, ShapeError> {
+pub fn resolve(
+    settings: &Settings,
+    points: &[Vec3],
+    indices: &[u32],
+) -> Result<Resolved, ShapeError> {
     if points.is_empty() {
         return Err(ShapeError::Empty);
     }
@@ -143,7 +153,10 @@ impl Resolved {
             }
             Self::Mesh { points, triangles } => {
                 let pts: Vec<_> = points.iter().map(|&p| to_r(p * scale)).collect();
-                (Vec3::ZERO, SharedShape::trimesh(pts, triangles.clone()).ok()?)
+                (
+                    Vec3::ZERO,
+                    SharedShape::trimesh(pts, triangles.clone()).ok()?,
+                )
             }
         })
     }
@@ -203,7 +216,11 @@ mod tests {
     fn a_tall_thin_thing_becomes_a_capsule() {
         let r = resolve(&Settings::default(), &cylinder(0.2, 3.0), &[]).unwrap();
         match r {
-            Resolved::Capsule { radius, half_height, .. } => {
+            Resolved::Capsule {
+                radius,
+                half_height,
+                ..
+            } => {
                 assert!((radius - 0.2).abs() < 1e-3);
                 assert!((half_height - 1.3).abs() < 1e-3);
             }
@@ -219,7 +236,10 @@ mod tests {
 
     #[test]
     fn an_empty_model_has_no_shape() {
-        assert_eq!(resolve(&Settings::default(), &[], &[]), Err(ShapeError::Empty));
+        assert_eq!(
+            resolve(&Settings::default(), &[], &[]),
+            Err(ShapeError::Empty)
+        );
     }
 
     #[test]

@@ -1,0 +1,169 @@
+//! A walking player: a capsule that walks over the ground and things,
+//! climbs gentle slopes, steps up small ledges, falls and jumps.
+
+use crate::shape::to_r;
+use crate::world::{Pose, ThingId, World, from_r};
+use rapier3d::control::{CharacterLength, KinematicCharacterController};
+use rapier3d::prelude::*;
+use tf_core::glam::{Vec2, Vec3};
+
+/// How the walker moves. Every value shows as a Live value in Play mode.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct WalkerSettings {
+    /// Body radius, metres.
+    pub radius: f32,
+    /// Full height, metres.
+    pub height: f32,
+    /// Steepest slope it walks up, in degrees.
+    pub max_climb_degrees: f32,
+    /// Highest ledge it steps up without jumping, metres.
+    pub step_height: f32,
+    /// Walking speed, metres per second.
+    pub speed: f32,
+    /// How high a jump rises, metres.
+    pub jump_height: f32,
+    /// Metres per second per second.
+    pub gravity: f32,
+}
+
+impl Default for WalkerSettings {
+    fn default() -> Self {
+        Self {
+            radius: 0.35,
+            height: 1.8,
+            max_climb_degrees: 45.0,
+            step_height: 0.3,
+            speed: 4.0,
+            jump_height: 1.2,
+            gravity: 9.81,
+        }
+    }
+}
+
+pub struct Walker {
+    pub settings: WalkerSettings,
+    id: ThingId,
+    body: RigidBodyHandle,
+    collider: ColliderHandle,
+    /// Centre of the capsule.
+    center: Vec3,
+    fall_speed: f32,
+    on_ground: bool,
+}
+
+impl Walker {
+    /// Stand a walker with its feet at `feet`. `id` must not be used by
+    /// anything else in the world; trigger zones report it as `other`.
+    pub fn new(world: &mut World, id: ThingId, feet: Vec3, settings: WalkerSettings) -> Self {
+        let center = feet + Vec3::Y * settings.height * 0.5;
+        let (body, collider) = world.inner.insert(
+            RigidBodyBuilder::kinematic_position_based()
+                .translation(to_r(center))
+                .user_data(id.0 as u128 + 1),
+            ColliderBuilder::capsule_y(Self::half_straight(&settings), settings.radius)
+                .user_data(id.0 as u128 + 1)
+                .active_events(ActiveEvents::COLLISION_EVENTS)
+                .active_collision_types(ActiveCollisionTypes::all()),
+        );
+        Self {
+            settings,
+            id,
+            body,
+            collider,
+            center,
+            fall_speed: 0.0,
+            on_ground: false,
+        }
+    }
+
+    fn half_straight(s: &WalkerSettings) -> f32 {
+        (s.height * 0.5 - s.radius).max(0.0)
+    }
+
+    pub fn id(&self) -> ThingId {
+        self.id
+    }
+
+    /// Where the feet are.
+    pub fn feet(&self) -> Vec3 {
+        self.center - Vec3::Y * self.settings.height * 0.5
+    }
+
+    pub fn on_ground(&self) -> bool {
+        self.on_ground
+    }
+
+    /// One fixed step. `wish` is the wanted direction across the ground
+    /// (x, z), length up to 1. Call before [`World::step`].
+    pub fn step(&mut self, world: &mut World, wish: Vec2, jump: bool) {
+        let s = self.settings;
+        let dt = crate::STEP;
+        let wish = wish.clamp_length_max(1.0) * s.speed;
+        if self.on_ground && jump {
+            self.fall_speed = -(2.0 * s.gravity * s.jump_height).sqrt();
+        }
+        self.fall_speed += s.gravity * dt;
+        let desired = Vec3::new(wish.x, -self.fall_speed, wish.y) * dt;
+        let controller = KinematicCharacterController {
+            up: rapier3d::math::Vector::Y,
+            offset: CharacterLength::Absolute(0.02),
+            slide: true,
+            // Rapier's own step-up didn't trigger reliably in tests, so the
+            // walker steps up ledges itself (below).
+            autostep: None,
+            max_slope_climb_angle: s.max_climb_degrees.to_radians(),
+            min_slope_slide_angle: s.max_climb_degrees.to_radians(),
+            snap_to_ground: Some(CharacterLength::Absolute(0.25)),
+            ..KinematicCharacterController::default()
+        };
+        let shape = SharedShape::capsule_y(Self::half_straight(&s), s.radius);
+        let filter = QueryFilter::default()
+            .exclude_sensors()
+            .exclude_rigid_body(self.body);
+        let queries = world.inner.query_pipeline_with_filter(filter);
+        let try_move = |from: Vec3, by: Vec3| {
+            let pose = rapier3d::math::Pose::from_translation(to_r(from));
+            let m = controller.move_shape(dt, &queries, &*shape, &pose, to_r(by), |_| {});
+            (from + from_r(m.translation), m.grounded)
+        };
+        let was_on_ground = self.on_ground;
+        let (mut center, mut grounded) = try_move(self.center, desired);
+        let wanted = Vec2::new(desired.x, desired.z);
+        let got = Vec2::new(center.x - self.center.x, center.z - self.center.z);
+        if was_on_ground && wanted.length() > 1e-5 && got.length() < 0.5 * wanted.length() {
+            // Blocked: try stepping up onto a ledge no higher than step_height.
+            let (raised, _) = try_move(self.center, Vec3::Y * s.step_height);
+            let (across, _) = try_move(raised, Vec3::new(desired.x, 0.0, desired.z));
+            let (down, down_grounded) = try_move(across, Vec3::NEG_Y * (s.step_height + 0.05));
+            let gained = Vec2::new(down.x - self.center.x, down.z - self.center.z);
+            if down_grounded
+                && gained.length() > got.length() + 1e-4
+                && down.y - self.center.y <= s.step_height + 0.01
+            {
+                center = down;
+                grounded = true;
+            }
+        }
+        self.center = center;
+        self.on_ground = grounded;
+        if self.on_ground && self.fall_speed > 0.0 {
+            self.fall_speed = 0.0;
+        }
+        if let Some(b) = world.inner.bodies.get_mut(self.body) {
+            b.set_next_kinematic_position(rapier3d::math::Pose::from_translation(to_r(
+                self.center,
+            )));
+        }
+    }
+
+    /// Take the walker out of the world.
+    pub fn remove(self, world: &mut World) {
+        world.inner.remove_collider(self.collider);
+        world.inner.remove_body(self.body);
+    }
+
+    pub fn pose(&self) -> Pose {
+        Pose::at(self.feet())
+    }
+}

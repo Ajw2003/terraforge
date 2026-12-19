@@ -164,7 +164,10 @@ mod tests {
     #[test]
     fn words_match_the_inspector() {
         let words: Vec<_> = Moves::ALL.iter().map(|m| m.word()).collect();
-        assert_eq!(words, ["Stays still", "Pushed by physics", "Moved by logic"]);
+        assert_eq!(
+            words,
+            ["Stays still", "Pushed by physics", "Moved by logic"]
+        );
         let shapes: Vec<_> = Shape::ALL.iter().map(|s| s.word()).collect();
         assert_eq!(shapes, ["Automatic", "Box", "Ball", "Capsule", "Exact"]);
     }
