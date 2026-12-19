@@ -153,6 +153,26 @@ pub const SECTIONS: &[Section] = &[
         reset: |app| app.physics.by_key.clear(),
     },
     Section {
+        key: "logic",
+        what: "game rules",
+        save: |app, out| out.json("behaviours.json", &app.logic.behaviours),
+        load: |app, i| {
+            app.logic.behaviours = i.json("behaviours.json")?;
+            app.logic.after_load();
+            // Scripts from a file run only once the user says so.
+            app.scripts = crate::csharp_ui::ScriptsState {
+                untrusted: crate::csharp_ui::has_scripts(&app.logic.behaviours),
+                ..Default::default()
+            };
+            Ok(())
+        },
+        reset: |app| {
+            app.logic.behaviours.clear();
+            app.logic.after_load();
+            app.scripts = Default::default();
+        },
+    },
+    Section {
         key: "painting",
         what: "painted textures on models",
         save: painting::save,

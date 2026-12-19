@@ -65,7 +65,7 @@ impl EditorApp {
             .play
             .session
             .as_ref()
-            .is_some_and(|s| s.world.clock.paused);
+            .is_some_and(|s| s.game.world.clock.paused);
         if self.settings.weather_moves() && !paused {
             self.weather_clock += dt;
             ui.ctx()

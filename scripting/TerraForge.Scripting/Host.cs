@@ -1,0 +1,345 @@
+// Runs C# behaviours for TerraForge's Play mode, in a program of its own, so a
+// broken script can never take TerraForge down. TerraForge starts it, then
+// sends one line of JSON for each fixed step and reads back one line of what
+// the scripts did. The lines are described in docs/CSHARP.md. MIT licence.
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+
+namespace TerraForge
+{
+    internal static class Host
+    {
+        internal const float StepSeconds = 1f / 60f;
+        internal static ulong Step;
+        internal static ulong PlayerId;
+
+        static readonly Dictionary<ulong, Position> positions = new Dictionary<ulong, Position>();
+        static Position playerPosition;
+        static readonly List<Behaviour> running = new List<Behaviour>();
+        static readonly List<(ulong wake, Action carryOn, Behaviour owner)> later = new List<(ulong, Action, Behaviour)>();
+        static readonly List<Action<Utf8JsonWriter>> commands = new List<Action<Utf8JsonWriter>>();
+        static readonly HostContext context = new HostContext();
+        static readonly Dictionary<(Type, string), MethodInfo> methods = new Dictionary<(Type, string), MethodInfo>();
+        static Behaviour current;
+        static ulong seed = 0x9E3779B97F4A7C15;
+
+        internal static ulong StepsFor(float seconds) => Math.Max(1UL, (ulong)MathF.Round(Math.Max(0f, seconds) / StepSeconds));
+        internal static bool IsPlayerId(ulong id) => id == PlayerId;
+
+        internal static Position PositionOf(ulong id)
+        {
+            if (id == PlayerId) return playerPosition;
+            return positions.TryGetValue(id, out var p) ? p : default;
+        }
+
+        internal static void Set(ulong id, Position to)
+        {
+            positions[id] = to;
+            Command("set", id, to);
+        }
+
+        internal static void Command(string what, ulong id, Position p) => commands.Add(w =>
+        {
+            w.WriteStartArray(what);
+            w.WriteNumberValue(id);
+            w.WriteNumberValue(p.X);
+            w.WriteNumberValue(p.Y);
+            w.WriteNumberValue(p.Z);
+            w.WriteEndArray();
+        });
+
+        internal static void Text(string text) => commands.Add(w => w.WriteString("text", text));
+        internal static void Message(string message) => commands.Add(w => w.WriteString("message", message));
+        internal static void Stop() => commands.Add(w => w.WriteBoolean("stop", true));
+
+        internal static float NextRandom()
+        {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            return (seed >> 40) / (float)(1UL << 24);
+        }
+
+        internal static void Later(ulong wake, Action carryOn) => later.Add((wake, carryOn, current));
+
+        public static int Main(string[] args)
+        {
+            Console.InputEncoding = Encoding.UTF8;
+            Console.OutputEncoding = Encoding.UTF8;
+            SynchronizationContext.SetSynchronizationContext(context);
+            // TerraForge reads this program's output one line per step, so
+            // anything a script prints goes to the other output instead.
+            var lines = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = false };
+            Console.SetOut(Console.Error);
+            if (args.Contains("--describe"))
+            {
+                lines.WriteLine(Describe());
+                lines.Flush();
+                return 0;
+            }
+            string line;
+            while ((line = Console.In.ReadLine()) != null)
+            {
+                string reply;
+                try
+                {
+                    using var doc = JsonDocument.Parse(line);
+                    var root = doc.RootElement;
+                    if (root.TryGetProperty("start", out var start)) reply = Start(start);
+                    else if (root.TryGetProperty("step", out var step)) reply = RunStep(step);
+                    else if (root.TryGetProperty("quit", out _)) return 0;
+                    else reply = Error(null, "TerraForge sent a line this script host doesn't know.", null, null);
+                }
+                catch (Exception e)
+                {
+                    reply = Error(current, e.Message, null, null);
+                }
+                lines.WriteLine(reply);
+                lines.Flush();
+            }
+            return 0;
+        }
+
+        static IEnumerable<Type> Kinds() => Assembly.GetExecutingAssembly().GetTypes()
+            .Where(t => t.IsSubclassOf(typeof(Behaviour)) && !t.IsAbstract);
+
+        static string Start(JsonElement start)
+        {
+            PlayerId = start.GetProperty("player").GetUInt64();
+            foreach (var t in start.GetProperty("things").EnumerateArray()) positions[t[0].GetUInt64()] = Pos(t, 1);
+            var kinds = Kinds().ToDictionary(t => t.Name);
+            foreach (var b in start.GetProperty("behaviours").EnumerateArray())
+            {
+                string name = b.GetProperty("class").GetString();
+                if (!kinds.TryGetValue(name, out var type))
+                {
+                    return Error(null, $"There is no class {name} that inherits Behaviour. Check the class line: public class {name} : Behaviour", null, null);
+                }
+                var made = (Behaviour)Activator.CreateInstance(type);
+                if (b.TryGetProperty("me", out var me) && me.ValueKind == JsonValueKind.Number) made.me = me.GetUInt64();
+                if (b.TryGetProperty("tweaks", out var tweaks))
+                {
+                    foreach (var tw in tweaks.EnumerateObject()) SetTweak(made, tw.Name, tw.Value);
+                }
+                running.Add(made);
+            }
+            return "{\"ok\":true}";
+        }
+
+        static void SetTweak(Behaviour b, string name, JsonElement v)
+        {
+            var f = b.GetType().GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (f == null || f.GetCustomAttribute<TweakAttribute>() == null) return;
+            object value = f.FieldType == typeof(float) ? (object)(float)v.GetDouble()
+                : f.FieldType == typeof(int) ? (object)(int)Math.Round(v.GetDouble())
+                : f.FieldType == typeof(bool) ? (object)(v.ValueKind == JsonValueKind.True || (v.ValueKind == JsonValueKind.Number && v.GetDouble() != 0))
+                : f.FieldType == typeof(string) ? v.ToString()
+                : null;
+            if (value != null) f.SetValue(b, value);
+        }
+
+        static string RunStep(JsonElement step)
+        {
+            Step = step.GetProperty("n").GetUInt64();
+            playerPosition = Pos(step.GetProperty("player"), 0);
+            foreach (var t in step.GetProperty("moved").EnumerateArray()) positions[t[0].GetUInt64()] = Pos(t, 1);
+            commands.Clear();
+            try
+            {
+                // Waiting methods carry on first, in the order they waited.
+                var ready = later.Where(l => l.wake <= Step).ToList();
+                later.RemoveAll(l => l.wake <= Step);
+                foreach (var (_, carryOn, owner) in ready) Run(owner, carryOn);
+
+                bool first = step.TryGetProperty("first", out var f) && f.GetBoolean();
+                foreach (var b in running)
+                {
+                    if (first) Call(b, "WhenPlayStarts");
+                }
+                foreach (var e in step.GetProperty("events").EnumerateArray())
+                {
+                    string kind = e.GetProperty("kind").GetString();
+                    ulong me = e.GetProperty("me").GetUInt64();
+                    Thing other = e.TryGetProperty("other", out var o) && o.ValueKind == JsonValueKind.Number ? new Thing(o.GetUInt64()) : null;
+                    string method = kind switch { "enters" => "WhenSomethingEnters", "leaves" => "WhenSomethingLeaves", _ => "WhenSomethingTouches" };
+                    foreach (var b in running.Where(b => b.me == me)) Call(b, method, other);
+                }
+                foreach (var k in step.GetProperty("keys").EnumerateArray())
+                {
+                    string method = k[0].GetString() == "down" ? "WhenKeyPressed" : "WhenKeyReleased";
+                    foreach (var b in running) Call(b, method, k[1].GetString());
+                }
+                foreach (var b in running)
+                {
+                    var ended = b.timers.Where(t => t.Value <= Step).Select(t => t.Key).ToList();
+                    foreach (var name in ended)
+                    {
+                        b.timers.Remove(name);
+                        Call(b, "WhenTimerEnds", name);
+                    }
+                }
+                foreach (var m in step.GetProperty("messages").EnumerateArray())
+                {
+                    foreach (var b in running) Call(b, "WhenMessageArrives", m.GetString());
+                }
+                foreach (var b in running) Call(b, "EveryStep", StepSeconds);
+            }
+            catch (ScriptFailed failed)
+            {
+                return failed.Reply;
+            }
+            using var ms = new MemoryStream();
+            using (var w = new Utf8JsonWriter(ms))
+            {
+                w.WriteStartObject();
+                w.WriteStartArray("commands");
+                foreach (var c in commands)
+                {
+                    w.WriteStartObject();
+                    c(w);
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+                w.WriteEndObject();
+            }
+            return Encoding.UTF8.GetString(ms.ToArray());
+        }
+
+        sealed class ScriptFailed : Exception
+        {
+            public readonly string Reply;
+            public ScriptFailed(string reply) { Reply = reply; }
+        }
+
+        static void Call(Behaviour b, string name, params object[] args)
+        {
+            var type = b.GetType();
+            if (!methods.TryGetValue((type, name), out var m))
+            {
+                m = type.GetMethod(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                if (m != null && m.GetParameters().Length != args.Length) m = null;
+                methods[(type, name)] = m;
+            }
+            if (m == null) return;
+            Run(b, () => m.Invoke(b, args));
+        }
+
+        /// <summary>Run script code; a mistake stops the step and is sent to TerraForge.</summary>
+        static void Run(Behaviour owner, Action code)
+        {
+            current = owner;
+            try
+            {
+                code();
+                // Mistakes after an await in an async void method arrive here.
+                while (context.Queue.Count > 0)
+                {
+                    var (d, s) = context.Queue.Dequeue();
+                    d(s);
+                }
+            }
+            catch (Exception e)
+            {
+                var inner = e is TargetInvocationException t && t.InnerException != null ? t.InnerException : e;
+                var (file, line) = Where(inner);
+                throw new ScriptFailed(Error(owner, inner.Message, file, line));
+            }
+            finally
+            {
+                current = null;
+            }
+        }
+
+        static (string, int?) Where(Exception e)
+        {
+            var frames = new StackTrace(e, true).GetFrames() ?? Array.Empty<StackFrame>();
+            foreach (var f in frames)
+            {
+                string file = f.GetFileName();
+                if (string.IsNullOrEmpty(file)) continue;
+                string name = Path.GetFileName(file);
+                if (name == "TerraForge.cs" || name == "Host.cs") continue;
+                int line = f.GetFileLineNumber();
+                return (name, line > 0 ? line : null);
+            }
+            return (null, null);
+        }
+
+        static string Error(Behaviour b, string message, string file, int? line)
+        {
+            using var ms = new MemoryStream();
+            using (var w = new Utf8JsonWriter(ms))
+            {
+                w.WriteStartObject();
+                w.WriteStartObject("error");
+                w.WriteString("class", b?.GetType().Name ?? "");
+                w.WriteString("message", message ?? "");
+                if (file != null) w.WriteString("file", file);
+                if (line.HasValue) w.WriteNumber("line", line.Value);
+                w.WriteEndObject();
+                w.WriteEndObject();
+            }
+            return Encoding.UTF8.GetString(ms.ToArray());
+        }
+
+        static Position Pos(JsonElement a, int at) =>
+            new Position(a[at].GetSingle(), a[at + 1].GetSingle(), a[at + 2].GetSingle());
+
+        /// <summary>Every behaviour class, its [Tweak] values and [Action] methods, for the Inspector.</summary>
+        static string Describe()
+        {
+            using var ms = new MemoryStream();
+            using (var w = new Utf8JsonWriter(ms))
+            {
+                w.WriteStartObject();
+                w.WriteStartArray("classes");
+                foreach (var t in Kinds())
+                {
+                    w.WriteStartObject();
+                    w.WriteString("class", t.Name);
+                    w.WriteStartArray("tweaks");
+                    Behaviour made = null;
+                    try { made = (Behaviour)Activator.CreateInstance(t); } catch { }
+                    foreach (var f in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                    {
+                        if (f.GetCustomAttribute<TweakAttribute>() == null) continue;
+                        object v = made != null ? f.GetValue(made) : null;
+                        double number = v switch { float x => x, int x => x, bool x => x ? 1 : 0, _ => 0 };
+                        string kind = f.FieldType == typeof(bool) ? "yesno" : f.FieldType == typeof(string) ? "text" : "number";
+                        w.WriteStartObject();
+                        w.WriteString("name", f.Name);
+                        w.WriteString("kind", kind);
+                        w.WriteNumber("value", number);
+                        w.WriteEndObject();
+                    }
+                    w.WriteEndArray();
+                    w.WriteStartArray("actions");
+                    foreach (var m in t.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly))
+                    {
+                        if (m.GetCustomAttribute<ActionAttribute>() != null) w.WriteStringValue(m.Name);
+                    }
+                    w.WriteEndArray();
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+                w.WriteEndObject();
+            }
+            return Encoding.UTF8.GetString(ms.ToArray());
+        }
+    }
+
+    sealed class HostContext : SynchronizationContext
+    {
+        public readonly Queue<(SendOrPostCallback, object)> Queue = new Queue<(SendOrPostCallback, object)>();
+        public override void Post(SendOrPostCallback d, object state) => Queue.Enqueue((d, state));
+        public override void Send(SendOrPostCallback d, object state) => d(state);
+    }
+}

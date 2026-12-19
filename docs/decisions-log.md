@@ -431,3 +431,29 @@ Design: docs/design/2026-12-19-biome-rules-design.md, approved by the owner ("bu
 7. Objects get one per spacing square, nudged inside it, so a chunk's result never depends on its
    neighbours. Known gap: wetness and distance are worked out for the whole terrain after each
    change, which can pause a 4097 terrain briefly.
+
+## 2026-12-19: C# scripts run in a program of their own
+
+Design: docs/design/2026-12-19-logic-graph-design.md, section 6, approved by the owner ("Go with both", "I want the visual scripting and c# coding").
+
+1. **Scripts run in a separate program, not inside TerraForge.** The design recommended hosting
+   .NET inside the app with `netcorehost` and Roslyn. Building with `dotnet build` and running the
+   result as its own program (the design's approach B) was chosen instead: a crash, a stack
+   overflow or a script that never returns can't take TerraForge or the scene down, TerraForge
+   ships nothing from .NET and links no C++ host code, and the same code works on Windows, Mac
+   and Linux. The cost is one round trip over a pipe each fixed step (about 0.08 ms a step
+   with one script, physics included, on the build machine) and a few seconds to build the first time; the same scripts reuse their build.
+2. **The step order is fixed**: graphs first, then scripts, with the same events, keys and messages
+   read once for both, so the same input always gives the same game. A message sent by either
+   arrives at both one step later.
+3. **Scripts save inside the scene file** (`logic/behaviours.json`, a `script` field on the
+   behaviour), not as files in a `scripts/` folder as the design said, so a scene stays one file
+   and undo, autosave and recovery cover scripts with no new code. Open in VS Code, which wants
+   files on disk, is left for later and can write them out then.
+4. **The question before running a scene file's scripts comes when Play is pressed**, as a small
+   window with Run the scripts, Play without them and Cancel, rather than in the Inspector,
+   because that is the moment a script would run and the Inspector may be showing another mode.
+5. Not built yet: `[Action]` methods as graph boxes, graph variables shared with `Vars`, changing
+   scripts while playing, Open in VS Code, the lessons, and third-person play (still in the motion
+   design for later).
+

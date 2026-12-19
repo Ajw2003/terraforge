@@ -3623,11 +3623,13 @@ dependencies = [
  "tf_assets",
  "tf_biome",
  "tf_core",
+ "tf_csharp",
  "tf_engines",
  "tf_export",
  "tf_foliage",
  "tf_fx",
  "tf_graph",
+ "tf_logic",
  "tf_look",
  "tf_material",
  "tf_model",
@@ -3702,6 +3704,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tf_csharp"
+version = "0.6.0"
+dependencies = [
+ "serde_json",
+ "tf_core",
+ "tf_graph",
+ "tf_logic",
+ "tf_physics",
+ "tf_play",
+]
+
+[[package]]
 name = "tf_engines"
 version = "0.6.0"
 dependencies = [
@@ -3756,6 +3770,18 @@ version = "0.6.0"
 dependencies = [
  "ron",
  "serde",
+]
+
+[[package]]
+name = "tf_logic"
+version = "0.6.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tf_core",
+ "tf_graph",
+ "tf_physics",
+ "tf_play",
 ]
 
 [[package]]

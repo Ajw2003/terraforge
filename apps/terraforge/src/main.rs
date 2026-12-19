@@ -7,6 +7,7 @@ mod biomes_ui;
 mod characters;
 #[cfg(test)]
 mod copy_paste_tests;
+mod csharp_ui;
 mod effects;
 mod engine_exports;
 mod export_objects;
@@ -21,6 +22,7 @@ mod history;
 mod layout;
 mod left_off;
 mod library_ui;
+mod logic_ui;
 mod look_ui;
 mod material_uses;
 mod materials;

@@ -1,8 +1,8 @@
-//! The running game: physics, the player and every moving thing.
+//! The running game: physics, the player and every thing in it.
 
 use std::collections::BTreeSet;
 
-use tf_core::glam::Vec3;
+use tf_core::glam::{Vec2, Vec3};
 use tf_physics::{AddError, Event, Moves, Pose, ThingId, World};
 
 use crate::clock::Clock;
@@ -59,12 +59,19 @@ pub struct Frame {
     pub problems: Vec<Problem>,
 }
 
-struct Moving {
+struct Tracked {
     id: u64,
     name: String,
+    key: String,
     scale: f32,
     before: Pose,
     now: Pose,
+    /// In the physics world.
+    in_physics: bool,
+    /// Physics moves it each step (Pushed by physics or Moved by logic).
+    moves: bool,
+    /// Drawn from play's copy: it moves, or game rules moved it.
+    drawn: bool,
     stopped: bool,
 }
 
@@ -72,46 +79,54 @@ pub struct PlayWorld {
     physics: World,
     pub clock: Clock,
     player: Player,
-    moving: Vec<Moving>,
+    things: Vec<Tracked>,
     fall_below: f32,
     /// Problems found when play started.
     pub problems: Vec<Problem>,
     events: Vec<Event>,
     touched: BTreeSet<u64>,
+    /// Problems from steps not yet handed out.
+    pending: Vec<Problem>,
 }
 
 /// Events kept for the game rules between reads.
 const MAX_EVENTS: usize = 1000;
 
 impl PlayWorld {
-    /// Start playing `scene`. Things that can't be built are left out and
-    /// listed in [`PlayWorld::problems`]; play starts anyway.
+    /// Start playing `scene`. Things that can't be built are left out of
+    /// physics and listed in [`PlayWorld::problems`]; play starts anyway.
     pub fn new(scene: &PlayScene, kind: PlayerKind, settings: PlayerSettings) -> Self {
         let g = &scene.ground;
         let mut physics = World::new();
         physics.set_ground(&g.heights, g.width, g.depth, g.spacing);
         let mut problems = Vec::new();
-        let mut moving = Vec::new();
+        let mut things = Vec::new();
         for t in &scene.things {
-            match add(&mut physics, t) {
-                Ok(()) => {
-                    if !t.settings.trigger_zone && t.settings.moves != Moves::StaysStill {
-                        moving.push(Moving {
-                            id: t.id,
-                            name: t.name.clone(),
-                            scale: t.scale,
-                            before: t.pose,
-                            now: t.pose,
-                            stopped: false,
-                        });
-                    }
+            let in_physics = match add(&mut physics, t) {
+                Ok(()) => true,
+                Err(AddError::NotActive | AddError::AlreadyThere) => false,
+                Err(AddError::BadShape) => {
+                    problems.push(Problem::LeftOut {
+                        id: t.id,
+                        name: t.name.clone(),
+                    });
+                    false
                 }
-                Err(AddError::NotActive | AddError::AlreadyThere) => {}
-                Err(AddError::BadShape) => problems.push(Problem::LeftOut {
-                    id: t.id,
-                    name: t.name.clone(),
-                }),
-            }
+            };
+            let moves =
+                in_physics && !t.settings.trigger_zone && t.settings.moves != Moves::StaysStill;
+            things.push(Tracked {
+                id: t.id,
+                name: t.name.clone(),
+                key: t.key.clone(),
+                scale: t.scale,
+                before: t.pose,
+                now: t.pose,
+                in_physics,
+                moves,
+                drawn: moves,
+                stopped: false,
+            });
         }
         // Rays only see what was there at the last step.
         physics.step();
@@ -147,60 +162,77 @@ impl PlayWorld {
             physics,
             clock: Clock::default(),
             player,
-            moving,
+            things,
             fall_below: g.lowest() - FALL_LIMIT,
             problems,
             events: Vec::new(),
             touched: BTreeSet::new(),
+            pending: Vec::new(),
         }
     }
 
     /// Run one frame of `seconds`: turn the view now, then as many fixed
-    /// steps as the time owes.
+    /// steps as the time owes. Game rules use [`PlayWorld::begin_step`] and
+    /// [`PlayWorld::end_step`] instead, to act between them.
     pub fn frame(&mut self, seconds: f32, actions: &Actions) -> Frame {
-        self.player.look(actions.look);
+        self.look(actions.look);
         let (steps, dropped) = self.clock.advance(seconds);
-        let mut problems = Vec::new();
         for _ in 0..steps {
-            self.step_inner(actions, &mut problems);
+            self.begin_step();
+            self.end_step(actions);
         }
         Frame {
             steps,
             dropped,
-            problems,
+            problems: std::mem::take(&mut self.pending),
         }
     }
 
     /// One fixed step now, even while paused (the Step button).
     pub fn step_once(&mut self, actions: &Actions) -> Frame {
-        let mut problems = Vec::new();
-        self.step_inner(actions, &mut problems);
+        self.begin_step();
+        self.end_step(actions);
         Frame {
             steps: 1,
             dropped: false,
-            problems,
+            problems: std::mem::take(&mut self.pending),
         }
     }
 
-    fn step_inner(&mut self, actions: &Actions, problems: &mut Vec<Problem>) {
+    /// Turn the view now, every frame, so looking around never waits for a step.
+    pub fn look(&mut self, look: Vec2) {
+        self.player.look(look);
+    }
+
+    /// Start a fixed step: game rules can move things after this.
+    pub fn begin_step(&mut self) {
+        for t in &mut self.things {
+            if t.drawn {
+                t.before = t.now;
+            }
+        }
+    }
+
+    /// Finish a fixed step: the player moves, physics runs and events come in.
+    pub fn end_step(&mut self, actions: &Actions) {
         self.player.step(&mut self.physics, actions);
         self.physics.step();
         self.clock.steps += 1;
-        for m in &mut self.moving {
-            if m.stopped {
+        for t in &mut self.things {
+            if t.stopped || !t.in_physics || !t.drawn {
                 continue;
             }
-            m.before = m.now;
-            if let Some(p) = self.physics.pose(ThingId(m.id)) {
-                m.now = p;
+            if let Some(p) = self.physics.pose(ThingId(t.id)) {
+                t.now = p;
             }
-            if m.now.position.y < self.fall_below {
-                self.physics.remove(ThingId(m.id));
-                m.stopped = true;
-                m.before = m.now;
-                problems.push(Problem::FellOut {
-                    id: m.id,
-                    name: m.name.clone(),
+            if t.now.position.y < self.fall_below {
+                self.physics.remove(ThingId(t.id));
+                t.stopped = true;
+                t.in_physics = false;
+                t.before = t.now;
+                self.pending.push(Problem::FellOut {
+                    id: t.id,
+                    name: t.name.clone(),
                 });
             }
         }
@@ -218,6 +250,11 @@ impl PlayWorld {
         }
     }
 
+    /// Problems from steps run through [`PlayWorld::end_step`] since the last call.
+    pub fn take_problems(&mut self) -> Vec<Problem> {
+        std::mem::take(&mut self.pending)
+    }
+
     /// Where to look from, smoothed between the last two steps.
     pub fn view(&self) -> View {
         let t = self.clock.between();
@@ -228,11 +265,11 @@ impl PlayWorld {
         }
     }
 
-    /// Every thing that can move, where it is now (smoothed between steps),
-    /// as (placed copy's id, pose, size).
+    /// Every thing drawn from play's copy (it moves, or game rules moved
+    /// it), where it is now, smoothed between steps, as (id, pose, size).
     pub fn moving(&self) -> impl Iterator<Item = (u64, Pose, f32)> + '_ {
         let t = self.clock.between();
-        self.moving.iter().map(move |m| {
+        self.things.iter().filter(|m| m.drawn).map(move |m| {
             let pose = Pose {
                 position: m.before.position.lerp(m.now.position, t),
                 rotation: m.before.rotation.slerp(m.now.rotation, t),
@@ -241,9 +278,91 @@ impl PlayWorld {
         })
     }
 
-    /// Where a moving thing is after the last step.
+    /// Every thing in play and where it is after the last step.
+    pub fn all_things(&self) -> impl Iterator<Item = (u64, Pose)> + '_ {
+        self.things.iter().map(|m| (m.id, m.now))
+    }
+
+    /// Things that move or were moved, and where they are after the last
+    /// step (not smoothed), for game rules that read positions.
+    pub fn moved_things(&self) -> impl Iterator<Item = (u64, Vec3)> + '_ {
+        self.things
+            .iter()
+            .filter(|m| m.drawn)
+            .map(|m| (m.id, m.now.position))
+    }
+
+    /// Where a thing is after the last step.
     pub fn pose(&self, id: u64) -> Option<Pose> {
-        self.moving.iter().find(|m| m.id == id).map(|m| m.now)
+        self.find(id).map(|m| m.now)
+    }
+
+    fn find(&self, id: u64) -> Option<&Tracked> {
+        self.things.iter().find(|m| m.id == id)
+    }
+
+    /// Put a thing somewhere, keeping its turn. Physics carries it there on
+    /// the next step: smoothly for Moved by logic, at once for the others.
+    pub fn set_position(&mut self, id: u64, position: Vec3) -> bool {
+        let Some(t) = self.things.iter_mut().find(|m| m.id == id) else {
+            return false;
+        };
+        if t.stopped {
+            return false;
+        }
+        let pose = Pose {
+            position,
+            rotation: t.now.rotation,
+        };
+        t.drawn = true;
+        if t.in_physics {
+            self.physics.set_target(ThingId(id), pose);
+            if !t.moves {
+                // A still body jumps there; read it back after the step.
+                t.now = pose;
+            }
+        } else {
+            t.now = pose;
+        }
+        true
+    }
+
+    /// Shove a thing that is pushed by physics (kg m/s). Others don't move.
+    pub fn push(&mut self, id: u64, impulse: Vec3) -> bool {
+        match self.find(id) {
+            Some(t) if t.in_physics && !t.stopped => {
+                self.physics.push(ThingId(id), impulse);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Every thing that is a copy of `key`, in the order they were placed.
+    pub fn things_with_key<'a>(&'a self, key: &'a str) -> impl Iterator<Item = u64> + 'a {
+        self.things
+            .iter()
+            .filter(move |t| t.key == key)
+            .map(|t| t.id)
+    }
+
+    /// The Library or model key a thing is a copy of.
+    pub fn key_of(&self, id: u64) -> Option<&str> {
+        self.find(id).map(|t| t.key.as_str())
+    }
+
+    pub fn name_of(&self, id: u64) -> Option<&str> {
+        self.find(id).map(|t| t.name.as_str())
+    }
+
+    /// The id physics events use for the player.
+    pub fn player_id() -> u64 {
+        PLAYER.0
+    }
+
+    /// Where the player stands (the walker's feet) or flies (the free camera's eye).
+    pub fn player_position(&self) -> Vec3 {
+        self.feet().unwrap_or_else(|| self.player.eye())
     }
 
     /// Touches, entries and exits since the last call (for game rules).

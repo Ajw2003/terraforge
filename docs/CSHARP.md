@@ -1,0 +1,124 @@
+# C# scripts
+
+A behaviour can be a C# script instead of a Logic graph. Scripts use the same words as the
+graph's boxes (docs/LOGIC.md), so a graph shown as C# runs as it is, and **Turn into a C# script**
+carries on a graph in code. Scripts run in Play mode beside the graphs and can send each other
+the same messages.
+
+Source of truth: `scripting/TerraForge.Scripting/` (what a script can use, and the program that
+runs scripts), `crates/tf_csharp` (finding .NET, building and running) and
+`apps/terraforge/src/csharp_ui.rs` (Logic mode and Play). Change this note with them.
+
+## What you need
+
+The free **.NET 10 SDK** from Microsoft: https://dotnet.microsoft.com/download/dotnet/10.0. You
+install it yourself; TerraForge doesn't ship any of .NET. TerraForge finds it on the PATH, in
+`DOTNET_ROOT`, in `~/.dotnet` and in the usual install folders, and says what to get when it
+isn't there or is an older version. People who only use Logic graphs never need it.
+
+## Writing a script
+
+1. In **Logic** mode, pick what the script is on (the scene, a Library object or a model) and press
+   **Add a C# script**. It starts with a short example.
+2. Write in the middle. The line numbers on the left turn orange where there is a mistake.
+3. **Check the script** in the Inspector builds it without playing and lists any mistakes, with a
+   plainer word for the commonest ones (a missing `;`, a misspelt name, a `1.5` that needs `1.5f`).
+4. Press **Play**. The first time, getting the scripts ready takes a few seconds; after that the
+   same scripts start at once.
+
+```csharp
+using TerraForge;
+
+public class Door : Behaviour
+{
+    [Tweak] public float openHeight = 3f;
+    bool open;
+
+    void WhenMessageArrives(string message)
+    {
+        if (message == "Open") open = true;
+    }
+
+    void EveryStep(float seconds)
+    {
+        if (open && Position.Y < openHeight)
+            MoveBy(Me, new Position(0, 2f * seconds, 0));
+    }
+}
+```
+
+The class must say `: Behaviour`. Each script is one class; two scripts can't use the same class
+name. The methods are plain methods, written without `override`, and any you don't need are left
+out:
+
+| Method | When it runs |
+|---|---|
+| `WhenPlayStarts()` | once, on the first step |
+| `EveryStep(float seconds)` | every fixed step, 60 a second |
+| `WhenSomethingEnters(Thing other)`, `WhenSomethingLeaves(Thing other)` | a thing goes in or out of this trigger zone |
+| `WhenSomethingTouches(Thing other)` | something touches this thing |
+| `WhenKeyPressed(string key)`, `WhenKeyReleased(string key)` | a key, such as `E` or `Space` |
+| `WhenMessageArrives(string message)` | a message sent by a script or a graph, one step later |
+| `WhenTimerEnds(string timer)` | a timer started with `StartTimer` |
+
+A behaviour can use `Me`, `Player`, `Position`, `PositionOf(thing)`, `Distance(a, b)`,
+`IsPlayer(thing)`, `MoveBy`, `SetPosition`, `Push`, `ShowText`, `SendMessage`, `StartTimer`,
+`StopPlay`, `Random(from, to)`, `SecondsPlayed`, `Vars["name"]` and `await Wait(seconds)` in an
+`async void` method. `Position` has `X`, `Y` and `Z` in metres. `Console.WriteLine` shows its last
+line in the strip above the view while playing.
+
+## Tweaks
+
+A field marked `[Tweak]` (a `float`, `int` or `bool`) shows in the Inspector once the script has
+been checked or played. Changing it there changes it for that behaviour only; **Reset** goes back
+to the value in the script. Tweaks save with the scene and are undoable.
+
+## Mistakes while playing
+
+A mistake in a script (an exception) pauses play, and the strip names the file and line. **Show
+me** stops playing and opens the script with the line marked. A step that runs for more than two
+seconds, such as a loop that never ends, stops the scripts and says so.
+
+## Safety
+
+A script is a program: it runs with the same access you have. Scripts you write or change in
+TerraForge run straight away. Scripts that came with a scene file wait: the first Play asks
+**Run the scripts**, **Play without them** (the graphs still run) or **Cancel**, and asks again
+each time such a scene is opened.
+
+## How it runs
+
+TerraForge writes the scene's scripts into a small project with `TerraForge.cs` and `Host.cs`
+(in a `terraforge-csharp` folder in the computer's temporary folder, one folder per set of
+scripts, the newest six kept) and builds it with `dotnet build`. The built program runs on its own,
+and TerraForge sends it one line of JSON each fixed step and reads back one line of what the
+scripts did:
+
+- `{"start": {"player": id, "things": [[id, x, y, z]], "behaviours": [{"class", "me", "tweaks"}]}}`,
+  answered with `{"ok": true}` or an error.
+- `{"step": {"n", "first", "player": [x, y, z], "moved": [[id, x, y, z]], "events": [{"kind":
+  "enters" | "leaves" | "touches", "me", "other"}], "keys": [["down" | "up", key]], "messages"}}`,
+  answered with `{"commands": [{"set": [id, x, y, z]}, {"push": [id, x, y, z]}, {"text": "..."},
+  {"message": "..."}, {"stop": true}]}`.
+- An error is `{"error": {"class", "message", "file", "line"}}`; `{"quit": true}` ends it.
+- `--describe` prints each class's tweaks and `[Action]` methods.
+
+Within a step the graphs run first, then the scripts: waiting methods that are ready, then
+`WhenPlayStarts`, zone and touch events, keys, timers, messages, and `EveryStep`. Things are passed
+by id, never by pointer. The program is stopped when play stops.
+
+## Not built yet
+
+Open in VS Code with full suggestions, `[Action]` methods as graph boxes, graph variables shared
+with `Vars`, changing a script while playing, and the lessons.
+
+## Checked so far
+
+Tests: a graph shown as C# moves a door and shows text exactly as the graph does, step for step;
+tweaks are listed and set; a build mistake names the file and line; a thrown exception pauses play
+at its line; a loop that never ends is stopped; printing doesn't break the step lines; scripts
+from a scene file ask before they run; a build mistake opens the script; a graph turns into C#
+and back with undo; Play builds and runs a script; compiler output and SDK lists are read
+(Windows paths too); and two scripts with one class name are named. The tests that build C# skip
+on a computer without the .NET 10 SDK; the Checks workflow installs it. Not checked: the editor
+on screen, and Mac and Windows.

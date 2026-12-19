@@ -52,7 +52,8 @@ use Mode::*;
 use Modes::{AllBut, Every, Only};
 
 const NOT_MATERIALS: Modes = AllBut(&[Materials]);
-const NOT_MODEL_OR_MATERIALS: Modes = AllBut(&[Model, Materials]);
+/// Modes with their own copy and paste keys (models, nodes and boxes) left out.
+const NOT_MODEL_OR_MATERIALS: Modes = AllBut(&[Model, Materials, Logic]);
 /// Modes that show the world in the 3D view, where Play works.
 const PLAYS: Modes = AllBut(&[Materials, Effects, Sound]);
 
@@ -123,7 +124,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     k(
         "F",
         "Frame: show the whole terrain, or the character or effect you are working on",
-        AllBut(&[Model, Materials]),
+        AllBut(&[Model, Materials, Logic]),
     ),
     k("Enter", "Use the preview", NOT_MODEL_OR_MATERIALS),
     k(
@@ -329,6 +330,38 @@ pub const SHORTCUTS: &[Shortcut] = &[
         "Right-click",
         "Copy and paste menu on nodes, the graph, the material and texture lists and Use this material on",
         Only(&[Materials]),
+    ),
+    // ---- Logic ----
+    k("F", "Fit the whole Logic graph in view", Only(&[Logic])),
+    k(
+        "Delete or Backspace",
+        "Remove the picked boxes (mouse over the graph)",
+        Only(&[Logic]),
+    ),
+    k(
+        "Shift + click",
+        "Add a box to the picked boxes",
+        Only(&[Logic]),
+    ),
+    k("Ctrl+C", "Copy the picked boxes", Only(&[Logic])),
+    k("Ctrl+X", "Cut the picked boxes", Only(&[Logic])),
+    k("Ctrl+V", "Paste boxes under the mouse", Only(&[Logic])),
+    k("Ctrl+D", "Duplicate the picked boxes", Only(&[Logic])),
+    k(
+        "Ctrl+Shift+C",
+        "Copy the picked box's settings",
+        Only(&[Logic]),
+    ),
+    k(
+        "Ctrl+Shift+V",
+        "Paste settings onto the picked boxes of the same sort",
+        Only(&[Logic]),
+    ),
+    k("Ctrl+A", "Pick every box", Only(&[Logic])),
+    k(
+        "Right-click",
+        "Copy and paste menu on boxes and the graph",
+        Only(&[Logic]),
     ),
     // ---- Characters ----
     k("2", "Move joint markers tool", Only(&[Characters])),

@@ -121,6 +121,11 @@ impl Mode {
                 timeline: true,
                 ..none
             },
+            // Behaviours and the boxes to add are in the Library region.
+            Self::Logic => Panels {
+                library: true,
+                ..none
+            },
         }
     }
 }

@@ -1,0 +1,26 @@
+//! Game rules for TerraForge. A behaviour is a Logic graph on a thing, or on
+//! the whole scene. This crate holds the one list of words shared by the
+//! graph and C# ([`vocab`]), the boxes ([`node`]), checking a graph
+//! ([`check`]), running behaviours in Play mode ([`run`]) and writing a
+//! graph as the matching C# ([`csharp`]). No UI and no graphics.
+//! docs/LOGIC.md has the rest.
+
+// A mistake is rare and stops play, so its size in a Result costs nothing
+// worth a Box at every call.
+#![allow(clippy::result_large_err)]
+
+pub mod check;
+pub mod csharp;
+pub mod node;
+pub mod run;
+pub mod scripts;
+pub mod vocab;
+
+pub use check::{Issue, check};
+pub use csharp::{Line, class_name};
+pub use node::{Behaviour, Behaviours, LogicNode, SCENE, ThingRef, Value, script_class};
+pub use run::{Game, GameFrame, KeyChange, LogicError, MAX_RUNS_A_STEP};
+pub use scripts::{
+    ScriptCommand, ScriptError, ScriptEvent, ScriptInstance, ScriptStart, ScriptStep, Scripts,
+};
+pub use vocab::{Group, Op, Pin, PinKind, Word};

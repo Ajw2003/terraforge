@@ -178,6 +178,8 @@ fn change_everything(a: &mut EditorApp, rock: &std::path::Path) {
         .push(crate::textures::TextureEntry { file, doc });
     a.flush_texture_edits();
     // Physics: every pine tree is pushed around and bouncy.
+    a.add_behaviour("builtin:boulder");
+    a.add_box(tf_logic::Op::ShowText);
     a.physics.by_key.insert(
         "builtin:pine_tree".into(),
         tf_physics::Settings {
@@ -252,6 +254,11 @@ fn check_everything(a: &EditorApp, b: &EditorApp) {
     assert_eq!(b.look, a.look, "look");
     assert_eq!(b.physics.by_key, a.physics.by_key, "physics settings");
     assert!(!b.physics.by_key.is_empty());
+    assert_eq!(b.logic.behaviours, a.logic.behaviours, "game rules");
+    assert_eq!(
+        b.logic.behaviours["builtin:boulder"][0].graph.nodes().len(),
+        2
+    );
     assert_ne!(b.look, tf_look::LookSettings::default());
     assert_eq!(b.water.doc, a.water.doc, "water");
     assert_eq!(b.chars.doc, a.chars.doc, "character");
