@@ -62,6 +62,12 @@ impl Target for EditorApp {
     fn plan() -> &'static Plan<Self> {
         &PLAN
     }
+
+    /// Setups change the scene the way clicks would, and clicks can't edit
+    /// while playing, so a setup in the middle of a run stops play first.
+    fn before_setup(&mut self) {
+        self.stop_play(None);
+    }
 }
 
 static PLAN: Plan<EditorApp> = Plan {

@@ -195,6 +195,9 @@ pub trait Target: eframe::App + Sized + 'static {
     /// A new app, with its files kept in `dir`.
     fn start(dir: &std::path::Path) -> Self;
     fn plan() -> &'static plan::Plan<Self>;
+    /// Called before a setup in the middle of a run, to leave anything a
+    /// person would have to leave first to get there (such as playing).
+    fn before_setup(&mut self) {}
 }
 
 /// Runs an app with no window: feeds it input and reads back the controls.
@@ -424,6 +427,7 @@ impl<A: Target> Harness<A> {
                 let Some(setup) = A::plan().setups.iter().find(|s| s.name == name) else {
                     return false;
                 };
+                self.app.before_setup();
                 (setup.run)(&mut self.app);
                 self.run_frame(Vec::new(), none);
             }
