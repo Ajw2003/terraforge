@@ -1,0 +1,345 @@
+//! Running built scripts: one program, one line of JSON each way per step.
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::{Value as Json, json};
+use tf_core::glam::Vec3;
+use tf_logic::{
+    KeyChange, ScriptCommand, ScriptError, ScriptEvent, ScriptStart, ScriptStep, Scripts,
+};
+
+use crate::dotnet::{Dotnet, command};
+
+/// A `[Tweak]` value of a class, with the value the class starts with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TweakInfo {
+    pub name: String,
+    /// `number`, `yesno` or `text`.
+    pub kind: String,
+    pub value: f32,
+}
+
+/// A behaviour class in the built scripts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClassInfo {
+    pub class: String,
+    pub tweaks: Vec<TweakInfo>,
+    /// `[Action]` methods.
+    pub actions: Vec<String>,
+}
+
+/// Lines a script printed with `Console.WriteLine`, kept for showing.
+const MAX_PRINTED: usize = 200;
+
+/// The classes in a built program, with their tweaks.
+pub fn describe(dotnet: &Dotnet, dll: &Path) -> Result<Vec<ClassInfo>, String> {
+    let out = command(&dotnet.path)
+        .arg(dll)
+        .arg("--describe")
+        .output()
+        .map_err(|e| format!("Couldn't start the C# scripts: {e}"))?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let line = text.lines().find(|l| l.starts_with('{')).ok_or_else(|| {
+        format!(
+            "The C# scripts didn't start. .NET said: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )
+    })?;
+    let v: Json = serde_json::from_str(line)
+        .map_err(|e| format!("The C# scripts sent something odd: {e}"))?;
+    let mut classes = Vec::new();
+    for c in v["classes"].as_array().into_iter().flatten() {
+        classes.push(ClassInfo {
+            class: c["class"].as_str().unwrap_or_default().to_owned(),
+            tweaks: c["tweaks"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|t| TweakInfo {
+                    name: t["name"].as_str().unwrap_or_default().to_owned(),
+                    kind: t["kind"].as_str().unwrap_or("number").to_owned(),
+                    value: t["value"].as_f64().unwrap_or(0.0) as f32,
+                })
+                .collect(),
+            actions: c["actions"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|a| a.as_str().map(str::to_owned))
+                .collect(),
+        });
+    }
+    Ok(classes)
+}
+
+/// The C# scripts' program, running. Stopped when dropped.
+pub struct ScriptHost {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    lines: Receiver<String>,
+    printed: Arc<Mutex<Vec<String>>>,
+    /// The longest a step may take before the scripts are stopped.
+    pub step_timeout: Duration,
+    /// The longest starting may take; the first step also gets this long.
+    pub start_timeout: Duration,
+    steps: u64,
+}
+
+fn host_error(message: impl Into<String>) -> ScriptError {
+    ScriptError {
+        class: String::new(),
+        file: None,
+        line: None,
+        message: message.into(),
+    }
+}
+
+fn pos(p: Vec3) -> Json {
+    json!([p.x, p.y, p.z])
+}
+
+impl ScriptHost {
+    /// Start the built scripts in `dll`.
+    pub fn start(dotnet: &Dotnet, dll: &Path) -> Result<Self, String> {
+        let mut child = command(&dotnet.path)
+            .arg(dll)
+            .current_dir(dll.parent().unwrap_or(Path::new(".")))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Couldn't start the C# scripts: {e}"))?;
+        let stdout = child.stdout.take().ok_or("The C# scripts have no output")?;
+        let stderr = child.stderr.take().ok_or("The C# scripts have no output")?;
+        let (tx, lines) = channel();
+        std::thread::Builder::new()
+            .name("csharp-out".into())
+            .spawn(move || {
+                for line in BufReader::new(stdout).lines() {
+                    let Ok(line) = line else { break };
+                    if tx.send(line).is_err() {
+                        break;
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        let printed = Arc::new(Mutex::new(Vec::new()));
+        let keep = printed.clone();
+        std::thread::Builder::new()
+            .name("csharp-print".into())
+            .spawn(move || {
+                for line in BufReader::new(stderr).lines() {
+                    let Ok(line) = line else { break };
+                    if let Ok(mut p) = keep.lock() {
+                        p.push(line);
+                        let n = p.len();
+                        if n > MAX_PRINTED {
+                            p.drain(..n - MAX_PRINTED);
+                        }
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            stdin: child.stdin.take(),
+            child,
+            lines,
+            printed,
+            step_timeout: Duration::from_secs(2),
+            start_timeout: Duration::from_secs(15),
+            steps: 0,
+        })
+    }
+
+    /// What the scripts printed since the last call, oldest first.
+    pub fn take_printed(&mut self) -> Vec<String> {
+        self.printed
+            .lock()
+            .map(|mut p| std::mem::take(&mut *p))
+            .unwrap_or_default()
+    }
+
+    fn ask(&mut self, line: &Json, timeout: Duration) -> Result<Json, ScriptError> {
+        let Some(stdin) = self.stdin.as_mut() else {
+            return Err(host_error("The C# scripts have stopped."));
+        };
+        let sent = writeln!(stdin, "{line}").and_then(|()| stdin.flush());
+        if sent.is_err() {
+            return Err(self.ended());
+        }
+        match self.lines.recv_timeout(timeout) {
+            Ok(reply) => serde_json::from_str(&reply)
+                .map_err(|_| host_error(format!("The C# scripts sent something odd: {reply}"))),
+            Err(RecvTimeoutError::Timeout) => {
+                self.kill();
+                Err(host_error(format!(
+                    "A C# script took more than {} seconds in one step, so it was stopped. \
+                     Look for a loop that never ends, or a Wait inside a loop that's missing.",
+                    timeout.as_secs()
+                )))
+            }
+            Err(RecvTimeoutError::Disconnected) => Err(self.ended()),
+        }
+    }
+
+    /// The scripts' program ended by itself: say why if it printed why.
+    fn ended(&mut self) -> ScriptError {
+        self.kill();
+        let printed = self.take_printed();
+        let why = printed
+            .iter()
+            .rev()
+            .find(|l| l.contains("Exception") || l.contains("rror"))
+            .or(printed.last());
+        host_error(match why {
+            Some(w) => format!("The C# scripts stopped: {}", w.trim()),
+            None => "The C# scripts stopped unexpectedly.".into(),
+        })
+    }
+
+    fn kill(&mut self) {
+        self.stdin = None;
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+
+    fn error_from(v: &Json) -> Option<ScriptError> {
+        let e = v.get("error")?;
+        Some(ScriptError {
+            class: e["class"].as_str().unwrap_or_default().to_owned(),
+            file: e["file"].as_str().map(str::to_owned),
+            line: e["line"].as_u64().map(|l| l as u32),
+            message: e["message"]
+                .as_str()
+                .unwrap_or("A C# script went wrong.")
+                .to_owned(),
+        })
+    }
+}
+
+fn vec3(v: &Json, at: usize) -> Option<Vec3> {
+    let n = |i: usize| v.get(i).and_then(Json::as_f64).map(|f| f as f32);
+    Some(Vec3::new(n(at)?, n(at + 1)?, n(at + 2)?))
+}
+
+impl Scripts for ScriptHost {
+    fn start(&mut self, start: &ScriptStart) -> Result<(), ScriptError> {
+        let behaviours: Vec<Json> = start
+            .instances
+            .iter()
+            .map(|i| {
+                let tweaks: serde_json::Map<String, Json> = i
+                    .tweaks
+                    .iter()
+                    .map(|(k, v)| (k.clone(), json!(v)))
+                    .collect();
+                json!({ "class": i.class, "me": i.me, "tweaks": tweaks })
+            })
+            .collect();
+        let things: Vec<Json> = start
+            .things
+            .iter()
+            .map(|(id, p)| json!([id, p.x, p.y, p.z]))
+            .collect();
+        let line = json!({ "start": {
+            "player": start.player,
+            "things": things,
+            "behaviours": behaviours,
+        }});
+        let reply = self.ask(&line, self.start_timeout)?;
+        match Self::error_from(&reply) {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+
+    fn step(&mut self, step: &ScriptStep) -> Result<Vec<ScriptCommand>, ScriptError> {
+        let events: Vec<Json> = step
+            .events
+            .iter()
+            .map(|e| {
+                let (kind, me, other) = match *e {
+                    ScriptEvent::Enters { me, other } => ("enters", me, other),
+                    ScriptEvent::Leaves { me, other } => ("leaves", me, other),
+                    ScriptEvent::Touches { me, other } => ("touches", me, other),
+                };
+                json!({ "kind": kind, "me": me, "other": other })
+            })
+            .collect();
+        let keys: Vec<Json> = step
+            .keys
+            .iter()
+            .map(|k| match k {
+                KeyChange::Pressed(n) => json!(["down", n]),
+                KeyChange::Released(n) => json!(["up", n]),
+            })
+            .collect();
+        let moved: Vec<Json> = step
+            .moved
+            .iter()
+            .map(|(id, p)| json!([id, p.x, p.y, p.z]))
+            .collect();
+        let line = json!({ "step": {
+            "n": step.step,
+            "first": step.first,
+            "player": pos(step.player),
+            "moved": moved,
+            "events": events,
+            "keys": keys,
+            "messages": step.messages,
+        }});
+        // The first steps also load and get ready the scripts' code.
+        let timeout = if self.steps < 2 {
+            self.start_timeout
+        } else {
+            self.step_timeout
+        };
+        self.steps += 1;
+        let reply = self.ask(&line, timeout)?;
+        if let Some(e) = Self::error_from(&reply) {
+            return Err(e);
+        }
+        let mut out = Vec::new();
+        for c in reply["commands"].as_array().into_iter().flatten() {
+            let id = |a: &Json| a.get(0).and_then(Json::as_u64);
+            if let Some(a) = c.get("set") {
+                if let (Some(id), Some(p)) = (id(a), vec3(a, 1)) {
+                    out.push(ScriptCommand::Set(id, p));
+                }
+            } else if let Some(a) = c.get("push") {
+                if let (Some(id), Some(p)) = (id(a), vec3(a, 1)) {
+                    out.push(ScriptCommand::Push(id, p));
+                }
+            } else if let Some(t) = c.get("text").and_then(Json::as_str) {
+                out.push(ScriptCommand::Text(t.to_owned()));
+            } else if let Some(m) = c.get("message").and_then(Json::as_str) {
+                out.push(ScriptCommand::Message(m.to_owned()));
+            } else if c.get("stop").is_some() {
+                out.push(ScriptCommand::Stop);
+            }
+        }
+        Ok(out)
+    }
+}
+
+impl Drop for ScriptHost {
+    fn drop(&mut self) {
+        if let Some(mut stdin) = self.stdin.take() {
+            let _ = writeln!(stdin, "{{\"quit\":true}}");
+        }
+        // Give it a moment to end by itself, then make sure.
+        for _ in 0..20 {
+            if matches!(self.child.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}

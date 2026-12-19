@@ -278,6 +278,20 @@ impl PlayWorld {
         })
     }
 
+    /// Every thing in play and where it is after the last step.
+    pub fn all_things(&self) -> impl Iterator<Item = (u64, Pose)> + '_ {
+        self.things.iter().map(|m| (m.id, m.now))
+    }
+
+    /// Things that move or were moved, and where they are after the last
+    /// step (not smoothed), for game rules that read positions.
+    pub fn moved_things(&self) -> impl Iterator<Item = (u64, Vec3)> + '_ {
+        self.things
+            .iter()
+            .filter(|m| m.drawn)
+            .map(|m| (m.id, m.now.position))
+    }
+
     /// Where a thing is after the last step.
     pub fn pose(&self, id: u64) -> Option<Pose> {
         self.find(id).map(|m| m.now)

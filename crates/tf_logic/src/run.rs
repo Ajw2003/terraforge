@@ -9,6 +9,9 @@ use tf_physics::{Event, STEP};
 use tf_play::{Actions, PlayWorld, Problem};
 
 use crate::node::{Behaviours, LogicNode, SCENE, ThingRef, Value};
+use crate::scripts::{
+    ScriptCommand, ScriptError, ScriptEvent, ScriptInstance, ScriptStart, ScriptStep, Scripts,
+};
 use crate::vocab::{Op, PinKind};
 
 /// More box runs than this in one step pause play: a Repeat that is far too
@@ -33,20 +36,40 @@ pub struct LogicError {
     /// Which of its behaviours.
     pub behaviour: usize,
     pub behaviour_name: String,
-    pub node: NodeId,
-    /// The box's title.
+    /// The box it happened at, for a Logic graph.
+    pub node: Option<NodeId>,
+    /// The box's title, or the C# class.
     pub title: String,
     pub message: String,
+    /// For a C# script: the file and line, when known.
+    pub file: Option<String>,
+    pub line: Option<u32>,
 }
 
 impl LogicError {
     /// One line for the strip above the view.
     pub fn line(&self) -> String {
-        format!(
-            "{} stopped at {}: {}",
-            self.behaviour_name, self.title, self.message
-        )
+        match (&self.file, self.line) {
+            (Some(f), Some(l)) => format!(
+                "{} stopped at {f} line {l}: {}",
+                self.behaviour_name, self.message
+            ),
+            _ => format!(
+                "{} stopped at {}: {}",
+                self.behaviour_name, self.title, self.message
+            ),
+        }
     }
+}
+
+/// What came in for one step: events, keys and messages, read once and
+/// handed to the graphs and the scripts alike.
+struct Inputs {
+    first: bool,
+    events: Vec<Event>,
+    fired: Vec<(Option<u64>, Op, Vec<Value>)>,
+    keys: Vec<KeyChange>,
+    messages: Vec<String>,
 }
 
 /// What one frame did.
@@ -110,6 +133,9 @@ pub struct Game {
     stop: bool,
     error: Option<LogicError>,
     seed: u64,
+    scripts: Option<Box<dyn Scripts>>,
+    script_instances: Vec<ScriptInstance>,
+    script_names: Vec<(String, usize, String)>,
 }
 
 impl Game {
@@ -125,6 +151,9 @@ impl Game {
             };
             for me in owners {
                 for (b, behaviour) in list.iter().enumerate() {
+                    if behaviour.script.is_some() {
+                        continue;
+                    }
                     instances.push(Instance {
                         key: key.clone(),
                         behaviour: b,
@@ -148,6 +177,97 @@ impl Game {
             stop: false,
             error: None,
             seed: 0x9E37_79B9_7F4A_7C15,
+            scripts: None,
+            script_instances: Vec::new(),
+            script_names: Vec::new(),
+        }
+    }
+
+    /// Like [`Game::new`], with the C# behaviours run by `scripts`. A script
+    /// that can't start (its class is missing, say) is a mistake to fix.
+    pub fn with_scripts(
+        world: PlayWorld,
+        behaviours: &Behaviours,
+        mut scripts: Box<dyn Scripts>,
+    ) -> Result<Self, LogicError> {
+        let mut game = Self::new(world, behaviours);
+        let mut names = Vec::new();
+        for (key, list) in behaviours {
+            let owners: Vec<Option<u64>> = if key == SCENE {
+                vec![None]
+            } else {
+                game.world.things_with_key(key).map(Some).collect()
+            };
+            for (b, behaviour) in list.iter().enumerate() {
+                if behaviour.script.is_none() {
+                    continue;
+                }
+                let class = behaviour.class();
+                names.push((key.clone(), b, behaviour.name.clone()));
+                for me in &owners {
+                    game.script_instances.push(ScriptInstance {
+                        class: class.clone(),
+                        key: key.clone(),
+                        behaviour: b,
+                        me: *me,
+                        tweaks: behaviour
+                            .tweaks
+                            .iter()
+                            .map(|(k, v)| (k.clone(), *v))
+                            .collect(),
+                    });
+                }
+            }
+        }
+        game.script_names = names;
+        let things = game
+            .world
+            .all_things()
+            .map(|(id, p)| (id, p.position))
+            .collect();
+        let start = ScriptStart {
+            instances: game.script_instances.clone(),
+            player: PlayWorld::player_id(),
+            things,
+        };
+        if let Err(e) = scripts.start(&start) {
+            return Err(game.script_error(e));
+        }
+        game.scripts = Some(scripts);
+        Ok(game)
+    }
+
+    /// How many C# behaviours are running, one per thing they are on.
+    pub fn running_scripts(&self) -> usize {
+        self.script_instances.len()
+    }
+
+    fn script_error(&self, e: ScriptError) -> LogicError {
+        let found = self
+            .script_instances
+            .iter()
+            .find(|i| i.class == e.class)
+            .or_else(|| self.script_instances.first());
+        let (key, behaviour) =
+            found.map_or((SCENE.to_owned(), 0), |i| (i.key.clone(), i.behaviour));
+        let name = self
+            .script_names
+            .iter()
+            .find(|(k, b, _)| *k == key && *b == behaviour)
+            .map_or_else(|| "A C# script".to_owned(), |(_, _, n)| n.clone());
+        LogicError {
+            key,
+            behaviour,
+            behaviour_name: name,
+            node: None,
+            title: if e.class.is_empty() {
+                "C#".into()
+            } else {
+                e.class
+            },
+            message: e.message,
+            file: e.file,
+            line: e.line,
         }
     }
 
@@ -223,11 +343,19 @@ impl Game {
     }
 
     fn step(&mut self, actions: &Actions) -> Option<LogicError> {
+        // A mistake holds the game where it happened until it is cleared.
+        if let Some(e) = &self.error {
+            return Some(e.clone());
+        }
         self.world.begin_step();
         let now = self.world.clock.steps;
+        let inputs = self.gather();
         let behaviours = std::mem::take(&mut self.behaviours);
-        let result = self.run_rules(&behaviours, now);
+        let mut result = self.run_rules(&behaviours, now, &inputs);
         self.behaviours = behaviours;
+        if result.is_ok() && self.scripts.is_some() {
+            result = self.run_scripts(now, &inputs);
+        }
         self.world.end_step(actions);
         match result {
             Ok(()) => None,
@@ -246,26 +374,18 @@ impl Game {
             .map(|b| &b.graph)
     }
 
-    /// Every chain that starts or carries on this step, in a fixed order, so
-    /// the same input always gives the same game.
-    fn run_rules(&mut self, behaviours: &Behaviours, now: u64) -> Result<(), LogicError> {
-        let mut tasks: Vec<Task> = Vec::new();
-        // Chains that were waiting carry on first, in the order they waited.
-        let (ready, still): (Vec<Task>, Vec<Task>) = std::mem::take(&mut self.waiting)
-            .into_iter()
-            .partition(|t| t.wake <= now);
-        self.waiting = still;
-        tasks.extend(ready);
-
+    /// Read this step's events, keys and messages once.
+    fn gather(&mut self) -> Inputs {
         let player = PlayWorld::player_id();
         let as_ref = |id: Option<tf_physics::ThingId>| match id {
             None => ThingRef::Nobody,
             Some(t) if t.0 == player => ThingRef::Player,
             Some(t) => ThingRef::Id(t.0),
         };
+        let events = self.world.take_events();
         let mut fired: Vec<(Option<u64>, Op, Vec<Value>)> = Vec::new();
-        for e in self.world.take_events() {
-            match e {
+        for e in &events {
+            match *e {
                 Event::Entered { zone, other } => fired.push((
                     Some(zone.0),
                     Op::SomethingEnters,
@@ -294,10 +414,106 @@ impl Game {
                 }
             }
         }
-        let keys = std::mem::take(&mut self.keys);
-        let messages = std::mem::take(&mut self.messages);
         let first = !self.started;
         self.started = true;
+        Inputs {
+            first,
+            events,
+            fired,
+            keys: std::mem::take(&mut self.keys),
+            messages: std::mem::take(&mut self.messages),
+        }
+    }
+
+    /// The C# behaviours' step: hand them what came in, then do what they asked.
+    fn run_scripts(&mut self, now: u64, inputs: &Inputs) -> Result<(), LogicError> {
+        let mut events = Vec::new();
+        for e in &inputs.events {
+            match *e {
+                Event::Entered { zone, other } => events.push(ScriptEvent::Enters {
+                    me: zone.0,
+                    other: Some(other.0),
+                }),
+                Event::Left { zone, other } => events.push(ScriptEvent::Leaves {
+                    me: zone.0,
+                    other: Some(other.0),
+                }),
+                Event::Touched { a, b } => {
+                    if let Some(x) = a {
+                        events.push(ScriptEvent::Touches {
+                            me: x.0,
+                            other: b.map(|t| t.0),
+                        });
+                    }
+                    if let Some(y) = b {
+                        events.push(ScriptEvent::Touches {
+                            me: y.0,
+                            other: a.map(|t| t.0),
+                        });
+                    }
+                }
+            }
+        }
+        let moved = self.world.moved_things().collect();
+        let step = ScriptStep {
+            step: now,
+            first: inputs.first,
+            player: self.world.player_position(),
+            moved,
+            events,
+            keys: inputs.keys.clone(),
+            messages: inputs.messages.clone(),
+        };
+        let Some(scripts) = self.scripts.as_mut() else {
+            return Ok(());
+        };
+        let commands = match scripts.step(&step) {
+            Ok(c) => c,
+            Err(e) => return Err(self.script_error(e)),
+        };
+        for c in commands {
+            match c {
+                ScriptCommand::Set(id, p) => {
+                    self.world.set_position(id, p);
+                }
+                ScriptCommand::Push(id, v) => {
+                    if !self.world.push(id, v) {
+                        let e = ScriptError {
+                            class: String::new(),
+                            file: None,
+                            line: None,
+                            message: "only things set to Pushed by physics can be pushed. Change its Moves in the Physics section.".into(),
+                        };
+                        return Err(self.script_error(e));
+                    }
+                }
+                ScriptCommand::Text(t) => self.text = Some((t, now + steps_for(TEXT_SECONDS))),
+                ScriptCommand::Message(m) => self.messages.push(m),
+                ScriptCommand::Stop => self.stop = true,
+            }
+        }
+        Ok(())
+    }
+
+    /// Every chain that starts or carries on this step, in a fixed order, so
+    /// the same input always gives the same game.
+    fn run_rules(
+        &mut self,
+        behaviours: &Behaviours,
+        now: u64,
+        inputs: &Inputs,
+    ) -> Result<(), LogicError> {
+        let mut tasks: Vec<Task> = Vec::new();
+        // Chains that were waiting carry on first, in the order they waited.
+        let (ready, still): (Vec<Task>, Vec<Task>) = std::mem::take(&mut self.waiting)
+            .into_iter()
+            .partition(|t| t.wake <= now);
+        self.waiting = still;
+        tasks.extend(ready);
+        let fired = &inputs.fired;
+        let keys = &inputs.keys;
+        let messages = &inputs.messages;
+        let first = inputs.first;
 
         for (idx, inst) in self.instances.iter_mut().enumerate() {
             let Some(graph) = Self::graph(behaviours, inst) else {
@@ -329,7 +545,7 @@ impl Game {
                     Op::PlayStarts if first => tasks.push(start(vec![])),
                     Op::EveryStep => tasks.push(start(vec![Value::Number(STEP)])),
                     Op::KeyPressed | Op::KeyReleased => {
-                        for c in &keys {
+                        for c in keys {
                             let hit = match c {
                                 KeyChange::Pressed(n) => k.op == Op::KeyPressed && same(n),
                                 KeyChange::Released(n) => k.op == Op::KeyReleased && same(n),
@@ -347,14 +563,14 @@ impl Game {
                         }
                     }
                     Op::MessageArrives => {
-                        for n in &messages {
+                        for n in messages {
                             if same(n) {
                                 tasks.push(start(vec![]));
                             }
                         }
                     }
                     Op::SomethingEnters | Op::SomethingLeaves | Op::SomethingTouches => {
-                        for (who, op, values) in &fired {
+                        for (who, op, values) in fired {
                             if *op == k.op && inst.me.is_some() && *who == inst.me {
                                 tasks.push(start(values.clone()));
                             }
@@ -397,11 +613,13 @@ impl Game {
             } else {
                 inst.name.clone()
             },
-            node,
+            node: Some(node),
             title: graph
                 .node(node)
                 .map_or_else(|| "a box".into(), |n| n.kind.title()),
             message,
+            file: None,
+            line: None,
         }
     }
 

@@ -3703,6 +3703,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tf_csharp"
+version = "0.5.0"
+dependencies = [
+ "serde_json",
+ "tf_core",
+ "tf_graph",
+ "tf_logic",
+ "tf_physics",
+ "tf_play",
+]
+
+[[package]]
 name = "tf_engines"
 version = "0.6.0"
 dependencies = [

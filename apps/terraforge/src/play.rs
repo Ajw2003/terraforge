@@ -466,7 +466,7 @@ impl EditorApp {
             self.logic.owner = Some(e.key.clone());
             self.logic.open = e.behaviour;
             self.logic.view = crate::graph_view::GraphView::default();
-            self.logic.view.selected = [e.node].into();
+            self.logic.view.selected = e.node.into_iter().collect();
             self.message = format!("{}: {}", e.title, e.message);
         }
     }

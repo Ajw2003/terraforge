@@ -44,6 +44,7 @@ impl G {
         Behaviour {
             name: name.into(),
             graph: self.0,
+            ..Default::default()
         }
     }
 }
@@ -242,7 +243,7 @@ fn a_repeat_over_the_limit_pauses_play_and_names_the_box() {
     );
     let f = game.frame(1.0 / 60.0, &Actions::default(), &[]);
     let e = f.error.expect("an error");
-    assert_eq!(e.node, rep);
+    assert_eq!(e.node, Some(rep));
     assert_eq!(e.behaviour_name, "Too much");
     assert!(game.world.clock.paused);
     assert!(e.line().contains("Repeat"), "{}", e.line());
@@ -355,4 +356,90 @@ fn the_same_rules_give_the_same_game() {
     assert_eq!(a, play());
     assert!(a.x != 30.0, "it wandered");
     let _ = ThingRef::Me;
+}
+
+/// Stands in for the C# host: on play start it shows text, on a message it
+/// moves the thing it is on, and on the step it is told to it fails.
+struct FakeScripts {
+    me: Option<u64>,
+    fail_at: u64,
+}
+
+impl tf_logic::Scripts for FakeScripts {
+    fn start(&mut self, start: &tf_logic::ScriptStart) -> Result<(), tf_logic::ScriptError> {
+        assert_eq!(start.instances.len(), 1);
+        assert_eq!(start.instances[0].class, "Door");
+        assert_eq!(start.instances[0].tweaks, vec![("openHeight".into(), 3.0)]);
+        self.me = start.instances[0].me;
+        Ok(())
+    }
+    fn step(
+        &mut self,
+        step: &tf_logic::ScriptStep,
+    ) -> Result<Vec<tf_logic::ScriptCommand>, tf_logic::ScriptError> {
+        use tf_logic::ScriptCommand::*;
+        if step.step >= self.fail_at {
+            return Err(tf_logic::ScriptError {
+                class: "Door".into(),
+                file: Some("Door.cs".into()),
+                line: Some(12),
+                message: "openHeight is too high".into(),
+            });
+        }
+        let mut out = Vec::new();
+        if step.first {
+            out.push(Text("Hi from C#".into()));
+            out.push(Message("Open".into()));
+        }
+        if step.messages.iter().any(|m| m == "Open") {
+            out.push(Set(self.me.unwrap(), Vec3::new(5.0, 3.0, 5.0)));
+        }
+        Ok(out)
+    }
+}
+
+#[test]
+fn csharp_behaviours_run_beside_the_graphs() {
+    let door_settings = Settings {
+        moves: Moves::MovedByLogic,
+        ..Settings::default()
+    };
+    let mut door = Behaviour::script(
+        "Door",
+        "public class Door : Behaviour { [Tweak] public float openHeight = 3; }",
+    );
+    door.tweaks.insert("openHeight".into(), 3.0);
+    let behaviours = Behaviours::from([("builtin:door".to_string(), vec![door])]);
+    let w = world(
+        vec![thing(
+            7,
+            "builtin:door",
+            door_settings,
+            Vec3::new(5.0, 0.0, 5.0),
+            1.0,
+        )],
+        PlayerKind::FreeCamera,
+    );
+    let mut game = Game::with_scripts(
+        w,
+        &behaviours,
+        Box::new(FakeScripts {
+            me: None,
+            fail_at: 40,
+        }),
+    )
+    .unwrap();
+    assert_eq!(game.running_scripts(), 1);
+    run(&mut game, 1, &Actions::default());
+    assert_eq!(game.shown_text(), Some("Hi from C#"));
+    // The message arrives on the next step, and the door goes up.
+    run(&mut game, 30, &Actions::default());
+    let y = game.world.pose(7).unwrap().position.y;
+    assert!((y - 3.0).abs() < 0.2, "door at {y}");
+    run(&mut game, 20, &Actions::default());
+    let e = game.error().expect("the script's mistake stops the game");
+    assert_eq!(e.node, None);
+    assert_eq!(e.line, Some(12));
+    assert_eq!(e.behaviour_name, "Door");
+    assert!(e.line().contains("Door.cs line 12"), "{}", e.line());
 }
