@@ -187,7 +187,31 @@ pub static SETUPS: &[Setup<EditorApp>] = &[
         start: true,
         run: placed_sound,
     },
+    Setup {
+        name: "Menus and HUD mode, no screens",
+        start: true,
+        run: |a| a.set_mode(Mode::GameUi),
+    },
+    Setup {
+        name: "Menus and HUD with every ready-made screen, a button picked",
+        start: true,
+        run: game_screens,
+    },
 ];
+
+/// Every ready-made screen, with the main menu open and its Play button picked.
+fn game_screens(a: &mut EditorApp) {
+    a.set_mode(Mode::GameUi);
+    for n in tf_ui::ready::NAMES {
+        a.game_ui.add_ready(n);
+    }
+    a.game_ui.screen = a.game_ui.doc.screen_index("Main menu").unwrap_or(0);
+    a.game_ui.picked = a
+        .game_ui
+        .current()
+        .and_then(|s| tf_ui::model::walk(&s.elements).into_iter().find(|e| e.name == "Play"))
+        .map(|e| e.id);
+}
 
 /// A short tone in the scene's sounds, placed and picked, and on a Sound
 /// track of the Timeline.
@@ -320,6 +344,25 @@ fn graph_holds<K: tf_material::tf_graph::NodeKind>(
 
 pub static CHECKS: &[Check<EditorApp>] = &[
     Check {
+        name: "the open game screen and the picked element exist",
+        run: |a| {
+            let g = &a.game_ui;
+            if !g.doc.screens.is_empty() && g.screen >= g.doc.screens.len() {
+                return Err(format!(
+                    "screen {} is open, there are {}",
+                    g.screen,
+                    g.doc.screens.len()
+                ));
+            }
+            match g.picked {
+                Some(id) if g.picked_element().is_none() => {
+                    Err(format!("element {id} is picked, but it isn't on the open screen"))
+                }
+                _ => Ok(()),
+            }
+        },
+    },
+    Check {
         name: "the material graph's links and picked nodes exist",
         run: |a| graph_holds(&a.materials.material().graph, &a.materials.view.selected),
     },
@@ -445,6 +488,8 @@ pub static KEYS: &[&str] = &[
     "ArrowRight",
     "ArrowUp",
     "ArrowDown",
+    "shift+ArrowLeft",
+    "shift+ArrowDown",
 ];
 
 // ---- Controls never pressed ---------------------------------------------------
