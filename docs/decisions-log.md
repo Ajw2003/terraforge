@@ -461,8 +461,7 @@ Design: docs/design/2026-12-19-logic-graph-design.md, section 6, approved by the
 ## 2026-12-19: Player controller and third-person play
 
 Design: docs/design/2026-12-19-play-mode-design.md (section 3, "Third-person character", build
-step 4), asked for by the owner ("lets get an actual player controller in first and third person in
-now and use one of plunderspells models as the character").
+step 4), asked for by the owner.
 
 1. **The players are Rust, not Logic graph presets yet.** The design has each ready-made player
    be a graph preset. The graph can't yet read the mouse, move a camera or pick animation clips,
@@ -476,8 +475,8 @@ now and use one of plunderspells models as the character").
    for the skeleton (`library::moving_clips`) and Notices names them.
 4. **The camera scales with the character**: 4 m behind for a person-sized one, further for a
    bigger one, so a 3 m knight stays in view.
-5. **A game's character is brought in from its file, not copied into this repository.** The
-   Crusader from PlunderSpell (a private project) plays through File > Open a model in Characters
-   mode; none of its files are in Terra Forge.
+5. **A game's character is brought in from its file, not copied into this repository.** A
+   character from another project plays through File > Open a model in Characters mode; none of
+   its files are in Terra Forge.
 6. **Imported characters take their colours from their colour picture**, one colour per point,
    so a textured model no longer shows white. Real texturing on characters is later work.

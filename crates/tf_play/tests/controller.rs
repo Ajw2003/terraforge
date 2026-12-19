@@ -213,7 +213,7 @@ fn letting_go_of_jump_early_makes_a_lower_jump() {
     );
 }
 
-fn crusader_sized(at: Vec3, turn: f32) -> PlayCharacter {
+fn big_character(at: Vec3, turn: f32) -> PlayCharacter {
     PlayCharacter {
         feet: at,
         turn,
@@ -227,7 +227,7 @@ fn third_person_starts_at_the_character_sized_to_it() {
         &scene(
             vec![],
             Vec3::new(5.0, 30.0, 5.0),
-            Some(crusader_sized(Vec3::new(20.0, 0.0, 30.0), 1.0)),
+            Some(big_character(Vec3::new(20.0, 0.0, 30.0), 1.0)),
         ),
         PlayerKind::ThirdPerson,
         PlayerSettings::default(),
@@ -253,7 +253,7 @@ fn third_person_turns_to_face_where_it_walks() {
         &scene(
             vec![],
             Vec3::ZERO,
-            Some(crusader_sized(Vec3::new(32.0, 0.0, 32.0), 0.0)),
+            Some(big_character(Vec3::new(32.0, 0.0, 32.0), 0.0)),
         ),
         PlayerKind::ThirdPerson,
         PlayerSettings::default(),
