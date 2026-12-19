@@ -457,3 +457,27 @@ Design: docs/design/2026-12-19-logic-graph-design.md, section 6, approved by the
    scripts while playing, Open in VS Code, the lessons, and third-person play (still in the motion
    design for later).
 
+
+## 2026-12-19: Player controller and third-person play
+
+Design: docs/design/2026-12-19-play-mode-design.md (section 3, "Third-person character", build
+step 4), asked for by the owner ("lets get an actual player controller in first and third person in
+now and use one of plunderspells models as the character").
+
+1. **The players are Rust, not Logic graph presets yet.** The design has each ready-made player
+   be a graph preset. The graph can't yet read the mouse, move a camera or pick animation clips,
+   so the controller lives in `tf_play` and the graph presets come once it can.
+2. **One controller for First- and Third-person**: speeding up and slowing down, a little steering
+   in the air, a jump allowed 0.12 s after leaving a ledge and kept 0.12 s before landing, and a
+   lower jump when Space is let go early. The walker (`tf_physics`) takes a speed and an optional
+   jump from it (`Walker::step_moving`); its old `step` works as before.
+3. **Missing clips are made, not refused.** The design says to play the clips that exist and say
+   which are missing. Most imported characters have no Run, Jump or Fall, so simple ones are made
+   for the skeleton (`library::moving_clips`) and Notices names them.
+4. **The camera scales with the character**: 4 m behind for a person-sized one, further for a
+   bigger one, so a 3 m knight stays in view.
+5. **A game's character is brought in from its file, not copied into this repository.** The
+   Crusader from PlunderSpell (a private project) plays through File > Open a model in Characters
+   mode; none of its files are in Terra Forge.
+6. **Imported characters take their colours from their colour picture**, one colour per point,
+   so a textured model no longer shows white. Real texturing on characters is later work.

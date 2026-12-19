@@ -27,6 +27,7 @@ pub mod ik;
 pub mod import;
 pub mod keys;
 pub mod library;
+pub mod locomotion;
 pub mod mesh;
 pub mod motion;
 pub mod names;

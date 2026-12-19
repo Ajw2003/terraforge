@@ -115,3 +115,62 @@ fn unknown_types_get_a_plain_message() {
         .unwrap();
     assert!(err.to_string().contains(".glb"));
 }
+
+/// A triangle whose colour picture is red on the left half and blue on the
+/// right: each point takes the colour under it.
+#[test]
+fn points_take_their_colour_from_the_colour_picture() {
+    let positions: [[f32; 3]; 3] = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+    let uvs: [[f32; 2]; 3] = [[0.1, 0.5], [0.9, 0.5], [0.1, 0.1]];
+    let mut picture = image::RgbaImage::new(8, 8);
+    for (x, _, p) in picture.enumerate_pixels_mut() {
+        *p = if x < 4 {
+            image::Rgba([255, 0, 0, 255])
+        } else {
+            image::Rgba([0, 0, 255, 255])
+        };
+    }
+    let mut png = Vec::new();
+    picture
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+    let p = bytes_of(&positions);
+    let u = bytes_of(&uvs);
+    let mut buffer = p.clone();
+    buffer.extend_from_slice(&u);
+    let doc = serde_json::json!({
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "material": 0}]}],
+        "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
+        "textures": [{"source": 0}],
+        "images": [{"uri": format!("data:image/png;base64,{}", b64(&png))}],
+        "buffers": [{"byteLength": buffer.len(), "uri": format!("data:application/octet-stream;base64,{}", b64(&buffer))}],
+        "bufferViews": [
+            {"buffer": 0, "byteOffset": 0, "byteLength": p.len()},
+            {"buffer": 0, "byteOffset": p.len(), "byteLength": u.len()}
+        ],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0.0, 0.0, 0.0], "max": [1.0, 1.0, 0.0]},
+            {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"}
+        ]
+    });
+    let imported = tf_anim::import::from_gltf_bytes(doc.to_string().as_bytes(), "Painted").unwrap();
+    let colours = &imported.character.mesh.colors;
+    let at = |x: f32| {
+        let i = imported
+            .character
+            .mesh
+            .positions
+            .iter()
+            .position(|p| (p.x - x).abs() < 1e-4 && p.y.abs() < 1e-4)
+            .unwrap();
+        colours[i]
+    };
+    assert!(at(0.0)[0] > 0.9 && at(0.0)[2] < 0.1, "red: {:?}", at(0.0));
+    assert!(at(1.0)[2] > 0.9 && at(1.0)[0] < 0.1, "blue: {:?}", at(1.0));
+    assert!(imported.notes.iter().any(|n| n.contains("colour picture")));
+}

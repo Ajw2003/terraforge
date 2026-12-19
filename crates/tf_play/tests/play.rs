@@ -56,6 +56,7 @@ fn scene(ground: Ground, things: Vec<SceneThing>) -> PlayScene {
         start: Vec3::new(32.0, 50.0, 32.0),
         yaw: 0.0,
         pitch: 0.0,
+        character: None,
     }
 }
 
@@ -137,15 +138,15 @@ fn the_walker_walks_where_it_looks_and_jumps() {
     run(&mut w, 1.0, &forward);
     let turned = w.feet().unwrap();
     assert!(turned.x - walked.x > 3.5, "{walked} to {turned}");
-    // Jump: up, then back down.
-    w.frame(
-        1.0 / 60.0,
+    // Jump, holding Space as a person does: up, then back down.
+    run(
+        &mut w,
+        0.3,
         &Actions {
             jump: true,
             ..Default::default()
         },
     );
-    run(&mut w, 0.3, &Actions::default());
     assert!(w.feet().unwrap().y > 0.6, "in the air");
     run(&mut w, 1.5, &Actions::default());
     assert!(w.on_ground());

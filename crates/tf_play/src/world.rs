@@ -6,7 +6,7 @@ use tf_core::glam::{Vec2, Vec3};
 use tf_physics::{AddError, Event, Moves, Pose, ThingId, World};
 
 use crate::clock::Clock;
-use crate::player::{Actions, Body, PLAYER, Player, PlayerKind, PlayerSettings, View};
+use crate::player::{Actions, Body, Motion, PLAYER, Player, PlayerKind, PlayerSettings, View};
 use crate::{PlayScene, SceneThing};
 
 /// Things that fall this far below the lowest ground are stopped.
@@ -131,9 +131,15 @@ impl PlayWorld {
         // Rays only see what was there at the last step.
         physics.step();
         let _ = physics.events();
+        let mut settings = settings;
+        let character = scene.character.filter(|_| kind == PlayerKind::ThirdPerson);
+        if let Some(c) = &character {
+            settings.walker = c.walker(settings.walker);
+        }
         let start = match kind {
             PlayerKind::FreeCamera => scene.start,
-            PlayerKind::FirstPerson => {
+            PlayerKind::FirstPerson | PlayerKind::ThirdPerson => {
+                let from = character.map_or(scene.start, |c| c.feet);
                 let size = Vec3::new(
                     (g.width - 1) as f32 * g.spacing,
                     0.0,
@@ -144,7 +150,7 @@ impl PlayWorld {
                         .ray(Vec3::new(x, 100_000.0, z), Vec3::NEG_Y, 200_000.0)
                         .map(|h| h.point)
                 };
-                match on(scene.start.x, scene.start.z) {
+                match on(from.x, from.z) {
                     Some(p) => p,
                     None => {
                         problems.push(Problem::StartMoved);
@@ -157,7 +163,16 @@ impl PlayWorld {
                 }
             }
         };
-        let player = Player::new(&mut physics, kind, settings, start, scene.yaw, scene.pitch);
+        let facing = character.map(|c| c.turn);
+        let player = Player::new(
+            &mut physics,
+            kind,
+            settings,
+            start,
+            scene.yaw,
+            scene.pitch,
+            facing,
+        );
         Self {
             physics,
             clock: Clock::default(),
@@ -176,6 +191,7 @@ impl PlayWorld {
     /// [`PlayWorld::end_step`] instead, to act between them.
     pub fn frame(&mut self, seconds: f32, actions: &Actions) -> Frame {
         self.look(actions.look);
+        self.player.zoom(actions.zoom);
         let (steps, dropped) = self.clock.advance(seconds);
         for _ in 0..steps {
             self.begin_step();
@@ -255,14 +271,25 @@ impl PlayWorld {
         std::mem::take(&mut self.pending)
     }
 
+    /// Move the third-person camera in or out, in mouse-wheel notches.
+    pub fn zoom(&mut self, notches: f32) {
+        self.player.zoom(notches);
+    }
+
     /// Where to look from, smoothed between the last two steps.
     pub fn view(&self) -> View {
-        let t = self.clock.between();
-        View {
-            eye: self.player.before.lerp(self.player.eye(), t),
-            yaw: self.player.yaw,
-            pitch: self.player.pitch,
-        }
+        self.player.view(self.clock.between())
+    }
+
+    /// How the walking player moves, smoothed between steps, for drawing
+    /// the character and choosing its animation. None for the free camera.
+    pub fn player_motion(&self) -> Option<Motion> {
+        self.player.motion(self.clock.between())
+    }
+
+    /// The third-person camera's distance now, after walls pulled it in.
+    pub fn camera_distance(&self) -> Option<f32> {
+        self.player.camera_distance()
     }
 
     /// Every thing drawn from play's copy (it moves, or game rules moved
@@ -382,7 +409,7 @@ impl PlayWorld {
     /// The player's feet, while walking.
     pub fn feet(&self) -> Option<Vec3> {
         match &self.player.body {
-            Body::Walking(w) => Some(w.feet()),
+            Body::Walking(w) => Some(w.walker.feet()),
             Body::Free(_) => None,
         }
     }

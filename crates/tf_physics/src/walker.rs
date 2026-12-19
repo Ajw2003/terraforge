@@ -101,10 +101,41 @@ impl Walker {
     /// (x, z), length up to 1. Call before [`World::step`].
     pub fn step(&mut self, world: &mut World, wish: Vec2, jump: bool) {
         let s = self.settings;
+        let jump = (self.on_ground && jump).then(|| self.jump_speed());
+        self.step_moving(world, wish.clamp_length_max(1.0) * s.speed, jump);
+    }
+
+    /// The upward speed that rises [`WalkerSettings::jump_height`].
+    pub fn jump_speed(&self) -> f32 {
+        (2.0 * self.settings.gravity * self.settings.jump_height.max(0.0)).sqrt()
+    }
+
+    /// Up and down speed, metres a second: positive rises.
+    pub fn vertical_speed(&self) -> f32 {
+        -self.fall_speed
+    }
+
+    /// Set the up and down speed, such as to cut a jump short.
+    pub fn set_vertical_speed(&mut self, up: f32) {
+        self.fall_speed = -up;
+    }
+
+    /// The first solid thing or ground along a ray, not counting the walker.
+    pub fn ray_past(&self, world: &World, origin: Vec3, dir: Vec3, max: f32) -> Option<crate::Hit> {
+        world.ray_except(origin, dir, max, Some(self.collider))
+    }
+
+    /// One fixed step at `velocity` across the ground (x, z, metres a
+    /// second), leaving the ground at `jump` metres a second upwards if
+    /// given. The caller decides when a jump is allowed, so a player can
+    /// still jump just after walking off a ledge. Call before [`World::step`].
+    pub fn step_moving(&mut self, world: &mut World, velocity: Vec2, jump: Option<f32>) {
+        let s = self.settings;
         let dt = crate::STEP;
-        let wish = wish.clamp_length_max(1.0) * s.speed;
-        if self.on_ground && jump {
-            self.fall_speed = -(2.0 * s.gravity * s.jump_height).sqrt();
+        let wish = velocity;
+        if let Some(up) = jump {
+            self.fall_speed = -up;
+            self.on_ground = false;
         }
         self.fall_speed += s.gravity * dt;
         let desired = Vec3::new(wish.x, -self.fall_speed, wish.y) * dt;
@@ -130,7 +161,7 @@ impl Walker {
             let m = controller.move_shape(dt, &queries, &*shape, &pose, to_r(by), |c| hits.push(c));
             (from + from_r(m.translation), m.grounded)
         };
-        let was_on_ground = self.on_ground;
+        let was_on_ground = self.on_ground && jump.is_none();
         // What the walker bumped into, to push the things that move.
         let mut hits = Vec::new();
         let mut ignored = Vec::new();

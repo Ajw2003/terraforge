@@ -54,7 +54,8 @@ let bones = pose.bone_segments(skel);          // (start, tip) per bone, model s
 
 1. `import::load(path)` or `import::from_gltf_bytes(bytes, name)` → `Imported` (character + notes).
    glTF/GLB: mesh, skeleton, skin and animations. FBX (binary): shape only, no skeleton or animations
-   yet (auto-rig instead). OBJ: shape only. Textures are not read; vertex and material colours are.
+   yet (auto-rig instead). OBJ: shape only. Each point takes its colour from the material's colour picture where there is one, else from
+   vertex and material colours.
 2. `rig::fit_markers(&mesh, body, options)` guesses joint markers; `Markers::set(id, pos, mirror)` moves one.
 3. `Character::rig(&markers, WeightOptions { softness })` builds the skeleton (`rig::build_skeleton`)
    and the skin (`weights::auto_weights`). `unrig()` takes it off.
