@@ -7,6 +7,7 @@ pull request adds its line there in a file of its own in release-notes/next/
 
 ## 2026-12-19
 
+- Fixed: in first-person Play mode the player slid slowly down slopes while standing still, about 2.5 mm a second (15 cm a minute on a 25 degree hill), so the view drifted and nearby things seemed to move a little; a walker standing still on ground it could climb now stays put, crates/tf_physics/src/walker.rs
 - Added: Third-person play: walk as the scene's character with the camera behind it, which turns around the character with the mouse, zooms with the wheel and pulls in rather than going into hills and walls; the body is sized to the character, starts where it stands and turns to face where it walks; it plays the character's Idle, Walk, Run, Jump and Fall clips by name and makes simple ones for its skeleton where any are missing; a practice person stands in when the scene has no character, crates/tf_play/src/player.rs, crates/tf_anim/src/locomotion.rs, apps/terraforge/src/play.rs, docs/PLAY-MODE.md
 - Changed: First-person and Third-person walking speeds up and slows down smoothly, steers a little in the air, still jumps just after walking off a ledge or when Space is pressed just before landing, and jumps lower when Space is let go early, crates/tf_play/src/player.rs, crates/tf_physics/src/walker.rs
 - Added: Run in place, Jump and Fall clips made for any skeleton (`library::moving_clips`), crates/tf_anim/src/library.rs
