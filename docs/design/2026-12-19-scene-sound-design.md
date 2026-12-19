@@ -1,5 +1,5 @@
 # Design: sound in scenes and a sound maker
-Date: 2026-12-19. Mode: standard. Size: full. Issues #46 and #47. Waiting for the owner's yes.
+Date: 2026-12-19. Mode: standard. Size: full. Issues #46 and #47. Approved by the owner on 2026-12-19 ("Yes, keep building" in the main channel), with the picks below.
 
 ## 1 Intent
 TerraForge has no sound at all, so test scenes, cut-scenes and trailers come out silent, and small games need dozens of short sounds that are slow to record or buy. This adds both halves:
