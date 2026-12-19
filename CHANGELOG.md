@@ -4,6 +4,8 @@ Newest first. One line per change.
 
 ## 2026-12-18
 
+- Changed: Model mode's Inspector (Whole models and Edit shape) uses labelled sections, one open at a time, apps/terraforge/src/modeling/panels.rs
+- Changed: Characters mode (Pose and Play steps, clip tools) and texture painting use labelled sections, one open at a time, apps/terraforge/src/characters/, apps/terraforge/src/texture_paint/panels.rs
 - Changed: version 0.5.0, with the New clip from the pose crash fix and the interface work below in one release, Cargo.toml
 - Changed: Model, Animate and Pose use Q W E R T for Select, Move, Turn, Resize and Move-turn-resize; X swaps world and local handles, Z swaps the pivot; Move gets flat-move squares and Turn a free-turn ball; while dragging, X, Y or Z keep to an axis, Shift moves finely, Esc or a right click puts everything back; Extrude is Ctrl+E and Delete deletes, apps/terraforge/src/gizmo.rs, apps/terraforge/src/modeling/keys.rs, docs/GIZMOS.md, docs/MODELING.md, docs/TIMELINE.md
 - Added: rig controls in the Pose tool: IK or FK per arm, leg and back, squares for hands, feet and the top of the back, diamonds for the bend, a ground ring under the hips and circles on bones turned one by one; IK feet stay planted, crates/tf_anim/src/controls.rs, apps/terraforge/src/characters/rig_controls.rs, docs/CHARACTERS.md
