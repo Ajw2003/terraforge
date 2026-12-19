@@ -75,6 +75,37 @@ Four Gerstner waves. For a look and the weather's wind speed `w` (m/s):
   Wavelength is at least 0.05 m. Speed = `sqrt(9.81 * wavelength / 2π)`.
 - Steepness is `choppiness`, capped at `0.9 / Σ(k·A)` so crests never fold.
 - River waves also move downstream: speed + dot(direction, flow).
+- How far each wave has travelled (`k · speed · t`, plus `k · flow_speed · direction.x · t` on
+  rivers) is worked out on the CPU in double precision and sent as an angle 0..2π
+  (`wave_phase`, `BodyUniforms::at`, C# `WaterMath.WavePhases`). The shader uses
+  `2π · fract(dot(direction, p) / wavelength) - wave_phase`, so its numbers stay small however
+  long the clock has run and however far the water is from the origin. (Before, after a few
+  hours the 32-bit numbers lost their fine digits and the surface broke up into blocks.)
+- The vertex shader only moves the surface, and leaves out waves shorter than about three
+  times the mesh spacing (`wave_shape.y`, `WaterMesh::spacing`): the mesh can't follow them.
+  Normals and crests are worked out per pixel, so the triangles never show. Waves shorter than
+  about two pixels fade out instead of sparkling.
+
+## Small waves
+
+On top of the four waves, four layers of gradient noise (the water's own PCG hash, not the
+weather's) at 0.43, 0.97, 2.13 and 4.71 cycles per metre, each turned its own way and drifting
+at its own speed and slightly off the wind (or the flow), give the surface its fine slope. A
+much larger noise (about 50 m across) makes some patches rougher than others. No two layers
+line up, so the surface never shows a repeating pattern. A layer fades out once its cells are
+under about two pixels. Their slope comes from the noise's exact derivative, not small steps.
+
+The small waves, shore foam and rain use their own clock, `t mod 3600` (`CLOCK_WRAP`,
+`tf_water_clock` in Unity), so their numbers stay small too. In the last 8 seconds before it
+wraps the shader mixes in the pattern after the wrap, so nothing jumps. Rain (0.9 rings a
+second) and the shore foam bands (a quarter turn a second) line up exactly at the wrap.
+
+Rain rings sit in 0.5 m cells, at most 0.15 from the cell's middle and 0.25 wide, so no ring
+is cut off by its cell's side, and they fade out once a cell is under a few pixels.
+
+The water writes depth: its triangles are drawn in no particular order, and without depth a
+wave's far side showed over its near side as thin bright lines along the mesh. It still reads
+the copy of the depth made before it.
 
 ## Ripples (tf_water `Ripples`, C# `TerraForgeRipples`)
 
@@ -94,7 +125,7 @@ The stone sinks after `max_skips` touches or once `v < 2 m/s`. Strength is
 
 ## Shader inputs
 
-Per body (WGSL `Body`, HLSL material properties, 12 float4):
+Per body (WGSL `Body`, HLSL material properties, 13 float4):
 
 | WGSL | HLSL | Holds |
 |---|---|---|
@@ -106,10 +137,12 @@ Per body (WGSL `Body`, HLSL material properties, 12 float4):
 | paper | _Paper | rgb |
 | waves[0..3] | _Wave0.._Wave3 | direction x, z, amplitude (m), wavelength (m) |
 | wave_speed | _WaveSpeed | m/s per wave |
-| wave_shape | _WaveShape | x steepness |
+| wave_shape | _WaveShape | x steepness, y mesh spacing (m, 0 = not known) |
+| wave_phase | _WavePhase | angle (radians, 0..2π) each wave has travelled |
 
-Per frame: the 16 rings (`frame.ripples` / global `tf_ripples`: x, z, age, strength), and
-the shared weather values (wind, precip, time, light, sky, clouds, fog).
+Per frame: the 16 rings (`frame.ripples` / global `tf_ripples`: x, z, age, strength), the
+water clock (`frame.clock` / global `tf_water_clock`: x the clock mod 3600 s, y the fade before
+the wrap), and the shared weather values (wind, precip, light, sky, clouds, fog).
 
 The water draws after everything solid. It reads that picture and its depth to tint and
 bend what lies below, fades into the deep colour with `exp(-distance / clearness)`, adds

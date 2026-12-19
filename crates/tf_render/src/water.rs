@@ -5,7 +5,7 @@
 
 use crate::{COLOR_FORMAT, DEPTH_FORMAT, FrameSettings};
 use bytemuck::{Pod, Zeroable};
-use tf_water::gpu::{BodyUniforms, Conditions};
+use tf_water::gpu::{BodyUniforms, Conditions, water_clock};
 use tf_water::{WaterMesh, WaterVertex};
 use wgpu::util::DeviceExt;
 
@@ -28,7 +28,10 @@ pub struct WaterFrameUniforms {
 }
 
 impl WaterFrameUniforms {
-    pub fn new(f: &FrameSettings, size: (u32, u32), conditions: Conditions) -> Self {
+    /// The water clock comes from the frame's weather clock, so every
+    /// picture (the view, a movie frame, a sprite sheet) shows its own time.
+    pub fn new(f: &FrameSettings, size: (u32, u32), mut conditions: Conditions) -> Self {
+        conditions.clock = water_clock(f.weather.time[0]);
         Self {
             view_proj: f.view_proj.to_cols_array_2d(),
             inv_view_proj: f.view_proj.inverse().to_cols_array_2d(),
@@ -46,6 +49,12 @@ struct GpuBody {
     index_count: u32,
     uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
+    /// The look and waves last given, without the clock.
+    look: BodyUniforms,
+    /// How far apart the mesh's points are (m).
+    spacing: f32,
+    /// Rivers' waves also travel downstream.
+    river: bool,
 }
 
 pub struct WaterRenderer {
@@ -135,7 +144,7 @@ impl WaterRenderer {
             },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
+                depth_write_enabled: Some(true),
                 depth_compare: Some(wgpu::CompareFunction::Less),
                 stencil: Default::default(),
                 bias: Default::default(),
@@ -197,16 +206,20 @@ impl WaterRenderer {
                     index_count: mesh.indices.len() as u32,
                     uniforms,
                     bind_group,
+                    look: *u,
+                    spacing: mesh.spacing(),
+                    river: mesh.vertices.iter().any(|v| v.flow != [0.0; 2]),
                 }
             })
             .collect();
     }
 
     /// New looks and waves for the bodies given to `set_bodies`, in the
-    /// same order (empty meshes left out). Extra entries are ignored.
-    pub fn set_looks(&self, queue: &wgpu::Queue, looks: &[BodyUniforms]) {
-        for (b, u) in self.bodies.iter().zip(looks) {
-            queue.write_buffer(&b.uniforms, 0, bytemuck::bytes_of(u));
+    /// same order (empty meshes left out). Extra entries are ignored. They
+    /// are sent with each picture, set to its clock.
+    pub fn set_looks(&mut self, _queue: &wgpu::Queue, looks: &[BodyUniforms]) {
+        for (b, u) in self.bodies.iter_mut().zip(looks) {
+            b.look = *u;
         }
     }
 
@@ -265,6 +278,11 @@ impl WaterRenderer {
         };
         let u = WaterFrameUniforms::new(frame, size, self.conditions);
         queue.write_buffer(&self.frame_uniforms, 0, bytemuck::bytes_of(&u));
+        let seconds = frame.weather.time[0];
+        for b in &self.bodies {
+            let look = b.look.at(seconds, b.river, b.spacing);
+            queue.write_buffer(&b.uniforms, 0, bytemuck::bytes_of(&look));
+        }
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, bind_group, &[]);
         for b in &self.bodies {
@@ -293,10 +311,10 @@ mod tests {
 
     #[test]
     fn frame_uniforms_match_shader_size() {
-        // 2 mat4, 2 vec4, then 16 ripples.
+        // 2 mat4, 2 vec4, then 16 ripples and the clock.
         assert_eq!(
             std::mem::size_of::<WaterFrameUniforms>(),
-            128 + 2 * 16 + 16 * 16
+            128 + 2 * 16 + 16 * 16 + 16
         );
     }
 

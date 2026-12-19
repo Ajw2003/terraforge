@@ -5,11 +5,12 @@
 //
 // Needs Depth Texture and Opaque Texture turned on in the URP asset, and the renderer's Depth
 // Texture Mode set to After Opaques (TerraForge > Set up URP for TerraForge does both). The water
-// draws after everything solid (Transparent-10), reads that picture and its depth, and writes no
-// depth, the same way TerraForge draws it.
+// draws after everything solid (Transparent-10) and reads that picture and its depth. It writes
+// depth, the same way TerraForge draws it, so a wave's far side never shows over its near side.
 //
-// TerraForgeWaterBody sets the body values each frame (waves follow the weather's wind);
-// TerraForgeRipples sets tf_ripples; TerraForgeWeather sets the weather values.
+// TerraForgeWaterBody sets the body values each frame (waves follow the weather's wind and
+// clock); TerraForgeRipples sets tf_ripples and tf_water_clock; TerraForgeWeather sets the
+// weather values.
 Shader "TerraForge/Water"
 {
     Properties
@@ -25,7 +26,8 @@ Shader "TerraForge/Water"
         _Wave2 ("Wave 3", Vector) = (1, 0, 0.007, 1.6)
         _Wave3 ("Wave 4", Vector) = (-0.5, 0.8, 0.004, 1)
         _WaveSpeed ("Wave speeds (m/s)", Vector) = (2.5, 1.9, 1.6, 1.2)
-        _WaveShape ("Steepness (x)", Vector) = (0.4, 0, 0, 0)
+        _WaveShape ("Steepness (x), mesh spacing in metres (y)", Vector) = (0.4, 0, 0, 0)
+        _WavePhase ("Wave angles (radians)", Vector) = (0, 0, 0, 0)
     }
     SubShader
     {
@@ -35,7 +37,7 @@ Shader "TerraForge/Water"
         {
             Name "ForwardWater"
             Tags { "LightMode" = "UniversalForward" }
-            ZWrite Off
+            ZWrite On
             ZTest LEqual
             Cull Back
 
@@ -61,26 +63,70 @@ Shader "TerraForge/Water"
                 float4 _Wave3;
                 float4 _WaveSpeed;
                 float4 _WaveShape;
+                float4 _WavePhase;
             CBUFFER_END
 
             // Impact rings in TerraForge space: x, z, age (s), strength (0 = empty).
             float4 tf_ripples[16];
+            // x: the clock wrapped to CLOCK_WRAP seconds. y: 0..1, how much of the pattern from
+            // just before the wrap to mix in.
+            float4 tf_water_clock;
 
             #define TF_TAU 6.2831853
             #define RIPPLE_SPEED 0.9
             #define RIPPLE_LIFETIME 4.0
             #define RIPPLE_WAVELENGTH 0.35
+            #define CLOCK_WRAP 3600.0
 
             float4 body_wave(int i)
             {
                 return i == 0 ? _Wave0 : (i == 1 ? _Wave1 : (i == 2 ? _Wave2 : _Wave3));
             }
 
-            float2 noise_slope(float2 p)
+            // PCG hash of a cell (the water's own noise, as in water.wgsl).
+            uint2 pcg2d(uint2 v)
             {
-                float e = 0.05;
-                float c = value_noise(p);
-                return float2(value_noise(p + float2(e, 0.0)) - c, value_noise(p + float2(0.0, e)) - c) / e;
+                v = v * 1664525u + 1013904223u;
+                v.x += v.y * 1664525u;
+                v.y += v.x * 1664525u;
+                v = v ^ (v >> 16u);
+                v.x += v.y * 1664525u;
+                v.y += v.x * 1664525u;
+                v = v ^ (v >> 16u);
+                return v;
+            }
+
+            float2 cell_dir(int2 i)
+            {
+                float a = float(pcg2d(asuint(i)).x >> 8u) * (TF_TAU / 16777216.0);
+                return float2(cos(a), sin(a));
+            }
+
+            // Gradient noise: x the value, yz its slope (d/dx, d/dy).
+            float3 gnoise(float2 p)
+            {
+                int2 i = int2(floor(p));
+                float2 f = frac(p);
+                float2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+                float2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+                float2 ga = cell_dir(i);
+                float2 gb = cell_dir(i + int2(1, 0));
+                float2 gc = cell_dir(i + int2(0, 1));
+                float2 gd = cell_dir(i + int2(1, 1));
+                float va = dot(ga, f);
+                float vb = dot(gb, f - float2(1.0, 0.0));
+                float vc = dot(gc, f - float2(0.0, 1.0));
+                float vd = dot(gd, f - float2(1.0, 1.0));
+                float k = va - vb - vc + vd;
+                float v = va + u.x * (vb - va) + u.y * (vc - va) + u.x * u.y * k;
+                float2 d = ga + u.x * (gb - ga) + u.y * (gc - ga) + u.x * u.y * (ga - gb - gc + gd)
+                    + du * (float2(vb - va, vc - va) + u.yx * k);
+                return float3(v, d);
+            }
+
+            float2 turn(float2 v, float2 cs)
+            {
+                return float2(v.x * cs.x - v.y * cs.y, v.x * cs.y + v.y * cs.x);
             }
 
             // The sky seen in the water: the sky without stars.
@@ -118,7 +164,9 @@ Shader "TerraForge/Water"
                 return float2(d.x * f.x - d.y * f.y, d.x * f.y + d.y * f.x);
             }
 
-            Surface gerstner(float2 p, float t, float2 flow, float depth)
+            // px: size of a pixel there (m, 0 in the vertex shader); spacing: the mesh's (m, 0 in
+            // the fragment shader). See water.wgsl.
+            Surface gerstner(float2 p, float2 flow, float depth, float px, float spacing)
             {
                 float damp = smoothstep(0.0, 1.5, depth);
                 float q = _WaveShape.x;
@@ -130,10 +178,11 @@ Shader "TerraForge/Water"
                 {
                     float4 w = body_wave(i);
                     float2 d = wave_dir(w.xy, flow);
-                    float a = w.z * damp;
-                    float k = TF_TAU / max(w.w, 0.05);
-                    float speed = _WaveSpeed[i] + dot(d, flow);
-                    float theta = k * dot(d, p) - k * speed * t;
+                    float wl = max(w.w, 0.05);
+                    float fade = smoothstep(1.5, 3.0, wl / max(px, 1e-6)) * smoothstep(2.0, 4.0, wl / max(spacing, 1e-6));
+                    float a = w.z * damp * fade;
+                    float k = TF_TAU / wl;
+                    float theta = TF_TAU * frac(dot(d, p) / wl) - _WavePhase[i];
                     float s = sin(theta);
                     float c = cos(theta);
                     offset.x += d.x * q * a * c;
@@ -143,12 +192,63 @@ Shader "TerraForge/Water"
                     n.x -= d.x * ka * c;
                     n.z -= d.y * ka * c;
                     n.y -= q * ka * s;
-                    total += a;
+                    total += w.z * damp;
                 }
                 Surface o;
                 o.offset = offset;
                 o.normal = normalize(n);
                 o.crest = total > 1e-5 ? offset.y / total : 0.0;
+                return o;
+            }
+
+            struct Detail
+            {
+                float2 slope;
+                float breakup;
+                float wobble;
+            };
+
+            static const float4 DetailSizes = float4(0.43, 0.97, 2.13, 4.71);
+            static const float4 DetailWeights = float4(0.42, 0.30, 0.18, 0.10);
+            static const float4 DetailSpeeds = float4(0.55, 0.85, 1.2, 1.65);
+            static const float2 DetailTurns[4] =
+            {
+                float2(0.9524, 0.3051), float2(-0.5646, 0.8253), float2(-0.6347, -0.7728), float2(0.2108, -0.9775),
+            };
+            static const float2 DetailLeans[4] =
+            {
+                float2(1.0, 0.0), float2(0.9394, 0.3429), float2(0.8776, -0.4794), float2(0.6967, 0.7174),
+            };
+
+            // The small waves (water.wgsl surface_detail).
+            Detail surface_detail(float2 p, float2 flow, float t, float px)
+            {
+                float wind_amt = saturate(wind.z / 10.0);
+                float flow_speed = length(flow);
+                float2 drift = wind.xy * t * (0.2 + 0.05 * wind.z);
+                if (flow_speed > 1e-4) drift = flow * t;
+                float2 slope = 0.0;
+                float value = 0.0;
+                [unroll]
+                for (int i = 0; i < 4; i++)
+                {
+                    float fade = 1.0 - smoothstep(0.6, 1.2, px * DetailSizes[i]);
+                    float2 moved = p - turn(drift, DetailLeans[i]) * DetailSpeeds[i];
+                    float3 n = gnoise(turn(moved, DetailTurns[i]) * DetailSizes[i] + float2(i * 37.1, i * 11.3));
+                    float2 g = n.yz;
+                    float2 c = DetailTurns[i];
+                    float2 world = float2(g.x * c.x + g.y * c.y, -g.x * c.y + g.y * c.x);
+                    slope += world * DetailWeights[i] * fade;
+                    value += n.x * DetailWeights[i];
+                }
+                float gust = gnoise(turn(p - drift * 0.3, float2(0.8660, 0.5)) * 0.021 + float2(5.2, 1.7)).x;
+                float rough = 0.55 + 0.9 * smoothstep(-0.45, 0.45, gust);
+                float strength = (0.03 + 0.25 * wind_amt + 0.08 * min(flow_speed, 3.0)) * 1.35;
+                float3 b = gnoise(turn(p - drift * 0.3 - float2(t * 0.15, 0.0), float2(0.3584, 0.9336)) * 2.31);
+                Detail o;
+                o.slope = slope * strength * rough;
+                o.breakup = saturate(0.5 + 0.8 * b.x + 0.35 * value);
+                o.wobble = clamp(value, -0.5, 0.5);
                 return o;
             }
 
@@ -199,12 +299,14 @@ Shader "TerraForge/Water"
                 {
                     float cell = 0.5;
                     float2 q = p / cell + float2(layer * 0.5, layer * 0.37);
-                    float2 id = floor(q) + float2(layer * 17.0, 0.0);
-                    float2 centre = float2(hash12(id), hash12(id + 5.3)) * 0.4 - 0.2;
+                    uint2 h = pcg2d(asuint(int2(floor(q)) + int2(layer * 7919, 0)));
+                    float4 r = float4(uint4(h, h.yx * 747796405u) >> 8u) / 16777216.0;
+                    // Rings stay inside their cell, so none is cut off by its side.
+                    float2 centre = r.xy * 0.3 - 0.15;
                     float2 f = frac(q) - 0.5 - centre;
-                    float phase = frac(t * 0.9 + hash12(id + 11.7));
-                    float falls = step(hash12(id + 3.1), rain);
-                    float radius = phase * 0.3;
+                    float phase = frac(t * 0.9 + r.z);
+                    float falls = step(r.w, rain);
+                    float radius = phase * 0.25;
                     float d = length(f);
                     float wave = sin((d - radius) * 60.0) * (1.0 - smoothstep(0.0, 0.08, abs(d - radius))) * (1.0 - phase);
                     o.slope += (d > 1e-4 ? f / d : 0.0) * wave * falls * 0.6;
@@ -224,26 +326,24 @@ Shader "TerraForge/Water"
             {
                 float4 positionCS : SV_POSITION;
                 float3 world : TEXCOORD0;  // TerraForge space
-                float3 normal : TEXCOORD1; // TerraForge space
-                float2 flow : TEXCOORD2;
-                float2 rest : TEXCOORD3;
-                float crest : TEXCOORD4;
-                float level : TEXCOORD5;
+                float2 flow : TEXCOORD1;
+                float2 rest : TEXCOORD2;
+                float depth : TEXCOORD3;
+                float level : TEXCOORD4;
             };
 
+            // Only moves the surface; normals, crests and small waves are worked out per pixel.
             Varyings vs_water(Attributes v)
             {
-                float t = time.x;
                 float3 rest = tf_from_unity(TransformObjectToWorld(v.positionOS.xyz));
-                Surface s = gerstner(rest.xz, t, v.flow, v.depth.x);
+                Surface s = gerstner(rest.xz, v.flow, v.depth.x, 0.0, _WaveShape.y);
                 float3 world = rest + s.offset;
                 Varyings o;
                 o.positionCS = TransformWorldToHClip(tf_to_unity(world));
                 o.world = world;
-                o.normal = s.normal;
                 o.flow = v.flow;
                 o.rest = rest.xz;
-                o.crest = s.crest;
+                o.depth = v.depth.x;
                 o.level = rest.y;
                 return o;
             }
@@ -261,25 +361,30 @@ Shader "TerraForge/Water"
 
             float4 fs_water(Varyings i) : SV_Target
             {
-                float t = time.x;
+                float t = tf_water_clock.x;
                 float3 cam = tf_camera_pos();
                 float3 v = normalize(cam - i.world);
                 float3 l = normalize(light_dir.xyz);
                 float3 light = light_color.rgb * cloud_shadow(i.world);
-                float wind_amt = saturate(wind.z / 10.0);
-                float flow_speed = length(i.flow);
+                float2 fw2 = fwidth(i.rest);
+                float pix = max(fw2.x, fw2.y);
 
-                float2 drift = wind.xy * t * (0.2 + 0.05 * wind.z);
-                if (flow_speed > 1e-4) drift = i.flow * t;
-                float2 detail = noise_slope(i.rest * 0.7 - drift * 0.7) * 0.6
-                    + noise_slope(i.rest * 1.9 + float2(drift.y, -drift.x) * 0.9 - drift * 1.6) * 0.4;
-                float detail_strength = 0.03 + 0.25 * wind_amt + 0.08 * min(flow_speed, 3.0);
+                Surface wave = gerstner(i.rest, i.flow, i.depth, pix, 0.0);
+                Detail detail = surface_detail(i.rest, i.flow, t, pix);
+                if (tf_water_clock.y > 0.0)
+                {
+                    Detail after = surface_detail(i.rest, i.flow, t - CLOCK_WRAP, pix);
+                    detail.slope = lerp(detail.slope, after.slope, tf_water_clock.y);
+                    detail.breakup = lerp(detail.breakup, after.breakup, tf_water_clock.y);
+                    detail.wobble = lerp(detail.wobble, after.wobble, tf_water_clock.y);
+                }
 
                 float ripple_amount = _Params.w;
                 Rings hits = impact_rings(i.rest);
                 Rings rain = rain_rings(i.rest, t, precip.x);
-                float2 slope = detail * detail_strength + (hits.slope + rain.slope) * ripple_amount;
-                float3 n = normalize(i.normal + float3(-slope.x, 0.0, -slope.y));
+                float rain_fade = 1.0 - smoothstep(0.04, 0.1, pix);
+                float2 slope = detail.slope + (hits.slope + rain.slope * rain_fade) * ripple_amount;
+                float3 n = normalize(wave.normal + float3(-slope.x, 0.0, -slope.y));
 
                 // What lies behind the water, and how much water is in between.
                 float2 screen = _ScaledScreenParams.xy;
@@ -318,9 +423,9 @@ Shader "TerraForge/Water"
 
                 float foam_w = max(_Params.x, 0.01);
                 float shore = 1.0 - smoothstep(0.0, foam_w, vertical);
-                float breakup = value_noise(i.rest * 2.5 + drift * 0.3 + float2(t * 0.15, 0.0));
-                float bands = 0.5 + 0.5 * sin(vertical / foam_w * 12.0 - t * 1.5);
-                float caps = smoothstep(0.6, 1.0, i.crest) * smoothstep(5.0, 12.0, wind.z) * breakup;
+                float breakup = detail.breakup;
+                float bands = 0.5 + 0.5 * sin(vertical / foam_w * 12.0 - t * TF_TAU * 0.25);
+                float caps = smoothstep(0.6, 1.0, wave.crest) * smoothstep(5.0, 12.0, wind.z) * breakup;
                 float foam = saturate(_Deep.a * (shore * smoothstep(0.35, 0.75, breakup * 0.6 + bands * 0.4 + shore * 0.3) + caps));
                 float3 foam_col = light * max(l.y, 0.0) * 0.8 + ambient * 1.2;
 
@@ -342,7 +447,7 @@ Shader "TerraForge/Water"
                     float fw = fwidth(vertical) * 1.5 + 0.01;
                     float shore_line = 1.0 - smoothstep(0.0, fw, abs(vertical - foam_w * 0.3));
                     float far_line = (1.0 - smoothstep(0.0, fw, abs(vertical - foam_w * 2.0))) * 0.5;
-                    float top = i.crest + (value_noise(i.rest * 1.3 + drift) - 0.5) * 0.5;
+                    float top = wave.crest + detail.wobble * 0.8;
                     float fc = fwidth(top) * 1.5 + 0.01;
                     float crest_line = (1.0 - smoothstep(0.0, fc, abs(top - 0.85))) * smoothstep(2.5, 6.0, wind.z);
                     float lines = max(max(shore_line, far_line), max(crest_line, max(hits.ink, rain.ink * 0.7) * ripple_amount));
