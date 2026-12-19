@@ -255,3 +255,37 @@ fn nice_names_read_well() {
     assert_eq!(nice_name(""), "Sound");
     assert_eq!(maker_ui::file_stem("Big Splash!"), "big_splash");
 }
+
+#[test]
+fn exports_carry_every_sound() {
+    let dir = temp_dir("export");
+    let mut a = editor(&dir);
+    let name = a.bring_in_sound_file(&tone_file(&dir, "fire.wav")).unwrap();
+    let id = a.add_placed_sound(&name);
+    // Unity: every placed sound, all five weather layers and their files.
+    let (text, files) = a.unity_sound();
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["format"], "terraforge-sound");
+    assert_eq!(v["sounds"][0]["id"], id);
+    assert_eq!(v["sounds"][0]["file"], "sounds/fire.wav");
+    assert_eq!(v["ambience"]["layers"].as_array().unwrap().len(), 5);
+    assert!(files.iter().any(|(n, _)| n == "fire.wav"));
+    assert!(files.iter().any(|(n, _)| n == "weather_rain.wav"));
+    // Godot: the placed sound with its file.
+    let (sounds, _) = a.engine_sounds();
+    assert_eq!(sounds.len(), 1);
+    assert_eq!(sounds[0].file, "fire.wav");
+    // glTF: an empty node with the sound's settings in extras.
+    let gathered = a.export_scene_model(Default::default());
+    let node = gathered
+        .scene
+        .nodes
+        .iter()
+        .find(|n| n.name == "Sound: Fire")
+        .expect("a node for the sound");
+    assert_eq!(
+        node.extras.as_ref().unwrap()["terraforgeSound"]["file"],
+        "fire.wav"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

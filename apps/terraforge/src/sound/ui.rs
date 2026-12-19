@@ -52,6 +52,73 @@ pub(crate) fn percent(ui: &mut egui::Ui, label: &str, v: &mut f32, help: &str) -
 }
 
 impl EditorApp {
+    /// A speaker mark at every placed sound in Model mode, and for picked
+    /// sounds two rings on the ground: full volume within, and silent
+    /// beyond. Nothing moves, so Reduce motion needs nothing extra.
+    pub fn draw_sound_markers(
+        &self,
+        ui: &egui::Ui,
+        painter: &egui::Painter,
+        screen: &crate::gizmo::Screen,
+    ) {
+        let visuals = ui.visuals();
+        let (accent, normal) = (visuals.selection.bg_fill, visuals.strong_text_color());
+        let outline = visuals.extreme_bg_color;
+        for s in &self.sound.doc.sources {
+            let picked = self.models.doc.picked_sounds.contains(&s.id);
+            let colour = if picked { accent } else { normal };
+            if picked {
+                for (r, w) in [(s.falloff.near, 2.0), (s.falloff.far, 1.0)] {
+                    let pts: Vec<egui::Pos2> = (0..=48)
+                        .filter_map(|i| {
+                            let a = i as f32 / 48.0 * std::f32::consts::TAU;
+                            screen.project(
+                                s.position
+                                    + tf_core::glam::Vec3::new(a.cos() * r, 0.0, a.sin() * r),
+                            )
+                        })
+                        .collect();
+                    if pts.len() > 1 {
+                        painter.add(egui::Shape::line(pts, egui::Stroke::new(w, colour)));
+                    }
+                }
+            }
+            let Some(p) = screen.project(s.position) else {
+                continue;
+            };
+            // A small speaker: a box, a cone and two sound lines.
+            let stroke = egui::Stroke::new(1.5, outline);
+            painter.rect_filled(
+                egui::Rect::from_center_size(p + egui::vec2(-5.0, 0.0), egui::vec2(5.0, 7.0)),
+                1.0,
+                colour,
+            );
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    p + egui::vec2(-3.0, -3.5),
+                    p + egui::vec2(3.0, -8.0),
+                    p + egui::vec2(3.0, 8.0),
+                    p + egui::vec2(-3.0, 3.5),
+                ],
+                colour,
+                stroke,
+            ));
+            for k in [7.0, 11.0] {
+                painter.line_segment(
+                    [p + egui::vec2(k, -k * 0.5), p + egui::vec2(k, k * 0.5)],
+                    egui::Stroke::new(1.5, colour),
+                );
+            }
+            painter.text(
+                p + egui::vec2(0.0, 12.0),
+                egui::Align2::CENTER_TOP,
+                &s.name,
+                egui::FontId::proportional(12.0),
+                colour,
+            );
+        }
+    }
+
     /// Model mode's Inspector for a picked placed sound.
     pub fn sound_rows(&mut self, ui: &mut egui::Ui, id: u64) {
         let Some(s) = self.sound.doc.source(id).cloned() else {

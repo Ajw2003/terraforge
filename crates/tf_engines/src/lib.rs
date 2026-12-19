@@ -40,6 +40,41 @@ pub struct Scene<'a> {
     /// Each object used by at least one placed copy, once.
     pub objects: Vec<SceneObject<'a>>,
     pub instances: Vec<SceneInstance>,
+    /// Placed sounds. Written by the Godot export; the others leave them out.
+    pub sounds: Vec<SceneSound>,
+    /// Weather sound layers at the scene's current weather.
+    pub ambience: Vec<AmbienceLayer>,
+}
+
+/// A sound placed in the world, in TerraForge's axes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SceneSound {
+    /// Never changes while the sound exists; used in node names.
+    pub id: u64,
+    pub name: String,
+    /// File name inside the export's `sounds/` folder (WAV, OGG or MP3).
+    pub file: String,
+    pub bytes: Vec<u8>,
+    pub position: Vec3,
+    /// 0 to 1.
+    pub volume: f32,
+    /// Full volume within this many metres.
+    pub near: f32,
+    /// Silent beyond this many metres.
+    pub far: f32,
+    pub looping: bool,
+}
+
+/// One weather sound layer (rain, wind...), as one loop at one loudness.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AmbienceLayer {
+    /// "Rain", "Wind"...
+    pub name: String,
+    /// File name inside the export's `sounds/` folder.
+    pub file: String,
+    pub bytes: Vec<u8>,
+    /// 0 to 1: what the weather says now, times the layer's volume.
+    pub volume: f32,
 }
 
 /// One object from the Library.
@@ -238,6 +273,23 @@ pub(crate) mod test_scene {
                         scale: 0.5,
                     },
                 ],
+                sounds: vec![SceneSound {
+                    id: 7,
+                    name: "Campfire".into(),
+                    file: "fire.ogg".into(),
+                    bytes: b"OggS not really".to_vec(),
+                    position: Vec3::new(5.0, 1.0, 5.0),
+                    volume: 0.5,
+                    near: 2.0,
+                    far: 20.0,
+                    looping: true,
+                }],
+                ambience: vec![AmbienceLayer {
+                    name: "Wind".into(),
+                    file: "weather_wind.wav".into(),
+                    bytes: b"RIFF not really".to_vec(),
+                    volume: 0.25,
+                }],
             }
         }
     }

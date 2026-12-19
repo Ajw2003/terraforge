@@ -1060,6 +1060,7 @@ impl EditorApp {
         }
         if !doc.editing {
             self.draw_picked_bones(ui, &painter, &screen);
+            self.draw_sound_markers(ui, &painter, &screen);
         }
         self.draw_model_gizmo(&painter, &screen, aspect);
         // Knife path.

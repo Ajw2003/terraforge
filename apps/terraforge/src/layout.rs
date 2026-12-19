@@ -453,6 +453,16 @@ impl EditorApp {
                         self.export_water();
                     }
                 }
+                if self.file_menu_shows(&[Mode::Scene, Mode::Model, Mode::SkyWeather, Mode::Sound]) {
+                    ui.separator();
+                    if ui
+                        .button("Export sound for Unity (sound.json)")
+                        .note("Placed sounds and weather sound, with their files, for the Sound page of the TerraForge package in Unity.")
+                        .clicked()
+                    {
+                        self.export_sound_for_unity();
+                    }
+                }
                 if self.file_menu_shows(&[Mode::Scene, Mode::SkyWeather]) {
                     ui.separator();
                     if ui

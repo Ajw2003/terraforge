@@ -7,6 +7,7 @@
 //! mixer is shared with the sound card ([`out`]), which may be missing:
 //! then everything works the same, silently.
 
+pub mod export;
 pub mod maker_ui;
 pub mod movie;
 pub mod out;

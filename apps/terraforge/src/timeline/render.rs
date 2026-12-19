@@ -450,8 +450,32 @@ impl EditorApp {
             | tf_timeline::TrackKind::Clips { target, .. } => *target == CHARACTER,
             _ => false,
         });
+        // Sound files go into sounds/ beside timeline.json, under the names
+        // the file uses (FLAC is written as WAV, which Unity reads).
+        let mut seq = self.tl.seq.clone();
+        let mut sound_files: Vec<(String, Vec<u8>)> = Vec::new();
+        for t in &mut seq.tracks {
+            if let tf_timeline::TrackKind::Sound { strips } = &mut t.kind {
+                for s in strips {
+                    if let Some((file, bytes)) = self.sound_export_file(&s.sound) {
+                        s.sound = file.clone();
+                        if !sound_files.iter().any(|(n, _)| *n == file) {
+                            sound_files.push((file, bytes));
+                        }
+                    }
+                }
+            }
+        }
         let result = (|| -> std::io::Result<()> {
             std::fs::create_dir_all(&dir)?;
+            if !sound_files.is_empty() {
+                let folder = dir.join(tf_timeline::unity::SOUND_FOLDER);
+                std::fs::create_dir_all(&folder)?;
+                for (name, bytes) in &sound_files {
+                    std::fs::write(folder.join(name), bytes)?;
+                }
+                written.push(format!("{} sounds", sound_files.len()));
+            }
             if let (Some(ch), true) = (&character, uses_character) {
                 let rel = format!("characters/{}.glb", file_safe(&ch.name));
                 let path = dir.join(&rel);
@@ -472,7 +496,7 @@ impl EditorApp {
                 .as_ref()
                 .map(|c| c.name.clone())
                 .unwrap_or_default();
-            let json = tf_timeline::unity::to_json(&self.tl.seq, |target| match target {
+            let json = tf_timeline::unity::to_json(&seq, |target| match target {
                 Target::Character(0) => TargetInfo {
                     name: name.clone(),
                     file: char_file.clone(),
