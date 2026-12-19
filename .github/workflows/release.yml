@@ -8,7 +8,8 @@ name: Release
 # The jobs:
 # - checks: formatting, clippy, every test and 10 minutes of the app tester
 #   (docs/TESTING.md). Nothing is built unless they pass.
-# - release: checks the tag matches Cargo.toml and makes the release.
+# - release: checks the tag matches Cargo.toml and makes the release, with
+#   the notes from release-notes/<version>.md.
 # - windows, macos, linux: each builds, checks and uploads its own file, side
 #   by side. If one fails, the other two still go out, and installed copies
 #   on the failed platform keep the last release that has their file.
@@ -51,14 +52,39 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Make the release
+      # The notes are release-notes/<version>.md without its title line, the
+      # same words Help > What's new shows (release-notes/README.md). They go
+      # on a new release, and on one made by hand with no notes or with
+      # GitHub's own list of pull requests. Notes written on the release by
+      # hand are kept.
+      - name: Make the release, with its notes
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
+          notes_file="release-notes/$VERSION.md"
+          notes="$RUNNER_TEMP/notes.md"
+          if [ -f "$notes_file" ]; then
+            tail -n +2 "$notes_file" | sed '/./,$!d' > "$notes"
+          else
+            echo "::warning::$notes_file is missing, so the release gets GitHub's list of pull requests and What's new has nothing for $VERSION. See release-notes/README.md."
+          fi
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --title "TerraForge $GITHUB_REF_NAME" --generate-notes
+            if [ -s "$notes" ]; then
+              gh release create "$GITHUB_REF_NAME" --title "TerraForge $GITHUB_REF_NAME" --notes-file "$notes"
+            else
+              gh release create "$GITHUB_REF_NAME" --title "TerraForge $GITHUB_REF_NAME" --generate-notes
+            fi
+          elif [ -s "$notes" ]; then
+            body=$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)
+            if [ -z "$(printf '%s' "$body" | tr -d '[:space:]')" ] || printf '%s' "$body" | grep -q "^## What's Changed"; then
+              gh release edit "$GITHUB_REF_NAME" --notes-file "$notes"
+              echo "Put $notes_file on the release"
+            else
+              echo "The release already has notes written by hand; they are kept."
+            fi
           fi
 
   windows:

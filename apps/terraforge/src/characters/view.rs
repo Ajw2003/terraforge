@@ -94,7 +94,7 @@ impl CharacterState {
         queue: &wgpu::Queue,
         material: Option<&SceneMaterial>,
     ) -> Option<String> {
-        let Some(ch) = self.doc.character.clone() else {
+        let Some(ch) = self.shown() else {
             if self.uploaded.take().is_some() {
                 renderer.clear_model();
                 renderer.remove_material_mesh(CHARACTER_MESH);
@@ -132,10 +132,11 @@ impl CharacterState {
         pose: Option<Pose>,
         weights: Option<Option<usize>>,
     ) -> Option<String> {
-        let ch = self.doc.character.clone()?;
+        let ch = self.shown()?;
+        let generation = self.shape_generation();
         let material = material.filter(|_| weights.is_none());
         let now = Uploaded {
-            generation: self.generation,
+            generation,
             pose,
             weights,
             placement,
@@ -152,12 +153,12 @@ impl CharacterState {
         let mut problem = None;
         if let Some(material) = material {
             let unwrap = match &self.box_unwrap {
-                Some((g, u)) if *g == self.generation => u.clone(),
+                Some((g, u)) if *g == generation => u.clone(),
                 _ => {
                     let rest: Vec<[f32; 3]> =
                         ch.mesh.positions.iter().map(|p| p.to_array()).collect();
                     let u = std::sync::Arc::new(tf_material::box_unwrap(&rest, &ch.mesh.indices));
-                    self.box_unwrap = Some((self.generation, u.clone()));
+                    self.box_unwrap = Some((generation, u.clone()));
                     u
                 }
             };

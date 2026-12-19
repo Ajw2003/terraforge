@@ -88,6 +88,7 @@ fn world(things: Vec<SceneThing>, kind: PlayerKind) -> PlayWorld {
             start: Vec3::new(32.0, 1.7, 40.0),
             yaw: 0.0,
             pitch: 0.0,
+            character: None,
         },
         kind,
         PlayerSettings::default(),

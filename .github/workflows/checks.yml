@@ -86,3 +86,30 @@ jobs:
       - name: Steps that failed
         if: failure()
         run: cat target/monkey/repro-*.txt 2>/dev/null || echo "No steps file."
+
+  # A reminder, never a failure: a pull request that changes the app, its
+  # crates or the Unity package usually wants a line in release-notes/next/
+  # for Help > What's new (release-notes/README.md).
+  release-note:
+    name: Release note reminder
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Look for a line in release-notes/next/
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed=$(git diff --name-only "$BASE...$HEAD")
+          if printf '%s\n' "$changed" | grep -q '^release-notes/'; then
+            echo "This pull request changes the release notes."
+          elif printf '%s\n' "$changed" | grep -qE '^(apps|crates|unity)/'; then
+            echo "::warning::No line in release-notes/next/. If people will notice this change, add a file there named after the branch, with lines like '- New: ...' (release-notes/README.md)."
+          else
+            echo "Nothing people use changed, so no release note is needed."
+          fi

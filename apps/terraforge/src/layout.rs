@@ -747,6 +747,13 @@ impl EditorApp {
                 }
                 ui.separator();
                 if ui
+                    .button("What's new")
+                    .note("What changed in this version of TerraForge and the ones before, at the top of the right column. Works with no internet.")
+                    .clicked()
+                {
+                    self.open_whats_new();
+                }
+                if ui
                     .button("Check for updates")
                     .note("Looks for a newer TerraForge and shows it in Settings > Updates.")
                     .clicked()
@@ -929,6 +936,7 @@ impl EditorApp {
             || self.mode == Mode::Characters
             || self.help.glossary_open
             || self.help.keys_open
+            || self.help.whats_new_open
         {
             GUIDE_RUNNING
         } else {
@@ -955,8 +963,8 @@ impl EditorApp {
         self.help.drawn(Some(Region::Inspector), r.response.rect);
     }
 
-    /// The Help slot: Guide (or Rigging steps), Glossary and Keyboard
-    /// shortcuts, with tabs when more than one is open.
+    /// The Help slot: Guide (or Rigging steps), Glossary, Keyboard
+    /// shortcuts and What's new, with tabs when more than one is open.
     fn help_slot(&mut self, ui: &mut egui::Ui) {
         let tab = self.help_tabs(ui);
         egui::ScrollArea::vertical()
@@ -967,6 +975,7 @@ impl EditorApp {
                 HelpTab::Guide => self.guide_panel(ui),
                 HelpTab::Glossary => self.glossary_panel(ui),
                 HelpTab::Keys => self.keys_panel(ui),
+                HelpTab::WhatsNew => self.whats_new_panel(ui),
             });
     }
 
@@ -1180,11 +1189,13 @@ impl EditorApp {
             ui.label(RichText::new("Sound").strong());
             self.sound_settings(ui);
             ui.separator();
-            crate::updater::settings_section(
+            if crate::updater::settings_section(
                 ui,
                 &mut self.updater,
                 &mut self.settings.check_updates_on_start,
-            );
+            ) {
+                self.open_whats_new();
+            }
         });
         self.camera.speed = fly_speed;
         self.settings_open = open;

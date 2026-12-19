@@ -9,8 +9,10 @@ rust-version.workspace = true
 tf_core.workspace = true
 glam = { workspace = true, features = ["serde"] }
 serde.workspace = true
-# glTF / GLB reading. No image decoding: TerraForge only needs shapes, skins and animations.
+# glTF / GLB reading: shapes, skins and animations.
 gltf = { version = "1.4", default-features = false, features = ["utils", "names", "extras"] }
+# Reads a glTF's colour picture, to colour each point of the character.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 base64 = "0.22"
 # Unpacks the compressed arrays inside binary FBX files.
 miniz_oxide = "0.8"

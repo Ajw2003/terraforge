@@ -35,6 +35,7 @@ mod physics_ui;
 mod plants_ui;
 mod play;
 mod project;
+mod release_notes;
 mod render_art;
 mod scatter;
 mod select_tool;

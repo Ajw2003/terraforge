@@ -323,12 +323,24 @@ pub struct CharacterState {
     /// Set by the Timeline in Animate mode (and while rendering): the pose
     /// and place it gives the character at the play head.
     pub timeline: Option<TimelineShow>,
+    /// Set while playing as the character (Third-person): its pose and
+    /// place now, and the stand-in drawn when the scene has no character.
+    pub play: Option<PlayShow>,
     /// Clip editing: picked keys, pins, ghosts and tool settings.
     pub anim: AnimEdit,
     /// The size of each joint's circle, for the character it was made for.
     pub joint_rings: Option<(usize, Vec<f32>)>,
     /// The IK control or ring under the mouse, drawn brighter.
     pub hovered_handle: Option<rig_controls::Handle>,
+}
+
+/// How Play mode shows the character it walks as.
+#[derive(Clone, Debug)]
+pub struct PlayShow {
+    pub pose: Option<Pose>,
+    pub place: tf_timeline::Place,
+    /// Drawn instead when the scene has no character.
+    pub stand_in: Option<std::sync::Arc<tf_anim::Character>>,
 }
 
 /// How the Timeline shows the character at one moment.
@@ -339,6 +351,22 @@ pub struct TimelineShow {
     /// None when the character has no place track: it stands where the
     /// Characters mode shows it.
     pub place: Option<tf_timeline::Place>,
+}
+
+impl CharacterState {
+    /// The character drawn now: Play mode's stand-in, or the scene's own.
+    pub fn shown(&self) -> Option<std::sync::Arc<tf_anim::Character>> {
+        match self.play.as_ref().and_then(|p| p.stand_in.clone()) {
+            Some(s) => Some(s),
+            None => self.doc.character.clone(),
+        }
+    }
+
+    /// Which shape is drawn, for telling when to rebuild it.
+    pub(crate) fn shape_generation(&self) -> u64 {
+        let stand_in = self.play.as_ref().is_some_and(|p| p.stand_in.is_some());
+        self.generation ^ if stand_in { 1 << 63 } else { 0 }
+    }
 }
 
 impl Default for CharacterState {
@@ -367,6 +395,7 @@ impl Default for CharacterState {
             uploaded: None,
             box_unwrap: None,
             timeline: None,
+            play: None,
             anim: AnimEdit::default(),
             joint_rings: None,
             hovered_handle: None,
@@ -428,6 +457,9 @@ impl CharacterState {
     /// The pose to show: a pose preview, the clip at the current time, or
     /// the pose being edited.
     pub fn view_pose(&self) -> Option<Pose> {
+        if let Some(p) = &self.play {
+            return p.pose.clone();
+        }
         let skel = self.doc.skeleton()?;
         if let Some(pose) = self.timeline.as_ref().and_then(|t| t.pose.as_ref())
             && pose.local.len() == skel.len()
@@ -744,6 +776,9 @@ impl EditorApp {
     /// Model space to world space for drawing: the Timeline's place when it
     /// gives one, else the character's home.
     pub fn character_placement(&self) -> Mat4 {
+        if let Some(p) = &self.chars.play {
+            return place_matrix(&p.place);
+        }
         match self.chars.timeline.as_ref().and_then(|t| t.place) {
             Some(p) => place_matrix(&p),
             None => place_matrix(&self.character_home()),

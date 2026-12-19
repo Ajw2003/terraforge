@@ -1,12 +1,19 @@
 # Changelog
 
-Newest first. One line per change.
+Newest first. One line per change. This is the builders' log. What people
+using TerraForge read in Help > What's new is in release-notes/, and each
+pull request adds its line there in a file of its own in release-notes/next/
+(release-notes/README.md).
 
 ## 2026-12-19
 
 - Added: JetBrains set-up: shared run configurations in .run/ to run and debug TerraForge and test files in RustRover (Rider can't read or debug Rust) and to run cargo commands from Rider or RustRover; TerraForge.sln opens the C# side of scripts in Rider, with a test that its settings match the project Play mode builds and a test that builds it; a Rider and RustRover page in the engine guide, .run/, TerraForge.sln, scripting/TerraForge.Scripting/TerraForge.Scripting.csproj, docs/engine/RIDER.md
 - Added: the engine guide for changing TerraForge without knowing Rust: where to start and a map of every crate, Rust for C# and Python people (every example from TerraForge's own code, with C# and Python beside it), debugging, and pages for Play mode, physics, and Logic with C# scripts, each with "to change X, open Y" tables; a test fails when the guide names a file or a name that has moved, docs/engine/, crates/tf_core/tests/engine_guide.rs, docs/design/2026-12-19-engine-guide-design.md
 - Added: VS Code setup: recommended extensions, F5 to run or debug TerraForge or a crate's tests, and a task that runs the same checks as GitHub; an `optimised-debug` build profile for debugging at full speed, .vscode/, Cargo.toml
+- Added: Third-person play: walk as the scene's character with the camera behind it, which turns around the character with the mouse, zooms with the wheel and pulls in rather than going into hills and walls; the body is sized to the character, starts where it stands and turns to face where it walks; it plays the character's Idle, Walk, Run, Jump and Fall clips by name and makes simple ones for its skeleton where any are missing; a practice person stands in when the scene has no character, crates/tf_play/src/player.rs, crates/tf_anim/src/locomotion.rs, apps/terraforge/src/play.rs, docs/PLAY-MODE.md
+- Changed: First-person and Third-person walking speeds up and slows down smoothly, steers a little in the air, still jumps just after walking off a ledge or when Space is pressed just before landing, and jumps lower when Space is let go early, crates/tf_play/src/player.rs, crates/tf_physics/src/walker.rs
+- Added: Run in place, Jump and Fall clips made for any skeleton (`library::moving_clips`), crates/tf_anim/src/library.rs
+- Changed: characters brought in from glTF take each point's colour from the material's colour picture instead of showing plain white, crates/tf_anim/src/import/gltf_file.rs, docs/CHARACTERS.md
 - Fixed: in Play mode, Model-mode models set to Pushed by physics stayed still in the air, because play made every model stay still whatever its Moves setting said; they now fall, roll and get pushed, and are drawn (with their physics outlines) where play has them, apps/terraforge/src/play.rs, apps/terraforge/src/modeling/view.rs, apps/terraforge/src/physics_ui.rs
 - Fixed: game rules that moved a Model-mode model (Move, Set position) moved it in the game but it was never drawn there, so it looked like it barely moved whatever the amount; models' bodies now stand at the middle of their base, so their Position in rules is where they are; Move's hover note says it moves at once, 60 times a second from Every step, and that an empty Thing is the thing the rules are on, apps/terraforge/src/play.rs, crates/tf_logic/src/vocab.rs
 - Fixed: walking into something set to Pushed by physics did nothing, because the walker stopped at it without passing on its push; it now pushes things it walks into, with a weight of 80 kg (`WalkerSettings::weight_kg`), crates/tf_physics/src/walker.rs
@@ -51,6 +58,9 @@ Newest first. One line per change.
 - Fixed: copying a ground paint layer and then undoing crashed the app; the brush kept pointing at the layer that undo took away (found by the app tester), apps/terraforge/src/terrain_tools.rs, apps/terraforge/src/app.rs
 - Changed: open and save dialogs go through one place, so tests answer them without a window; clippy warns on `rfd::FileDialog::new`, apps/terraforge/src/file_dialog.rs
 - Added: biome rules: the Biomes tool (Paint and Scatter, key 7) places plants, Library objects and ground paint by height, slope, wetness and distance from water, with a preview, one undo step, four ready-made biomes and saved presets; biomes re-run on changed chunks after sculpting and keep hand edits, crates/tf_biome, apps/terraforge/src/biomes_ui.rs, docs/BIOMES.md
+- Added: release notes for every version, 0.1.0 to 0.7.0, written for people using TerraForge, in release-notes/; each pull request adds its lines in a file of its own in release-notes/next/, and `cargo release-notes X.Y.Z "summary"` gathers them into the version's file; a test fails when the version in Cargo.toml has no notes, release-notes/, apps/terraforge/src/bin/release-notes.rs, apps/terraforge/build.rs
+- Added: What's new in the help panel (Help > What's new, and What's new in Settings > Updates) shows the release notes built into the app, with no internet; after an update a notice points to it and every version since the last start is marked new; an update that is ready shows its notes from the releases page before it is installed, instead of opening an empty page in the browser, apps/terraforge/src/release_notes.rs, apps/terraforge/src/help/mod.rs, apps/terraforge/src/updater.rs, docs/HELP-AND-FOCUS.md
+- Added: the Release workflow puts release-notes/X.Y.Z.md on the GitHub release (a new one, or one made by hand with no notes), and the Checks workflow reminds a pull request that changes apps/, crates/ or unity/ to add a release note, .github/workflows/release.yml, .github/workflows/checks.yml, .github/pull_request_template.md
 
 ## 2026-12-18
 

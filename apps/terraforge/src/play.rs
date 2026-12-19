@@ -52,6 +52,28 @@ pub struct Session {
     told_slow: bool,
     /// The last line a C# script printed.
     pub printed: Option<String>,
+    /// Third-person: the character's animation, and the stand-in drawn
+    /// when the scene has no character.
+    walker: Option<WalkingCharacter>,
+}
+
+/// The character third-person play walks as.
+struct WalkingCharacter {
+    animator: Option<tf_anim::locomotion::Animator>,
+    skeleton: Option<tf_anim::Skeleton>,
+    stand_in: Option<std::sync::Arc<tf_anim::Character>>,
+    size: f32,
+}
+
+/// A practice person with a skeleton, for third-person play in a scene
+/// with no character.
+fn stand_in_person() -> tf_anim::Character {
+    let mut ch = tf_anim::samples::Sample::Person.build();
+    let markers =
+        tf_anim::rig::fit_markers(&ch.mesh, tf_anim::BodyType::TwoLegs, Default::default());
+    ch.rig(&markers, tf_anim::weights::WeightOptions::default());
+    ch.name = "Practice person".into();
+    ch
 }
 
 impl EditorApp {
@@ -62,6 +84,56 @@ impl EditorApp {
     /// Whether this mode shows the world in the 3D view, so it can play.
     pub fn can_play(&self) -> bool {
         !matches!(self.mode, Mode::Materials | Mode::Effects | Mode::Sound)
+    }
+
+    /// The scene's character, which third-person play walks as.
+    pub fn play_character(&self) -> Option<tf_play::PlayCharacter> {
+        let ch = self.chars.doc.character.as_ref()?;
+        let home = self.character_home();
+        Some(tf_play::PlayCharacter {
+            feet: home.position,
+            turn: home.turn.to_radians(),
+            height: ch.height() * home.size.max(0.001),
+        })
+    }
+
+    /// Get the character ready to walk as, and say what it lacks.
+    fn walking_character(&mut self) -> WalkingCharacter {
+        let (shown, stand_in, size) = match &self.chars.doc.character {
+            Some(c) => (c.clone(), None, self.character_home().size.max(0.001)),
+            None => {
+                let s = std::sync::Arc::new(stand_in_person());
+                self.notices.push(
+                    "There's no character in the scene, so a practice person stands in for \
+                     third-person play. Bring one in from Characters mode."
+                        .into(),
+                );
+                (s.clone(), Some(s), 1.0)
+            }
+        };
+        let locomotion = tf_anim::locomotion::Locomotion::for_character(&shown);
+        match &locomotion {
+            None => self.notices.push(format!(
+                "{} has no skeleton, so it glides without moving its legs. Give it one in Characters mode.",
+                shown.name
+            )),
+            Some(l) if stand_in.is_none() => {
+                if let Some(words) = l.made_words() {
+                    let clips = if l.made.len() == 1 { "clip" } else { "clips" };
+                    self.notices.push(format!(
+                        "{} has no {words} {clips} of its own, so simple ones are used while playing.",
+                        shown.name
+                    ));
+                }
+            }
+            Some(_) => {}
+        }
+        WalkingCharacter {
+            animator: locomotion.map(tf_anim::locomotion::Animator::new),
+            skeleton: shown.skeleton.clone(),
+            stand_in,
+            size,
+        }
     }
 
     /// Everything play starts from, read from the scene. Changes nothing.
@@ -149,6 +221,7 @@ impl EditorApp {
             start: self.camera.position,
             yaw: self.camera.yaw,
             pitch: self.camera.pitch,
+            character: self.play_character(),
         }
     }
 
@@ -214,6 +287,7 @@ impl EditorApp {
             }
         };
         let scripts = game.running_scripts();
+        let walker = (self.play.kind == PlayerKind::ThirdPerson).then(|| self.walking_character());
         self.play.session = Some(Session {
             game,
             logic_error: None,
@@ -222,7 +296,9 @@ impl EditorApp {
             note,
             told_slow: false,
             printed: None,
+            walker,
         });
+        self.show_walking_character(0.0);
         self.message = match scripts {
             0 => format!("Playing as {}. {STOP_HINT}", self.play.kind.word()),
             n => format!(
@@ -241,6 +317,7 @@ impl EditorApp {
         if self.models.play_poses.take().is_some() {
             self.models.redraw();
         }
+        self.chars.play = None;
         self.scatter.play_poses = None;
         self.scatter.objects_dirty = true;
         if let Some(ctx) = ctx {
@@ -330,8 +407,14 @@ impl EditorApp {
         if invert {
             look.y = -look.y;
         }
+        let zoom = if response.hovered() {
+            ctx.input(|i| i.smooth_scroll_delta.y) / 50.0
+        } else {
+            0.0
+        };
         let mut actions = Actions {
             look,
+            zoom,
             ..Default::default()
         };
         if !ctx.egui_wants_keyboard_input() {
@@ -392,6 +475,12 @@ impl EditorApp {
                 .push("The computer fell behind, so play skipped ahead.".into());
         }
         let view = s.game.world.view();
+        let paused = s.game.world.clock.paused;
+        let speed = s.game.world.clock.speed;
+        self.show_walking_character(if paused { 0.0 } else { dt * speed });
+        let Some(s) = &mut self.play.session else {
+            return;
+        };
         self.camera.position = view.eye;
         self.camera.yaw = view.yaw;
         self.camera.pitch = view.pitch;
@@ -444,12 +533,48 @@ impl EditorApp {
         }
     }
 
+    /// Pose and place the character third-person play walks as, `seconds`
+    /// on from the last frame.
+    fn show_walking_character(&mut self, seconds: f32) {
+        let Some(s) = &mut self.play.session else {
+            return;
+        };
+        let walk_speed = s.game.world.player_settings().walker.speed;
+        let (Some(w), Some(m)) = (&mut s.walker, s.game.world.player_motion()) else {
+            self.chars.play = None;
+            return;
+        };
+        let pose = match (&mut w.animator, &w.skeleton) {
+            (Some(a), Some(skel)) => Some(a.update(
+                skel,
+                seconds,
+                &tf_anim::locomotion::Moving {
+                    speed: m.speed,
+                    vertical_speed: m.vertical_speed,
+                    on_ground: m.on_ground,
+                    walk_speed,
+                },
+            )),
+            _ => None,
+        };
+        self.chars.play = Some(crate::characters::PlayShow {
+            pose,
+            place: tf_timeline::Place {
+                position: m.feet,
+                turn: m.facing.to_degrees(),
+                size: w.size,
+            },
+            stand_in: w.stand_in.clone(),
+        });
+    }
+
     /// The strip on top of the 3D view while playing.
     pub fn play_strip(&mut self, ui: &mut egui::Ui, rect: egui::Rect) {
         let Some(s) = &self.play.session else { return };
         let paused = s.game.world.clock.paused;
         let speed = s.game.world.clock.speed;
         let note = s.note.clone();
+        let third = s.game.world.kind() == PlayerKind::ThirdPerson;
         let held = s.mouse_held;
         let logic_error = s.logic_error.clone();
         let shown = s.game.shown_text().map(str::to_owned);
@@ -501,7 +626,11 @@ impl EditorApp {
                     }
                     ui.separator();
                     let how = if held {
-                        "Mouse looks. Tab frees the mouse."
+                        if third {
+                            "Mouse turns the camera, the wheel moves it nearer. Tab frees the mouse."
+                        } else {
+                            "Mouse looks. Tab frees the mouse."
+                        }
                     } else {
                         "Click the view to look with the mouse, or hold the right button."
                     };
@@ -623,7 +752,7 @@ impl EditorApp {
                 }
             })
             .response
-            .note("How you play: First-person walks on the ground at a person's height; Free camera flies through everything.");
+            .note("How you play: First-person walks on the ground at a person's height; Third-person walks as the scene's character with the camera behind it; Free camera flies through everything.");
         if play.clicked() {
             self.start_play();
         }
@@ -872,5 +1001,90 @@ mod tests {
             (44.0..=51.0).contains(&moved.x),
             "drawn 5 m further each step: moved {moved}"
         );
+    }
+
+    fn walk_ahead(a: &mut EditorApp, steps: usize) {
+        for _ in 0..steps {
+            let s = a.play.session.as_mut().unwrap();
+            s.game.frame(
+                1.0 / 60.0,
+                &Actions {
+                    moving: Vec2::Y,
+                    ..Default::default()
+                },
+                &[],
+            );
+            a.show_walking_character(1.0 / 60.0);
+        }
+    }
+
+    #[test]
+    fn third_person_walks_as_the_character_and_leaves_it_where_it_was() {
+        let mut a = editor();
+        let mut hero = stand_in_person();
+        hero.name = "Hero".into();
+        let height = hero.height();
+        a.chars.doc.character = Some(std::sync::Arc::new(hero));
+        let ground = a.terrain.sample(20.0, 20.0);
+        a.chars.doc.place = Some(crate::characters::CharacterPlace {
+            position: Vec3::new(20.0, ground, 20.0),
+            turn: 90.0,
+            size: 1.5,
+        });
+        a.play.kind = PlayerKind::ThirdPerson;
+        let before = scene_bytes(&a);
+        let home = a.character_placement();
+        a.start_play();
+        assert!(a.playing());
+        let s = a.play.session.as_ref().unwrap();
+        assert!((s.game.world.player_settings().walker.height - height * 1.5).abs() < 1e-3);
+        let m = s.game.world.player_motion().unwrap();
+        assert!(
+            m.feet.distance(Vec3::new(20.0, ground, 20.0)) < 0.1,
+            "starts where it stands"
+        );
+        assert!(
+            a.notices
+                .iter()
+                .any(|n| n.contains("Hero has no") && n.contains("simple ones")),
+            "says which clips were made: {:?}",
+            a.notices
+        );
+        walk_ahead(&mut a, 90);
+        let shown = a.chars.play.clone().expect("drawn by play");
+        assert!(shown.stand_in.is_none());
+        assert!(shown.pose.is_some(), "animated");
+        assert!(
+            shown.place.position.distance(Vec3::new(20.0, ground, 20.0)) > 2.0,
+            "walked"
+        );
+        assert_eq!(shown.place.size, 1.5);
+        assert_eq!(
+            a.character_placement(),
+            crate::characters::place_matrix(&shown.place)
+        );
+        a.stop_play(None);
+        assert!(a.chars.play.is_none());
+        assert_eq!(a.character_placement(), home, "back where it stood");
+        assert_eq!(scene_bytes(&a), before, "the scene file is unchanged");
+    }
+
+    #[test]
+    fn third_person_without_a_character_has_a_stand_in() {
+        let mut a = editor();
+        a.play.kind = PlayerKind::ThirdPerson;
+        a.start_play();
+        assert!(a.playing());
+        walk_ahead(&mut a, 10);
+        let shown = a.chars.play.clone().unwrap();
+        assert!(shown.stand_in.is_some());
+        assert!(a.chars.shown().is_some(), "something to draw");
+        assert!(
+            a.notices
+                .iter()
+                .any(|n| n.contains("practice person stands in"))
+        );
+        a.stop_play(None);
+        assert!(a.chars.shown().is_none());
     }
 }

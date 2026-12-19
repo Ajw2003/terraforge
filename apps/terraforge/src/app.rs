@@ -330,7 +330,22 @@ pub struct EditorApp {
 
 impl EditorApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let settings: Settings = load(cc, eframe::APP_KEY);
+        let mut settings: Settings = load(cc, eframe::APP_KEY);
+        // After an update, a notice points to Help > What's new.
+        let had_settings = cc
+            .storage
+            .is_some_and(|s| s.get_string(eframe::APP_KEY).is_some());
+        let released: Vec<&str> = crate::release_notes::RELEASED_FILES
+            .iter()
+            .map(|(v, _)| *v)
+            .collect();
+        let notes = crate::release_notes::at_start(
+            had_settings,
+            settings.notes_seen.as_deref(),
+            crate::updater::CURRENT_VERSION,
+            &released,
+        );
+        settings.notes_seen = Some(notes.seen);
         let left_off_saved: LeftOff = load(cc, LEFT_OFF_KEY);
         let layout_state: LayoutState = load(cc, LAYOUT_KEY);
         let work_dir = std::env::current_dir().unwrap_or_default();
@@ -342,6 +357,13 @@ impl EditorApp {
             layout_state,
             unity_project,
         );
+        if let Some(from) = notes.updated_from {
+            app.notices.push(format!(
+                "TerraForge was updated to {}. Help > What's new shows what changed.",
+                crate::updater::CURRENT_VERSION
+            ));
+            app.help.updated_from = Some(from);
+        }
         // Debug builds are for working on TerraForge itself, so they only
         // check when asked (Help > Check for updates).
         if app.settings.check_updates_on_start && !cfg!(debug_assertions) {

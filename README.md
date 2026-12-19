@@ -87,10 +87,23 @@ Linux it replaces the AppImage file, keeping its name. If it can't write
 there (for example an AppImage in a folder that needs admin rights), it
 offers the releases page instead.
 
+**Help > What's new** shows what changed in each version, with no internet
+needed. After an update a notice points to it, and when an update is ready
+its notes show there before you install it.
+
 ### Make a new release
 
 1. Change `version` under `[workspace.package]` in `Cargo.toml` (for
-   example to `0.2.0`) and merge that to `main`.
+   example to `0.2.0`), gather the release notes for it, read them through,
+   and merge that to `main`:
+
+   ```
+   cargo release-notes 0.2.0 "One sentence that says what this version is about."
+   ```
+
+   That turns the lines in `release-notes/next/` into
+   `release-notes/0.2.0.md` (see `release-notes/README.md`). The checks fail
+   until the version in `Cargo.toml` has its notes file.
 2. Tag that commit with the same version and push the tag:
 
    ```
@@ -99,7 +112,7 @@ offers the releases page instead.
    ```
 
 3. The **Release** workflow on the Actions tab runs the checks, makes the
-   release, then builds the Windows installer, the Mac disk image and the
+   release with the notes from `release-notes/`, then builds the Windows installer, the Mac disk image and the
    Linux AppImage side by side. It checks each one installs, opens and
    updates, and puts it on the release. If the tag and `Cargo.toml`
    disagree, it stops and says so. About 20 minutes after the release
