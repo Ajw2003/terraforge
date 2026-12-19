@@ -87,6 +87,9 @@ A Cargo workspace. The rule: only the `terraforge` app knows about windows
 and UI. Everything else can be tested without a screen and reused by other
 tools (for example a command-line exporter).
 
+docs/engine/README.md explains the code for people who want to change it, with
+a map of every crate and the Rust shown beside C# and Python.
+
 ```
 apps/terraforge        the editor: panels, input, settings
 crates/tf_core         rays, camera, shared math

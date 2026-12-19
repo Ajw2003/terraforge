@@ -70,3 +70,10 @@ opt-level = 2
 # so keep them quick in debug builds too.
 [profile.dev.package.tf_assets]
 opt-level = 2
+
+# As fast as a release build, but with what the debugger needs to stop on a
+# line. VS Code's "Run TerraForge (optimised build)" uses it
+# (docs/engine/DEBUGGING.md). Release builds are unchanged.
+[profile.optimised-debug]
+inherits = "release"
+debug = true

@@ -1,3 +1,6 @@
+//! The walker: ramps it can and can't climb, ledges, jumping and walking
+//! downhill. docs/engine/physics.md.
+
 use tf_physics::glam::{Quat, Vec2, Vec3};
 use tf_physics::{Pose, Resolved, Settings, ThingId, Walker, WalkerSettings, World};
 

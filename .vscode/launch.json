@@ -1,0 +1,117 @@
+{
+    // Run and Debug (Ctrl+Shift+D): pick one of these and press F5.
+    // Needs the CodeLLDB extension (VS Code offers it from extensions.json).
+    // docs/engine/DEBUGGING.md explains each one.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Run TerraForge",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": {
+                "args": ["build", "--package=terraforge", "--bin=terraforge"],
+                "filter": { "name": "terraforge", "kind": "bin" }
+            },
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "env": { "RUST_BACKTRACE": "1" },
+            "sourceLanguages": ["rust"]
+        },
+        {
+            "name": "Run TerraForge (optimised build)",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": {
+                "args": ["build", "--profile=optimised-debug", "--package=terraforge", "--bin=terraforge"],
+                "filter": { "name": "terraforge", "kind": "bin" }
+            },
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "env": { "RUST_BACKTRACE": "1" },
+            "sourceLanguages": ["rust"]
+        },
+        {
+            "name": "Debug a crate's tests in src/",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": {
+                "args": ["test", "--no-run", "--lib", "--package=${input:crate}"],
+                "filter": { "kind": "lib" }
+            },
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "env": { "RUST_BACKTRACE": "1" },
+            "sourceLanguages": ["rust"]
+        },
+        {
+            "name": "Debug the app's tests",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": {
+                "args": ["test", "--no-run", "--package=terraforge", "--bin=terraforge"],
+                "filter": { "name": "terraforge", "kind": "bin" }
+            },
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "env": { "RUST_BACKTRACE": "1" },
+            "sourceLanguages": ["rust"]
+        },
+        {
+            "name": "Debug a test file in tests/",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": {
+                "args": ["test", "--no-run", "--package=${input:crate}", "--test=${input:testFile}"],
+                "filter": { "kind": "test" }
+            },
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "env": { "RUST_BACKTRACE": "1" },
+            "sourceLanguages": ["rust"]
+        }
+    ],
+    "inputs": [
+        {
+            "id": "crate",
+            "type": "pickString",
+            "description": "Which crate's tests?",
+            "options": [
+                "tf_anim",
+                "tf_art",
+                "tf_assets",
+                "tf_biome",
+                "tf_core",
+                "tf_csharp",
+                "tf_engines",
+                "tf_export",
+                "tf_foliage",
+                "tf_fx",
+                "tf_graph",
+                "tf_logic",
+                "tf_look",
+                "tf_material",
+                "tf_model",
+                "tf_movie",
+                "tf_paint",
+                "tf_physics",
+                "tf_play",
+                "tf_render",
+                "tf_scatter",
+                "tf_select",
+                "tf_sound",
+                "tf_terrain",
+                "tf_texture",
+                "tf_timeline",
+                "tf_water",
+                "tf_weather"
+            ],
+            "default": "tf_play"
+        },
+        {
+            "id": "testFile",
+            "type": "promptString",
+            "description": "Which file in the crate's tests/ folder, without .rs (for example play, walker or run)?",
+            "default": "play"
+        }
+    ]
+}
