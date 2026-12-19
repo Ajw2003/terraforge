@@ -1,0 +1,15 @@
+[package]
+name = "tf_physics"
+description = "Physics for TerraForge: solid shapes, physics steps, rays, trigger zones and the walker, on Rapier"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tf_core.workspace = true
+# Settings are saved in scene files.
+serde.workspace = true
+rapier3d.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

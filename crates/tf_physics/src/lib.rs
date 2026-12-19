@@ -1,0 +1,17 @@
+//! Physics for TerraForge: solid shapes, weight, bounce and grip for things
+//! in a scene, a world that steps them at a fixed rate, rays, trigger zones
+//! and a walker for first-person play.
+//!
+//! It wraps the Rapier physics engine behind TerraForge's own small set of
+//! words, so the editor, Play mode and the exporters never touch Rapier
+//! directly. No window, GPU or UI code lives here. See docs/PHYSICS.md.
+
+mod settings;
+mod shape;
+
+pub use settings::{Moves, Settings, Shape};
+pub use shape::{Resolved, ShapeError, resolve};
+pub use tf_core::glam;
+
+/// One physics step, in seconds. Physics always runs at 60 steps a second.
+pub const STEP: f32 = 1.0 / 60.0;
