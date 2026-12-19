@@ -24,6 +24,7 @@ namespace TerraForge.EditorTools
         {
             T("Ambient occlusion", "Darkening where light hardly reaches, such as the gaps between bricks."),
             T("Asset", "A file in the Project window, such as a model, a picture or a material.", true),
+            T("Audio Source", "The Unity part of an object that plays a sound, and sets how it fades with distance.", true),
             T("Autosave", "A copy of the scene TerraForge keeps every few minutes while there are changes, so little is lost if it closes."),
             T("Base colour", "The colour of a surface with no light or shadow on it."),
             T("Bevel", "Rounds or cuts off edges, with a width and a number of steps."),

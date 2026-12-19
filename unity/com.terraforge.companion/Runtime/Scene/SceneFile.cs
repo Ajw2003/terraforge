@@ -17,6 +17,8 @@ namespace TerraForge
         public string weather = "";
         /// <summary>Lakes and rivers (docs/WATER.md), relative to the bundle. Empty: no water.</summary>
         public string water = "";
+        /// <summary>Placed sounds and the weather's sound (sound.json), relative to the bundle. Empty: no sound.</summary>
+        public string sound = "";
         public TerrainInfo terrain = new TerrainInfo();
         public AssetInfo[] assets = new AssetInfo[0];
         public ObjectInfo[] objects = new ObjectInfo[0];

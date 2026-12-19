@@ -15,6 +15,8 @@ namespace TerraForge.EditorTools
         public readonly List<string> willMake = new List<string>();
         public readonly List<string> problems = new List<string>();
         public TerraForgeScene replaces;
+        /// <summary>The scene's sound (scene.json's "sound"), or null when it has none.</summary>
+        public SoundPlan sound;
         public bool CanImport => scene != null && problems.Count == 0;
     }
 
@@ -117,6 +119,19 @@ namespace TerraForge.EditorTools
                 }
             }
 
+            if (!string.IsNullOrEmpty(s.sound))
+            {
+                string spath = SceneBundle.Resolve(full, s.sound);
+                if (spath == null || !File.Exists(spath))
+                    plan.problems.Add($"scene.json names {s.sound}, but that file is missing.");
+                else
+                {
+                    plan.sound = SoundImporter.Plan(spath);
+                    plan.willMake.AddRange(plan.sound.willMake);
+                    plan.problems.AddRange(plan.sound.problems.Select(p => $"{s.sound}: {p}"));
+                }
+            }
+
             foreach (var a in s.assets.Where(a => a.material != null && a.material.Present))
             {
                 if (MaterialImporter.Read(full, a.material, out string problem) == null)
@@ -159,6 +174,10 @@ namespace TerraForge.EditorTools
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
 
+            // Sound from this bundle imported on its own earlier, outside the scene being replaced.
+            GameObject oldSound = plan.sound?.replaces;
+            if (oldSound != null && (plan.replaces == null || !oldSound.transform.IsChildOf(plan.replaces.transform)))
+                Undo.DestroyObjectImmediate(oldSound);
             if (plan.replaces != null)
                 Undo.DestroyObjectImmediate(plan.replaces.gameObject);
 
@@ -219,6 +238,10 @@ namespace TerraForge.EditorTools
 
             if (!string.IsNullOrEmpty(s.water))
                 MakeWater(root, SceneBundle.Resolve(full, s.water), assetFolder);
+
+            // The scene's own sounds go with it; replacing the scene above already took out the old ones.
+            if (plan.sound != null)
+                SoundImporter.Build(plan.sound, rootGo.transform, displayName);
 
             root.RefreshGroundColor();
             Undo.CollapseUndoOperations(group);

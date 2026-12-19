@@ -92,6 +92,10 @@ mouse on any button or setting to read what it does.
   **Realistic** and **Ink**, and build them again from a newer file. A scene import adds the
   water for you when the export's `scene.json` names a `water.json`. Game code can make ripples
   and rock skips with `TerraForgeRipples` (docs/WATER.md, "Unity").
+- **Sound**: bring in TerraForge's `sound.json`: one 3D Audio Source per placed sound, fading
+  with distance as in TerraForge, and a **TerraForge Weather Sound** whose rain, wind, water,
+  birds and insects follow the weather. A scene import adds it when `scene.json` names a
+  `sound.json`, and timeline sound tracks come in as Audio Tracks.
 - **Look**: add a TerraForge Look, pick one of the six looks, load a `look.json`, and compare
   with **Show before**.
 - **Objects**: a brush that places the chosen object kind, with a preview ring that says how many
