@@ -209,7 +209,11 @@ fn game_screens(a: &mut EditorApp) {
     a.game_ui.picked = a
         .game_ui
         .current()
-        .and_then(|s| tf_ui::model::walk(&s.elements).into_iter().find(|e| e.name == "Play"))
+        .and_then(|s| {
+            tf_ui::model::walk(&s.elements)
+                .into_iter()
+                .find(|e| e.name == "Play")
+        })
         .map(|e| e.id);
 }
 
@@ -355,9 +359,9 @@ pub static CHECKS: &[Check<EditorApp>] = &[
                 ));
             }
             match g.picked {
-                Some(id) if g.picked_element().is_none() => {
-                    Err(format!("element {id} is picked, but it isn't on the open screen"))
-                }
+                Some(id) if g.picked_element().is_none() => Err(format!(
+                    "element {id} is picked, but it isn't on the open screen"
+                )),
                 _ => Ok(()),
             }
         },
