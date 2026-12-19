@@ -1,6 +1,9 @@
 # Changelog
 
-Newest first. One line per change.
+Newest first. One line per change. This is the builders' log. What people
+using TerraForge read in Help > What's new is in release-notes/, and each
+pull request adds its line there in a file of its own in release-notes/next/
+(release-notes/README.md).
 
 ## 2026-12-19
 
@@ -52,6 +55,9 @@ Newest first. One line per change.
 - Fixed: copying a ground paint layer and then undoing crashed the app; the brush kept pointing at the layer that undo took away (found by the app tester), apps/terraforge/src/terrain_tools.rs, apps/terraforge/src/app.rs
 - Changed: open and save dialogs go through one place, so tests answer them without a window; clippy warns on `rfd::FileDialog::new`, apps/terraforge/src/file_dialog.rs
 - Added: biome rules: the Biomes tool (Paint and Scatter, key 7) places plants, Library objects and ground paint by height, slope, wetness and distance from water, with a preview, one undo step, four ready-made biomes and saved presets; biomes re-run on changed chunks after sculpting and keep hand edits, crates/tf_biome, apps/terraforge/src/biomes_ui.rs, docs/BIOMES.md
+- Added: release notes for every version, 0.1.0 to 0.7.0, written for people using TerraForge, in release-notes/; each pull request adds its lines in a file of its own in release-notes/next/, and `cargo release-notes X.Y.Z "summary"` gathers them into the version's file; a test fails when the version in Cargo.toml has no notes, release-notes/, apps/terraforge/src/bin/release-notes.rs, apps/terraforge/build.rs
+- Added: What's new in the help panel (Help > What's new, and What's new in Settings > Updates) shows the release notes built into the app, with no internet; after an update a notice points to it and every version since the last start is marked new; an update that is ready shows its notes from the releases page before it is installed, instead of opening an empty page in the browser, apps/terraforge/src/release_notes.rs, apps/terraforge/src/help/mod.rs, apps/terraforge/src/updater.rs, docs/HELP-AND-FOCUS.md
+- Added: the Release workflow puts release-notes/X.Y.Z.md on the GitHub release (a new one, or one made by hand with no notes), and the Checks workflow reminds a pull request that changes apps/, crates/ or unity/ to add a release note, .github/workflows/release.yml, .github/workflows/checks.yml, .github/pull_request_template.md
 
 ## 2026-12-18
 

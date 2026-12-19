@@ -6,6 +6,9 @@
 //!   slot shows in every mode, at the height of a running guide, until its
 //!   Close button. When more than one of Guide (Rigging steps in Characters
 //!   mode), Glossary and Keyboard shortcuts is open, the slot shows tabs.
+//! - What's new (Help > What's new, or Settings > Updates) opens as a tab
+//!   in the same slot: the release notes of this version, of every version
+//!   since TerraForge last ran, and of an update that is ready to install.
 //! - Every hover card goes through [`Note`]. A card that uses Glossary words
 //!   ends with "In the Glossary: ... (F1)", and F1 opens the Glossary at them.
 //! - Focus mode (F11, or View > Focus mode) keeps the Top bar, the tool
@@ -13,7 +16,8 @@
 //!   pointer last pressed before it was turned on. That choice is frozen
 //!   while Focus mode is on, so clicking around never changes the layout.
 //!
-//! All of this lasts for the session only; nothing new is saved.
+//! All of this lasts for the session only; nothing new is saved, except the
+//! last version whose notes were seen (`Settings::notes_seen`).
 //! docs/HELP-AND-FOCUS.md explains it for users.
 
 pub mod glossary;
@@ -65,6 +69,7 @@ pub enum HelpTab {
     Guide,
     Glossary,
     Keys,
+    WhatsNew,
 }
 
 /// Help and Focus mode state. Lasts for the session only.
@@ -72,6 +77,10 @@ pub enum HelpTab {
 pub struct HelpState {
     pub glossary_open: bool,
     pub keys_open: bool,
+    pub whats_new_open: bool,
+    /// When TerraForge was updated since it last ran: the version it ran
+    /// before. What's new marks every version after it as new.
+    pub updated_from: Option<String>,
     /// The tab the Help slot shows, when it has more than one.
     pub tab: HelpTab,
     /// The Glossary search box.
@@ -242,6 +251,14 @@ impl EditorApp {
         self.keep_help_in_focus();
     }
 
+    /// Open What's new: the release notes.
+    pub fn open_whats_new(&mut self) {
+        self.help.whats_new_open = true;
+        self.help.tab = HelpTab::WhatsNew;
+        self.message = "What's new is open at the top of the right column.".into();
+        self.keep_help_in_focus();
+    }
+
     /// In Focus mode, help asked for becomes the region kept.
     fn keep_help_in_focus(&mut self) {
         if self.help.focus.is_some_and(|r| r != Region::HelpSlot) {
@@ -279,6 +296,7 @@ impl EditorApp {
             (HelpTab::Guide, guide_label, self.guide_tab_shown()),
             (HelpTab::Glossary, "Glossary", self.help.glossary_open),
             (HelpTab::Keys, "Keyboard shortcuts", self.help.keys_open),
+            (HelpTab::WhatsNew, "What's new", self.help.whats_new_open),
         ]
         .into_iter()
         .filter(|t| t.2)
@@ -296,6 +314,7 @@ impl EditorApp {
                             HelpTab::Guide => "The steps of what you are doing now.",
                             HelpTab::Glossary => "Key words in plain language. F1",
                             HelpTab::Keys => "Every keyboard shortcut. Ctrl+/",
+                            HelpTab::WhatsNew => "What changed in each version of TerraForge.",
                         })
                         .clicked()
                     {
@@ -368,6 +387,119 @@ impl EditorApp {
         }
     }
 
+    /// The What's new tab: an update that is ready (its notes from the
+    /// releases page), then the notes of every version in this build, those
+    /// since TerraForge last ran open and marked, the rest folded away.
+    pub fn whats_new_panel(&mut self, ui: &mut egui::Ui) {
+        use crate::release_notes::{self, NEXT_FILES, RELEASED_FILES};
+        use crate::updater::CURRENT_VERSION;
+        if Self::heading_with_close(
+            ui,
+            "What's new",
+            "Closes What's new. Help > What's new opens it again.",
+        ) {
+            self.help.whats_new_open = false;
+            return;
+        }
+        ui.label(RichText::new(format!("This is TerraForge {CURRENT_VERSION}.")).weak());
+        let accent = ui.visuals().selection.bg_fill;
+
+        if let Some(release) = self.updater.waiting_release() {
+            ui.add_space(4.0);
+            egui::Frame::new()
+                .stroke(egui::Stroke::new(1.5, accent))
+                .corner_radius(4.0)
+                .inner_margin(6.0)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        RichText::new(format!(
+                            "TerraForge {} is ready to install",
+                            release.version
+                        ))
+                        .strong(),
+                    );
+                    ui.label(RichText::new("Install it from Settings > Updates.").weak());
+                    if release.notes.iter().all(|(_, text)| text.trim().is_empty()) {
+                        ui.label(
+                            "Its notes are not in TerraForge yet. They are on the releases page.",
+                        );
+                        if ui
+                            .button("Open the releases page")
+                            .note("Opens the TerraForge releases page in your browser.")
+                            .clicked()
+                        {
+                            ui.ctx().open_url(egui::OpenUrl::new_tab(&release.page));
+                        }
+                    }
+                    for (version, text) in &release.notes {
+                        if text.trim().is_empty() {
+                            continue;
+                        }
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(format!("TerraForge {version}")).strong());
+                        notes_lines(ui, text, true);
+                    }
+                });
+        }
+
+        if !NEXT_FILES.is_empty() {
+            ui.add_space(4.0);
+            egui::CollapsingHeader::new("In this build, not released yet")
+                .id_salt("whats_new_next")
+                .default_open(false)
+                .show(ui, |ui| {
+                    for (_, text) in NEXT_FILES {
+                        for (kind, words) in release_notes::read_next_file(text).unwrap_or_default()
+                        {
+                            ui.label(format!(
+                                "\u{2022}  {}: {}",
+                                kind.word(),
+                                release_notes::plain(&words)
+                            ));
+                        }
+                    }
+                });
+        }
+
+        let from = self.help.updated_from.as_deref();
+        let new_count = RELEASED_FILES
+            .iter()
+            .filter(|(v, _)| release_notes::is_new_to_you(v, from, CURRENT_VERSION))
+            .count();
+        let mut earlier_shown = false;
+        for (version, text) in RELEASED_FILES {
+            let new = release_notes::is_new_to_you(version, from, CURRENT_VERSION);
+            let open = new || (new_count == 0 && *version == CURRENT_VERSION);
+            if open {
+                ui.add_space(6.0);
+                let title = format!("TerraForge {version}");
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(title).heading());
+                    if new {
+                        ui.label(
+                            RichText::new("New since you last opened TerraForge").color(accent),
+                        );
+                    }
+                });
+                notes_lines(ui, text, true);
+                continue;
+            }
+            if !earlier_shown {
+                ui.add_space(6.0);
+                ui.label(RichText::new("Earlier versions").strong());
+                earlier_shown = true;
+            }
+            egui::CollapsingHeader::new(format!("TerraForge {version}"))
+                .id_salt(("whats_new", *version))
+                .default_open(false)
+                .show(ui, |ui| notes_lines(ui, text, true));
+        }
+        if RELEASED_FILES.is_empty() {
+            ui.label(RichText::new("This build has no release notes.").weak());
+        }
+    }
+
     /// The Keyboard shortcuts tab: keys for every mode, then this mode's.
     pub fn keys_panel(&mut self, ui: &mut egui::Ui) {
         if Self::heading_with_close(
@@ -402,6 +534,33 @@ impl EditorApp {
 }
 
 /// A heading and two columns: keys, and what they do.
+/// Release notes as labels: headings, points and words. `skip_title` leaves
+/// out the `# TerraForge X.Y.Z` line where the caller shows its own.
+fn notes_lines(ui: &mut egui::Ui, text: &str, skip_title: bool) {
+    use crate::release_notes::Line;
+    for line in crate::release_notes::lines(text) {
+        match line {
+            Line::Title(t) if !skip_title => {
+                ui.label(RichText::new(t).heading());
+            }
+            Line::Title(_) => {}
+            Line::Heading(t) => {
+                ui.add_space(4.0);
+                ui.label(RichText::new(t).strong());
+            }
+            Line::Point(t) => {
+                ui.label(format!("\u{2022}  {t}"));
+            }
+            Line::Text(t) if t.starts_with("Released ") => {
+                ui.label(RichText::new(t).weak());
+            }
+            Line::Text(t) => {
+                ui.label(t);
+            }
+        }
+    }
+}
+
 fn keys_grid<'a>(
     ui: &mut egui::Ui,
     id: &str,
@@ -563,6 +722,22 @@ mod tests {
     }
 
     #[test]
+    fn whats_new_shows_the_help_slot_in_any_mode_until_closed() {
+        let mut app = editor();
+        app.set_mode(Mode::Terrain);
+        assert!(!app.shown_panels().guide);
+        app.open_whats_new();
+        assert!(app.shown_panels().guide);
+        assert_eq!(app.help.tab, HelpTab::WhatsNew);
+        assert!(app.message.contains("What's new"));
+        // Its Close button.
+        let ctx = egui::Context::default();
+        run(&ctx, input(vec![]), |ui| app.whats_new_panel(ui));
+        app.help.whats_new_open = false;
+        assert!(!app.shown_panels().guide);
+    }
+
+    #[test]
     fn asking_for_help_in_focus_mode_keeps_the_help_slot() {
         let mut app = editor();
         app.set_mode(Mode::Terrain);
@@ -632,17 +807,34 @@ mod tests {
         app.open_glossary(vec![0, 1]);
         app.open_keys();
         app.help.keys_every_mode = true;
-        for tab in [HelpTab::Glossary, HelpTab::Keys] {
+        app.open_whats_new();
+        // An update waiting, one version with notes and one without, and
+        // every version in this build new since the last start.
+        app.help.updated_from = Some("0.0.1".into());
+        app.updater.status = crate::updater::Status::Available(crate::updater::Release {
+            version: "99.0.0".into(),
+            page: crate::updater::RELEASES_PAGE.into(),
+            file_name: "TerraForge-99.0.0-windows-x64-setup.exe".into(),
+            url: "https://github.com/".into(),
+            size: 1,
+            notes: vec![
+                ("99.0.0".into(), "## New\n\n- A **big** one".into()),
+                ("98.0.0".into(), String::new()),
+            ],
+        });
+        for tab in [HelpTab::Glossary, HelpTab::Keys, HelpTab::WhatsNew] {
             app.help.tab = tab;
             run(&ctx, input(vec![]), |ui| {
                 assert_eq!(app.help_tabs(ui), tab);
                 app.glossary_panel(ui);
                 app.keys_panel(ui);
+                app.whats_new_panel(ui);
             });
         }
-        // Closing both leaves the Guide tab, which Terrain mode does not show.
+        // Closing them all leaves the Guide tab, which Terrain mode does not show.
         app.help.glossary_open = false;
         app.help.keys_open = false;
+        app.help.whats_new_open = false;
         run(&ctx, input(vec![]), |ui| {
             assert_eq!(app.help_tabs(ui), HelpTab::Guide);
         });

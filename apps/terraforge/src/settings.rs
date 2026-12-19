@@ -137,6 +137,10 @@ pub struct Settings {
     pub sound_on: bool,
     /// Loudness of everything the editor plays, 0 to 1.
     pub master_volume: f32,
+    /// The newest version whose release notes count as seen, so What's new
+    /// can tell what changed since TerraForge last ran. `None` in settings
+    /// saved before What's new (release_notes.rs, `at_start`).
+    pub notes_seen: Option<String>,
 }
 
 impl Settings {
@@ -166,6 +170,7 @@ impl Default for Settings {
             check_updates_on_start: true,
             sound_on: true,
             master_volume: 0.7,
+            notes_seen: None,
         }
     }
 }

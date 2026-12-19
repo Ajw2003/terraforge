@@ -137,7 +137,11 @@ impl EditorApp {
             return Panels::EVERY;
         }
         let mut panels = self.mode.panels();
-        if self.guide.is_some() || self.help.glossary_open || self.help.keys_open {
+        if self.guide.is_some()
+            || self.help.glossary_open
+            || self.help.keys_open
+            || self.help.whats_new_open
+        {
             panels.guide = true;
         }
         panels
