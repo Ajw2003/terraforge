@@ -141,8 +141,11 @@ impl Resolve for Names<'_> {
         }
     }
 
-    fn layer(&self, name: &str) -> Option<usize> {
-        self.paint.layers().iter().position(|l| l.name == name)
+    fn layer(&self, name: &str, id: u32) -> Option<usize> {
+        (id != 0)
+            .then(|| self.paint.index_of(id))
+            .flatten()
+            .or_else(|| self.paint.layers().iter().position(|l| l.name == name))
     }
 }
 
@@ -679,6 +682,13 @@ impl EditorApp {
                 {
                     let mut b = b.clone();
                     b.name = self.biomes.preset_name.trim().to_string();
+                    // Layer ids belong to this scene; other scenes find
+                    // the layer by name.
+                    for r in &mut b.rules {
+                        if let What::Paint { layer_id, .. } = &mut r.what {
+                            *layer_id = 0;
+                        }
+                    }
                     let file = self
                         .biomes
                         .presets_dir
@@ -808,7 +818,12 @@ impl EditorApp {
 
     fn biome_rules_ui(&mut self, ui: &mut egui::Ui, b: usize) -> Option<String> {
         let mut label = None;
-        let layers: Vec<String> = self.paint.layers().iter().map(|l| l.name.clone()).collect();
+        let layers: Vec<(u32, String)> = self
+            .paint
+            .layers()
+            .iter()
+            .map(|l| (l.id, l.name.clone()))
+            .collect();
         let pools: Vec<String> = self.scatter.pools.iter().map(|p| p.name.clone()).collect();
         let objects: Vec<(String, String)> = self
             .scatter
@@ -848,14 +863,18 @@ impl EditorApp {
         }
         ui.separator();
         ui.horizontal(|ui| {
-            let first_layer = layers.first().cloned().unwrap_or_else(|| "Grass".into());
+            let (first_id, first_name) = layers.first().cloned().unwrap_or((0, "Grass".into()));
+            let mut paint = What::paint(&first_name, 100.0);
+            if let What::Paint { layer_id, .. } = &mut paint {
+                *layer_id = first_id;
+            }
             let adds = [
                 ("Add plants", What::plants("short_grass", 60.0)),
                 (
                     "Add objects",
                     What::objects(ObjectSource::Object("builtin:boulder".into()), 1.0, 4.0),
                 ),
-                ("Add paint", What::paint(&first_layer, 100.0)),
+                ("Add paint", paint),
             ];
             for (name, what) in adds {
                 if ui
@@ -895,7 +914,7 @@ fn merge_plants(into: &mut Option<FoliageDiff>, more: FoliageDiff) {
 fn what_ui(
     ui: &mut egui::Ui,
     what: &mut What,
-    layers: &[String],
+    layers: &[(u32, String)],
     pools: &[String],
     objects: &[(String, String)],
 ) {
@@ -1030,12 +1049,23 @@ fn what_ui(
                 *follow_slope = pct / 100.0;
             }
         }
-        What::Paint { layer, strength } => {
+        What::Paint {
+            layer,
+            layer_id,
+            strength,
+        } => {
+            // Show the layer's name today: it may have been renamed.
+            if let Some((_, name)) = layers.iter().find(|(id, _)| *id == *layer_id && *id != 0) {
+                layer.clone_from(name);
+            }
             egui::ComboBox::from_id_salt("layer")
                 .selected_text(layer.clone())
                 .show_ui(ui, |ui| {
-                    for l in layers {
-                        ui.selectable_value(layer, l.clone(), l);
+                    for (id, name) in layers {
+                        if ui.selectable_label(*layer_id == *id, name).clicked() {
+                            *layer_id = *id;
+                            layer.clone_from(name);
+                        }
                     }
                 })
                 .response

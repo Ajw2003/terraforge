@@ -45,10 +45,10 @@ pub struct MadeObject {
 pub struct ChunkMade {
     /// Sorted by (kind, z, x).
     pub plants: Vec<MadePlant>,
-    /// Paint layer names, in the order `paint` weights are kept. Layers are
-    /// matched by name, so moving, adding or removing layers later still
-    /// finds the rules' paint.
-    pub paint_names: Vec<String>,
+    /// Fixed ids of the paint layers (`PaintLayer::id`), in the order
+    /// `paint` weights are kept. Layers are matched by id, so moving,
+    /// renaming or adding layers later still finds the rules' paint.
+    pub paint_ids: Vec<u32>,
     /// Sorted by (z, x).
     pub paint: Vec<MadePaint>,
     pub objects: Vec<MadeObject>,
@@ -194,10 +194,9 @@ impl Made {
                 o.push(p.before);
                 o.push(p.made);
             }
-            put_u32(&mut o, c.paint_names.len() as u32);
-            for n in &c.paint_names {
-                put_u32(&mut o, n.len() as u32);
-                o.extend_from_slice(n.as_bytes());
+            put_u32(&mut o, c.paint_ids.len() as u32);
+            for &id in &c.paint_ids {
+                put_u32(&mut o, id);
             }
             put_u32(&mut o, c.paint.len() as u32);
             for p in &c.paint {
@@ -257,11 +256,7 @@ impl Made {
                 });
             }
             for _ in 0..r.u32()? {
-                let n = r.u32()? as usize;
-                let name = std::str::from_utf8(r.take(n)?).map_err(|_| {
-                    "a paint layer name in the biome record is not text".to_string()
-                })?;
-                c.paint_names.push(name.to_string());
+                c.paint_ids.push(r.u32()?);
             }
             for _ in 0..r.u32()? {
                 let (x, z) = (r.u32()?, r.u32()?);
@@ -386,7 +381,7 @@ mod tests {
                     before: 0,
                     made: 200,
                 }],
-                paint_names: ["Grass", "Dirt", "Rock", "Sand"].map(String::from).to_vec(),
+                paint_ids: vec![1, 2, 3, 4],
                 paint: vec![MadePaint {
                     x: 65,
                     z: 1,

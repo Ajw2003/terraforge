@@ -394,8 +394,10 @@ Design: docs/design/2026-12-19-biome-rules-design.md, approved by the owner ("bu
    the biome update). There is no "add to the last step" in history, so the hooks fill the same
    Snapshot before its one push: finish_stroke, apply_preview, commit_water_change, remove_water
    and place_paste.
-5. **Paint in the record is matched by layer name**, not position, so reordering or adding paint
-   layers (other work in progress) keeps the record valid.
+5. **Paint layers are kept by their fixed id** (`PaintLayer::id`, from the ground textures work),
+   not position or name, in the record and in paint rules picked in the Inspector, so reordering,
+   renaming or adding layers keeps them valid. Presets keep the layer's name (ids belong to one
+   scene) and are looked up by name.
 6. Small shared-code additions: `TerrainPatch::chunks()`, `tf_foliage::change_preview`, one
    Snapshot field, one scene section, one Tool, a key row, four Glossary words (also in the Unity
    companion's TfGlossary.cs), one guide. Nothing in tf_graph, graph_view.rs or Play mode.

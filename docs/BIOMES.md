@@ -46,8 +46,10 @@ Design: docs/design/2026-12-19-biome-rules-design.md.
 6. **Hand edits stay yours:** the rules remember, per chunk, what they wrote (`tf_biome::Made`).
    A re-run changes a cell or point only while it still holds what the rules wrote; one you painted
    since is left alone. An object the rules placed and you moved, resized or deleted is yours, and
-   the rules leave its slot alone. Paint is matched by layer name, so moving or adding layers keeps
-   it working.
+   the rules leave its slot alone. Paint is kept by each layer's fixed id (`PaintLayer::id`), so
+   moving, renaming or adding layers keeps it working. A paint rule picked in the Inspector keeps
+   its layer's id too; ready-made biomes and presets name their layer, which is looked up by name
+   until you pick it.
 
 ## Masks (for later)
 

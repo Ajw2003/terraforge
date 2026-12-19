@@ -128,8 +128,16 @@ pub enum What {
         /// 0 = straight up, 1 = square to the ground.
         follow_slope: f32,
     },
-    /// A paint layer by name, up to `strength` percent.
-    Paint { layer: String, strength: f32 },
+    /// A paint layer, up to `strength` percent. `layer_id` is the layer's
+    /// fixed id in this scene (`PaintLayer::id`), so moving or renaming the
+    /// layer keeps the rule on it; 0 means "not picked in this scene yet",
+    /// and then the layer is found by `layer`, its name (presets work so).
+    Paint {
+        layer: String,
+        #[serde(default)]
+        layer_id: u32,
+        strength: f32,
+    },
 }
 
 impl What {
@@ -143,6 +151,7 @@ impl What {
     pub fn paint(layer: &str, strength: f32) -> Self {
         Self::Paint {
             layer: layer.into(),
+            layer_id: 0,
             strength,
         }
     }

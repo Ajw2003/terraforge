@@ -30,10 +30,12 @@ impl MaskSource for NoMasks {
 }
 
 /// Turns the names rules use into the scene's own: pools and Library keys
-/// into object choices `(object, chance)`, layer names into layer indexes.
+/// into object choices `(object, chance)`, paint layers into layer indexes.
 pub trait Resolve {
     fn objects(&self, from: &ObjectSource) -> Option<Vec<(u32, f32)>>;
-    fn layer(&self, name: &str) -> Option<usize>;
+    /// The layer with fixed id `id` when it is not 0 and still exists,
+    /// otherwise the layer called `name`.
+    fn layer(&self, name: &str, id: u32) -> Option<usize>;
 }
 
 /// The ground the rules read.
@@ -279,7 +281,11 @@ fn prepare(biomes: &Biomes, resolve: &dyn Resolve, missing: &mut Vec<String>) ->
                         continue;
                     }
                 },
-                What::Paint { layer, strength } => match resolve.layer(layer) {
+                What::Paint {
+                    layer,
+                    layer_id,
+                    strength,
+                } => match resolve.layer(layer, *layer_id) {
                     Some(l) => ReadyWhat::Paint {
                         layer: l,
                         strength: (strength / 100.0).clamp(0.0, 1.0),
@@ -404,13 +410,13 @@ fn plan_paint(
 ) {
     let paint = scene.paint;
     let layers = paint.layers().len();
-    let names: Vec<String> = paint.layers().iter().map(|l| l.name.clone()).collect();
-    // Where each recorded layer is now, by name. A layer that is gone
-    // means the paint was merged by hand, so the record no longer holds.
+    let ids: Vec<u32> = paint.layers().iter().map(|l| l.id).collect();
+    // Where each recorded layer is now, by its fixed id. A layer that is
+    // gone means the paint was merged by hand, so the record no longer holds.
     let moved: Option<Vec<usize>> = old
-        .paint_names
+        .paint_ids
         .iter()
-        .map(|n| names.iter().position(|m| m == n))
+        .map(|n| ids.iter().position(|m| m == n))
         .collect();
     let old_paint: HashMap<(u32, u32), &MadePaint> = match &moved {
         Some(_) => old.paint.iter().map(|p| ((p.x, p.z), p)).collect(),
@@ -426,7 +432,7 @@ fn plan_paint(
         out
     };
     let to_old = |w: &[u16]| moved.iter().map(|&j| w[j]).collect::<Vec<u16>>();
-    rec.paint_names = names;
+    rec.paint_ids = ids;
     let any_paint = ready.iter().any(|b| {
         b.rules
             .iter()

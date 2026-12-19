@@ -41,8 +41,11 @@ impl Resolve for Names<'_> {
             _ => None,
         }
     }
-    fn layer(&self, name: &str) -> Option<usize> {
-        self.0.layers().iter().position(|l| l.name == name)
+    fn layer(&self, name: &str, id: u32) -> Option<usize> {
+        (id != 0)
+            .then(|| self.0.index_of(id))
+            .flatten()
+            .or_else(|| self.0.layers().iter().position(|l| l.name == name))
     }
 }
 
@@ -269,6 +272,22 @@ fn moving_paint_layers_keeps_the_rules_paint_theirs() {
         .unwrap();
     assert!(w.paint.weight(grass, 20, 20) > 0.99);
     assert!(w.paint.weight(grass, 100, 20) > 0.99);
+}
+
+#[test]
+fn a_rule_follows_its_layer_by_id_when_the_layer_is_renamed() {
+    let mut w = world();
+    let dirt_id = w.paint.layers()[DIRT].id;
+    for r in &mut w.biomes.list[1].rules {
+        if let What::Paint { layer_id, .. } = &mut r.what {
+            *layer_id = dirt_id;
+        }
+    }
+    w.run_all();
+    w.paint.layer_mut(DIRT).name = "Mud".into();
+    let p = w.plan(&w.all());
+    assert!(p.missing.is_empty(), "{:?}", p.missing);
+    assert!(p.changes_nothing());
 }
 
 #[test]
