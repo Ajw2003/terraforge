@@ -64,6 +64,7 @@ pub fn lines(b: &Behaviour) -> Vec<Line> {
             }
             Op::TimerEnds => ("string timer", Some("timer")),
             Op::MessageArrives => ("string message", Some("message")),
+            Op::ButtonPressed => ("string button", Some("button")),
             op if op.is_phone() => phones::params(op),
             _ => ("", None),
         };
@@ -233,6 +234,11 @@ impl Writer<'_> {
             }
             Op::SendMessage => {
                 self.line(Some(id), format!("SendMessage({});", string(k.name.trim())));
+                self.chain(event, then);
+            }
+            Op::ShowScreen | Op::HideScreen => {
+                let call = k.op.word().csharp;
+                self.line(Some(id), format!("{call}({});", string(k.name.trim())));
                 self.chain(event, then);
             }
             Op::StartTimer => {

@@ -38,6 +38,11 @@ pub const GLOSSARY: &[Term] = &[
         &["ambient occlusion"],
     ),
     t(
+        "Anchor",
+        "The point of the screen or its parent that a menu, score or button sticks to, so it stays in its corner on every screen size.",
+        &["anchor", "anchors"],
+    ),
+    t(
         "Autosave",
         "A copy of the scene TerraForge keeps every few minutes while there are changes, so little is lost if it closes.",
         &["autosave"],
@@ -138,6 +143,11 @@ pub const GLOSSARY: &[Term] = &[
         &["field of view", "lens"],
     ),
     t(
+        "Fill-in",
+        "A name in curly brackets in text, such as {Score}, that shows that variable's number while playing.",
+        &["fill in", "fill ins"],
+    ),
+    t(
         "Fixed step",
         "Play runs physics and game rules sixty times a second, always the same length of time, so a game plays the same on a fast or a slow computer.",
         &["fixed step", "fixed steps"],
@@ -167,6 +177,11 @@ pub const GLOSSARY: &[Term] = &[
         "A grid of numbers, one height for each point. The terrain is drawn from it.",
         &["heightmap", "height map"],
     ),
+    t(
+        "HUD",
+        "Heads-up display: the score, health and other things shown over the game while playing.",
+        &["hud"],
+    ),
     t("Inset", "Makes a smaller face inside a face.", &["inset"]),
     t(
         "Inspector",
@@ -177,6 +192,11 @@ pub const GLOSSARY: &[Term] = &[
         "Keyframe",
         "A saved value at one moment on the Timeline. Between keyframes the value changes smoothly.",
         &["keyframe", "key frame"],
+    ),
+    t(
+        "Layout group",
+        "A Row, Column or Grid on a game screen that places what is inside it, so nothing has to be lined up by hand.",
+        &["layout group", "layout groups"],
     ),
     t(
         "Library",
@@ -297,6 +317,11 @@ pub const GLOSSARY: &[Term] = &[
         "Ramp",
         "A sculpt brush that makes a straight slope between two clicks.",
         &["ramp"],
+    ),
+    t(
+        "Reference size",
+        "The screen size a game's menus are made at, such as 1920 by 1080. On other screens everything grows or shrinks from it.",
+        &["reference size"],
     ),
     t(
         "Rig",

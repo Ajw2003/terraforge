@@ -60,12 +60,14 @@ out:
 | `WhenKeyPressed(string key)`, `WhenKeyReleased(string key)` | a key, such as `E` or `Space` |
 | `WhenMessageArrives(string message)` | a message sent by a script or a graph, one step later |
 | `WhenTimerEnds(string timer)` | a timer started with `StartTimer` |
+| `WhenButtonPressed(string button)` | the player pressed a button on a screen from Menus and HUD, one step later |
 
 A behaviour can use `Me`, `Player`, `Position`, `PositionOf(thing)`, `Distance(a, b)`,
-`IsPlayer(thing)`, `MoveBy`, `SetPosition`, `Push`, `ShowText`, `SendMessage`, `StartTimer`,
-`StopPlay`, `Random(from, to)`, `SecondsPlayed`, `Vars["name"]` and `await Wait(seconds)` in an
+`IsPlayer(thing)`, `MoveBy`, `SetPosition`, `Push`, `ShowText`, `SendMessage`, `ShowScreen`,
+`HideScreen`, `StartTimer`, `StopPlay`, `Random(from, to)`, `SecondsPlayed`, `Vars["name"]` and `await Wait(seconds)` in an
 `async void` method. `Position` has `X`, `Y` and `Z` in metres. `Console.WriteLine` shows its last
-line in the strip above the view while playing.
+line in the strip above the view while playing. `Vars` set in a step show in screens' fill-ins
+and bars, and a screen's slider or toggle sets the `Vars` of that name.
 
 ## Phones
 

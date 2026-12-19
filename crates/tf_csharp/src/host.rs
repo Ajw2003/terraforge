@@ -296,6 +296,8 @@ impl Scripts for ScriptHost {
             "events": events,
             "keys": keys,
             "messages": step.messages,
+            "buttons": step.buttons,
+            "values": step.values.iter().map(|(n, v)| json!([n, v])).collect::<Vec<_>>(),
             "phones": step.phones.as_ref().map(phones_json),
         }});
         // The first steps also load and get ready the scripts' code.
@@ -309,41 +311,57 @@ impl Scripts for ScriptHost {
         if let Some(e) = Self::error_from(&reply) {
             return Err(e);
         }
-        let mut out = Vec::new();
-        for c in reply["commands"].as_array().into_iter().flatten() {
-            let id = |a: &Json| a.get(0).and_then(Json::as_u64);
-            if let Some(a) = c.get("set") {
-                if let (Some(id), Some(p)) = (id(a), vec3(a, 1)) {
-                    out.push(ScriptCommand::Set(id, p));
-                }
-            } else if let Some(a) = c.get("push") {
-                if let (Some(id), Some(p)) = (id(a), vec3(a, 1)) {
-                    out.push(ScriptCommand::Push(id, p));
-                }
-            } else if let Some(t) = c.get("text").and_then(Json::as_str) {
-                out.push(ScriptCommand::Text(t.to_owned()));
-            } else if let Some(m) = c.get("message").and_then(Json::as_str) {
-                out.push(ScriptCommand::Message(m.to_owned()));
-            } else if c.get("stop").is_some() {
-                out.push(ScriptCommand::Stop);
-            } else if let Some((what, a)) = c
-                .get("buzz")
-                .map(|a| ("buzz", a))
-                .or_else(|| c.get("recentre").map(|a| ("recentre", a)))
-            {
-                let n = |i: usize| a.get(i).and_then(Json::as_f64).unwrap_or(0.0) as f32;
-                let seat = n(0) as usize;
-                if seat < tf_motion::SEATS {
-                    out.push(if what == "buzz" {
-                        ScriptCommand::Buzz(seat, n(1), n(2))
-                    } else {
-                        ScriptCommand::Recentre(seat)
-                    });
-                }
+        Ok(commands(&reply))
+    }
+}
+
+/// The commands in a step's reply, in the order the scripts gave them.
+pub fn commands(reply: &Json) -> Vec<ScriptCommand> {
+    let mut out = Vec::new();
+    for c in reply["commands"].as_array().into_iter().flatten() {
+        let id = |a: &Json| a.get(0).and_then(Json::as_u64);
+        if let Some(a) = c.get("set") {
+            if let (Some(id), Some(p)) = (id(a), vec3(a, 1)) {
+                out.push(ScriptCommand::Set(id, p));
+            }
+        } else if let Some(a) = c.get("push") {
+            if let (Some(id), Some(p)) = (id(a), vec3(a, 1)) {
+                out.push(ScriptCommand::Push(id, p));
+            }
+        } else if let Some(t) = c.get("text").and_then(Json::as_str) {
+            out.push(ScriptCommand::Text(t.to_owned()));
+        } else if let Some(m) = c.get("message").and_then(Json::as_str) {
+            out.push(ScriptCommand::Message(m.to_owned()));
+        } else if c.get("stop").is_some() {
+            out.push(ScriptCommand::Stop);
+        } else if let Some(n) = c.get("show_screen").and_then(Json::as_str) {
+            out.push(ScriptCommand::ShowScreen(n.to_owned()));
+        } else if let Some(n) = c.get("hide_screen").and_then(Json::as_str) {
+            out.push(ScriptCommand::HideScreen(n.to_owned()));
+        } else if let Some(a) = c.get("value")
+            && let (Some(n), Some(v)) = (
+                a.get(0).and_then(Json::as_str),
+                a.get(1).and_then(Json::as_f64),
+            )
+        {
+            out.push(ScriptCommand::Value(n.to_owned(), v as f32));
+        } else if let Some((what, a)) = c
+            .get("buzz")
+            .map(|a| ("buzz", a))
+            .or_else(|| c.get("recentre").map(|a| ("recentre", a)))
+        {
+            let n = |i: usize| a.get(i).and_then(Json::as_f64).unwrap_or(0.0) as f32;
+            let seat = n(0) as usize;
+            if seat < tf_motion::SEATS {
+                out.push(if what == "buzz" {
+                    ScriptCommand::Buzz(seat, n(1), n(2))
+                } else {
+                    ScriptCommand::Recentre(seat)
+                });
             }
         }
-        Ok(out)
     }
+    out
 }
 
 /// The phones for one step, as `Phones.cs` reads them: each joined seat's
@@ -404,5 +422,30 @@ impl Drop for ScriptHost {
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_screen_and_value_commands() {
+        let reply = json!({ "commands": [
+            { "show_screen": "Pause" },
+            { "hide_screen": "HUD" },
+            { "value": ["Score", 12.5] },
+            { "message": "Open" },
+            { "value": ["Broken"] },
+        ]});
+        assert_eq!(
+            commands(&reply),
+            [
+                ScriptCommand::ShowScreen("Pause".into()),
+                ScriptCommand::HideScreen("HUD".into()),
+                ScriptCommand::Value("Score".into(), 12.5),
+                ScriptCommand::Message("Open".into()),
+            ]
+        );
     }
 }

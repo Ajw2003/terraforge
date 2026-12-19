@@ -142,10 +142,10 @@ impl LogicNode {
         };
         let name = match op {
             Op::KeyPressed | Op::KeyReleased => "E".into(),
+            _ if op.is_phone() && w.named.is_some() => "A".into(),
             _ if w.named.is_some() => match w.named {
                 Some("Message") => "Open".into(),
                 Some("Timer") => "Timer".into(),
-                Some("Button") => "A".into(),
                 _ => "score".into(),
             },
             _ => String::new(),

@@ -2,6 +2,16 @@
 
 Choices made while building Terra Forge and while writing its specs, newest first. Each entry says who decided and why, so later work can follow or undo it on purpose. Entries marked "Documentation agent proposal - needs the user's approval" are not approved yet.
 
+## 2026-12-19 - Rider and RustRover set-up for the engine guide
+
+- Mode: built by Claude
+- Decided by: the owner uses JetBrains Rider more than VS Code and asked that the debugging set-up "needs to work there too". Choices made by Claude:
+  - JetBrains says Rust is not supported in Rider (support article, November 2026), and Rider can't debug a native program it didn't build. So the Rust side uses RustRover, JetBrains' Rust IDE (free for non-commercial use), and Rider gets the C# side and cargo commands.
+  - Shared run configurations in `.run/`, which both IDEs read: Cargo ones for debugging in RustRover, terminal ones (`cargo ...`) that also run in Rider. The checks are three configurations rather than one, because one line that chains them doesn't run in Windows PowerShell.
+  - `TerraForge.sln` at the top of the repository with a project for `scripting/TerraForge.Scripting`, kept the same as the project Play mode writes by a test, so Rider opens the C# side with code help.
+  - Debugging a C# script while it plays is left for later: TerraForge stops a script that takes more than two seconds in a step, so a paused one would be stopped.
+- Why: the owner works in Rider.
+
 ## 2026-12-19 - The engine guide: changing TerraForge without knowing Rust
 
 - Mode: approved design, built by Claude
@@ -12,6 +22,7 @@ Choices made while building Terra Forge and while writing its specs, newest firs
   - A test (crates/tf_core/tests/engine_guide.rs) fails when the guide names a file or a name that has moved, so the guide can't quietly go out of date.
   - An `optimised-debug` build profile, so the debugger can stop on lines in a build as fast as a release. Release builds are unchanged.
   - Built in three parts: Play, physics and Logic first, then the interface (with its look moved into a file), then the rest.
+  - The theme file (part 2) is JSON (`theme.json` in TerraForge's folder), because the app already reads JSON and needs no new library. It only overrides: the built-in look stays in `apps/terraforge/src/theme.rs`, and a file with every value written out changes nothing (tested). It is read again about once a second while TerraForge runs; a mistake keeps the last look that worked and names the line in Notices. Colours keep egui's own bytes, so see-through built-in colours read back exactly. The Inspector's section colours and 3D-view colours are not in it yet.
 - Why: let the owner change the engine without asking for help.
 
 ## 2026-12-19 - Mac and Linux builds (issue #56)
@@ -493,6 +504,27 @@ step 4), asked for by the owner.
 6. **Imported characters take their colours from their colour picture**, one colour per point,
    so a textured model no longer shows white. Real texturing on characters is later work.
 
+## 2026-12-19: Game UI is drawn with egui's painter, and its anchors are said one axis at a time
+
+Design: docs/design/2026-12-19-game-ui-design.md, asked for by the owner ("menus and hud maker and a ui system in general", "similar to Unity's TMP Pro and Canvas systems but better and less finicky").
+
+1. **Screens are drawn with egui's painter over the 3D view**, not a new wgpu UI renderer. All the
+   layout, scaling and checks live in `tf_ui` with a small `Measure` trait for text, so a renderer
+   of its own can come later without changing saved screens.
+2. **Each axis either sticks to a point or stretches between two** (`tf_ui::Axis`), instead of
+   Unity's anchors, pivot, anchored position and size delta, whose numbers change meaning when an
+   anchor changes. Godot's anchors and offsets map onto it directly; the Unity importer turns the
+   down axis over.
+3. **Screens that pause the game draw on top** and take the mouse and keys alone, so a menu is
+   never hidden under the HUD whatever the list order.
+4. **The game waits by not stepping** while a pausing screen is up, rather than pausing the play
+   clock, so the Pause button in the play strip keeps meaning what it says.
+5. **Unity gets both** a Canvas with TextMeshPro built by the companion package (what Unity games
+   use today) and UI Toolkit files. The companion package now depends on com.unity.ugui 2.0.0.
+6. **Esc still stops play** in the editor; a pause menu opens from a Logic key box (the guide
+   uses P).
+7. Not built yet: pictures and icons, other fonts, transitions, text boxes and drop-down lists,
+   gamepad buttons, name tags in the world, languages, and UI in the Unreal, USD and glTF exports.
 
 ## 2026-12-19: Drop Motion in the Logic graph
 

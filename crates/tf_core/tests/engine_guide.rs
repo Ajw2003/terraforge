@@ -1,7 +1,8 @@
 //! Keeps the engine guide (docs/engine/) true as the code changes: every
 //! file it names exists, every name it says to change is still in that file,
-//! every page it links to is there, every crate is on its map, and VS Code's
-//! crate list matches the crates. See docs/engine/README.md.
+//! every page it links to is there, every crate is on its map, VS Code's
+//! crate list matches the crates, and the shared JetBrains run configurations
+//! in .run/ name packages and test files that exist. See docs/engine/README.md.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -48,12 +49,13 @@ fn code_spans(text: &str) -> Vec<String> {
     spans
 }
 
-const ROOTS: [&str; 6] = [
+const ROOTS: [&str; 7] = [
     "crates/",
     "apps/",
     "scripting/",
     "docs/",
     ".vscode/",
+    ".run/",
     ".github/",
 ];
 
@@ -177,11 +179,15 @@ fn every_crate_is_on_the_map() {
     let map = fs::read_to_string(repo().join("docs/engine/README.md")).unwrap();
     let missing: Vec<String> = crate_folders()
         .into_iter()
-        .filter(|c| !map.contains(&format!("| `{c}` |")))
+        .filter(|c| {
+            // On the map, with a link to the page that explains it.
+            !map.lines()
+                .any(|l| l.starts_with(&format!("| `{c}` |")) && l.contains("]("))
+        })
         .collect();
     assert!(
         missing.is_empty(),
-        "add these to the map in docs/engine/README.md: {missing:?}"
+        "add these to the map in docs/engine/README.md, with a link to their page: {missing:?}"
     );
 }
 
@@ -197,4 +203,98 @@ fn vscode_offers_every_library_crate() {
         missing.is_empty(),
         "add these to the crate list in .vscode/launch.json: {missing:?}"
     );
+}
+
+/// The value of `<option name="{name}" value="..." />` in a run configuration.
+fn option<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
+    let key = format!("name=\"{name}\" value=\"");
+    let at = xml.find(&key)? + key.len();
+    let end = xml[at..].find('"')?;
+    Some(&xml[at..at + end])
+}
+
+#[test]
+fn jetbrains_run_configurations_point_at_real_things() {
+    let mut names = Vec::new();
+    let mut wrong = Vec::new();
+    let dir = repo().join(".run");
+    let mut files: Vec<PathBuf> = fs::read_dir(&dir)
+        .expect(".run is there")
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .collect();
+    files.sort();
+    for path in files {
+        let file = path.file_name().unwrap().to_string_lossy().into_owned();
+        if !file.ends_with(".run.xml") {
+            wrong.push(format!("{file}: only .run.xml files belong in .run/"));
+            continue;
+        }
+        let xml = fs::read_to_string(&path).unwrap();
+        if !xml.starts_with("<component name=\"ProjectRunConfigurationManager\">") {
+            wrong.push(format!("{file}: not a run configuration"));
+        }
+        let key = "<configuration default=\"false\" name=\"";
+        let Some(at) = xml.find(key) else {
+            wrong.push(format!("{file}: has no name"));
+            continue;
+        };
+        let rest = &xml[at + key.len()..];
+        names.push(rest[..rest.find('"').unwrap()].to_string());
+        if xml.contains("type=\"CargoCommandRunConfiguration\"") {
+            let command = option(&xml, "command").unwrap_or_default();
+            let words: Vec<&str> = command.split_whitespace().collect();
+            let after = |flag: &str| {
+                words
+                    .iter()
+                    .position(|w| *w == flag)
+                    .and_then(|i| words.get(i + 1))
+                    .copied()
+            };
+            let package = after("--package").unwrap_or_default();
+            let folder = if package == "terraforge" {
+                "apps/terraforge".to_string()
+            } else {
+                format!("crates/{package}")
+            };
+            if !repo().join(&folder).join("Cargo.toml").exists() {
+                wrong.push(format!("{file}: no crate called `{package}`"));
+            }
+            if let Some(test) = after("--test")
+                && !repo()
+                    .join(&folder)
+                    .join(format!("tests/{test}.rs"))
+                    .exists()
+            {
+                wrong.push(format!("{file}: no {folder}/tests/{test}.rs"));
+            }
+            if let Some(profile) = after("--profile") {
+                let cargo = fs::read_to_string(repo().join("Cargo.toml")).unwrap();
+                if !cargo.contains(&format!("[profile.{profile}]")) {
+                    wrong.push(format!("{file}: no `{profile}` profile in Cargo.toml"));
+                }
+            }
+        } else if xml.contains("type=\"ShConfigurationType\"") {
+            if !option(&xml, "SCRIPT_TEXT").is_some_and(|t| t.starts_with("cargo ")) {
+                wrong.push(format!("{file}: a terminal configuration should run cargo"));
+            }
+        } else {
+            wrong.push(format!(
+                "{file}: a kind of configuration the guide doesn't explain"
+            ));
+        }
+    }
+    let mut unique = names.clone();
+    unique.sort();
+    unique.dedup();
+    if unique.len() != names.len() {
+        wrong.push(format!("two configurations share a name: {names:?}"));
+    }
+    let page = fs::read_to_string(repo().join("docs/engine/RIDER.md")).unwrap();
+    for name in &names {
+        if !page.contains(&format!("**{name}**")) {
+            wrong.push(format!("docs/engine/RIDER.md doesn't explain **{name}**"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

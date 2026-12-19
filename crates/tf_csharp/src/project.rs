@@ -438,6 +438,30 @@ mod tests {
     use super::*;
     use tf_logic::{Behaviour, SCENE};
 
+    /// scripting/TerraForge.Scripting/TerraForge.Scripting.csproj is the
+    /// project people open in Rider or Visual Studio. It must build the two
+    /// files the way Play mode does, so every setting here is in it too.
+    #[test]
+    fn the_editor_project_has_the_same_settings() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../scripting/TerraForge.Scripting/TerraForge.Scripting.csproj"
+        );
+        let editor = fs::read_to_string(path).expect("the editor project is there");
+        let lines = |text: &str| -> Vec<String> {
+            text.lines()
+                .map(str::trim)
+                .filter(|l| l.starts_with('<') && !l.starts_with("<!--"))
+                .map(str::to_owned)
+                .collect()
+        };
+        assert_eq!(
+            lines(&editor),
+            lines(PROJECT),
+            "change scripting/TerraForge.Scripting/TerraForge.Scripting.csproj to match PROJECT"
+        );
+    }
+
     #[test]
     fn reads_compiler_mistakes() {
         let out = "\

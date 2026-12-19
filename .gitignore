@@ -1,4 +1,5 @@
 /target
+/theme.json
 /exports
 *.raw
 /materials
@@ -7,3 +8,9 @@
 /autosave
 *.tfscene
 *.tfscene.saving
+# JetBrains (Rider, RustRover) keep their own settings here; the shared run
+# configurations are in .run/ instead.
+/.idea
+# What Rider or dotnet builds from TerraForge.sln
+/scripting/**/bin
+/scripting/**/obj

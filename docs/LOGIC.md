@@ -32,8 +32,8 @@ name, and boxes that nothing starts, each with **Show me**.
 
 | Group | Boxes |
 |---|---|
-| When | When play starts, Every step, When a key is pressed, When a key is let go, When something enters, When something leaves, When something touches this, When a timer ends, When a message arrives |
-| Do | Move, Set position, Push, Show text, Send message, Start timer, Stop play |
+| When | When play starts, Every step, When a key is pressed, When a key is let go, When something enters, When something leaves, When something touches this, When a timer ends, When a message arrives, When a button is pressed |
+| Do | Move, Set position, Push, Show text, Send message, Show screen, Hide screen, Start timer, Stop play |
 | Decide and wait | If, Repeat, Wait |
 | Values | Number, Yes or no, Text, Position, This thing, The player, Position of, Distance, Is the player, Add, Take away, Times, Divide, Is more than, Is less than, Is the same as, Not, And, Or, Random number, Seconds played |
 | Variables | Variable, Set variable, Change variable |
@@ -48,6 +48,9 @@ Every box's hover note says what it does and its C# name. The list, with pins, i
   **Push** works on things set to **Pushed by physics**.
 - **Wait** waits, then carries on; other chains keep running meanwhile.
 - **Send message** reaches every behaviour on the next step.
+- **When a button is pressed** starts when the player presses the button with that name on a
+  screen from Menus and HUD; **Show screen** and **Hide screen** show and hide screens by name.
+  A screen's fill-ins, bars and sliders read and set variables by name. See docs/GAME-UI.md.
 - **Variables** are numbers, one set for each copy a behaviour runs on. A new one starts at 0.
 
 ## While playing

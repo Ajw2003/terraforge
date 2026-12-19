@@ -15,7 +15,8 @@ window on its **Start here** page.
 - Unity 6 or later with the Universal Render Pipeline (URP 17 or later).
 - Player settings: Color Space set to **Linear**.
 - No tonemapping, bloom or colour grading on the camera's post-processing, so colours match TerraForge.
-- Timeline (com.unity.timeline 1.7). The Package Manager adds it with this package.
+- Timeline (com.unity.timeline 1.7) and uGUI with TextMeshPro (com.unity.ugui 2.0). The Package
+  Manager adds them with this package.
 - For real tree and rock meshes and animated characters: the glTFast package
   (com.unity.cloud.gltfast), and the export folder somewhere inside `Assets`.
   Without it you get simple stand-in shapes in the right places.
@@ -146,6 +147,19 @@ exported folder inside `Assets`, select `<name>.effect.json` and choose
 with a **TerraForge Effect** component (water height, splash on touching water, ripples, hold
 still). Details and what does not carry over exactly: `docs/EFFECTS.md` in the TerraForge
 repository. It has not been opened in Unity yet.
+
+## Game UI (menus and HUD)
+
+TerraForge's Menus and HUD tab exports with **File > Export game UI for Godot and Unity**. Choose
+**TerraForge > Build game UI from screens.json** and pick `screens.json` in the exported
+`game_ui` folder. You get a `TerraForge UI` object with a Canvas per screen (Canvas Scaler set to
+the same reference size and Match), TextMeshPro text, Buttons, Sliders, Toggles, filled bars and
+layout groups. Its **TerraForge Ui Events** component has On Button Pressed (the button's name),
+On Message and On Value Set events, and `SetValue("Score", 10)` updates fill-ins like
+`Score: {Score}`. Screens that pause the game set `Time.timeScale` to 0 while they are up. If your
+project uses the new Input System, replace the EventSystem's Standalone Input Module with the
+Input System UI Input Module (its Inspector has a button for it). Details: `docs/GAME-UI.md` in
+the TerraForge repository. It has not been opened in Unity yet.
 
 ## Pictures from TerraForge
 

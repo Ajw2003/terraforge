@@ -4,7 +4,7 @@ members = ["crates/*", "apps/*"]
 default-members = ["apps/terraforge"]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.95"
 
@@ -38,6 +38,7 @@ tf_csharp = { path = "crates/tf_csharp" }
 tf_biome = { path = "crates/tf_biome" }
 tf_sound = { path = "crates/tf_sound" }
 tf_motion = { path = "crates/tf_motion" }
+tf_ui = { path = "crates/tf_ui" }
 glam = { version = "0.30", features = ["bytemuck"] }
 bytemuck = { version = "1", features = ["derive"] }
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "persistence", "x11", "wayland"] }

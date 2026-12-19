@@ -257,6 +257,11 @@ The **Settings** tab on the right has text size, three colour themes (calm
 dark, calm light, high contrast), reduce motion, Simple or Full panels, and
 mouse options. Settings are saved when you close the app.
 
+To change the themes' colours, spacing and text sizes yourself, press **Make
+a theme file** in Settings and edit `theme.json` in any text editor: TerraForge
+shows each save within a second. The names in it are explained in
+[docs/engine/interface.md](docs/engine/interface.md#the-theme-file).
+
 ## Previews
 
 Big changes (a ramp, an imported heightmap, a new terrain, auto paint,
@@ -377,9 +382,9 @@ Unity how to import each one, and cuts sheets into frames. Details:
 
 **Want to change how TerraForge works or looks?** Start with the engine guide,
 [docs/engine/README.md](docs/engine/README.md): setting up VS Code so F5 runs
-TerraForge in a debugger, Rust explained for people who know C# or Python, and
-a page for each part of the engine saying where things are and how to change
-them.
+TerraForge in a debugger (or RustRover and Rider, docs/engine/RIDER.md), Rust
+explained for people who know C# or Python, and a page for each part of the
+engine saying where things are and how to change them.
 
 ```
 cargo test --workspace     # run the tests

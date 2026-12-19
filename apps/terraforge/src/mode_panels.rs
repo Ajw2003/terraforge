@@ -126,6 +126,11 @@ impl Mode {
                 library: true,
                 ..none
             },
+            // Screens, their elements and the Add list are in the Library region.
+            Self::GameUi => Panels {
+                library: true,
+                ..none
+            },
         }
     }
 }

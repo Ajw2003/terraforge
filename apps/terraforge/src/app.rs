@@ -219,6 +219,8 @@ pub struct Stroke {
 pub struct EditorApp {
     pub settings: Settings,
     applied_settings: Option<Settings>,
+    /// The theme file (`theme.json`), read again whenever it is saved.
+    pub theme_watch: theme::ThemeWatch,
     pub camera: FlyCamera,
     pub terrain: Heightmap,
     /// Which ground material covers each point. Always the same size as `terrain`.
@@ -320,6 +322,8 @@ pub struct EditorApp {
     pub play: crate::play::PlayState,
     /// Game rules: behaviours on things and the scene (logic_ui.rs).
     pub logic: crate::logic_ui::LogicState,
+    /// The game's screens: menus, HUD and settings (game_ui/).
+    pub game_ui: crate::game_ui::GameUiState,
     /// C# scripts: their build, mistakes and whether they may run (csharp_ui.rs).
     pub scripts: crate::csharp_ui::ScriptsState,
     /// Biome rules: biomes, what they made, and their preview.
@@ -404,6 +408,7 @@ impl EditorApp {
         Self {
             settings,
             applied_settings: None,
+            theme_watch: theme::ThemeWatch::new(&work_dir),
             camera,
             terrain_view: crate::terrain_view::TerrainView::new(terrain.width(), terrain.depth()),
             terrain,
@@ -469,6 +474,7 @@ impl EditorApp {
             physics: Default::default(),
             play: Default::default(),
             logic: Default::default(),
+            game_ui: Default::default(),
             scripts: Default::default(),
         }
     }
@@ -588,6 +594,7 @@ impl EditorApp {
             painting: &mut self.texpaint.doc,
             physics: &mut self.physics.by_key,
             logic: &mut self.logic.behaviours,
+            ui: &mut self.game_ui.doc,
             biomes: &mut self.biomes,
             sound: &mut self.sound.doc,
         };
@@ -668,6 +675,9 @@ impl EditorApp {
         }
         if changed.logic {
             self.logic.after_undo();
+        }
+        if changed.ui {
+            self.game_ui.after_undo();
         }
         if changed.materials {
             self.materials.after_undo();
@@ -1024,6 +1034,8 @@ impl EditorApp {
             self.model_shortcuts(ctx);
         } else if self.mode == Mode::Logic {
             self.logic_shortcuts(ctx);
+        } else if self.mode == Mode::GameUi {
+            self.game_ui_shortcuts(ctx);
         } else if self.mode == Mode::Characters && self.clip_shortcuts(ctx) {
             // Copy, paste and delete of clip keys.
         } else if self.mode != Mode::Materials {
@@ -1230,8 +1242,13 @@ impl eframe::App for EditorApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        match self.theme_watch.poll() {
+            Some(Ok(())) => self.applied_settings = None,
+            Some(Err(problem)) => self.notices.push(problem),
+            None => {}
+        }
         if self.applied_settings.as_ref() != Some(&self.settings) {
-            theme::apply(ui.ctx(), &self.settings);
+            theme::apply(ui.ctx(), &self.settings, &self.theme_watch.file);
             self.applied_settings = Some(self.settings.clone());
         }
         // The Look panel sets this again while a look is under the mouse.
@@ -1255,6 +1272,7 @@ impl eframe::App for EditorApp {
         self.commit_effect_change(ui.ctx());
         self.commit_material_edits(ui.ctx());
         self.commit_logic_edits(ui.ctx());
+        self.commit_game_ui_edits(ui.ctx());
         self.commit_library_change(ui.ctx());
         self.commit_texture_edits(ui.ctx());
         self.commit_water_change(ui.ctx());

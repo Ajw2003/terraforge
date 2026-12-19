@@ -74,6 +74,15 @@ struct Inputs {
     messages: Vec<String>,
     /// What the phones did since the last step.
     phone_events: Vec<(usize, tf_motion::PhoneEvent)>,
+    buttons: Vec<String>,
+    values: Vec<(String, f32)>,
+}
+
+/// A Show screen or Hide screen from a graph or a script, by screen name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ScreenChange {
+    Show(String),
+    Hide(String),
 }
 
 /// What one frame did.
@@ -132,6 +141,14 @@ pub struct Game {
     /// Sent this step, delivered next step.
     messages: Vec<String>,
     keys: Vec<KeyChange>,
+    /// Buttons pressed since the last step.
+    buttons: Vec<String>,
+    /// Values a screen set since the last step, for the scripts.
+    ui_values: Vec<(String, f32)>,
+    /// Values C# scripts and screens set, by lower-case name.
+    values: BTreeMap<String, f32>,
+    /// Show screen and Hide screen, waiting for the UI to take them.
+    screens: Vec<ScreenChange>,
     started: bool,
     text: Option<(String, u64)>,
     stop: bool,
@@ -179,6 +196,10 @@ impl Game {
             waiting: Vec::new(),
             messages: Vec::new(),
             keys: Vec::new(),
+            buttons: Vec::new(),
+            ui_values: Vec::new(),
+            values: BTreeMap::new(),
+            screens: Vec::new(),
             started: false,
             text: None,
             stop: false,
@@ -351,6 +372,69 @@ impl Game {
         self.instances.len()
     }
 
+    /// Buttons the player pressed on a screen. When a button is pressed boxes
+    /// and `WhenButtonPressed` hear them on the next step.
+    pub fn press_buttons(&mut self, names: &[String]) {
+        self.buttons.extend(names.iter().cloned());
+    }
+
+    /// A message from a screen's button. When a message arrives boxes and
+    /// `WhenMessageArrives` hear it on the next step.
+    pub fn send_message(&mut self, name: &str) {
+        self.messages.push(name.trim().to_owned());
+    }
+
+    /// Show screen and Hide screen since the last call, oldest first.
+    pub fn take_screen_changes(&mut self) -> Vec<ScreenChange> {
+        std::mem::take(&mut self.screens)
+    }
+
+    /// The value a screen shows for `name`: the scene's own variable of that
+    /// name first, then any behaviour's, then one a C# script or a screen
+    /// set. None if nothing has it yet.
+    pub fn ui_value(&self, name: &str) -> Option<f32> {
+        let name = name.trim();
+        let find = |scene: bool| {
+            self.instances
+                .iter()
+                .filter(|i| (i.key == SCENE) == scene)
+                .find_map(|i| {
+                    i.vars
+                        .iter()
+                        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+                        .map(|(_, v)| *v)
+                })
+        };
+        find(true)
+            .or_else(|| find(false))
+            .or_else(|| self.values.get(&name.to_lowercase()).copied())
+    }
+
+    /// A screen's slider, toggle or Set a value action set `name`: every
+    /// variable of that name takes it, and C# `Vars` do on the next step.
+    pub fn set_ui_value(&mut self, name: &str, v: f32) {
+        let name = name.trim();
+        if name.is_empty() {
+            return;
+        }
+        let mut found = false;
+        for i in &mut self.instances {
+            for (k, slot) in i.vars.iter_mut() {
+                if k.eq_ignore_ascii_case(name) {
+                    *slot = v;
+                    found = true;
+                }
+            }
+        }
+        if !found && let Some(i) = self.instances.iter_mut().find(|i| i.key == SCENE) {
+            i.vars.insert(name.to_owned(), v);
+        }
+        self.values.insert(name.to_lowercase(), v);
+        self.ui_values
+            .retain(|(n, _)| !n.eq_ignore_ascii_case(name));
+        self.ui_values.push((name.to_owned(), v));
+    }
+
     /// A variable's value on the first copy running this behaviour.
     pub fn variable(&self, key: &str, behaviour: usize, name: &str) -> Option<f32> {
         self.instances
@@ -440,6 +524,8 @@ impl Game {
             fired,
             keys: std::mem::take(&mut self.keys),
             messages: std::mem::take(&mut self.messages),
+            buttons: std::mem::take(&mut self.buttons),
+            values: std::mem::take(&mut self.ui_values),
             phone_events,
         }
     }
@@ -482,6 +568,8 @@ impl Game {
             events,
             keys: inputs.keys.clone(),
             messages: inputs.messages.clone(),
+            buttons: inputs.buttons.clone(),
+            values: inputs.values.clone(),
             phones: self.phones.as_ref().map(|_| self.phone_step.clone()),
         };
         let Some(scripts) = self.scripts.as_mut() else {
@@ -510,6 +598,11 @@ impl Game {
                 ScriptCommand::Text(t) => self.text = Some((t, now + steps_for(TEXT_SECONDS))),
                 ScriptCommand::Message(m) => self.messages.push(m),
                 ScriptCommand::Stop => self.stop = true,
+                ScriptCommand::ShowScreen(n) => self.screens.push(ScreenChange::Show(n)),
+                ScriptCommand::HideScreen(n) => self.screens.push(ScreenChange::Hide(n)),
+                ScriptCommand::Value(n, v) => {
+                    self.values.insert(n.trim().to_lowercase(), v);
+                }
                 ScriptCommand::Buzz(seat, strength, seconds) => {
                     self.buzz(seat, strength, seconds);
                 }
@@ -537,6 +630,7 @@ impl Game {
         let fired = &inputs.fired;
         let keys = &inputs.keys;
         let messages = &inputs.messages;
+        let buttons = &inputs.buttons;
         let first = inputs.first;
 
         for (idx, inst) in self.instances.iter_mut().enumerate() {
@@ -588,6 +682,13 @@ impl Game {
                     }
                     Op::MessageArrives => {
                         for n in messages {
+                            if same(n) {
+                                tasks.push(start(vec![]));
+                            }
+                        }
+                    }
+                    Op::ButtonPressed => {
+                        for n in buttons {
                             if same(n) {
                                 tasks.push(start(vec![]));
                             }
@@ -734,6 +835,15 @@ impl Game {
                         }
                         Op::SendMessage => {
                             self.messages.push(node.kind.name.clone());
+                            task.stack.push(then(0));
+                        }
+                        Op::ShowScreen | Op::HideScreen => {
+                            let name = node.kind.name.trim().to_owned();
+                            self.screens.push(if op == Op::ShowScreen {
+                                ScreenChange::Show(name)
+                            } else {
+                                ScreenChange::Hide(name)
+                            });
                             task.stack.push(then(0));
                         }
                         Op::StartTimer => {
