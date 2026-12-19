@@ -356,15 +356,20 @@ pub fn bevel(mesh: &mut Mesh, edges: &BTreeSet<Edge>, width: f32, segments: u32)
     let dir = |a: u32, b: u32| (pos[b as usize] - pos[a as usize]).normalize_or_zero();
     // How far to slide along an unpicked edge (v, x) so the cut is `width`
     // away from the picked edges at v.
+    // The picked edges at each point, so `slide` doesn't look through all
+    // of them for every corner.
+    let mut picked_at: HashMap<u32, Vec<u32>> = HashMap::new();
+    for e in &edges {
+        picked_at.entry(e.0).or_default().push(e.1);
+        picked_at.entry(e.1).or_default().push(e.0);
+    }
     let slide = |v: u32, x: u32| -> Vec3 {
         let d = dir(v, x);
         let mut s = 1.0f32;
-        for e in &edges {
-            if e.has(v) {
-                let sin = d.cross(dir(v, e.other(v))).length();
-                if sin > 0.2 {
-                    s = s.min(sin);
-                }
+        for &o in picked_at.get(&v).map(Vec::as_slice).unwrap_or(&[]) {
+            let sin = d.cross(dir(v, o)).length();
+            if sin > 0.2 {
+                s = s.min(sin);
             }
         }
         let len = pos[v as usize].distance(pos[x as usize]);
@@ -509,8 +514,20 @@ pub fn bevel(mesh: &mut Mesh, edges: &BTreeSet<Edge>, width: f32, segments: u32)
         }
     }
     // Caps where three or more cut lines meet at a point.
+    // The faces at each point, so finding the faces around a point doesn't
+    // look through every face.
+    let mut faces_at: HashMap<u32, Vec<(u32, usize)>> = HashMap::new();
+    for (fi, f) in old_faces.iter().enumerate() {
+        for (c, &v) in f.verts.iter().enumerate() {
+            // The first corner only, should a face pass a point twice.
+            if bv.contains(&v) && f.corner_of(v) == Some(c) {
+                faces_at.entry(v).or_default().push((fi as u32, c));
+            }
+        }
+    }
     for &v in &bv {
-        let Some(cycle) = corner_cycle(&old_faces, v) else {
+        let around = faces_at.remove(&v).unwrap_or_default();
+        let Some(cycle) = corner_cycle(&old_faces, around) else {
             continue;
         };
         let mut ring: Vec<u32> = Vec::new();
@@ -594,14 +611,10 @@ pub fn bevel(mesh: &mut Mesh, edges: &BTreeSet<Edge>, width: f32, segments: u32)
     ))
 }
 
-/// Faces around point `v` in turning order, as (face, corner). None if the
-/// point is on an open edge (the faces do not go all the way round).
-fn corner_cycle(faces: &[Face], v: u32) -> Option<Vec<(u32, usize)>> {
-    let around: Vec<(u32, usize)> = faces
-        .iter()
-        .enumerate()
-        .filter_map(|(fi, f)| f.corner_of(v).map(|c| (fi as u32, c)))
-        .collect();
+/// The faces around a point in turning order, as (face, corner), from
+/// `around`, every (face, corner) at that point. None if the point is on an
+/// open edge (the faces do not go all the way round).
+fn corner_cycle(faces: &[Face], around: Vec<(u32, usize)>) -> Option<Vec<(u32, usize)>> {
     if around.len() < 2 {
         return None;
     }

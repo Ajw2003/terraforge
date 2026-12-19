@@ -206,6 +206,18 @@ impl ModifierSlot {
     }
 }
 
+/// The most faces a modifier may leave the shape with. Each Subdivision level
+/// has four times the faces, so a few stacked (or applied and added again)
+/// would otherwise make a shape of millions of faces that takes minutes to
+/// work out. A modifier that would pass this is held back: the shape goes on
+/// without it. Subdivision stops at the last level that fits, and Array at the
+/// last copy that fits.
+pub const FACE_LIMIT: usize = 200_000;
+
+/// Boolean compares every face of one shape with the other, so it is held
+/// back sooner: when the two shapes have more faces than this together.
+pub const BOOLEAN_FACE_LIMIT: usize = 20_000;
+
 /// The shape after every switched-on modifier, top to bottom. `this_world`
 /// is the model's own place; `others` returns another model's evaluated
 /// shape and place (for Boolean).
@@ -215,11 +227,26 @@ pub fn evaluate(
     this_world: Mat4,
     others: &dyn Fn(u64) -> Option<(Mesh, Mat4)>,
 ) -> Mesh {
+    evaluate_noting(base, stack, this_world, others).0
+}
+
+/// [`evaluate`], also saying for each modifier in the list whether it was
+/// held back or cut short because the shape would have had too many faces
+/// ([`FACE_LIMIT`]).
+pub fn evaluate_noting(
+    base: &Mesh,
+    stack: &[ModifierSlot],
+    this_world: Mat4,
+    others: &dyn Fn(u64) -> Option<(Mesh, Mat4)>,
+) -> (Mesh, Vec<bool>) {
     let mut m = base.clone();
-    for slot in stack.iter().filter(|s| s.enabled) {
-        m = apply_one(&m, &slot.modifier, this_world, others);
+    let mut held = vec![false; stack.len()];
+    for (i, slot) in stack.iter().enumerate().filter(|(_, s)| s.enabled) {
+        let (next, cut) = apply_limited(&m, &slot.modifier, this_world, others);
+        m = next;
+        held[i] = cut;
     }
-    m
+    (m, held)
 }
 
 /// The result of one modifier.
@@ -229,6 +256,93 @@ pub fn apply_one(
     this_world: Mat4,
     others: &dyn Fn(u64) -> Option<(Mesh, Mat4)>,
 ) -> Mesh {
+    apply_limited(mesh, modifier, this_world, others).0
+}
+
+/// The result of one modifier, and whether it was held back or cut short to
+/// stay within [`FACE_LIMIT`].
+pub fn apply_limited(
+    mesh: &Mesh,
+    modifier: &Modifier,
+    this_world: Mat4,
+    others: &dyn Fn(u64) -> Option<(Mesh, Mat4)>,
+) -> (Mesh, bool) {
+    let faces = mesh.faces.len();
+    let held = || (mesh.clone(), true);
+    match *modifier {
+        Modifier::Mirror { x, y, z, .. }
+            if faces << (x as u32 + y as u32 + z as u32) > FACE_LIMIT =>
+        {
+            held()
+        }
+        Modifier::Array { count, .. }
+            if faces.saturating_mul(count.clamp(1, 1000) as usize) > FACE_LIMIT =>
+        {
+            let fits = (FACE_LIMIT / faces.max(1)).max(1) as u32;
+            let Modifier::Array {
+                relative_offset,
+                constant_offset,
+                merge,
+                merge_distance,
+                ..
+            } = *modifier
+            else {
+                unreachable!()
+            };
+            let m = array(
+                mesh,
+                fits,
+                relative_offset,
+                constant_offset,
+                merge,
+                merge_distance,
+            );
+            (m, true)
+        }
+        Modifier::Bevel {
+            width,
+            segments,
+            angle_limit,
+        } => match bevel_by_angle_limited(mesh, width, segments, angle_limit) {
+            Some(m) => (m, false),
+            None => held(),
+        },
+        Modifier::Subdivision { levels, smooth } => {
+            let mut m = mesh.clone();
+            let mut cut = false;
+            for _ in 0..levels.min(4) {
+                // Each face of n corners becomes n four-sided faces.
+                let next: usize = m.faces.iter().map(|f| f.len()).sum();
+                if next > FACE_LIMIT {
+                    cut = true;
+                    break;
+                }
+                m = subdiv::subdivide(&m, smooth);
+            }
+            (m, cut)
+        }
+        Modifier::Solidify { .. } if faces * 2 > FACE_LIMIT => held(),
+        Modifier::Boolean { object, .. } if faces > BOOLEAN_FACE_LIMIT && object.is_some() => {
+            held()
+        }
+        Modifier::Boolean { operation, object } => {
+            let Some((other, other_world)) = object.and_then(others) else {
+                return (mesh.clone(), false);
+            };
+            if faces + other.faces.len() > BOOLEAN_FACE_LIMIT {
+                return held();
+            }
+            let mut other = other;
+            other.transform(this_world.inverse() * other_world);
+            (csg::boolean(mesh, &other, operation), false)
+        }
+        _ => (apply_unlimited(mesh, modifier), false),
+    }
+}
+
+/// Mirror, Array, Solidify and Decimate, once [`apply_limited`] has checked
+/// the size.
+fn apply_unlimited(mesh: &Mesh, modifier: &Modifier) -> Mesh {
     match *modifier {
         Modifier::Mirror {
             x,
@@ -253,36 +367,20 @@ pub fn apply_one(
             merge,
             merge_distance,
         ),
-        Modifier::Bevel {
-            width,
-            segments,
-            angle_limit,
-        } => bevel_by_angle(mesh, width, segments, angle_limit),
-        Modifier::Subdivision { levels, smooth } => {
-            let mut m = mesh.clone();
-            for _ in 0..levels.min(4) {
-                m = subdiv::subdivide(&m, smooth);
-            }
-            m
-        }
         Modifier::Solidify {
             thickness,
             offset,
             even,
             rim,
         } => solidify(mesh, thickness, offset, even, rim),
-        Modifier::Boolean { operation, object } => {
-            let Some((other, other_world)) = object.and_then(others) else {
-                return mesh.clone();
-            };
-            let mut other = other;
-            other.transform(this_world.inverse() * other_world);
-            csg::boolean(mesh, &other, operation)
-        }
         Modifier::Decimate { mode } => match mode {
             DecimateMode::Collapse { ratio } => decimate::collapse(mesh, ratio),
             DecimateMode::Planar { angle } => decimate::planar(mesh, angle),
         },
+        // Bevel, Subdivision and Boolean are worked out in apply_limited.
+        Modifier::Bevel { .. } | Modifier::Subdivision { .. } | Modifier::Boolean { .. } => {
+            mesh.clone()
+        }
     }
 }
 
@@ -384,6 +482,33 @@ pub fn bevel_by_angle(mesh: &Mesh, width: f32, segments: u32, angle_limit: f32) 
         let _ = ops::bevel(&mut m, &edges, width, segments);
     }
     m
+}
+
+/// [`bevel_by_angle`], or `None` when the result could pass [`FACE_LIMIT`]:
+/// each bevelled edge adds a strip of `segments` faces, and each corner a
+/// fan.
+fn bevel_by_angle_limited(
+    mesh: &Mesh,
+    width: f32,
+    segments: u32,
+    angle_limit: f32,
+) -> Option<Mesh> {
+    let ef = mesh.edge_faces();
+    let edges: BTreeSet<Edge> = ef
+        .keys()
+        .copied()
+        .filter(|e| mesh.edge_angle(*e, &ef).is_some_and(|a| a > angle_limit))
+        .collect();
+    let segs = segments.max(1) as usize;
+    let estimate = mesh.faces.len() + edges.len().saturating_mul(segs * 2);
+    if estimate > FACE_LIMIT {
+        return None;
+    }
+    let mut m = mesh.clone();
+    if !edges.is_empty() {
+        let _ = ops::bevel(&mut m, &edges, width, segments);
+    }
+    Some(m)
 }
 
 /// Give the surface thickness. `offset` -1 grows inwards (behind the faces),
@@ -555,5 +680,98 @@ mod tests {
         );
         let v = signed_volume(&out);
         assert!((v - 7.0).abs() < 1e-3, "{v}");
+    }
+
+    fn slot(m: Modifier) -> ModifierSlot {
+        ModifierSlot::new(m)
+    }
+
+    #[test]
+    fn subdivision_stops_at_the_face_limit() {
+        // A sphere of 512 faces, four levels at a time, applied three times:
+        // without the limit that would be 512 * 4^12 faces.
+        let mut mesh = crate::primitives::uv_sphere(1.0, 32, 16);
+        let mut flagged = false;
+        for _ in 0..3 {
+            let stack = vec![slot(Modifier::Subdivision {
+                levels: 4,
+                smooth: true,
+            })];
+            let (m, held) = evaluate_noting(&mesh, &stack, Mat4::IDENTITY, &none);
+            assert!(m.faces.len() <= FACE_LIMIT, "{} faces", m.faces.len());
+            flagged |= held[0];
+            mesh = m;
+        }
+        assert!(flagged, "the limit was never reached");
+    }
+
+    #[test]
+    fn array_makes_the_copies_that_fit() {
+        let mut big = grid(1.0, 100, 100); // 10,000 faces
+        big.faces.truncate(10_000);
+        let stack = vec![slot(Modifier::Array {
+            count: 1000,
+            relative_offset: Vec3::X,
+            constant_offset: Vec3::ZERO,
+            merge: false,
+            merge_distance: 0.001,
+        })];
+        let (m, held) = evaluate_noting(&big, &stack, Mat4::IDENTITY, &none);
+        assert_eq!(m.faces.len(), FACE_LIMIT / 10_000 * 10_000);
+        assert!(held[0]);
+    }
+
+    #[test]
+    fn a_huge_stack_stays_within_the_limit() {
+        // The app tester's slow run: Subdivision stacked and applied, then
+        // Solidify, Mirror on every axis and Bevel on top.
+        let base = crate::primitives::uv_sphere(1.0, 32, 16);
+        let stack = vec![
+            slot(Modifier::Subdivision {
+                levels: 4,
+                smooth: true,
+            }),
+            slot(Modifier::Subdivision {
+                levels: 4,
+                smooth: true,
+            }),
+            slot(Modifier::default_solidify()),
+            slot(Modifier::Mirror {
+                x: true,
+                y: true,
+                z: true,
+                merge: true,
+                merge_distance: 0.001,
+                clip: false,
+                flip_u: false,
+            }),
+            slot(Modifier::Bevel {
+                width: 0.02,
+                segments: 4,
+                angle_limit: 0.0,
+            }),
+        ];
+        let (m, held) = evaluate_noting(&base, &stack, Mat4::IDENTITY, &none);
+        assert!(m.faces.len() <= FACE_LIMIT);
+        assert_eq!(held, vec![false, true, true, true, true]);
+        // Switched-off modifiers are never marked.
+        let mut off = stack.clone();
+        off[1].enabled = false;
+        let (_, held) = evaluate_noting(&base, &off, Mat4::IDENTITY, &none);
+        assert!(!held[1]);
+    }
+
+    #[test]
+    fn boolean_is_held_back_on_big_shapes() {
+        let mut big = grid(1.0, 200, 200);
+        big.faces.truncate(BOOLEAN_FACE_LIMIT + 1);
+        let other = |_: u64| Some((cube(1.0), Mat4::IDENTITY));
+        let stack = vec![slot(Modifier::Boolean {
+            operation: BoolOp::Cut,
+            object: Some(7),
+        })];
+        let (m, held) = evaluate_noting(&big, &stack, Mat4::IDENTITY, &other);
+        assert!(held[0]);
+        assert_eq!(m.faces.len(), big.faces.len());
     }
 }

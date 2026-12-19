@@ -4,6 +4,7 @@ Newest first. One line per change.
 
 ## 2026-12-19
 
+- Fixed: Boolean on a rounded model (a subdivided or smooth shape) never finished; its slightly bent four-sided faces are now cut into triangles first. Bevel on big shapes is several times faster. Modifiers stop at 200,000 faces (Boolean at 20,000 for both shapes together) and the Inspector says when one was held back; found by the app tester, crates/tf_model/src/csg.rs, crates/tf_model/src/ops.rs, crates/tf_model/src/modifiers.rs, apps/terraforge/src/modeling/panels.rs, docs/MODELING.md
 - Added: physics shapes in the exports: Godot bodies (StaticBody3D, RigidBody3D, AnimatableBody3D, Area3D) with collision shapes, a `physics` record in objects.json (version 2) and `extras.terraforge_physics` on glTF object nodes, crates/tf_engines/src/godot.rs, apps/terraforge/src/physics_export.rs, docs/PHYSICS.md, docs/ENGINE-EXPORTS.md, docs/export-objects.md, docs/EXPORT-SCENE.md
 - Added: Unity: Physics from TerraForge on the Objects page turns objects.json's physics into colliders, Rigidbodies and physics materials, unity/com.terraforge.companion/Editor/PhysicsImporter.cs
 - Added: View > Physics shapes draws every collision shape as an outline, trigger zones dashed, apps/terraforge/src/physics_ui.rs

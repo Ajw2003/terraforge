@@ -192,6 +192,15 @@ Each can be turned off, and **Apply** bakes the first one into the shape.
 - **Decimate**: fewer faces, by a ratio (keeps the outline, borders between
   materials and UV seams) or by merging flat areas.
 
+A modifier may leave the shape with at most 200,000 faces
+(`modifiers::FACE_LIMIT`). One that would pass that is held back, and the
+Inspector says so under it in orange: Subdivision stops at the last level that
+fits, Array makes the copies that fit, and Mirror, Bevel and Solidify are left
+out. Boolean is left out when the two shapes have more than 20,000 faces
+together (`BOOLEAN_FACE_LIMIT`), since it compares every face of one with the
+other. Without the limit a few Subdivisions, stacked or applied and added
+again, made shapes of millions of faces that took minutes to work out.
+
 ## Copy and paste
 
 `clipboard::ModelClip` holds one of:

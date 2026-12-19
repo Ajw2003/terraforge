@@ -876,6 +876,7 @@ impl EditorApp {
                 Ok(())
             });
         }
+        let held_back = self.models.held_back(id);
         let Some(model) = self.models.doc.list.get_mut(id) else {
             return;
         };
@@ -887,6 +888,12 @@ impl EditorApp {
                     ui.checkbox(&mut slot.enabled, "").note("Switch this modifier on or off.");
                     ui.label(RichText::new(slot.modifier.label()).strong()).note(slot.modifier.help());
                 });
+                if slot.enabled && held_back.get(i).copied().unwrap_or(false) {
+                    ui.label(
+                        RichText::new(held_back_note(&slot.modifier))
+                            .color(ui.visuals().warn_fg_color),
+                    );
+                }
                 modifier_settings(ui, &mut slot.modifier, others);
                 ui.horizontal(|ui| {
                     if ui.add_enabled(i > 0, egui::Button::new("Up")).clicked() {
@@ -1555,6 +1562,24 @@ impl EditorApp {
 }
 
 /// The settings of one modifier, simple words first.
+/// Why a modifier was held back or cut short, for the Inspector.
+fn held_back_note(m: &Modifier) -> String {
+    // Whole thousands, written with a comma.
+    let faces = |n: usize| format!("{},{:03} faces", n / 1000, n % 1000);
+    let limit = faces(tf_model::modifiers::FACE_LIMIT);
+    match m {
+        Modifier::Subdivision { .. } => {
+            format!("Stopped at fewer levels: more would pass {limit}.")
+        }
+        Modifier::Array { .. } => format!("Makes fewer copies: more would pass {limit}."),
+        Modifier::Boolean { .. } => format!(
+            "Not used: the two shapes have more than {} together.",
+            faces(tf_model::modifiers::BOOLEAN_FACE_LIMIT)
+        ),
+        _ => format!("Not used: the shape would pass {limit}."),
+    }
+}
+
 fn modifier_settings(ui: &mut egui::Ui, m: &mut Modifier, others: &[(u64, String)]) {
     match m {
         Modifier::Mirror {
