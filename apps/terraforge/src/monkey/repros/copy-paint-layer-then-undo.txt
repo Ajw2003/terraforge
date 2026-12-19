@@ -1,0 +1,9 @@
+# Found by the app tester on main at 0.5.0 (MONKEY_SEED=100, after 6 minutes).
+# Undoing Copy layer took away the layer the ground paint brush was using,
+# and the status bar then read past the end of the layer list.
+# Failure: crashed: index out of bounds: the len is 4 but the index is 4 (at apps/terraforge/src/terrain_tools.rs:1157)
+setup "Paint and Scatter mode"
+click Button "Sand"
+click DisclosureTriangle "Chosen layer: Sand"
+click Button "Copy layer"
+key ctrl+Z

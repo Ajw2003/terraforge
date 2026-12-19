@@ -567,7 +567,7 @@ impl EditorApp {
     }
 
     pub fn open_model_dialog(&mut self) {
-        let picked = rfd::FileDialog::new()
+        let picked = crate::file_dialog::FileDialog::new()
             .set_title("Open a model")
             .add_filter("3D models", tf_anim::import::EXTENSIONS)
             .pick_file();

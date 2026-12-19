@@ -416,7 +416,7 @@ impl EditorApp {
                         .button("Import heightmap (.raw or .png)")
                         .note("Shows the file as a preview first. You can undo it.")
                         .clicked()
-                        && let Some(path) = rfd::FileDialog::new()
+                        && let Some(path) = crate::file_dialog::FileDialog::new()
                             .add_filter("Heightmap", &["raw", "r16", "png"])
                             .pick_file()
                     {
@@ -457,7 +457,7 @@ impl EditorApp {
                         .button("Load weather (weather.json)")
                         .note("For example weather changed in Unity. You can undo it.")
                         .clicked()
-                        && let Some(path) = rfd::FileDialog::new()
+                        && let Some(path) = crate::file_dialog::FileDialog::new()
                             .add_filter("Weather", &["json"])
                             .pick_file()
                     {
@@ -479,7 +479,7 @@ impl EditorApp {
                         .button("Load look (look.json)")
                         .note("A look saved from TerraForge or Unity. You can undo it.")
                         .clicked()
-                        && let Some(path) = rfd::FileDialog::new()
+                        && let Some(path) = crate::file_dialog::FileDialog::new()
                             .add_filter("Look", &["json"])
                             .pick_file()
                     {

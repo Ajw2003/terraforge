@@ -359,7 +359,7 @@ impl EditorApp {
     /// File > Save effect.
     pub fn save_effect_dialog(&mut self) {
         let stem = tf_fx::file::file_stem(&self.fx.effect.name);
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = crate::file_dialog::FileDialog::new()
             .add_filter("TerraForge effect", &["json"])
             .set_file_name(format!("{stem}.{}", tf_fx::file::EXTENSION))
             .save_file()
@@ -386,7 +386,7 @@ impl EditorApp {
 
     /// File > Open effect: shown as a preview first.
     pub fn open_effect_dialog(&mut self) {
-        if let Some(path) = rfd::FileDialog::new()
+        if let Some(path) = crate::file_dialog::FileDialog::new()
             .add_filter("TerraForge effect", &["json"])
             .pick_file()
         {

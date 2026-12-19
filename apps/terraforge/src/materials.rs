@@ -1052,7 +1052,7 @@ impl EditorApp {
             self.message = "Read every picture file again.".into();
         }
         if pick_picture
-            && let Some(file) = rfd::FileDialog::new()
+            && let Some(file) = crate::file_dialog::FileDialog::new()
                 .add_filter("Picture", &["png", "jpg", "jpeg", "tga", "bmp"])
                 .pick_file()
         {

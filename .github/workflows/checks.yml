@@ -1,0 +1,78 @@
+name: Checks
+
+# Formatting, clippy, every test, and the app tester (docs/TESTING.md), on
+# every pull request and every push to main. The Windows release workflow
+# runs this too, with a longer app tester session, before it builds the
+# installer.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      monkey_seconds:
+        description: Seconds for the app tester
+        type: number
+        default: 240
+      monkey_seed:
+        description: App tester seed
+        type: number
+        default: 1
+  workflow_call:
+    inputs:
+      monkey_seconds:
+        type: number
+        default: 240
+      monkey_seed:
+        type: number
+        default: 1
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rust:
+    name: Format, clippy, tests and the app tester
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+
+      # A fixed Rust version, so a new Rust release can't fail these checks
+      # with new clippy warnings overnight. To move up: change it here, run
+      # `cargo +<version> clippy --workspace --all-targets -- -D warnings`
+      # and fix what it finds in the same pull request.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.0"
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      # Includes 20 seconds of the app tester and a replay of every crash it
+      # has found (apps/terraforge/src/monkey/repros/).
+      - name: Tests
+        run: cargo test --workspace --locked
+
+      - name: App tester
+        env:
+          MONKEY_SECONDS: ${{ inputs.monkey_seconds || 240 }}
+          MONKEY_SEED: ${{ inputs.monkey_seed || 1 }}
+          MONKEY_OUT: ${{ github.workspace }}/target/monkey
+        run: cargo monkey
+
+      - name: Steps that failed
+        if: failure()
+        run: cat target/monkey/repro-*.txt 2>/dev/null || echo "No steps file."

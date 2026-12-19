@@ -2,6 +2,13 @@
 
 Newest first. One line per change.
 
+## 2026-12-19
+
+- Added: the app tester (`cargo monkey`): runs TerraForge with no window and uses every button, box, slider, text box and shortcut in every mode in random orders, stops at the first crash or broken check, and cuts it down to the fewest steps; it finds the New clip from the pose crash in under a minute with that fix taken out, apps/terraforge/src/monkey/, docs/TESTING.md
+- Added: Checks workflow on every pull request and push to main (formatting, clippy, all tests, 4 minutes of the app tester); the Windows release runs it with 10 minutes of the app tester before building the installer, .github/workflows/checks.yml, .github/workflows/windows-release.yml
+- Fixed: copying a ground paint layer and then undoing crashed the app; the brush kept pointing at the layer that undo took away (found by the app tester), apps/terraforge/src/terrain_tools.rs, apps/terraforge/src/app.rs
+- Changed: open and save dialogs go through one place, so tests answer them without a window; clippy warns on `rfd::FileDialog::new`, apps/terraforge/src/file_dialog.rs
+
 ## 2026-12-18
 
 - Changed: Model mode's Inspector (Whole models and Edit shape) uses labelled sections, one open at a time, apps/terraforge/src/modeling/panels.rs

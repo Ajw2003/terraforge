@@ -284,6 +284,7 @@ mod terrain {
             .ok_or("the ground paint does not match the terrain")?;
         app.terrain = terrain;
         app.paint = paint;
+        app.keep_paint_layer_in_range();
         Ok(())
     }
 
@@ -291,6 +292,7 @@ mod terrain {
         app.terrain = crate::app::hilly_terrain(257);
         app.paint = PaintLayers::for_heightmap(&app.terrain);
         app.paint.auto_paint(&app.terrain);
+        app.keep_paint_layer_in_range();
     }
 }
 

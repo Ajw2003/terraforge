@@ -8,6 +8,7 @@ mod effects;
 mod engine_exports;
 mod export_objects;
 mod export_scene;
+mod file_dialog;
 mod gizmo;
 mod graph_view;
 mod guide;
@@ -21,6 +22,8 @@ mod material_uses;
 mod materials;
 mod mode_panels;
 mod modeling;
+#[cfg(test)]
+mod monkey;
 mod plants_ui;
 mod project;
 mod render_art;

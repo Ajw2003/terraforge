@@ -721,7 +721,7 @@ impl EditorApp {
     }
 
     pub fn bring_in_model_dialog(&mut self, shape_only: bool) {
-        let picked = rfd::FileDialog::new()
+        let picked = crate::file_dialog::FileDialog::new()
             .set_title("Bring in a model")
             .add_filter("3D models", tf_anim::import::EXTENSIONS)
             .pick_file();
