@@ -22,18 +22,26 @@ impl EditorApp {
         }
         let rect = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(rect, Sense::click_and_drag());
-        let Some(rs) = frame.wgpu_render_state() else {
-            ui.label("The 3D view needs a graphics card driver that supports wgpu.");
-            return;
-        };
-        let aspect = rect.width() / rect.height().max(1.0);
         let dt = ui.input(|i| i.stable_dt).min(0.1);
-
         let playing = self.playing();
         if playing {
             // Playing: the controls drive the player, and nothing is edited.
+            // The game runs before the graphics card is asked for, so it also
+            // runs where there is none: in the app tester and the promise
+            // tests (docs/PROMISES.md), which play it as people do.
             self.play_frame(ui, &response, dt);
-        } else {
+        }
+        let Some(rs) = frame.wgpu_render_state() else {
+            ui.label("The 3D view needs a graphics card driver that supports wgpu.");
+            if playing {
+                // Stop, Pause and the rest still work without a picture.
+                self.play_strip(ui, rect);
+            }
+            return;
+        };
+        let aspect = rect.width() / rect.height().max(1.0);
+
+        if !playing {
             self.camera_input(ui, &response, dt);
             let flying = response.dragged_by(PointerButton::Secondary)
                 || response.dragged_by(PointerButton::Middle);
