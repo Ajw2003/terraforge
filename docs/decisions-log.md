@@ -12,6 +12,7 @@ Choices made while building Terra Forge and while writing its specs, newest firs
   - A test (crates/tf_core/tests/engine_guide.rs) fails when the guide names a file or a name that has moved, so the guide can't quietly go out of date.
   - An `optimised-debug` build profile, so the debugger can stop on lines in a build as fast as a release. Release builds are unchanged.
   - Built in three parts: Play, physics and Logic first, then the interface (with its look moved into a file), then the rest.
+  - The theme file (part 2) is JSON (`theme.json` in TerraForge's folder), because the app already reads JSON and needs no new library. It only overrides: the built-in look stays in `apps/terraforge/src/theme.rs`, and a file with every value written out changes nothing (tested). It is read again about once a second while TerraForge runs; a mistake keeps the last look that worked and names the line in Notices. Colours keep egui's own bytes, so see-through built-in colours read back exactly. The Inspector's section colours and 3D-view colours are not in it yet.
 - Why: let the owner change the engine without asking for help.
 
 ## 2026-12-19 - Mac and Linux builds (issue #56)

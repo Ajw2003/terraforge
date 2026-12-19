@@ -51,7 +51,7 @@ know nothing about the screen, so they can be tested without a window.
 
 | Crate | What it does | Guide page |
 |---|---|---|
-| `apps/terraforge` | The editor app: the window, every mode, panel and button, undo, saving | part 2 |
+| `apps/terraforge` | The editor app: the window, every mode, panel and button, undo, saving | [The interface](interface.md) |
 | `crates/tf_core` | Shared maths (`glam`), rays and the editor camera | part 3 |
 | `crates/tf_play` | Play mode's running game: the fixed-step clock, the player, the things in play | [Play mode](play.md) |
 | `crates/tf_physics` | Physics through Rapier: solid things, trigger zones, rays, the walker | [Physics](physics.md) |
@@ -111,7 +111,9 @@ does for the person using it. This guide says how the code does it and how to ch
 - [Physics](physics.md): solid things, trigger zones, rays and the walker (`tf_physics`)
 - [Logic and C# scripts](logic.md): the boxes, running rules, Show as C#, and scripts
   (`tf_logic`, `tf_csharp`, `scripting/`)
-- Coming in part 2: the interface. Part 3: everything else.
+- [The interface](interface.md): egui, the window and modes, where each mode's code is, and
+  the theme file that changes colours and sizes without Rust (`apps/terraforge`)
+- Coming in part 3: everything else.
 
 Source of truth: this folder, `.vscode/` and `crates/tf_core/tests/engine_guide.rs` (the test that
 checks every path named here still exists and every crate is on the map). Change them together.
