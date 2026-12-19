@@ -1,0 +1,16 @@
+[package]
+name = "tf_sound"
+description = "Sound for TerraForge: reading sound files, mixing, fade with distance, weather sound, the sound maker and WAV files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tf_core.workspace = true
+tf_weather.workspace = true
+# Lets placed sounds' positions (glam vectors) be saved with serde.
+glam = { workspace = true, features = ["serde"] }
+serde.workspace = true
+serde_json.workspace = true
+# Reads WAV, OGG Vorbis and FLAC by default; `mp3` adds MP3. Pure Rust.
+symphonia = { version = "0.6", features = ["mp3"] }
