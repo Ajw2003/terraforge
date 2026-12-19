@@ -52,35 +52,35 @@ know nothing about the screen, so they can be tested without a window.
 | Crate | What it does | Guide page |
 |---|---|---|
 | `apps/terraforge` | The editor app: the window, every mode, panel and button, undo, saving | [The interface](interface.md) |
-| `crates/tf_core` | Shared maths (`glam`), rays and the editor camera | part 3 |
+| `crates/tf_core` | Shared maths (`glam`), rays and the editor camera | [The world](world.md) |
 | `crates/tf_play` | Play mode's running game: the fixed-step clock, the player, the things in play | [Play mode](play.md) |
 | `crates/tf_physics` | Physics through Rapier: solid things, trigger zones, rays, the walker | [Physics](physics.md) |
 | `crates/tf_logic` | Game rules: Logic graph boxes, running them, Show as C# | [Logic and C# scripts](logic.md) |
 | `crates/tf_csharp` | Finding .NET, building C# scripts and running them beside TerraForge | [Logic and C# scripts](logic.md) |
 | `scripting/TerraForge.Scripting` | The C# side of scripts (`TerraForge.cs`, `Host.cs`) | [Logic and C# scripts](logic.md) |
-| `crates/tf_graph` | A node graph with no screen code, shared by every graph editor | part 3 |
-| `crates/tf_terrain` | The height grid, sculpt and paint brushes, erosion, heightmap files | part 3 |
-| `crates/tf_render` | Draws the 3D view on the graphics card (wgpu) | part 3 |
-| `crates/tf_material` | Material graphs, previews and shader code | part 3 |
-| `crates/tf_texture` | Procedural texture graphs | part 3 |
-| `crates/tf_paint` | 3D texture painting | part 3 |
-| `crates/tf_select` | One selection and one clipboard for everything | part 3 |
-| `crates/tf_weather` | Sky, time of day, clouds, fog, rain, snow and wind | part 3 |
-| `crates/tf_water` | Lakes and rivers | part 3 |
-| `crates/tf_assets` | The Library's placeable objects and their meshes | part 3 |
-| `crates/tf_scatter` | Painting many copies of objects onto the ground | part 3 |
-| `crates/tf_foliage` | Grass, plants and trees | part 3 |
-| `crates/tf_biome` | Biome rules: placing plants and paint by height, slope and wetness | part 3 |
-| `crates/tf_model` | Polygon modeling: meshes, edit tools, modifiers, UVs | part 3 |
-| `crates/tf_anim` | Characters: skeletons, posing, animation clips | part 3 |
-| `crates/tf_look` | Painted and stylised looks | part 3 |
-| `crates/tf_fx` | Particle effects | part 3 |
-| `crates/tf_timeline` | The cinematic timeline | part 3 |
-| `crates/tf_movie` | Writing rendered frames as pictures or a video | part 3 |
-| `crates/tf_art` | 2D art from scenes: icons, cards, sprite sheets | part 3 |
-| `crates/tf_sound` | Sound: placed sounds, weather sound, the sound maker | part 3 |
-| `crates/tf_export` | Whole-scene export | part 3 |
-| `crates/tf_engines` | Exports for Godot, Unreal and USD | part 3 |
+| `crates/tf_graph` | A node graph with no screen code, shared by every graph editor | [Drawing](drawing.md) |
+| `crates/tf_terrain` | The height grid, sculpt and paint brushes, erosion, heightmap files | [The world](world.md) |
+| `crates/tf_render` | Draws the 3D view on the graphics card (wgpu) | [Drawing](drawing.md) |
+| `crates/tf_material` | Material graphs, previews and shader code | [Drawing](drawing.md) |
+| `crates/tf_texture` | Procedural texture graphs | [Drawing](drawing.md) |
+| `crates/tf_paint` | 3D texture painting | [Drawing](drawing.md) |
+| `crates/tf_select` | One selection and one clipboard for everything | [The world](world.md) |
+| `crates/tf_weather` | Sky, time of day, clouds, fog, rain, snow and wind | [The world](world.md) |
+| `crates/tf_water` | Lakes and rivers | [The world](world.md) |
+| `crates/tf_assets` | The Library's placeable objects and their meshes | [The world](world.md) |
+| `crates/tf_scatter` | Painting many copies of objects onto the ground | [The world](world.md) |
+| `crates/tf_foliage` | Grass, plants and trees | [The world](world.md) |
+| `crates/tf_biome` | Biome rules: placing plants and paint by height, slope and wetness | [The world](world.md) |
+| `crates/tf_model` | Polygon modeling: meshes, edit tools, modifiers, UVs | [Models, characters and the timeline](models.md) |
+| `crates/tf_anim` | Characters: skeletons, posing, animation clips | [Models, characters and the timeline](models.md) |
+| `crates/tf_look` | Painted and stylised looks | [Drawing](drawing.md) |
+| `crates/tf_fx` | Particle effects | [Drawing](drawing.md) |
+| `crates/tf_timeline` | The cinematic timeline | [Models, characters and the timeline](models.md) |
+| `crates/tf_movie` | Writing rendered frames as pictures or a video | [Output](output.md) |
+| `crates/tf_art` | 2D art from scenes: icons, cards, sprite sheets | [Output](output.md) |
+| `crates/tf_sound` | Sound: placed sounds, weather sound, the sound maker | [Output](output.md) |
+| `crates/tf_export` | Whole-scene export | [Output](output.md) |
+| `crates/tf_engines` | Exports for Godot, Unreal and USD | [Output](output.md) |
 
 The other notes in `docs/` (such as docs/PLAY-MODE.md and docs/PHYSICS.md) say what each feature
 does for the person using it. This guide says how the code does it and how to change it.
@@ -113,7 +113,12 @@ does for the person using it. This guide says how the code does it and how to ch
   (`tf_logic`, `tf_csharp`, `scripting/`)
 - [The interface](interface.md): egui, the window and modes, where each mode's code is, and
   the theme file that changes colours and sizes without Rust (`apps/terraforge`)
-- Coming in part 3: everything else.
+- [The world](world.md): terrain, sky and weather, water, plants, placed objects, biomes, the
+  Library's objects and the selection
+- [Drawing](drawing.md): the renderer and shaders, looks, the node graph, materials, the texture
+  maker, texture painting and particle effects
+- [Models, characters and the timeline](models.md)
+- [Output](output.md): exports, movies, 2D art and sound
 
 Source of truth: this folder, `.vscode/` and `crates/tf_core/tests/engine_guide.rs` (the test that
 checks every path named here still exists and every crate is on the map). Change them together.
