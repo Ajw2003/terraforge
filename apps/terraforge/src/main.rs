@@ -30,6 +30,7 @@ mod mode_panels;
 mod modeling;
 #[cfg(test)]
 mod monkey;
+mod phones_ui;
 mod physics_export;
 mod physics_ui;
 mod plants_ui;

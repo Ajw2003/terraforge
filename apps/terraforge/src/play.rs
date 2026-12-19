@@ -36,6 +36,8 @@ pub struct PlayState {
     /// The player picked for the next Play.
     pub kind: PlayerKind,
     pub settings: PlayerSettings,
+    /// Phones through Drop Motion, kept between plays (phones_ui.rs).
+    pub phones: crate::phones_ui::PhonesState,
 }
 
 pub struct Session {
@@ -286,6 +288,8 @@ impl EditorApp {
                 }
             }
         };
+        let mut game = game;
+        game.set_phones(self.play.phones.hub.clone());
         let scripts = game.running_scripts();
         let walker = (self.play.kind == PlayerKind::ThirdPerson).then(|| self.walking_character());
         self.play.session = Some(Session {

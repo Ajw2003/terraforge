@@ -141,6 +141,8 @@ pub struct Settings {
     /// can tell what changed since TerraForge last ran. `None` in settings
     /// saved before What's new (release_notes.rs, `at_start`).
     pub notes_seen: Option<String>,
+    /// Where Drop Motion is installed, so Start phones can start it.
+    pub drop_motion_folder: Option<std::path::PathBuf>,
 }
 
 impl Settings {
@@ -171,6 +173,7 @@ impl Default for Settings {
             sound_on: true,
             master_volume: 0.7,
             notes_seen: None,
+            drop_motion_folder: None,
         }
     }
 }

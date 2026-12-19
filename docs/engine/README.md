@@ -57,7 +57,8 @@ know nothing about the screen, so they can be tested without a window.
 | `crates/tf_physics` | Physics through Rapier: solid things, trigger zones, rays, the walker | [Physics](physics.md) |
 | `crates/tf_logic` | Game rules: Logic graph boxes, running them, Show as C# | [Logic and C# scripts](logic.md) |
 | `crates/tf_csharp` | Finding .NET, building C# scripts and running them beside TerraForge | [Logic and C# scripts](logic.md) |
-| `scripting/TerraForge.Scripting` | The C# side of scripts (`TerraForge.cs`, `Host.cs`) | [Logic and C# scripts](logic.md) |
+| `scripting/TerraForge.Scripting` | The C# side of scripts (`TerraForge.cs`, `Host.cs`, `Phones.cs`) | [Logic and C# scripts](logic.md) |
+| `crates/tf_motion` | Phones as motion controllers through Drop Motion: the feed, tilt, twist, turn, pointer, swing, shake, throw, pretend phones | [Phones](motion.md) |
 | `crates/tf_graph` | A node graph with no screen code, shared by every graph editor | part 3 |
 | `crates/tf_terrain` | The height grid, sculpt and paint brushes, erosion, heightmap files | part 3 |
 | `crates/tf_render` | Draws the 3D view on the graphics card (wgpu) | part 3 |
@@ -111,6 +112,8 @@ does for the person using it. This guide says how the code does it and how to ch
 - [Physics](physics.md): solid things, trigger zones, rays and the walker (`tf_physics`)
 - [Logic and C# scripts](logic.md): the boxes, running rules, Show as C#, and scripts
   (`tf_logic`, `tf_csharp`, `scripting/`)
+- [Phones](motion.md): phones as motion controllers through Drop Motion, and the Phones boxes
+  (`tf_motion`)
 - Coming in part 2: the interface. Part 3: everything else.
 
 Source of truth: this folder, `.vscode/` and `crates/tf_core/tests/engine_guide.rs` (the test that

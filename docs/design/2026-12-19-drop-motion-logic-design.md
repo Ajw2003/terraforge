@@ -1,5 +1,5 @@
 # Design: Drop Motion in the Logic graph
-Date: 2026-12-19. Mode: standard. Size: small. Status: waiting for the owner's go-ahead. Nothing is built.
+Date: 2026-12-19. Mode: standard. Size: small. Status: approved by the owner on 2026-12-19 ("Runtime first"). Built: docs/MOTION.md.
 
 Builds on: `2026-12-19-motion-and-multiplayer-design.md` (approved; this is the first slice of its build step 2) and `2026-12-19-logic-graph-design.md`.
 

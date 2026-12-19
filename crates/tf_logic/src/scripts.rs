@@ -43,6 +43,8 @@ pub struct ScriptStep {
     pub events: Vec<ScriptEvent>,
     pub keys: Vec<KeyChange>,
     pub messages: Vec<String>,
+    /// Every phone's values and what the phones did, when phones are on.
+    pub phones: Option<tf_motion::PhoneStep>,
 }
 
 /// What the scripts did in a step.
@@ -53,6 +55,10 @@ pub enum ScriptCommand {
     Text(String),
     Message(String),
     Stop,
+    /// Buzz the phone in this seat (0 to 7): strength 0 to 1, seconds.
+    Buzz(usize, f32, f32),
+    /// Make the way this seat's phone is held now straight ahead.
+    Recentre(usize),
 }
 
 /// A mistake in a script: where, if known, and what.

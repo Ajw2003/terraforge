@@ -75,9 +75,10 @@ namespace TerraForge
     /// need, with the same names as the When boxes: WhenPlayStarts(), EveryStep(float seconds),
     /// WhenKeyPressed(string key), WhenKeyReleased(string key), WhenSomethingEnters(Thing other),
     /// WhenSomethingLeaves(Thing other), WhenSomethingTouches(Thing other),
-    /// WhenTimerEnds(string timer) and WhenMessageArrives(string message).
+    /// WhenTimerEnds(string timer) and WhenMessageArrives(string message). Phones have
+    /// their own, listed in Phones.cs.
     /// </summary>
-    public abstract class Behaviour
+    public abstract partial class Behaviour
     {
         internal ulong? me;
         internal readonly Dictionary<string, ulong> timers = new Dictionary<string, ulong>();

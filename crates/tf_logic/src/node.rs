@@ -145,6 +145,7 @@ impl LogicNode {
             _ if w.named.is_some() => match w.named {
                 Some("Message") => "Open".into(),
                 Some("Timer") => "Timer".into(),
+                Some("Button") => "A".into(),
                 _ => "score".into(),
             },
             _ => String::new(),
@@ -170,7 +171,18 @@ impl LogicNode {
                 start(3, Value::Number(10.0));
             }
             Op::SetVariable | Op::ChangeVariable | Op::Random => start(1, Value::Number(1.0)),
+            Op::PhoneTilt | Op::PhoneStick => start(1, Value::Number(5.0)),
+            Op::BuzzPhone => {
+                start(2, Value::Number(1.0));
+                start(3, Value::Number(0.2));
+            }
             _ => {}
+        }
+        // Every phone box starts on phone 1.
+        for (pin, p) in w.inputs.iter().enumerate() {
+            if op.is_phone() && p.name == "Phone" {
+                start(pin, Value::Number(1.0));
+            }
         }
         Self {
             op,

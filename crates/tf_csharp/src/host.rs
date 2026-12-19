@@ -296,6 +296,7 @@ impl Scripts for ScriptHost {
             "events": events,
             "keys": keys,
             "messages": step.messages,
+            "phones": step.phones.as_ref().map(phones_json),
         }});
         // The first steps also load and get ready the scripts' code.
         let timeout = if self.steps < 2 {
@@ -325,10 +326,68 @@ impl Scripts for ScriptHost {
                 out.push(ScriptCommand::Message(m.to_owned()));
             } else if c.get("stop").is_some() {
                 out.push(ScriptCommand::Stop);
+            } else if let Some((what, a)) = c
+                .get("buzz")
+                .map(|a| ("buzz", a))
+                .or_else(|| c.get("recentre").map(|a| ("recentre", a)))
+            {
+                let n = |i: usize| a.get(i).and_then(Json::as_f64).unwrap_or(0.0) as f32;
+                let seat = n(0) as usize;
+                if seat < tf_motion::SEATS {
+                    out.push(if what == "buzz" {
+                        ScriptCommand::Buzz(seat, n(1), n(2))
+                    } else {
+                        ScriptCommand::Recentre(seat)
+                    });
+                }
             }
         }
         Ok(out)
     }
+}
+
+/// The phones for one step, as `Phones.cs` reads them: each joined seat's
+/// values, and what the phones did.
+fn phones_json(step: &tf_motion::PhoneStep) -> Json {
+    use tf_motion::PhoneEvent as E;
+    let seats: Vec<Json> = step
+        .readings
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.joined)
+        .map(|(seat, r)| {
+            json!({
+                "seat": seat,
+                "leftRight": r.tilt.x,
+                "awayToward": -r.tilt.y,
+                "twist": r.twist,
+                "turn": r.turn,
+                "turnDegrees": r.turn_degrees,
+                "pointerX": r.pointer.x,
+                "pointerY": r.pointer.y,
+                "swingSpeed": r.swing_speed,
+                "swinging": r.swinging,
+                "stickX": r.sticks[0],
+                "stickY": r.sticks[1],
+                "buttons": r.buttons,
+            })
+        })
+        .collect();
+    let button = |i: usize| tf_motion::BUTTONS.get(i).copied().unwrap_or("");
+    let events: Vec<Json> = step
+        .events
+        .iter()
+        .map(|(seat, e)| match *e {
+            E::Joined => json!(["joined", seat]),
+            E::Left => json!(["left", seat]),
+            E::Pressed(i) => json!(["pressed", seat, button(i)]),
+            E::Released(i) => json!(["released", seat, button(i)]),
+            E::Swung { strength } => json!(["swung", seat, strength]),
+            E::Shaken => json!(["shaken", seat]),
+            E::Threw(t) => json!(["threw", seat, t.power, t.angle_degrees, t.aim_degrees]),
+        })
+        .collect();
+    json!({ "seats": seats, "events": events })
 }
 
 impl Drop for ScriptHost {

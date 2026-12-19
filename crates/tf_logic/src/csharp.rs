@@ -9,6 +9,8 @@ use tf_graph::{Graph, InPin, NodeId, OutPin};
 use crate::node::{Behaviour, LogicNode, ThingRef, Value, trim};
 use crate::vocab::{Op, PinKind};
 
+mod phones;
+
 /// One line of C#, and the box it came from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
@@ -62,6 +64,7 @@ pub fn lines(b: &Behaviour) -> Vec<Line> {
             }
             Op::TimerEnds => ("string timer", Some("timer")),
             Op::MessageArrives => ("string message", Some("message")),
+            op if op.is_phone() => phones::params(op),
             _ => ("", None),
         };
         w.line(
@@ -277,6 +280,21 @@ impl Writer<'_> {
                 self.line(Some(id), s);
                 self.chain(event, then);
             }
+            Op::BuzzPhone => {
+                let s = format!(
+                    "BuzzPhone({}, {}, {});",
+                    arg(self, 1),
+                    arg(self, 2),
+                    arg(self, 3)
+                );
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::RecentrePhone => {
+                let s = format!("RecentrePhone({});", arg(self, 1));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
             _ => {}
         }
     }
@@ -319,6 +337,7 @@ impl Writer<'_> {
             }
             return match k.op {
                 Op::EveryStep => "seconds".into(),
+                op if op.is_phone() => phones::event_value(op, from.pin),
                 _ => "other".into(),
             };
         }
@@ -349,6 +368,7 @@ impl Writer<'_> {
             Op::Random => format!("Random({}, {})", a(0), a(1)),
             Op::SecondsPlayed => "SecondsPlayed".into(),
             Op::GetVariable => format!("Vars[{}]", string(k.name.trim())),
+            op if op.is_phone() => phones::value(self, event, from),
             _ => "default".into(),
         }
     }

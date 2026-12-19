@@ -15,7 +15,7 @@ using System.Threading;
 
 namespace TerraForge
 {
-    internal static class Host
+    internal static partial class Host
     {
         internal const float StepSeconds = 1f / 60f;
         internal static ulong Step;
@@ -151,6 +151,7 @@ namespace TerraForge
             Step = step.GetProperty("n").GetUInt64();
             playerPosition = Pos(step.GetProperty("player"), 0);
             foreach (var t in step.GetProperty("moved").EnumerateArray()) positions[t[0].GetUInt64()] = Pos(t, 1);
+            ReadPhones(step);
             commands.Clear();
             try
             {
@@ -190,6 +191,7 @@ namespace TerraForge
                 {
                     foreach (var b in running) Call(b, "WhenMessageArrives", m.GetString());
                 }
+                RunPhoneEvents();
                 foreach (var b in running) Call(b, "EveryStep", StepSeconds);
             }
             catch (ScriptFailed failed)

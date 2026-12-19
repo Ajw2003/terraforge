@@ -1091,6 +1091,10 @@ impl EditorApp {
             Mode::Animate => self.timeline_inspector(ui),
             Mode::Logic => self.logic_inspector(ui),
         }
+        if self.playing() || self.mode == Mode::Logic {
+            ui.separator();
+            self.phones_section(ui);
+        }
         ui.separator();
         self.history_section(ui);
     }

@@ -10,6 +10,7 @@ tf_core.workspace = true
 tf_graph.workspace = true
 tf_physics.workspace = true
 tf_play.workspace = true
+tf_motion.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
