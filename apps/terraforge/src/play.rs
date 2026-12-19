@@ -83,6 +83,7 @@ impl EditorApp {
             things.push(SceneThing {
                 id: i.id,
                 name: format!("{} {}", asset.name, i.id),
+                key: asset.key.clone(),
                 settings,
                 shape,
                 pose: Pose { position, rotation },
@@ -120,6 +121,7 @@ impl EditorApp {
             things.push(SceneThing {
                 id: MODEL_BIT | id,
                 name,
+                key: crate::physics_ui::model_key(id),
                 settings,
                 shape,
                 pose: Pose::at(Vec3::ZERO),

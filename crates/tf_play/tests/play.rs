@@ -26,6 +26,7 @@ fn thing(id: u64, shape: Shape, moves: Moves, at: Vec3) -> SceneThing {
     SceneThing {
         id,
         name: format!("Thing {id}"),
+        key: "test:box".into(),
         shape: resolve(&settings, &cube_points(), &[]).ok(),
         settings,
         pose: Pose {
@@ -298,4 +299,44 @@ fn pause_and_step() {
         "one step falls a little"
     );
     assert_eq!(w.clock.steps, 1);
+}
+
+#[test]
+fn game_rules_can_move_and_push_things() {
+    let door = thing(
+        7,
+        Shape::Box,
+        Moves::MovedByLogic,
+        Vec3::new(30.0, 0.0, 30.0),
+    );
+    let mut sign = thing(8, Shape::Box, Moves::StaysStill, Vec3::new(10.0, 0.0, 10.0));
+    sign.settings.solid = false;
+    let ball = thing(
+        9,
+        Shape::Ball,
+        Moves::PushedByPhysics,
+        Vec3::new(40.0, 0.0, 40.0),
+    );
+    let mut w = PlayWorld::new(
+        &scene(ground(0.0), vec![door, sign, ball]),
+        PlayerKind::FreeCamera,
+        PlayerSettings::default(),
+    );
+    assert_eq!(w.things_with_key("test:box").count(), 3);
+    run(&mut w, 0.5, &Actions::default());
+    w.begin_step();
+    assert!(w.set_position(7, Vec3::new(30.0, 2.0, 30.0)));
+    assert!(
+        w.set_position(8, Vec3::new(10.0, 5.0, 10.0)),
+        "not solid, still moved"
+    );
+    assert!(w.push(9, Vec3::new(50.0, 0.0, 0.0)));
+    assert!(!w.push(8, Vec3::X), "only physics things are pushed");
+    w.end_step(&Actions::default());
+    assert!((w.pose(7).unwrap().position.y - 2.0).abs() < 1e-3);
+    assert_eq!(w.pose(8).unwrap().position.y, 5.0);
+    run(&mut w, 0.5, &Actions::default());
+    assert!(w.pose(9).unwrap().position.x > 41.0, "the push rolled it");
+    let drawn: Vec<u64> = w.moving().map(|(id, _, _)| id).collect();
+    assert!(drawn.contains(&7) && drawn.contains(&8) && drawn.contains(&9));
 }

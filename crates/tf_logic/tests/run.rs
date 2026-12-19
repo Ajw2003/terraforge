@@ -1,0 +1,358 @@
+use tf_core::glam::{Quat, Vec2, Vec3};
+use tf_graph::{Graph, InPin, NodeId, OutPin};
+use tf_logic::{Behaviour, Behaviours, Game, KeyChange, LogicNode, Op, SCENE, ThingRef, Value};
+use tf_physics::{Moves, Shape, resolve};
+use tf_play::{
+    Actions, Ground, PlayScene, PlayWorld, PlayerKind, PlayerSettings, Pose, SceneThing, Settings,
+};
+
+/// A small graph builder for tests.
+struct G(Graph<LogicNode>);
+
+impl G {
+    fn new() -> Self {
+        Self(Graph::new())
+    }
+    fn add(&mut self, op: Op) -> NodeId {
+        self.0.add(LogicNode::new(op), [0.0, 0.0])
+    }
+    fn named(&mut self, op: Op, name: &str) -> NodeId {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        self.0.add(n, [0.0, 0.0])
+    }
+    fn number(&mut self, v: f32) -> NodeId {
+        let mut n = LogicNode::new(Op::Number);
+        n.constant = Some(Value::Number(v));
+        self.0.add(n, [0.0, 0.0])
+    }
+    fn set(&mut self, node: NodeId, pin: usize, v: Value) {
+        self.0.node_mut(node).unwrap().kind.values[pin] = Some(v);
+    }
+    fn link(&mut self, from: NodeId, out: usize, to: NodeId, inp: usize) {
+        self.0
+            .connect(
+                OutPin {
+                    node: from,
+                    pin: out,
+                },
+                InPin { node: to, pin: inp },
+            )
+            .unwrap();
+    }
+    fn behaviour(self, name: &str) -> Behaviour {
+        Behaviour {
+            name: name.into(),
+            graph: self.0,
+        }
+    }
+}
+
+fn cube() -> Vec<Vec3> {
+    let mut p = Vec::new();
+    for x in [-0.5, 0.5] {
+        for y in [0.0, 1.0] {
+            for z in [-0.5, 0.5] {
+                p.push(Vec3::new(x, y, z));
+            }
+        }
+    }
+    p
+}
+
+fn thing(id: u64, key: &str, settings: Settings, at: Vec3, scale: f32) -> SceneThing {
+    SceneThing {
+        id,
+        name: format!("{key} {id}"),
+        key: key.into(),
+        shape: resolve(&settings, &cube(), &[]).ok(),
+        settings,
+        pose: Pose {
+            position: at,
+            rotation: Quat::IDENTITY,
+        },
+        scale,
+    }
+}
+
+fn world(things: Vec<SceneThing>, kind: PlayerKind) -> PlayWorld {
+    PlayWorld::new(
+        &PlayScene {
+            ground: Ground::flat(65, 65, 1.0, 0.0),
+            things,
+            start: Vec3::new(32.0, 1.7, 40.0),
+            yaw: 0.0,
+            pitch: 0.0,
+        },
+        kind,
+        PlayerSettings::default(),
+    )
+}
+
+fn scene_rules(b: Behaviour) -> Behaviours {
+    Behaviours::from([(SCENE.to_string(), vec![b])])
+}
+
+fn run(g: &mut Game, steps: usize, a: &Actions) {
+    for _ in 0..steps {
+        g.frame(1.0 / 60.0, a, &[]);
+    }
+}
+
+#[test]
+fn hello_when_play_starts() {
+    let mut g = G::new();
+    let start = g.add(Op::PlayStarts);
+    let show = g.add(Op::ShowText);
+    g.set(show, 1, Value::Text("Hello".into()));
+    g.link(start, 0, show, 0);
+    let mut game = Game::new(
+        world(vec![], PlayerKind::FreeCamera),
+        &scene_rules(g.behaviour("Greeting")),
+    );
+    assert_eq!(game.shown_text(), None);
+    run(&mut game, 1, &Actions::default());
+    assert_eq!(game.shown_text(), Some("Hello"));
+    run(&mut game, 300, &Actions::default());
+    assert_eq!(game.shown_text(), None, "the text goes after a few seconds");
+}
+
+#[test]
+fn a_door_opens_when_the_player_walks_into_its_zone() {
+    // The zone sends Open when the player goes in; the door moves up 3 m.
+    let mut zone = G::new();
+    let enters = zone.add(Op::SomethingEnters);
+    let is_player = zone.add(Op::IsPlayer);
+    let iff = zone.add(Op::If);
+    let send = zone.named(Op::SendMessage, "Open");
+    zone.link(enters, 1, is_player, 0);
+    zone.link(enters, 0, iff, 0);
+    zone.link(is_player, 0, iff, 1);
+    zone.link(iff, 0, send, 0);
+    let mut door = G::new();
+    let got = door.named(Op::MessageArrives, "Open");
+    let mv = door.add(Op::MoveBy);
+    door.set(mv, 2, Value::Position([0.0, 3.0, 0.0]));
+    door.link(got, 0, mv, 0);
+
+    let zone_settings = Settings {
+        trigger_zone: true,
+        shape: Shape::Box,
+        ..Settings::default()
+    };
+    let door_settings = Settings {
+        moves: Moves::MovedByLogic,
+        shape: Shape::Box,
+        ..Settings::default()
+    };
+    let things = vec![
+        thing(
+            1,
+            "test:zone",
+            zone_settings,
+            Vec3::new(32.0, 0.0, 34.0),
+            3.0,
+        ),
+        thing(
+            2,
+            "test:door",
+            door_settings,
+            Vec3::new(32.0, 0.0, 28.0),
+            1.0,
+        ),
+    ];
+    let rules = Behaviours::from([
+        ("test:zone".to_string(), vec![zone.behaviour("Zone")]),
+        ("test:door".to_string(), vec![door.behaviour("Door")]),
+    ]);
+    let mut game = Game::new(world(things, PlayerKind::FirstPerson), &rules);
+    assert_eq!(game.running(), 2);
+    let walk = Actions {
+        moving: Vec2::Y,
+        ..Default::default()
+    };
+    run(&mut game, 30, &Actions::default());
+    assert_eq!(game.world.pose(2).unwrap().position.y, 0.0, "shut before");
+    run(&mut game, 120, &walk);
+    assert!(game.error().is_none(), "{:?}", game.error());
+    let y = game.world.pose(2).unwrap().position.y;
+    assert!((y - 3.0).abs() < 1e-3, "open after the player went in: {y}");
+}
+
+#[test]
+fn wait_carries_on_after_the_right_number_of_steps() {
+    let mut g = G::new();
+    let start = g.add(Op::PlayStarts);
+    let wait = g.add(Op::Wait);
+    g.set(wait, 1, Value::Number(1.0));
+    let set = g.named(Op::SetVariable, "done");
+    g.set(set, 1, Value::Number(1.0));
+    g.link(start, 0, wait, 0);
+    g.link(wait, 0, set, 0);
+    let mut game = Game::new(
+        world(vec![], PlayerKind::FreeCamera),
+        &scene_rules(g.behaviour("Later")),
+    );
+    run(&mut game, 60, &Actions::default());
+    assert_eq!(
+        game.variable(SCENE, 0, "done"),
+        None,
+        "not yet: started on step 0"
+    );
+    run(&mut game, 1, &Actions::default());
+    assert_eq!(
+        game.variable(SCENE, 0, "done"),
+        Some(1.0),
+        "60 steps after it started"
+    );
+}
+
+#[test]
+fn repeat_and_change_variable_count_up() {
+    let mut g = G::new();
+    let start = g.add(Op::PlayStarts);
+    let rep = g.add(Op::Repeat);
+    g.set(rep, 1, Value::Number(5.0));
+    let add = g.named(Op::ChangeVariable, "coins");
+    g.set(add, 1, Value::Number(2.0));
+    let after = g.named(Op::ChangeVariable, "coins");
+    g.set(after, 1, Value::Number(100.0));
+    g.link(start, 0, rep, 0);
+    g.link(rep, 0, add, 0);
+    g.link(rep, 1, after, 0);
+    let mut game = Game::new(
+        world(vec![], PlayerKind::FreeCamera),
+        &scene_rules(g.behaviour("Count")),
+    );
+    run(&mut game, 1, &Actions::default());
+    assert_eq!(game.variable(SCENE, 0, "coins"), Some(110.0));
+}
+
+#[test]
+fn a_repeat_over_the_limit_pauses_play_and_names_the_box() {
+    let mut g = G::new();
+    let start = g.add(Op::PlayStarts);
+    let rep = g.add(Op::Repeat);
+    let n = g.number(1.0e9);
+    g.link(start, 0, rep, 0);
+    g.link(n, 0, rep, 1);
+    let mut game = Game::new(
+        world(vec![], PlayerKind::FreeCamera),
+        &scene_rules(g.behaviour("Too much")),
+    );
+    let f = game.frame(1.0 / 60.0, &Actions::default(), &[]);
+    let e = f.error.expect("an error");
+    assert_eq!(e.node, rep);
+    assert_eq!(e.behaviour_name, "Too much");
+    assert!(game.world.clock.paused);
+    assert!(e.line().contains("Repeat"), "{}", e.line());
+    // A nested repeat that runs too many boxes in one step stops too.
+    let mut g = G::new();
+    let start = g.add(Op::PlayStarts);
+    let outer = g.add(Op::Repeat);
+    g.set(outer, 1, Value::Number(5000.0));
+    let inner = g.add(Op::Repeat);
+    g.set(inner, 1, Value::Number(5000.0));
+    g.link(start, 0, outer, 0);
+    g.link(outer, 0, inner, 0);
+    let mut game = Game::new(
+        world(vec![], PlayerKind::FreeCamera),
+        &scene_rules(g.behaviour("Nested")),
+    );
+    let f = game.frame(1.0 / 60.0, &Actions::default(), &[]);
+    assert!(f.error.is_some());
+}
+
+#[test]
+fn timers_keys_and_values() {
+    let mut g = G::new();
+    let key = g.named(Op::KeyPressed, "E");
+    let timer = g.named(Op::StartTimer, "T");
+    g.set(timer, 1, Value::Number(0.5));
+    g.link(key, 0, timer, 0);
+    let ends = g.named(Op::TimerEnds, "T");
+    let set = g.named(Op::SetVariable, "rang");
+    let secs = g.add(Op::SecondsPlayed);
+    g.link(ends, 0, set, 0);
+    g.link(secs, 0, set, 1);
+    let mut game = Game::new(
+        world(vec![], PlayerKind::FreeCamera),
+        &scene_rules(g.behaviour("Bell")),
+    );
+    game.frame(
+        1.0 / 60.0,
+        &Actions::default(),
+        &[KeyChange::Pressed("e".into())],
+    );
+    run(&mut game, 40, &Actions::default());
+    let rang = game.variable(SCENE, 0, "rang").expect("the timer rang");
+    assert!((0.45..0.6).contains(&rang), "{rang}");
+}
+
+#[test]
+fn an_events_value_is_only_known_in_its_own_chain() {
+    let mut g = G::new();
+    let every = g.add(Op::EveryStep);
+    let start = g.add(Op::PlayStarts);
+    let set = g.named(Op::SetVariable, "x");
+    g.link(start, 0, set, 0);
+    g.link(every, 1, set, 1);
+    let mut game = Game::new(
+        world(vec![], PlayerKind::FreeCamera),
+        &scene_rules(g.behaviour("Mixed")),
+    );
+    let f = game.frame(1.0 / 60.0, &Actions::default(), &[]);
+    let e = f.error.expect("an error");
+    assert!(e.message.contains("only known"), "{}", e.message);
+}
+
+#[test]
+fn every_word_has_a_title_csharp_name_and_help() {
+    for op in Op::ALL {
+        let w = op.word();
+        assert!(
+            !w.title.is_empty() && !w.csharp.is_empty() && w.help.ends_with('.'),
+            "{op:?}"
+        );
+        let n = LogicNode::new(op);
+        assert_eq!(n.values.len(), w.inputs.len());
+    }
+    // No two boxes share a title.
+    let mut titles: Vec<&str> = Op::ALL.iter().map(|o| o.word().title).collect();
+    titles.sort();
+    titles.dedup();
+    assert_eq!(titles.len(), Op::ALL.len());
+}
+
+#[test]
+fn the_same_rules_give_the_same_game() {
+    let play = || {
+        let mut g = G::new();
+        let every = g.add(Op::EveryStep);
+        let mv = g.add(Op::MoveBy);
+        let pos = g.add(Op::MakePosition);
+        let r = g.add(Op::Random);
+        g.set(r, 0, Value::Number(-0.1));
+        g.set(r, 1, Value::Number(0.1));
+        g.link(every, 0, mv, 0);
+        g.link(r, 0, pos, 0);
+        g.link(pos, 0, mv, 2);
+        let s = Settings {
+            solid: false,
+            ..Settings::default()
+        };
+        let mut game = Game::new(
+            world(
+                vec![thing(5, "test:bug", s, Vec3::new(30.0, 0.0, 30.0), 1.0)],
+                PlayerKind::FreeCamera,
+            ),
+            &Behaviours::from([("test:bug".to_string(), vec![g.behaviour("Wander")])]),
+        );
+        run(&mut game, 300, &Actions::default());
+        game.world.pose(5).unwrap().position
+    };
+    let a = play();
+    assert_eq!(a, play());
+    assert!(a.x != 30.0, "it wandered");
+    let _ = ThingRef::Me;
+}

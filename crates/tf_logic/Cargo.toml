@@ -1,0 +1,16 @@
+[package]
+name = "tf_logic"
+description = "Game rules for TerraForge: the Logic graph's words, checking a graph, running it in Play mode, and showing it as C#"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tf_core.workspace = true
+tf_graph.workspace = true
+tf_physics.workspace = true
+tf_play.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

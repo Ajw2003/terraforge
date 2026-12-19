@@ -44,13 +44,17 @@ impl Ground {
     }
 }
 
-/// One placed thing that takes part in physics.
+/// One placed thing in the game: it takes part in physics when its settings
+/// say so, and game rules can move it either way.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SceneThing {
     /// The placed copy's id, which never changes (`Instance::id`).
     pub id: u64,
     /// For messages: "Pine tree 12".
     pub name: String,
+    /// The Library key (`builtin:boulder`) or model key (`model:3`) it is a
+    /// copy of, so game rules can find every copy of one kind.
+    pub key: String,
     pub settings: Settings,
     /// `None` when no shape fits the model (an empty or flat one): the thing
     /// is then left out and named in a [`Problem`].
