@@ -12,6 +12,7 @@ pub mod run;
 pub mod vocab;
 
 pub use check::{Issue, check};
+pub use csharp::{Line, class_name};
 pub use node::{Behaviour, Behaviours, LogicNode, SCENE, ThingRef, Value};
 pub use run::{Game, GameFrame, KeyChange, LogicError, MAX_RUNS_A_STEP};
 pub use vocab::{Group, Op, Pin, PinKind, Word};
