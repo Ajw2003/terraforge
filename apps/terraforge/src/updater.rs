@@ -924,9 +924,16 @@ mod tests {
             .expect("the repository exists");
         // Pretending to be a very old version, an earlier release with its
         // installer is offered even while the newest one is being built.
-        match pick_from_list(&json, "0.0.1").unwrap() {
+        match pick_from_list_for(&json, "0.0.1", WINDOWS_SUFFIX).unwrap() {
             Found::Available(release) => assert!(release.size > 1_000_000),
             other => panic!("expected an update, got {other:?}"),
+        }
+        // This computer's own package: offered once a release has one, and
+        // until then "not there yet", never an error.
+        match pick_from_list(&json, "0.0.1").unwrap() {
+            Found::Available(release) => assert!(release.size > 1_000_000),
+            Found::NoInstallerYet(_) => {}
+            Found::UpToDate => panic!("expected an update"),
         }
     }
 }
