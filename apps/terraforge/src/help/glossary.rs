@@ -215,7 +215,7 @@ pub const GLOSSARY: &[Term] = &[
     ),
     t(
         "Paint layer",
-        "A ground material painted on the terrain. A splat map stores where each layer is.",
+        "A ground material painted on the terrain, drawn in a flat colour, a material, a texture or a picture. A splat map stores where each layer is. Drag a layer's name in the Layers list to move it.",
         &["paint layer", "splat map", "splatmap"],
     ),
     t(

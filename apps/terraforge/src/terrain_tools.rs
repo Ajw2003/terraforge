@@ -35,6 +35,21 @@ pub struct Preview {
     pub from_ramp: bool,
 }
 
+/// What is held while a layer's name is dragged in the Layers list: the
+/// layer's fixed id.
+struct LayerDrag(u32);
+
+/// The gap a dragged layer would drop into: 0 is above the first row,
+/// `rows.len()` below the last.
+fn drop_slot(rows: &[egui::Rect], y: f32) -> usize {
+    rows.iter().filter(|r| r.center().y < y).count()
+}
+
+/// The place a layer at `from` ends up when dropped into gap `slot`.
+fn place_after_drop(from: usize, slot: usize) -> usize {
+    if slot > from { slot - 1 } else { slot }
+}
+
 /// Settings that belong to the terrain tools and are not saved between runs.
 #[derive(Default)]
 pub struct TerrainToolState {
@@ -317,10 +332,11 @@ impl EditorApp {
             )
             .weak(),
         );
+        let mut rows: Vec<egui::Rect> = Vec::with_capacity(count);
         for i in 0..self.paint.layers().len() {
             let layer = self.paint.layers()[i].clone();
             let material = self.layer_material_name(&layer.name);
-            ui.horizontal(|ui| {
+            let row = ui.horizontal(|ui| {
                 let mut c = layer.color;
                 if ui
                     .color_edit_button_srgb(&mut c)
@@ -334,12 +350,18 @@ impl EditorApp {
                 }
                 let selected = self.paint_brush.layer == i;
                 let button = egui::Button::selectable(selected && uses_layer, &layer.name)
-                    .min_size(egui::vec2(110.0, 24.0));
-                if ui
-                    .add(button)
-                    .note(format!("Paint with {}.", layer.name))
-                    .clicked()
-                {
+                    .min_size(egui::vec2(110.0, 24.0))
+                    .sense(egui::Sense::click_and_drag());
+                let r = ui.add(button).note(format!(
+                    "Paint with {}. Drag it up or down to change its place in the list.",
+                    layer.name
+                ));
+                // Drag a name to move the layer; see `drop_dragged_layer`.
+                r.dnd_set_drag_payload(LayerDrag(layer.id));
+                if r.dragged() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                }
+                if r.clicked() {
                     self.paint_brush.layer = i;
                     if !uses_layer {
                         self.paint_brush.kind = PaintKind::Paint;
@@ -355,6 +377,15 @@ impl EditorApp {
                     "How much of the terrain this layer covers, and its material if it has one.",
                 );
             });
+            rows.push(row.response.rect);
+        }
+        self.drop_dragged_layer(ui, &rows);
+        if count > 1 {
+            ui.label(
+                RichText::new("Drag a layer's name up or down to move it.")
+                    .small()
+                    .weak(),
+            );
         }
 
         });
@@ -399,6 +430,9 @@ impl EditorApp {
                 .layer_material_name(&name)
                 .unwrap_or_else(|| "Its colour".to_string());
             let mut choice: Option<Option<String>> = None;
+            let mut texture: Option<usize> = None;
+            let mut picture = false;
+            let baking = self.textures.baking();
             egui::ComboBox::from_id_salt("layer_material")
                 .selected_text(shown)
                 .width(150.0)
@@ -423,12 +457,55 @@ impl EditorApp {
                             choice = Some(Some(k));
                         }
                     }
+                    if !self.textures.library.is_empty() {
+                        ui.separator();
+                        ui.label(RichText::new("Textures").small().weak());
+                    }
+                    for (t, entry) in self.textures.library.iter().enumerate() {
+                        if ui
+                            .add_enabled(
+                                !baking,
+                                egui::Button::selectable(false, &entry.doc.name),
+                            )
+                            .note(
+                                "A texture from the Textures page. Bakes its pictures and makes \
+                                 a material from them, then paints this layer with it. It repeats \
+                                 every 2 metres.",
+                            )
+                            .clicked()
+                        {
+                            texture = Some(t);
+                        }
+                    }
+                    ui.separator();
+                    if ui
+                        .selectable_label(false, "A picture file…")
+                        .note(
+                            "Pick a PNG, JPG, TGA or BMP. It becomes a material and this layer \
+                             is painted with it, repeating every 2 metres. Tiling pictures look best.",
+                        )
+                        .clicked()
+                    {
+                        picture = true;
+                    }
                 })
                 .response
                 .note(
-                    "Draw this layer in its flat colour, or with a material from Materials mode. \
-                     The Unity export carries the choice.",
+                    "Draw this layer in its flat colour, a material from Materials mode, a \
+                     texture from the Textures page or a picture file. The Unity export carries \
+                     the choice.",
                 );
+            let id = self.paint.layers()[i].id;
+            if let Some(t) = texture {
+                self.paint_layer_with_texture(t, id);
+            }
+            if picture
+                && let Some(file) = crate::file_dialog::FileDialog::new()
+                    .add_filter("Picture", &["png", "jpg", "jpeg", "tga", "bmp"])
+                    .pick_file()
+            {
+                self.ground_layer_from_picture(id, &file);
+            }
             if let Some(choice) = choice
                 && choice != current
             {
@@ -453,11 +530,24 @@ impl EditorApp {
                 self.message = format!("{label}. Ctrl+Z undoes it.");
             }
         });
-        if self.materials.library.is_empty() {
+        if let Some((texture, layer)) = self.textures.ground_bake() {
+            let target = self
+                .paint
+                .index_of(layer)
+                .map(|j| self.paint.layers()[j].name.clone())
+                .unwrap_or_default();
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new(format!("Baking {texture} for {target}…")).small());
+            });
+        }
+        if self.materials.library.is_empty() && self.textures.library.is_empty() {
             ui.label(
-                RichText::new("Materials made in Materials mode show in this list.")
-                    .small()
-                    .weak(),
+                RichText::new(
+                    "Materials from Materials mode and textures from its Textures page show in this list.",
+                )
+                .small()
+                .weak(),
             );
         }
 
@@ -652,16 +742,56 @@ impl EditorApp {
         self.message = format!("Renamed layer {old} to {new}. Ctrl+Z undoes it.");
     }
 
+    /// Move layer `from` to place `to`. The brush keeps painting with the
+    /// layer it had, wherever that layer is now.
     fn move_layer(&mut self, from: usize, to: usize) {
         let before = self.paint.clone();
         let name = self.paint.layers()[from].name.clone();
+        self.keep_paint_layer_in_range();
+        let painting_with = self.paint.layers()[self.paint_brush.layer].id;
         if self.paint.move_layer(from, to) {
-            let dir = if to < from { "up" } else { "down" };
-            self.history
-                .push(format!("Moved layer {name} {dir}"), Snapshot::paint(before));
-            self.paint_brush.layer = to;
+            let label = match to.abs_diff(from) {
+                1 if to < from => format!("Moved layer {name} up"),
+                1 => format!("Moved layer {name} down"),
+                _ => format!("Moved layer {name} to place {}", to + 1),
+            };
+            self.history.push(&label, Snapshot::paint(before));
+            self.paint_brush.layer = self.paint.index_of(painting_with).unwrap_or(to);
             self.tool_state.rename = None;
             self.terrain_changed_shape();
+            self.message = format!("{label}. Ctrl+Z undoes it.");
+        }
+    }
+
+    /// While a layer name is dragged over the list, show where it would
+    /// go; on release, move it there. `rows` are the list's rows in order.
+    fn drop_dragged_layer(&mut self, ui: &egui::Ui, rows: &[egui::Rect]) {
+        let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
+            return;
+        };
+        if !egui::DragAndDrop::has_payload_of_type::<LayerDrag>(ui.ctx()) {
+            return;
+        }
+        let list = first.union(*last).expand2(egui::vec2(0.0, 12.0));
+        let Some(pointer) = ui.ctx().pointer_latest_pos().filter(|p| list.contains(*p)) else {
+            return;
+        };
+        let slot = drop_slot(rows, pointer.y);
+        let y = match slot {
+            0 => first.top(),
+            n if n == rows.len() => last.bottom(),
+            n => (rows[n - 1].bottom() + rows[n].top()) / 2.0,
+        };
+        let stroke = egui::Stroke::new(2.0, ui.visuals().selection.bg_fill);
+        ui.painter().hline(first.x_range(), y, stroke);
+        if ui.input(|i| i.pointer.any_released())
+            && let Some(drag) = egui::DragAndDrop::take_payload::<LayerDrag>(ui.ctx())
+            && let Some(from) = self.paint.index_of(drag.0)
+        {
+            let to = place_after_drop(from, slot);
+            if to != from {
+                self.move_layer(from, to);
+            }
         }
     }
 
@@ -1661,6 +1791,88 @@ pub fn dropped_heightmap(ctx: &egui::Context) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dropped_layer_lands_in_the_gap_under_the_pointer() {
+        let rows: Vec<egui::Rect> = (0..4)
+            .map(|i| {
+                egui::Rect::from_min_size(egui::pos2(0.0, i as f32 * 30.0), egui::vec2(100.0, 28.0))
+            })
+            .collect();
+        assert_eq!(drop_slot(&rows, -5.0), 0, "above the first row");
+        assert_eq!(drop_slot(&rows, 20.0), 1, "lower half of the first row");
+        assert_eq!(drop_slot(&rows, 200.0), 4, "below the last row");
+        // Layer 0 dropped under layer 2 ends at place 2; layer 3 dropped at
+        // the top ends at place 0; dropped next to itself, it stays.
+        assert_eq!(place_after_drop(0, 3), 2);
+        assert_eq!(place_after_drop(3, 0), 0);
+        assert_eq!(place_after_drop(1, 1), 1);
+        assert_eq!(place_after_drop(1, 2), 1);
+    }
+
+    #[test]
+    fn moving_a_layer_keeps_the_brush_on_its_layer_and_undoes() {
+        let mut a = crate::terrain_view::tests::editor("move_layer");
+        let before = a.paint.clone();
+        a.paint_brush.layer = 1; // Dirt
+        a.move_layer(3, 0); // Sand to the top
+        let names: Vec<&str> = a.paint.layers().iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["Sand", "Grass", "Dirt", "Rock"]);
+        assert_eq!(a.paint.layers()[a.paint_brush.layer].name, "Dirt");
+        assert_eq!(
+            a.history.recent().next(),
+            Some("Moved layer Sand to place 1")
+        );
+        a.undo();
+        assert!(a.paint == before, "one undo puts the order back");
+    }
+
+    #[test]
+    fn a_baked_texture_paints_layers_and_reuses_its_material() {
+        let mut a = crate::terrain_view::tests::editor("texture_layer");
+        let folder = std::env::temp_dir().join("tf_texture_layer_Stone");
+        let files = [tf_texture::export::WrittenMap {
+            channel: tf_texture::export::Channel::BaseColor,
+            path: folder.join("Stone_BaseMap.png"),
+            file: "Stone_BaseMap.png".into(),
+            srgb: true,
+            normal_map: false,
+        }];
+        let (grass, rock) = (a.paint.layers()[0].id, a.paint.layers()[2].id);
+        let materials = a.materials.library.len();
+        // The layer was moved while the texture baked: it is found by id.
+        a.move_layer(2, 0);
+        a.ground_layer_from_texture("Stone", &folder, &files, rock);
+        a.ground_layer_from_texture("Stone", &folder, &files, grass);
+        assert_eq!(
+            a.materials.library.len(),
+            materials + 1,
+            "made once, then reused"
+        );
+        let uses = &a.materials.uses.map;
+        assert!(uses.get(&ground_key("Rock")).is_some());
+        assert_eq!(
+            uses.get(&ground_key("Rock")),
+            uses.get(&ground_key("Grass"))
+        );
+        assert_eq!(a.history.recent().next(), Some("Painted Grass with Stone"));
+    }
+
+    #[test]
+    fn a_picture_paints_a_layer_in_one_undo_step() {
+        let mut a = crate::terrain_view::tests::editor("picture_layer");
+        let rock = a.paint.layers()[2].id;
+        let (materials, uses) = (a.materials.library.len(), a.materials.uses.map.clone());
+        a.ground_layer_from_picture(rock, std::path::Path::new("/pictures/cliff.png"));
+        assert_eq!(a.materials.library.len(), materials + 1);
+        let key = a.materials.uses.map.get(&ground_key("Rock")).cloned();
+        let made = a.materials.library.last().unwrap();
+        assert_eq!(key, Some(material_key(made)));
+        assert_eq!(a.history.recent().next(), Some("Painted Rock with cliff"));
+        a.undo();
+        assert_eq!(a.materials.library.len(), materials, "the material goes");
+        assert_eq!(a.materials.uses.map, uses, "the layer looks as before");
+    }
 
     #[test]
     fn size_menu_offers_big_terrains() {

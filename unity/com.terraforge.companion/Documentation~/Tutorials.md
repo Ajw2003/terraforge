@@ -452,7 +452,7 @@ TerraForge scene first. If the ground has no layers yet, press **Make paint laye
 2. Click a colour to change it, or type a new name and press Enter.
 3. Use **Up** and **Down** to reorder, **Copy** to split a layer in two, and **Remove…** to
    remove one; you pick the layer that takes over its ground.
-4. Press **Add a layer** for an empty one (up to 8).
+4. Press **Add a layer** for an empty one (up to 16).
 5. Open **Whole ground** to **Auto paint by slope** (grass, dirt, rock and sand from the first
    four layers) or **Fill** the ground with one layer.
 

@@ -206,6 +206,10 @@ impl MapView {
 enum JobKind {
     Export,
     Material,
+    /// Make a material and draw this ground paint layer (by id) with it.
+    Ground {
+        layer: u32,
+    },
 }
 
 struct Job {
@@ -560,10 +564,42 @@ impl TexturesState {
 
     /// Start baking the current texture at its own size in the background.
     fn start_job(&mut self, kind: JobKind, root: PathBuf) {
+        self.start_job_for(self.current, kind, root);
+    }
+
+    /// Bake texture `index` in the background into its maps folder, then
+    /// draw ground paint layer `layer` (by id) with a material that reads
+    /// them. Returns false when another bake is still running.
+    pub(crate) fn bake_for_ground(&mut self, index: usize, layer: u32) -> bool {
+        if self.job.is_some() || index >= self.library.len() {
+            return false;
+        }
+        self.start_job_for(index, JobKind::Ground { layer }, self.folder.clone());
+        true
+    }
+
+    /// The texture being baked for a ground layer, and that layer's id.
+    pub(crate) fn ground_bake(&self) -> Option<(&str, u32)> {
+        match &self.job {
+            Some(Job {
+                kind: JobKind::Ground { layer },
+                name,
+                ..
+            }) => Some((name, *layer)),
+            _ => None,
+        }
+    }
+
+    /// True while any bake runs in the background.
+    pub(crate) fn baking(&self) -> bool {
+        self.job.is_some()
+    }
+
+    fn start_job_for(&mut self, index: usize, kind: JobKind, root: PathBuf) {
         if self.job.is_some() {
             return;
         }
-        let doc = self.doc().clone();
+        let doc = self.library[index].doc.clone();
         let painted = painted_dir(&self.folder, &doc.name);
         let textures = self.folder.clone();
         let (tx, rx) = mpsc::channel();
@@ -574,7 +610,7 @@ impl TexturesState {
             let result = match kind {
                 JobKind::Export => tf_texture::export::export_unity(&doc, &maps, &root)
                     .map(|r| (r.folder, r.files)),
-                JobKind::Material => {
+                JobKind::Material | JobKind::Ground { .. } => {
                     let stem = tf_texture::texture::file_stem(&doc.name);
                     let folder = textures.join(&stem);
                     tf_texture::export::write_maps(&maps, &folder, &stem).map(|f| (folder, f))
@@ -584,6 +620,18 @@ impl TexturesState {
         });
         self.job = Some(Job { kind, name, rx });
     }
+}
+
+/// The material in `library` that reads pictures from `folder` (made by
+/// "Make a material from this" or for a ground layer), if there is one.
+pub(crate) fn material_reading(library: &[MaterialEntry], folder: &Path) -> Option<usize> {
+    let prefix = folder.to_string_lossy().into_owned();
+    library.iter().position(|e| {
+        e.material.graph.nodes().iter().any(|n| match &n.kind.op {
+            Op::Image { path, .. } => path.starts_with(&prefix),
+            _ => false,
+        })
+    })
 }
 
 /// Where a texture's painted layers are read from:
@@ -2363,6 +2411,9 @@ impl EditorApp {
                 );
             }
             JobKind::Material => self.use_baked_maps(&name, &folder, &files),
+            JobKind::Ground { layer } => {
+                self.ground_layer_from_texture(&name, &folder, &files, layer)
+            }
         }
     }
 
@@ -2371,13 +2422,7 @@ impl EditorApp {
     fn use_baked_maps(&mut self, name: &str, folder: &Path, files: &[WrittenMap]) {
         let m = &mut self.materials;
         m.images.reload();
-        let prefix = folder.to_string_lossy().into_owned();
-        let existing = m.library.iter().position(|e| {
-            e.material.graph.nodes().iter().any(|n| match &n.kind.op {
-                Op::Image { path, .. } => path.starts_with(&prefix),
-                _ => false,
-            })
-        });
+        let existing = material_reading(&m.library, folder);
         let shown = match existing {
             Some(i) => {
                 m.current = i;

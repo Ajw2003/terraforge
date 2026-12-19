@@ -152,6 +152,19 @@ impl MaterialsState {
         self.edit_label = Some(label.into());
     }
 
+    /// Add `entry`, save its file, and count it as already in History, for
+    /// a change that records the new material in a History step of its own
+    /// together with what else it did. Call `flush_material_edits` first.
+    /// Returns the library as it was before, for that step, and any file
+    /// problems.
+    pub fn add_recorded(&mut self, entry: MaterialEntry) -> (Vec<MaterialEntry>, Vec<String>) {
+        let before = self.library.clone();
+        self.library.push(entry);
+        let problems = self.sync_files(&before);
+        self.committed = self.library.clone();
+        (before, problems)
+    }
+
     /// After undo or redo replaced the library.
     pub fn after_undo(&mut self) {
         let old = std::mem::take(&mut self.committed);

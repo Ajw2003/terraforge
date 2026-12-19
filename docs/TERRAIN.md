@@ -40,12 +40,28 @@ and picking a layer or a brush type switches back to it. In Full panels,
 heights between two values (m), with a soft edge so there is no hard line.
 
 The **Layers** list shows each layer's colour (click to change it), how much
-of the terrain it covers, and the material it uses. For the chosen layer:
-rename it, pick what it **Looks like** (its colour or any material from
-Materials mode), move it up or down, copy it, or remove it and say which
-layer takes over its ground (with a preview). **New layer** adds a layer with
-your own colour and name just after the chosen one. Up to 8 layers. Every
-change is one undo step.
+of the terrain it covers, and the material it uses. Drag a layer's name up
+or down the list to move it; a line shows where it will go. For the chosen
+layer: rename it, pick what it **Looks like**, move it up or down, copy it,
+or remove it and say which layer takes over its ground (with a preview).
+**New layer** adds a layer with your own colour and name just after the
+chosen one. Up to 16 layers. Every change is one undo step.
+
+**Looks like** offers:
+
+- **Its colour:** the flat colour.
+- **A material** from Materials mode.
+- **A texture** from the Textures page of Materials mode. TerraForge bakes
+  the texture's pictures in the background (a spinner shows under the
+  menu), makes a material that reads them (or reuses the one "Make a
+  material from this" made), and paints the layer with it. Picking it again
+  bakes the pictures again, so later texture edits show.
+- **A picture file...** (PNG, JPG, TGA or BMP). It becomes a material that
+  uses the picture as its base colour.
+
+Textures and pictures repeat every 2 metres, like any ground material, and
+export to Unity the same way (see "Layers that use a node material"). The
+new material and the layer's new look are one undo step.
 
 Whole-terrain actions, each with a preview: New flat or hilly terrain,
 Import heightmap, Auto paint by slope, Fill with a layer, Erode whole
@@ -61,7 +77,8 @@ terrain (Full panels).
 | `tf_terrain::build_mesh`, `TerrainVertex` | One mesh for a whole terrain: position, normal, colour and grid UVs (48 bytes, UV at shader location 3). UVs come from the grid only, so sculpting never stretches them. The editor draws chunks instead (see Big terrains and chunks); examples and tests still use this. |
 | `tf_terrain::ChunkGrid`, `build_chunk_mesh`, `choose_step`, `TerrainPatch` | Chunks: the grid of 64 x 64 cell pieces, one mesh per chunk at a detail step, the detail rule, and undo records that hold only some chunks |
 | `apps/terraforge/src/terrain_view.rs` | Which chunks the graphics card holds and which must be sent again |
-| `tf_terrain::PaintLayers`, `PaintBrush`, `PaintKind`, `PaintLimits` | Layer weights (`u16` per layer per point), painting (`paint_on` with brush types and slope or height limits), layer insert, copy, move, remove into another layer, coverage, auto paint, splat and mask images |
+| `tf_terrain::PaintLayers`, `PaintBrush`, `PaintKind`, `PaintLimits` | Layer weights (`u16` per layer per point), painting (`paint_on` with brush types and slope or height limits), layer insert, copy, move, remove into another layer, coverage, auto paint, splat and mask images. Up to `MAX_LAYERS` (16) layers, each with a fixed `id` |
+| `apps/terraforge/src/ground_looks.rs` | Painting a layer with a texture or a picture file: makes or reuses the material and sets the layer's look in one undo step |
 | `tf_terrain::import_heightmap` | RAW (16-bit, Windows or Mac byte order) and PNG (8 or 16-bit) |
 | `tf_terrain::to_raw16`, `to_png16` | Heightmap export |
 | `apps/terraforge/src/terrain_tools.rs` | Sculpt and Paint panels, previews, import and export actions |
@@ -95,7 +112,15 @@ hm.size()                    // width and length in metres (Vec2)
 paint.sample(layer, x, z, hm.spacing())   // 0..1 weight of a layer
 paint.strongest_at(x, z, hm.spacing())    // index of the main layer there
 paint.layers()[i].name                    // "Grass", "Rock", ...
+paint.layers()[i].id                      // fixed id, see below
+paint.index_of(id)                        // where that layer is now
 ```
+
+A layer's place in the list changes when someone drags it, and layers come
+and go. To remember a layer (a rule that paints it, a saved record of its
+weights), keep its `id` and look its place up with `index_of` when you need
+it. Ids are never given to another layer of the same terrain; scenes save
+them, and scenes saved before ids existed number their layers 1, 2, 3...
 
 Outside the terrain, `sample`, `sample_normal` and `paint.sample` use the
 nearest edge, so check `contains` first when that matters.

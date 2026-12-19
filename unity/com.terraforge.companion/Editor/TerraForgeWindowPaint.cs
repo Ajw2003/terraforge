@@ -15,7 +15,7 @@ namespace TerraForge.EditorTools
     /// </summary>
     public partial class TerraForgeWindow
     {
-        const int MaxLayers = 8;
+        const int MaxLayers = 16;
 
         // ---------- shared ----------
 

@@ -248,6 +248,10 @@ mod terrain {
         depth: usize,
         spacing: f32,
         layers: Vec<(String, [u8; 3])>,
+        /// Each layer's fixed id, in the same order as `layers`. Scenes saved
+        /// before layers had ids have none; their layers get 1, 2, 3...
+        #[serde(default)]
+        layer_ids: Vec<u32>,
     }
 
     pub fn save(app: &EditorApp, out: &mut Out<'_>) -> Result<(), String> {
@@ -263,6 +267,7 @@ mod terrain {
                     .iter()
                     .map(|l| (l.name.clone(), l.color))
                     .collect(),
+                layer_ids: p.layers().iter().map(|l| l.id).collect(),
             },
         )?;
         out.put(
@@ -285,7 +290,13 @@ mod terrain {
         let layers: Vec<PaintLayer> = grid
             .layers
             .into_iter()
-            .map(|(name, color)| PaintLayer::new(name, color))
+            .enumerate()
+            .map(|(i, (name, color))| {
+                let mut layer = PaintLayer::new(name, color);
+                // A missing id stays 0, and from_parts then numbers them all.
+                layer.id = grid.layer_ids.get(i).copied().unwrap_or(0);
+                layer
+            })
             .collect();
         let all = read_u16s(i.need("paint.bin")?)?;
         let n = grid.width * grid.depth;
