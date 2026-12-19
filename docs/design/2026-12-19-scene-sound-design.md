@@ -1,5 +1,5 @@
 # Design: sound in scenes and a sound maker
-Date: 2026-12-19. Mode: standard. Size: full. Issues #46 and #47. The owner said "build as written" in the main channel on 2026-12-19.
+Date: 2026-12-19. Mode: standard. Size: full. Issues #46 and #47. Waiting for the owner's yes.
 
 ## 1 Intent
 TerraForge has no sound at all, so test scenes, cut-scenes and trailers come out silent, and small games need dozens of short sounds that are slow to record or buy. This adds both halves:
@@ -64,7 +64,7 @@ Recommended: A, because it works with nothing to install, follows the weather, k
 Sound card and files: `cpal` in a small app module, with all decoding and mixing in `tf_sound` using `symphonia`. `rodio` and `kira` were set aside: they bring their own mixer and distance rules, which the exports would then have to copy.
 
 ## 5 Decided
-5.1 Approach A, with "Use your own file" per weather layer. (user: "build as written", 2026-12-19)
+5.1 Approach A, with "Use your own file" per weather layer. (Manager's pick, waiting for the owner's yes)
 
 5.2 The `tf_sound` crate (Manager's call):
 - `SoundData`: a decoded sound, stereo f32 at 48 kHz. Read with symphonia (WAV, OGG Vorbis, MP3, FLAC), resampled to 48 kHz when needed. A file that can't be read gives a plain error for Notices.
@@ -129,4 +129,4 @@ Sound card and files: `cpal` in a small app module, with all decoding and mixing
 Known gaps this round: Unreal and USD exports have no sound; one-shot placed sounds don't play by themselves in the editor; Godot weather sound doesn't change with weather.
 
 ## 7 Builder check
-Not run as a separate review: the owner turned the review step off and said "build as written" on 2026-12-19. The two choices that were the owner's are taken at the picks marked above (a tenth mode tab named Sound; Sound in the editor on by default, fading in), and either can be changed before the pull request is merged.
+Not run as a separate review (the owner turned the review plugin off). Two choices are the owner's and are asked with this design: whether the sound maker gets its own tenth mode tab named Sound (Manager's pick) or lives inside Effects mode, and whether Sound in the editor starts on (Manager's pick, at 70 % and fading in) or off.
