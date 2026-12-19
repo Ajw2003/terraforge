@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="1010" viewBox="0 0 1240 1010" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <rect width="1240" height="1010" fill="#1E2126"/>
+  <!-- ============ Part 1: bottom bar ============ -->
+  <text x="40" y="38" font-size="19" fill="#E6E8EB" font-weight="600">1. The bottom bar, in every mode (one small light next to Notices)</text>
+  <rect x="40" y="56" width="1160" height="36" rx="3" fill="#262A30" stroke="#3A4048"/>
+  <text x="56" y="79" font-size="15" fill="#E6E8EB" font-weight="600">Raise ground</text>
+  <line x1="168" y1="62" x2="168" y2="86" stroke="#3A4048"/>
+  <text x="182" y="79" font-size="15" fill="#A9B0B8">Drag to raise the ground. Hold Shift to lower it.</text>
+  <!-- chip -->
+  <rect x="890" y="61" width="176" height="26" rx="4" fill="#2E333A" stroke="#6FA8DC" stroke-width="1.5"/>
+  <circle cx="906" cy="74" r="6" fill="#E07A7A"/>
+  <text x="919" y="79" font-size="15" fill="#E6E8EB">Phone: 1 over</text>
+  <text x="1023" y="79" font-size="12.5" fill="#A9B0B8">14 ms</text>
+  <rect x="1078" y="61" width="112" height="26" rx="4" fill="#2E333A" stroke="#3A4048"/>
+  <text x="1092" y="79" font-size="15" fill="#E6E8EB">Notices: 0</text>
+  <!-- hover card -->
+  <line x1="978" y1="92" x2="978" y2="112" stroke="#6FA8DC" stroke-dasharray="3 3"/>
+  <rect x="690" y="112" width="510" height="166" rx="6" fill="#2E333A" stroke="#3A4048"/>
+  <text x="708" y="138" font-size="15" fill="#E6E8EB" font-weight="600">Performance for Phone (hover card)</text>
+  <circle cx="714" cy="160" r="5" fill="#E07A7A"/><text x="727" y="165" font-size="15" fill="#E6E8EB">Triangles in view: 412,000 of 300,000</text><text x="1150" y="165" font-size="15" fill="#E07A7A" text-anchor="end">Over</text>
+  <circle cx="714" cy="184" r="5" fill="#8CC98F"/><text x="727" y="189" font-size="15" fill="#E6E8EB">Draw calls in view: 96 of 150</text><text x="1150" y="189" font-size="15" fill="#8CC98F" text-anchor="end">Fine</text>
+  <circle cx="714" cy="208" r="5" fill="#E0B96A"/><text x="727" y="213" font-size="15" fill="#E6E8EB">Texture memory: 220 MB of 256 MB</text><text x="1150" y="213" font-size="15" fill="#E0B96A" text-anchor="end">Close</text>
+  <circle cx="714" cy="232" r="5" fill="#8CC98F"/><text x="727" y="237" font-size="15" fill="#E6E8EB">Plants in view: 1,900 of 3,000</text><text x="1150" y="237" font-size="15" fill="#8CC98F" text-anchor="end">Fine</text>
+  <text x="708" y="264" font-size="12.5" fill="#A9B0B8">This computer: 14 ms a frame. Click for what to change. Ctrl+Shift+P</text>
+  <text x="40" y="140" font-size="15" fill="#A9B0B8">The light shows the strictest target you</text>
+  <text x="40" y="160" font-size="15" fill="#A9B0B8">picked, as a colour and a word, so it reads</text>
+  <text x="40" y="180" font-size="15" fill="#A9B0B8">without colour too. Green means every count</text>
+  <text x="40" y="200" font-size="15" fill="#A9B0B8">is under 75% of its budget, amber 75 to 100%,</text>
+  <text x="40" y="220" font-size="15" fill="#A9B0B8">red over. The small grey number is how long</text>
+  <text x="40" y="240" font-size="15" fill="#A9B0B8">this computer takes to make one frame.</text>
+
+  <!-- ============ Part 2: Performance tab ============ -->
+  <text x="40" y="318" font-size="19" fill="#E6E8EB" font-weight="600">2. The Performance tab, top of the right column (like the Glossary)</text>
+  <!-- left panel: lights + advice -->
+  <rect x="40" y="336" width="560" height="650" rx="4" fill="#262A30" stroke="#3A4048"/>
+  <text x="58" y="362" font-size="15" fill="#A9B0B8">Guide</text>
+  <text x="118" y="362" font-size="15" fill="#A9B0B8">Glossary</text>
+  <rect x="192" y="344" width="112" height="26" rx="4" fill="#2E333A"/><text x="204" y="362" font-size="15" fill="#E6E8EB" font-weight="600">Performance</text>
+  <line x1="52" y1="378" x2="588" y2="378" stroke="#3A4048"/>
+  <text x="58" y="406" font-size="19" fill="#E6E8EB" font-weight="600">Will this view fit on</text>
+  <rect x="246" y="388" width="76" height="26" rx="4" fill="#6FA8DC"/><text x="284" y="406" font-size="15" fill="#1E2126" text-anchor="middle" font-weight="600">Phone</text>
+  <rect x="328" y="388" width="104" height="26" rx="4" fill="#2E333A" stroke="#3A4048"/><text x="380" y="406" font-size="15" fill="#E6E8EB" text-anchor="middle">Steam Deck</text>
+  <rect x="438" y="388" width="50" height="26" rx="4" fill="#2E333A" stroke="#3A4048"/><text x="463" y="406" font-size="15" fill="#E6E8EB" text-anchor="middle">PC</text>
+  <!-- four lights with bars -->
+  <g font-size="15">
+    <circle cx="66" cy="446" r="6" fill="#E07A7A"/><text x="80" y="451" fill="#E6E8EB">Triangles in view</text><text x="586" y="451" fill="#E07A7A" text-anchor="end" font-weight="600">Over</text>
+    <rect x="80" y="460" width="330" height="8" rx="4" fill="#2E333A"/><rect x="80" y="460" width="330" height="8" rx="4" fill="#E07A7A"/><line x1="320" y1="455" x2="320" y2="473" stroke="#E6E8EB"/>
+    <text x="586" y="470" font-size="12.5" fill="#A9B0B8" text-anchor="end">412,000 of 300,000</text>
+
+    <circle cx="66" cy="500" r="6" fill="#8CC98F"/><text x="80" y="505" fill="#E6E8EB">Draw calls in view</text><text x="586" y="505" fill="#8CC98F" text-anchor="end" font-weight="600">Fine</text>
+    <rect x="80" y="514" width="330" height="8" rx="4" fill="#2E333A"/><rect x="80" y="514" width="211" height="8" rx="4" fill="#8CC98F"/>
+    <text x="586" y="524" font-size="12.5" fill="#A9B0B8" text-anchor="end">96 of 150</text>
+
+    <circle cx="66" cy="554" r="6" fill="#E0B96A"/><text x="80" y="559" fill="#E6E8EB">Texture memory (whole scene)</text><text x="586" y="559" fill="#E0B96A" text-anchor="end" font-weight="600">Close</text>
+    <rect x="80" y="568" width="330" height="8" rx="4" fill="#2E333A"/><rect x="80" y="568" width="284" height="8" rx="4" fill="#E0B96A"/>
+    <text x="586" y="578" font-size="12.5" fill="#A9B0B8" text-anchor="end">about 220 MB of 256 MB</text>
+
+    <circle cx="66" cy="608" r="6" fill="#8CC98F"/><text x="80" y="613" fill="#E6E8EB">Plants in view</text><text x="586" y="613" fill="#8CC98F" text-anchor="end" font-weight="600">Fine</text>
+    <rect x="80" y="622" width="330" height="8" rx="4" fill="#2E333A"/><rect x="80" y="622" width="208" height="8" rx="4" fill="#8CC98F"/>
+    <text x="586" y="632" font-size="12.5" fill="#A9B0B8" text-anchor="end">1,900 of 3,000</text>
+  </g>
+  <!-- advice -->
+  <rect x="58" y="654" width="528" height="168" rx="4" fill="#2E333A" stroke="#E07A7A"/>
+  <text x="74" y="680" font-size="15" fill="#E6E8EB" font-weight="600">What to change: 112,000 triangles too many</text>
+  <text x="74" y="706" font-size="15" fill="#E6E8EB">1. Pine tree: 180 copies in view, 1,800 triangles each</text>
+  <text x="92" y="726" font-size="15" fill="#A9B0B8">(324,000). Make detail levels for it in the Library.</text>
+  <text x="74" y="752" font-size="15" fill="#E6E8EB">2. Rock arch: 12 copies, 6,000 each (72,000). Spread</text>
+  <text x="92" y="772" font-size="15" fill="#A9B0B8">fewer, or make detail levels for it too.</text>
+  <text x="74" y="802" font-size="12.5" fill="#A9B0B8">The counts follow what a game camera here would draw.</text>
+  <!-- closed sections, 46 px rows -->
+  <g>
+    <rect x="58" y="840" width="528" height="46" rx="3" fill="#2E333A"/><rect x="58" y="840" width="4" height="46" fill="#5FBFB0"/>
+    <circle cx="82" cy="863" r="9" fill="none" stroke="#5FBFB0" stroke-width="2"/><line x1="82" y1="863" x2="82" y2="857" stroke="#5FBFB0" stroke-width="2"/>
+    <text x="102" y="859" font-size="15" fill="#E6E8EB">Where the time goes (this computer)</text>
+    <text x="102" y="877" font-size="12.5" fill="#A9B0B8">14 ms a frame, most of it drawing the 3D view</text>
+    <path d="M566 857 L574 863 L566 869 Z" fill="#A9B0B8"/>
+    <rect x="58" y="892" width="528" height="46" rx="3" fill="#2E333A"/><rect x="58" y="892" width="4" height="46" fill="#8CC98F"/>
+    <rect x="74" y="906" width="5" height="16" fill="#8CC98F"/><rect x="82" y="900" width="5" height="22" fill="#8CC98F"/><rect x="90" y="910" width="5" height="12" fill="#8CC98F"/>
+    <text x="102" y="911" font-size="15" fill="#E6E8EB">Change the budgets</text>
+    <text x="102" y="929" font-size="12.5" fill="#A9B0B8">Phone: 300,000 triangles, 150 calls, 256 MB, 3,000 plants</text>
+    <path d="M566 909 L574 915 L566 921 Z" fill="#A9B0B8"/>
+    <text x="58" y="966" font-size="12.5" fill="#A9B0B8">[x] Show the light in the bottom bar</text>
+  </g>
+
+  <!-- right panel: profiler opened -->
+  <rect x="640" y="336" width="560" height="650" rx="4" fill="#262A30" stroke="#3A4048"/>
+  <rect x="658" y="350" width="524" height="46" rx="3" fill="#2E333A"/><rect x="658" y="350" width="4" height="46" fill="#5FBFB0"/>
+  <circle cx="682" cy="373" r="9" fill="none" stroke="#5FBFB0" stroke-width="2"/><line x1="682" y1="373" x2="682" y2="367" stroke="#5FBFB0" stroke-width="2"/>
+  <text x="702" y="369" font-size="15" fill="#E6E8EB">Where the time goes (this computer)</text>
+  <text x="702" y="387" font-size="12.5" fill="#A9B0B8">14 ms a frame, most of it drawing the 3D view</text>
+  <path d="M1160 370 L1172 370 L1166 378 Z" fill="#A9B0B8"/>
+  <text x="658" y="428" font-size="15" fill="#E6E8EB">Last second: <tspan font-weight="600">14.2 ms</tspan> a frame (about 70 a second)</text>
+  <!-- stacked bar: total 14.2 ms -> 500 px -->
+  <g>
+    <rect x="658" y="442" width="70" height="22" fill="#6FA8DC"/>
+    <rect x="728" y="442" width="92" height="22" fill="#E0B96A"/>
+    <rect x="820" y="442" width="155" height="22" fill="#5FBFB0"/>
+    <rect x="975" y="442" width="35" height="22" fill="#B58CD9"/>
+    <rect x="1010" y="442" width="148" height="22" fill="#7C8590"/>
+  </g>
+  <g font-size="15" fill="#E6E8EB">
+    <rect x="658" y="482" width="12" height="12" fill="#6FA8DC"/><text x="678" y="493">Tools and camera</text><text x="1158" y="493" text-anchor="end">2.0 ms</text>
+    <rect x="658" y="506" width="12" height="12" fill="#E0B96A"/><text x="678" y="517">Sending to the graphics card</text><text x="1158" y="517" text-anchor="end">2.6 ms</text>
+    <text x="690" y="537" font-size="12.5" fill="#A9B0B8">ground 1.9, objects 0.4, plants 0.2, materials 0.1</text>
+    <rect x="658" y="550" width="12" height="12" fill="#5FBFB0"/><text x="678" y="561">Drawing the 3D view</text><text x="1158" y="561" text-anchor="end">4.4 ms</text>
+    <rect x="658" y="574" width="12" height="12" fill="#B58CD9"/><text x="678" y="585">Handles and outlines</text><text x="1158" y="585" text-anchor="end">1.0 ms</text>
+    <rect x="658" y="598" width="12" height="12" fill="#7C8590"/><text x="678" y="609">Panels and everything else</text><text x="1158" y="609" text-anchor="end">4.2 ms</text>
+    <line x1="658" y1="624" x2="1158" y2="624" stroke="#3A4048"/>
+    <text x="678" y="645">Graphics card (measured on the card)</text><text x="1158" y="645" text-anchor="end">6.1 ms</text>
+  </g>
+  <!-- graph: 240 frames, y scale 0..50 ms over 150 px -->
+  <text x="658" y="680" font-size="12.5" fill="#A9B0B8">The last 4 seconds, one point per frame</text>
+  <rect x="658" y="688" width="500" height="150" fill="#1E2126" stroke="#3A4048"/>
+  <line x1="658" y1="788" x2="1158" y2="788" stroke="#E0B96A" stroke-dasharray="4 4"/>
+  <text x="1154" y="784" font-size="12.5" fill="#E0B96A" text-anchor="end">16.7 ms (60 a second)</text>
+  <line x1="658" y1="738" x2="1158" y2="738" stroke="#E07A7A" stroke-dasharray="4 4"/>
+  <text x="1154" y="734" font-size="12.5" fill="#E07A7A" text-anchor="end">33.3 ms (30 a second)</text>
+  <polyline fill="none" stroke="#6FA8DC" stroke-width="2" points="660,796 680,795 700,797 720,794 740,796 760,795 780,797 800,795 820,794 840,796 860,795 880,724 890,712 900,770 920,795 940,796 960,794 980,795 1000,797 1020,795 1040,796 1060,794 1080,795 1100,796 1120,795 1140,796 1156,795"/>
+  <circle cx="890" cy="712" r="5" fill="none" stroke="#E07A7A" stroke-width="2"/>
+  <text x="658" y="866" font-size="15" fill="#E6E8EB">Slowest moment, 3 seconds ago: <tspan fill="#E07A7A" font-weight="600">38 ms</tspan></text>
+  <text x="658" y="888" font-size="15" fill="#A9B0B8">Most of it was sending the ground (31 ms).</text>
+  <rect x="658" y="912" width="120" height="28" rx="4" fill="#2E333A" stroke="#3A4048"/><text x="718" y="931" font-size="15" fill="#E6E8EB" text-anchor="middle">Copy report</text>
+  <text x="796" y="931" font-size="15" fill="#E6E8EB">[ ] Keep drawing</text>
+  <text x="658" y="966" font-size="12.5" fill="#A9B0B8">These times are for this computer and TerraForge, not the game on a phone.</text>
+</svg>
