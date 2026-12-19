@@ -1,3 +1,6 @@
+//! The physics world: falling, rolling, coming to rest, rays, trigger zones,
+//! touches and the same result every time. docs/engine/physics.md.
+
 use tf_physics::glam::{Quat, Vec3};
 use tf_physics::{Event, Moves, Pose, Settings, Shape, ThingId, World, resolve};
 

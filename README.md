@@ -375,6 +375,12 @@ Unity how to import each one, and cuts sheets into frames. Details:
 
 ## For developers
 
+**Want to change how TerraForge works or looks?** Start with the engine guide,
+[docs/engine/README.md](docs/engine/README.md): setting up VS Code so F5 runs
+TerraForge in a debugger, Rust explained for people who know C# or Python, and
+a page for each part of the engine saying where things are and how to change
+them.
+
 ```
 cargo test --workspace     # run the tests
 cargo clippy --workspace   # lint
@@ -393,6 +399,7 @@ how a new feature adds itself: [docs/TESTING.md](docs/TESTING.md).
 | `crates/tf_render` | wgpu renderer for the 3D view |
 | `crates/tf_anim` | Characters: model import, auto-rig, skin weights, poses, IK, clips, .glb export |
 | `crates/tf_engines` | Scene exports for Godot, Unreal and USD |
+| `docs/engine/` | The engine guide: reading, changing and debugging the code |
 | `docs/DESIGN.md` | Goals, accessibility rules, architecture, roadmap |
 | `docs/TERRAIN.md` | Terrain tools, file formats, and the height lookup other tools use |
 | `docs/CHARACTERS.md` | Characters: rig format, clips, the .glb file for Unity |

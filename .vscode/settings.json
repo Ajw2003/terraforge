@@ -1,0 +1,12 @@
+{
+    // Errors and Clippy's hints as you type, the same ones GitHub checks.
+    "rust-analyzer.check.command": "clippy",
+    // Format Rust files on save, so "Check formatting" always passes.
+    "[rust]": {
+        "editor.formatOnSave": true,
+        "editor.defaultFormatter": "rust-lang.rust-analyzer"
+    },
+    // The build folder is huge and changes all the time; keep it out of searches.
+    "files.watcherExclude": { "**/target/**": true },
+    "search.exclude": { "**/target": true }
+}

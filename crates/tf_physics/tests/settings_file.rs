@@ -1,3 +1,6 @@
+//! Physics settings saved and opened again, including files from older
+//! versions with settings missing. docs/engine/physics.md.
+
 use tf_physics::{Moves, Settings, Shape};
 
 #[test]

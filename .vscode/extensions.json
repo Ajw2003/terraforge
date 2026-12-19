@@ -1,0 +1,8 @@
+{
+    // VS Code offers these when the folder opens. docs/engine/README.md says what each is for.
+    "recommendations": [
+        "rust-lang.rust-analyzer",
+        "vadimcn.vscode-lldb",
+        "tamasfe.even-better-toml"
+    ]
+}

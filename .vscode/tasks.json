@@ -1,0 +1,57 @@
+{
+    // Terminal > Run Task. "Checks, like GitHub" runs what GitHub runs on a
+    // pull request (.github/workflows/checks.yml), apart from the app tester.
+    // docs/engine/DEBUGGING.md explains each one.
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Run TerraForge (fast)",
+            "type": "shell",
+            "command": "cargo",
+            "args": ["run", "--release"],
+            "problemMatcher": ["$rustc"]
+        },
+        {
+            "label": "Format the code",
+            "type": "shell",
+            "command": "cargo",
+            "args": ["fmt", "--all"],
+            "problemMatcher": []
+        },
+        {
+            "label": "Check formatting",
+            "type": "shell",
+            "command": "cargo",
+            "args": ["fmt", "--all", "--", "--check"],
+            "problemMatcher": []
+        },
+        {
+            "label": "Clippy",
+            "type": "shell",
+            "command": "cargo",
+            "args": ["clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"],
+            "problemMatcher": ["$rustc"]
+        },
+        {
+            "label": "Every test",
+            "type": "shell",
+            "command": "cargo",
+            "args": ["test", "--workspace", "--locked"],
+            "problemMatcher": ["$rustc"],
+            "group": { "kind": "test", "isDefault": true }
+        },
+        {
+            "label": "Checks, like GitHub",
+            "dependsOrder": "sequence",
+            "dependsOn": ["Check formatting", "Clippy", "Every test"],
+            "problemMatcher": []
+        },
+        {
+            "label": "App tester (5 minutes)",
+            "type": "shell",
+            "command": "cargo",
+            "args": ["monkey"],
+            "problemMatcher": ["$rustc"]
+        }
+    ]
+}
