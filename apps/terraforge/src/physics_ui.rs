@@ -244,8 +244,22 @@ impl EditorApp {
             if !settings.is_active() {
                 continue;
             }
+            // While playing, a moving model's outline goes where play has it.
+            let moved = self
+                .models
+                .play_poses
+                .as_ref()
+                .and_then(|p| p.get(&id))
+                .copied()
+                .unwrap_or(tf_core::glam::Mat4::IDENTITY);
             if let Some(o) = outline_of(&settings, &points, &idx) {
-                lines.extend(o.iter().map(|(a, b)| (*a, *b, settings.trigger_zone)));
+                lines.extend(o.iter().map(|(a, b)| {
+                    (
+                        moved.transform_point3(*a),
+                        moved.transform_point3(*b),
+                        settings.trigger_zone,
+                    )
+                }));
             }
         }
         let stroke = Stroke::new(1.0, OUTLINE);

@@ -344,3 +344,33 @@ fn game_rules_can_move_and_push_things() {
     let drawn: Vec<u64> = w.moving().map(|(id, _, _)| id).collect();
     assert!(drawn.contains(&7) && drawn.contains(&8) && drawn.contains(&9));
 }
+
+#[test]
+fn walking_into_a_ball_pushes_it() {
+    // A 1 m ball resting on flat ground 3 m ahead of the player.
+    let ball = thing(
+        1,
+        Shape::Ball,
+        Moves::PushedByPhysics,
+        Vec3::new(32.0, 0.0, 37.0),
+    );
+    let mut s = scene(ground(0.0), vec![ball]);
+    s.start = Vec3::new(32.0, 5.0, 40.0);
+    let mut w = PlayWorld::new(&s, PlayerKind::FirstPerson, PlayerSettings::default());
+    run(&mut w, 1.0, &Actions::default());
+    let before = w.pose(1).unwrap().position;
+    // Yaw 0 walks towards -Z, into the ball.
+    run(
+        &mut w,
+        2.0,
+        &Actions {
+            moving: Vec2::Y,
+            ..Default::default()
+        },
+    );
+    let after = w.pose(1).unwrap().position;
+    assert!(
+        before.z - after.z > 1.0,
+        "the ball rolls ahead of the player: {before} to {after}"
+    );
+}

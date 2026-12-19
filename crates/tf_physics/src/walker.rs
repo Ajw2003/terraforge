@@ -3,7 +3,7 @@
 
 use crate::shape::to_r;
 use crate::world::{Pose, ThingId, World, from_r};
-use rapier3d::control::{CharacterLength, KinematicCharacterController};
+use rapier3d::control::{CharacterCollision, CharacterLength, KinematicCharacterController};
 use rapier3d::prelude::*;
 use tf_core::glam::{Vec2, Vec3};
 
@@ -25,6 +25,8 @@ pub struct WalkerSettings {
     pub jump_height: f32,
     /// Metres per second per second.
     pub gravity: f32,
+    /// How heavy the walker is when it pushes things, kilograms.
+    pub weight_kg: f32,
 }
 
 impl Default for WalkerSettings {
@@ -37,6 +39,7 @@ impl Default for WalkerSettings {
             speed: 4.0,
             jump_height: 1.2,
             gravity: 9.81,
+            weight_kg: 80.0,
         }
     }
 }
@@ -122,20 +125,24 @@ impl Walker {
             .exclude_sensors()
             .exclude_rigid_body(self.body);
         let queries = world.inner.query_pipeline_with_filter(filter);
-        let try_move = |from: Vec3, by: Vec3| {
+        let try_move = |from: Vec3, by: Vec3, hits: &mut Vec<CharacterCollision>| {
             let pose = rapier3d::math::Pose::from_translation(to_r(from));
-            let m = controller.move_shape(dt, &queries, &*shape, &pose, to_r(by), |_| {});
+            let m = controller.move_shape(dt, &queries, &*shape, &pose, to_r(by), |c| hits.push(c));
             (from + from_r(m.translation), m.grounded)
         };
         let was_on_ground = self.on_ground;
-        let (mut center, mut grounded) = try_move(self.center, desired);
+        // What the walker bumped into, to push the things that move.
+        let mut hits = Vec::new();
+        let mut ignored = Vec::new();
+        let (mut center, mut grounded) = try_move(self.center, desired, &mut hits);
         let wanted = Vec2::new(desired.x, desired.z);
         let got = Vec2::new(center.x - self.center.x, center.z - self.center.z);
         if was_on_ground && wanted.length() > 1e-5 && got.length() < 0.5 * wanted.length() {
             // Blocked: try stepping up onto a ledge no higher than step_height.
-            let (raised, _) = try_move(self.center, Vec3::Y * s.step_height);
-            let (across, _) = try_move(raised, Vec3::new(desired.x, 0.0, desired.z));
-            let (down, down_grounded) = try_move(across, Vec3::NEG_Y * (s.step_height + 0.05));
+            let (raised, _) = try_move(self.center, Vec3::Y * s.step_height, &mut ignored);
+            let (across, _) = try_move(raised, Vec3::new(desired.x, 0.0, desired.z), &mut ignored);
+            let (down, down_grounded) =
+                try_move(across, Vec3::NEG_Y * (s.step_height + 0.05), &mut ignored);
             let gained = Vec2::new(down.x - self.center.x, down.z - self.center.z);
             if down_grounded
                 && gained.length() > got.length() + 1e-4
@@ -144,6 +151,27 @@ impl Walker {
                 center = down;
                 grounded = true;
             }
+        }
+        // Rapier's walker stops at things instead of shoving them, so give
+        // the things it bumped into the push its blocked movement would give.
+        if !hits.is_empty() {
+            let inner = &mut world.inner;
+            let filter = QueryFilter::default()
+                .exclude_sensors()
+                .exclude_rigid_body(self.body);
+            let mut queries = inner.broad_phase.as_query_pipeline_mut(
+                inner.narrow_phase.query_dispatcher(),
+                &mut inner.bodies,
+                &mut inner.colliders,
+                filter,
+            );
+            controller.solve_character_collision_impulses(
+                dt,
+                &mut queries,
+                &*shape,
+                s.weight_kg.max(1.0),
+                hits.iter(),
+            );
         }
         self.center = center;
         self.on_ground = grounded;

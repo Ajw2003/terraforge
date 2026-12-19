@@ -322,7 +322,7 @@ impl Op {
                 "Move",
                 "MoveBy",
                 G::Actions,
-                "Moves the thing this far from where it is. Set the thing to Moved by logic for smooth bumps.",
+                "Moves the thing this far from where it is, at once: from Every step, that is 60 times a second. An empty Thing is the thing these rules are on.",
                 const { &[GO, pin("Thing", Thing), pin("By", Position)] },
                 THEN,
                 None,

@@ -839,11 +839,22 @@ impl EditorApp {
         let mut vertices: Vec<ModelVertex> = Vec::new();
         let mut indices: Vec<u32> = Vec::new();
         let painted = self.texpaint.shown().clone();
+        let play_poses = self.models.play_poses.clone();
         for (id, mesh) in self.models.world_meshes() {
             if painted.contains(id) {
                 // Drawn with its painted pictures instead.
                 continue;
             }
+            let moved;
+            let mesh = match play_poses.as_ref().and_then(|p| p.get(id)) {
+                Some(m) => {
+                    let mut copy = mesh.clone();
+                    copy.transform(*m);
+                    moved = copy;
+                    &moved
+                }
+                None => mesh,
+            };
             let rm = tf_model::export::render_mesh(mesh);
             let base = vertices.len() as u32;
             // Each point takes the colour of its first slot's triangles.
@@ -943,7 +954,8 @@ impl EditorApp {
             self.draw_animate_overlay(ui, rect, aspect);
             return;
         }
-        if self.mode != Mode::Model {
+        // While playing, models may have moved away from their outlines.
+        if self.mode != Mode::Model || self.playing() {
             return;
         }
         let screen = self.model_screen(rect, aspect);
