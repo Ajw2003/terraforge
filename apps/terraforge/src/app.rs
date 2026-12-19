@@ -320,6 +320,8 @@ pub struct EditorApp {
     pub play: crate::play::PlayState,
     /// Game rules: behaviours on things and the scene (logic_ui.rs).
     pub logic: crate::logic_ui::LogicState,
+    /// C# scripts: their build, mistakes and whether they may run (csharp_ui.rs).
+    pub scripts: crate::csharp_ui::ScriptsState,
     /// Biome rules: biomes, what they made, and their preview.
     pub biomes: crate::biomes_ui::BiomeState,
     /// Placed sounds, weather sound, the sound maker and the sound card.
@@ -445,6 +447,7 @@ impl EditorApp {
             physics: Default::default(),
             play: Default::default(),
             logic: Default::default(),
+            scripts: Default::default(),
         }
     }
 
@@ -1222,7 +1225,9 @@ impl eframe::App for EditorApp {
         self.handle_dropped_scene(ui.ctx());
         self.handle_dropped_models(ui.ctx());
 
+        self.poll_scripts(ui.ctx());
         self.layout(ui, frame);
+        self.trust_window(ui.ctx());
         self.commit_weather_change(ui.ctx());
         self.commit_look_change(ui.ctx());
         self.commit_effect_change(ui.ctx());

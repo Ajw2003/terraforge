@@ -156,8 +156,7 @@ impl ScriptHost {
         })
     }
 
-    /// What the scripts printed since the last call, oldest first.
-    pub fn take_printed(&mut self) -> Vec<String> {
+    fn printed_lines(&mut self) -> Vec<String> {
         self.printed
             .lock()
             .map(|mut p| std::mem::take(&mut *p))
@@ -190,7 +189,7 @@ impl ScriptHost {
     /// The scripts' program ended by itself: say why if it printed why.
     fn ended(&mut self) -> ScriptError {
         self.kill();
-        let printed = self.take_printed();
+        let printed = self.printed_lines();
         let why = printed
             .iter()
             .rev()
@@ -228,6 +227,11 @@ fn vec3(v: &Json, at: usize) -> Option<Vec3> {
 }
 
 impl Scripts for ScriptHost {
+    /// What the scripts printed since the last call, oldest first.
+    fn take_printed(&mut self) -> Vec<String> {
+        self.printed_lines()
+    }
+
     fn start(&mut self, start: &ScriptStart) -> Result<(), ScriptError> {
         let behaviours: Vec<Json> = start
             .instances

@@ -59,6 +59,12 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      # C# scripts (crates/tf_csharp, docs/CSHARP.md) build with the .NET 10
+      # SDK. Their tests skip without it, so it is installed here to run them.
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
       - name: Formatting
         run: cargo fmt --all -- --check
 

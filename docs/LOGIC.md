@@ -6,7 +6,7 @@ The rules run in Play mode (docs/PLAY-MODE.md). Every box has the same name in C
 as C#** writes any behaviour as the matching C#, so the graph also teaches C#.
 
 This is build steps 1, 2 and 5 of the Logic graph design (docs/design/2026-12-19-logic-graph-design.md).
-C# scripts that run come next, on their own branch.
+C# scripts that run beside the graphs are in docs/CSHARP.md.
 
 Source of truth: `crates/tf_logic` (the words, checking, running and Show as C#) and
 `apps/terraforge/src/logic_ui.rs` (Logic mode). Change this note with them.
@@ -66,7 +66,8 @@ Open **Show as C#** in the Inspector. Each event becomes a method with the box's
 (`WhenPlayStarts`, `EveryStep`, `WhenSomethingEnters(Thing other)`), named events become `if`
 checks on the name, If becomes `if`, Repeat becomes `for`, Wait becomes `await Wait(...)` in an
 `async` method, and variables are `Vars["name"]`. Lines from the picked box are bold. **Copy the
-C#** puts it on the clipboard. These scripts run once the C# step is built.
+C#** puts it on the clipboard, and **Turn into a C# script** replaces the boxes with the same
+rules in C# (docs/CSHARP.md); Ctrl+Z turns it back.
 
 ## Saving
 

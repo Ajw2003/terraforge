@@ -43,6 +43,8 @@ pub struct Session {
     pub note: Option<Problem>,
     /// Slow frames dropped steps; said once.
     told_slow: bool,
+    /// The last line a C# script printed.
+    pub printed: Option<String>,
 }
 
 impl EditorApp {
@@ -156,6 +158,24 @@ impl EditorApp {
         if self.preview.is_some() {
             self.cancel_preview();
         }
+        self.flush_logic_edits();
+        if crate::csharp_ui::has_scripts(&self.logic.behaviours) {
+            if self.scripts.untrusted {
+                self.scripts.asking = true;
+                return;
+            }
+            // Play starts once they are built (csharp_ui.rs).
+            self.get_scripts_ready(true);
+            return;
+        }
+        self.begin_play(None);
+    }
+
+    /// Start the running game, with the C# scripts if they are ready.
+    pub fn begin_play(&mut self, scripts: Option<tf_csharp::Prepared>) {
+        if self.playing() || !self.can_play() {
+            return;
+        }
         let scene = self.play_scene();
         self.flush_logic_edits();
         let world = PlayWorld::new(&scene, self.play.kind, self.play.settings);
@@ -163,7 +183,28 @@ impl EditorApp {
         for p in &world.problems {
             self.notices.push(p.message());
         }
-        let game = tf_logic::Game::new(world, &self.logic.behaviours);
+        self.scripts.run_error = None;
+        let game = match scripts {
+            None => tf_logic::Game::new(world, &self.logic.behaviours),
+            Some(ready) => {
+                let host = match tf_csharp::ScriptHost::start(&ready.dotnet, &ready.dll) {
+                    Ok(h) => h,
+                    Err(e) => {
+                        self.message = format!("{e}. Play didn't start.");
+                        return;
+                    }
+                };
+                match tf_logic::Game::with_scripts(world, &self.logic.behaviours, Box::new(host)) {
+                    Ok(g) => g,
+                    Err(e) => {
+                        self.message = format!("{} Play didn't start.", e.line());
+                        self.notices.push(e.line());
+                        return;
+                    }
+                }
+            }
+        };
+        let scripts = game.running_scripts();
         self.play.session = Some(Session {
             game,
             logic_error: None,
@@ -171,8 +212,16 @@ impl EditorApp {
             mouse_held: false,
             note,
             told_slow: false,
+            printed: None,
         });
-        self.message = format!("Playing as {}. {STOP_HINT}", self.play.kind.word());
+        self.message = match scripts {
+            0 => format!("Playing as {}. {STOP_HINT}", self.play.kind.word()),
+            n => format!(
+                "Playing as {}, with {n} C# script{} running. {STOP_HINT}",
+                self.play.kind.word(),
+                if n == 1 { "" } else { "s" }
+            ),
+        };
     }
 
     pub fn stop_play(&mut self, ctx: Option<&egui::Context>) {
@@ -308,8 +357,14 @@ impl EditorApp {
             self.notices.push(p.message());
             s.note = Some(p);
         }
+        if let Some(line) = s.game.take_printed().pop() {
+            s.printed = Some(line);
+        }
         if let Some(e) = frame.error {
             self.notices.push(e.line());
+            if let Some(f) = &e.file {
+                self.scripts.run_error = Some((f.clone(), e.line, e.line()));
+            }
             s.logic_error = Some(e);
             s.mouse_held = false;
             free_mouse(&ctx);
@@ -350,6 +405,7 @@ impl EditorApp {
         let held = s.mouse_held;
         let logic_error = s.logic_error.clone();
         let shown = s.game.shown_text().map(str::to_owned);
+        let printed = s.printed.clone();
         let strip = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), 40.0));
         ui.painter()
             .rect_filled(strip, 0.0, ui.visuals().panel_fill);
@@ -406,12 +462,17 @@ impl EditorApp {
                         ui.separator();
                         ui.label(RichText::new(t).strong().size(18.0));
                     }
+                    if let Some(t) = &printed {
+                        ui.separator();
+                        ui.label(RichText::new(format!("C# printed: {t}")).monospace())
+                            .note("The last line a C# script wrote with Console.WriteLine.");
+                    }
                     if let Some(e) = &logic_error {
                         ui.separator();
                         ui.label(RichText::new(e.line()).color(ui.visuals().warn_fg_color));
                         if ui
                             .button("Show me")
-                            .note("Stops playing and opens the rules at the box.")
+                            .note("Stops playing and opens the rules where it happened.")
                             .clicked()
                         {
                             show_rule = Some(e.clone());
@@ -449,6 +510,9 @@ impl EditorApp {
                     s.note = Some(p);
                 }
                 if let Some(e) = f.error {
+                    if let Some(file) = &e.file {
+                        self.scripts.run_error = Some((file.clone(), e.line, e.line()));
+                    }
                     s.logic_error = Some(e);
                 }
             }
@@ -468,6 +532,10 @@ impl EditorApp {
             self.logic.view = crate::graph_view::GraphView::default();
             self.logic.view.selected = e.node.into_iter().collect();
             self.message = format!("{}: {}", e.title, e.message);
+            if let Some(file) = &e.file {
+                self.open_script_file(file);
+                self.message = e.line();
+            }
         }
     }
 

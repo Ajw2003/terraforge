@@ -49,7 +49,7 @@ pub const GLOSSARY: &[Term] = &[
     ),
     t(
         "Behaviour",
-        "A set of game rules on a thing or on the whole scene: a Logic graph, and later a C# script.",
+        "A set of game rules on a thing or on the whole scene: a Logic graph or a C# script.",
         &["behaviour", "behaviours", "behavior"],
     ),
     t(
@@ -392,6 +392,11 @@ pub const GLOSSARY: &[Term] = &[
         "Trigger zone",
         "An invisible area that notices when something goes in or out, so a game rule can react, such as opening a door.",
         &["trigger zone"],
+    ),
+    t(
+        "Tweak",
+        "A value in a C# script marked [Tweak], which the Inspector shows so it can be changed without editing the script.",
+        &["tweak", "tweaks"],
     ),
     t(
         "URP",

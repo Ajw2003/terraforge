@@ -251,7 +251,17 @@ impl EditorApp {
                 .logic
                 .behaviours
                 .get(&current)
-                .map(|l| l.iter().map(|b| b.name.clone()).collect())
+                .map(|l| {
+                    l.iter()
+                        .map(|b| {
+                            if b.script.is_some() {
+                                format!("{} (C#)", b.name)
+                            } else {
+                                b.name.clone()
+                            }
+                        })
+                        .collect()
+                })
                 .unwrap_or_default();
             if list.is_empty() {
                 ui.label(RichText::new("No behaviours here yet.").weak());
@@ -272,6 +282,13 @@ impl EditorApp {
                 {
                     self.add_behaviour(&current);
                 }
+                if ui
+                    .button("Add a C# script")
+                    .note("Adds rules written in C# instead of boxes. Running them needs the free .NET 10 SDK.")
+                    .clicked()
+                {
+                    self.add_script(&current);
+                }
                 if !list.is_empty()
                     && ui
                         .button("Delete")
@@ -281,7 +298,7 @@ impl EditorApp {
                     self.delete_behaviour(&current);
                 }
             });
-            if self.logic.current().is_some() {
+            if self.logic.current().is_some_and(|b| b.script.is_none()) {
                 ui.separator();
                 ui_kit::heading(ui, Kind::Shape, "Add a box");
                 ui.label(
@@ -361,6 +378,10 @@ impl EditorApp {
             });
             return;
         }
+        if self.logic.current().is_some_and(|b| b.script.is_some()) {
+            self.script_editor(ui);
+            return;
+        }
         let look = Look {
             colours: [
                 PinKind::Flow,
@@ -423,7 +444,8 @@ impl EditorApp {
 
     /// Logic mode keys: copy, cut, paste, duplicate and delete boxes.
     pub fn logic_shortcuts(&mut self, ctx: &egui::Context) {
-        if ctx.egui_wants_keyboard_input() {
+        let script = self.logic.current().is_some_and(|b| b.script.is_some());
+        if script || ctx.egui_wants_keyboard_input() {
             return;
         }
         for action in ctx.input_mut(NodeAction::from_keys) {
@@ -458,6 +480,10 @@ impl EditorApp {
         {
             b.name = name;
             self.logic.label("Renamed a behaviour");
+        }
+        if self.logic.current().is_some_and(|b| b.script.is_some()) {
+            self.script_inspector(ui);
+            return;
         }
 
         let issues = self
@@ -508,6 +534,14 @@ impl EditorApp {
                 {
                     ui.ctx().copy_text(text);
                     self.message = "Copied the rules as C#.".into();
+                }
+                if ui
+                    .button("Turn into a C# script")
+                    .note("Replaces these boxes with the same rules in C#, to carry on in code. You can undo this.")
+                    .clicked()
+                {
+                    self.graph_to_script();
+                    return;
                 }
                 let picked = self.logic.view.selected.clone();
                 egui::ScrollArea::both()

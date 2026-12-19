@@ -3623,6 +3623,7 @@ dependencies = [
  "tf_assets",
  "tf_biome",
  "tf_core",
+ "tf_csharp",
  "tf_engines",
  "tf_export",
  "tf_foliage",

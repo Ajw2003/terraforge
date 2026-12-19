@@ -237,6 +237,14 @@ impl Game {
         Ok(game)
     }
 
+    /// Lines the C# scripts printed since the last call, oldest first.
+    pub fn take_printed(&mut self) -> Vec<String> {
+        self.scripts
+            .as_mut()
+            .map(|s| s.take_printed())
+            .unwrap_or_default()
+    }
+
     /// How many C# behaviours are running, one per thing they are on.
     pub fn running_scripts(&self) -> usize {
         self.script_instances.len()

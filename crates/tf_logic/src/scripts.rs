@@ -69,4 +69,8 @@ pub struct ScriptError {
 pub trait Scripts {
     fn start(&mut self, start: &ScriptStart) -> Result<(), ScriptError>;
     fn step(&mut self, step: &ScriptStep) -> Result<Vec<ScriptCommand>, ScriptError>;
+    /// Lines the scripts printed since the last call, oldest first.
+    fn take_printed(&mut self) -> Vec<String> {
+        Vec::new()
+    }
 }
