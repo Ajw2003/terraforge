@@ -179,11 +179,15 @@ fn every_crate_is_on_the_map() {
     let map = fs::read_to_string(repo().join("docs/engine/README.md")).unwrap();
     let missing: Vec<String> = crate_folders()
         .into_iter()
-        .filter(|c| !map.contains(&format!("| `{c}` |")))
+        .filter(|c| {
+            // On the map, with a link to the page that explains it.
+            !map.lines()
+                .any(|l| l.starts_with(&format!("| `{c}` |")) && l.contains("]("))
+        })
         .collect();
     assert!(
         missing.is_empty(),
-        "add these to the map in docs/engine/README.md: {missing:?}"
+        "add these to the map in docs/engine/README.md, with a link to their page: {missing:?}"
     );
 }
 

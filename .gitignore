@@ -1,4 +1,5 @@
 /target
+/theme.json
 /exports
 *.raw
 /materials
