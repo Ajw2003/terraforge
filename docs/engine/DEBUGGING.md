@@ -11,7 +11,7 @@ this page (printing values, crashes, tests, the checks) is the same in any edito
 2. Pick **Run TerraForge** in the list at the top and press F5. It builds, then opens TerraForge
    with the debugger attached. The first build takes a few minutes.
 3. To stop on a line, click left of its line number so a red dot appears, then do the thing in
-   TerraForge that runs that line. For example, put one in `Walker::step` in
+   TerraForge that runs that line. For example, put one in `Walker::step_moving` in
    `crates/tf_physics/src/walker.rs` and press Play: TerraForge stops on the first step.
 
 | Key | Does | Visual Studio |
@@ -43,8 +43,8 @@ rust-analyzer puts above every `#[test]`: it builds just that test and stops at 
 
 Play mode runs 60 steps a second, so a breakpoint in a step stops at once and again on every step.
 Right-click the red dot, pick **Edit Condition**, and write a condition, such as
-`self.clock.steps == 300` in `PlayWorld::end_step` (five seconds into play), or `jump` in
-`Walker::step` (only when jumping). Conditions use names, numbers, `==`, `<`, `and` and `or`,
+`self.clock.steps == 300` in `PlayWorld::end_step` (five seconds into play), or `self.fall_speed < 0` in
+`Walker::step_moving` (only while rising after a jump). Conditions use names, numbers, `==`, `<`, `and` and `or`,
 much like Python. Or right-click left of a line and
 pick **Add Logpoint** to print a message without stopping, like `feet at {self.center}`.
 

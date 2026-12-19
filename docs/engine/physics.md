@@ -72,21 +72,27 @@ an event from Rapier is turned back into "the boulder touched the ground".
 
 ## The walker
 
-The first-person body is a capsule moved by Rapier's character controller, plus TerraForge's own
-rules for jumping, falling and stepping up ledges. Everything it does is in `Walker::step` in
-`crates/tf_physics/src/walker.rs`:
+The walking body is a capsule moved by Rapier's character controller, plus TerraForge's own rules
+for falling and stepping up ledges. The player controller in `tf_play` decides how fast it goes
+and when it jumps (see [Play mode](play.md#the-players-step)); the walker does the moving, in
+`Walker::step_moving` in `crates/tf_physics/src/walker.rs`:
 
 ```rust
 // crates/tf_physics/src/walker.rs (shortened)
-pub fn step(&mut self, world: &mut World, wish: Vec2, jump: bool) {
+/// The speed upwards that rises `jump_height` against gravity.
+pub fn jump_speed(&self) -> f32 {
+    (2.0 * self.settings.gravity * self.settings.jump_height.max(0.0)).sqrt()
+}
+
+pub fn step_moving(&mut self, world: &mut World, velocity: Vec2, jump: Option<f32>) {
     let s = self.settings;
     let dt = crate::STEP;
-    let wish = wish.clamp_length_max(1.0) * s.speed;            // metres a second across the ground
-    if self.on_ground && jump {
-        self.fall_speed = -(2.0 * s.gravity * s.jump_height).sqrt(); // just enough to rise jump_height
+    if let Some(up) = jump {
+        self.fall_speed = -up;                                 // leave the ground going up
+        self.on_ground = false;
     }
     self.fall_speed += s.gravity * dt;                         // gravity, every step
-    let desired = Vec3::new(wish.x, -self.fall_speed, wish.y) * dt;
+    let desired = Vec3::new(velocity.x, -self.fall_speed, velocity.y) * dt;
     // Rapier moves the capsule as far along `desired` as it can, sliding along walls
     // and slopes it can climb, and says whether it ended up on the ground.
     let (mut center, mut grounded) = try_move(self.center, desired);
@@ -101,15 +107,15 @@ pub fn step(&mut self, world: &mut World, wish: Vec2, jump: bool) {
 ```
 
 ```csharp
-public void Step(World world, Vector2 wish, bool jump)
+public float JumpSpeed() => MathF.Sqrt(2f * Settings.Gravity * MathF.Max(Settings.JumpHeight, 0f));
+
+public void StepMoving(World world, Vector2 velocity, float? jump)
 {
     var s = Settings;
     float dt = Physics.Step;
-    wish = ClampLength(wish, 1f) * s.Speed;
-    if (onGround && jump)
-        fallSpeed = -MathF.Sqrt(2f * s.Gravity * s.JumpHeight);
+    if (jump is float up) { fallSpeed = -up; onGround = false; }
     fallSpeed += s.Gravity * dt;
-    var desired = new Vector3(wish.X, -fallSpeed, wish.Y) * dt;
+    var desired = new Vector3(velocity.X, -fallSpeed, velocity.Y) * dt;
     var (center, grounded) = TryMove(this.center, desired);
     // ... step up ledges ...
     this.center = center;
@@ -119,14 +125,15 @@ public void Step(World world, Vector2 wish, bool jump)
 ```
 
 ```python
-def step(self, world, wish: Vec2, jump: bool):
+def jump_speed(self) -> float:
+    return math.sqrt(2 * self.settings.gravity * max(self.settings.jump_height, 0))
+
+def step_moving(self, world, velocity: Vec2, jump: float | None):
     s = self.settings
-    dt = STEP
-    wish = clamp_length(wish, 1.0) * s.speed
-    if self.on_ground and jump:
-        self.fall_speed = -math.sqrt(2 * s.gravity * s.jump_height)
-    self.fall_speed += s.gravity * dt
-    desired = Vec3(wish.x, -self.fall_speed, wish.y) * dt
+    if jump is not None:
+        self.fall_speed, self.on_ground = -jump, False
+    self.fall_speed += s.gravity * STEP
+    desired = Vec3(velocity.x, -self.fall_speed, velocity.y) * STEP
     center, grounded = self.try_move(self.center, desired)
     # ... step up ledges ...
     self.center, self.on_ground = center, grounded
@@ -136,6 +143,7 @@ def step(self, world, wish: Vec2, jump: bool):
 
 `fall_speed` counts downwards, so a jump sets it below zero. The jump speed comes from the
 height: rising `h` metres against gravity `g` needs a speed of the square root of `2gh`.
+`Walker::step` is a simpler way in, used by tests: a direction and a jump key.
 
 ## To change...
 
@@ -144,7 +152,9 @@ height: rising `h` metres against gravity `g` needs a speed of the square root o
 | gravity on things that fall and roll | `crates/tf_physics/src/world.rs` | `inner.gravity` in `World::new` |
 | gravity on the walking player | `crates/tf_physics/src/walker.rs` | `gravity` in `impl Default for WalkerSettings` (the player and things have separate gravity) |
 | jump height, walking speed, body size, steepest slope, ledge height | `crates/tf_physics/src/walker.rs` | `impl Default for WalkerSettings` |
-| how the walker jumps, falls or steps up | `crates/tf_physics/src/walker.rs` | `Walker::step` |
+| how the walker falls or steps up | `crates/tf_physics/src/walker.rs` | `Walker::step_moving` |
+| how fast a jump leaves the ground | `crates/tf_physics/src/walker.rs` | `Walker::jump_speed` |
+| when a jump is allowed, and how walking speeds up | `crates/tf_play/src/player.rs` | `Player::step` (see [Play mode](play.md)) |
 | grip of the ground | `crates/tf_physics/src/world.rs` | `.friction(0.7)` in `World::set_ground` |
 | the Inspector's starting values for a new object | `crates/tf_physics/src/settings.rs` | `impl Default for Settings` |
 | which plants are solid | `crates/tf_physics/src/settings.rs` | `Settings::for_plant` |

@@ -48,7 +48,7 @@ themselves the first time the repository opens.
 2. Press the bug button next to it (Shift+F9). It builds, then opens TerraForge with the debugger
    attached. The first build takes a few minutes.
 3. To stop on a line, click left of it, beside the line number, so a red dot appears, then do the
-   thing in TerraForge that runs that line. For example, put one in `Walker::step` in
+   thing in TerraForge that runs that line. For example, put one in `Walker::step_moving` in
    `crates/tf_physics/src/walker.rs` and press Play: TerraForge stops on the first step.
 
 | Key (default keymap) | Does | Visual Studio and VS Code |
@@ -70,7 +70,8 @@ configuration's build, the optimised one too.
 ### Breakpoints that wait for the right moment
 
 Right-click the red dot and write a **Condition**, such as `self.clock.steps == 300` in
-`PlayWorld::end_step` (five seconds into play), or `jump` in `Walker::step` (only when jumping).
+`PlayWorld::end_step` (five seconds into play), or `self.fall_speed < 0` in `Walker::step_moving`
+(only while rising after a jump).
 To print a message without stopping, untick **Suspend** in the same box, tick **Evaluate and
 log**, and write what to print, such as `self.center`.
 
