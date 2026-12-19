@@ -23,7 +23,7 @@ How this doc is laid out:
 
 ## 1. Key words
 
-The app has its own Glossary of about 60 words (F1, or Help > Glossary);
+The app has its own Glossary of about 70 words (F1, or Help > Glossary);
 see docs/HELP-AND-FOCUS.md. These are the words this document uses.
 
 - **Heightmap:** a grid of numbers, one height per point. Terrain is drawn from it.
