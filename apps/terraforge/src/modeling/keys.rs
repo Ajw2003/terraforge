@@ -274,6 +274,9 @@ impl EditorApp {
             (Tool::PaintTexture, _) => {
                 "Left drag: paint   [ ]: brush size   Ctrl+drag: move the picture   Alt+click: clone from   Right mouse + W A S D: fly"
             }
+            (Tool::Sculpt, _) => {
+                "Left mouse: sculpt the ground   Right mouse + W A S D: fly   [ ]: brush size   1: Look around to add shapes"
+            }
             _ => "Right mouse + W A S D: fly",
         }
     }

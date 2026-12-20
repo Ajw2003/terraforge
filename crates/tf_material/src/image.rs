@@ -118,6 +118,14 @@ pub struct ImageStore {
 }
 
 impl ImageStore {
+    /// Every picture loaded so far: (path, width, height). For the
+    /// performance budgets' texture memory.
+    pub fn loaded(&self) -> impl Iterator<Item = (&str, u32, u32)> {
+        self.images
+            .iter()
+            .filter_map(|(path, r)| r.as_ref().ok().map(|i| (path.as_str(), i.width, i.height)))
+    }
+
     /// The picture at `path`, loading it on first use. Empty path: None.
     pub fn get(&mut self, path: &str) -> Option<Arc<ImageData>> {
         self.result(path).and_then(|r| r.ok())

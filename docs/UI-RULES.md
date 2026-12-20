@@ -32,7 +32,7 @@ The layout itself is built in `apps/terraforge/src/layout.rs`.
 11. No pop-up over the work. Notices go to the Notices list.
 12. Theme colours only; colour plus a word for every state; no motion when Reduce motion is on.
 
-A job with more than three steps also gets a guide in the Guide panel (steps marked done/current/next, Next step and Back).
+A job with more than three steps also gets a guide in the Guide panel (steps marked done/current/next, Next step and Back). Each step names the sign TerraForge sees when it is done, so it ticks by itself, and every guide has a run-through test. A new mode or tool fails a test until a guide covers it. How to write one: docs/GUIDES.md.
 
 ## Inspector sections (the standard for every mode)
 
@@ -86,7 +86,7 @@ The rest is declared per mode in `Mode::panels` in `apps/terraforge/src/mode_pan
 | Logic | | | yes (behaviours, boxes) | | |
 | Menus and HUD | | | yes (screens, elements, Add) | | |
 
-A guide started from Help > Guides shows in every mode until it is stopped. The Glossary (F1) and Keyboard shortcuts (Ctrl+/) bring the Guide region in the same way until they are closed.
+A guide started from Help > Guides, and the Help > Guides list and "What do you want to make?" themselves, show in every mode until they are stopped or closed. The Glossary (F1) and Keyboard shortcuts (Ctrl+/) bring the Guide region in the same way until they are closed.
 
 ### Adding a mode, or a panel to a mode
 1. Add the mode's row to `Mode::panels`. Leave out every region it does not use (`..none`).

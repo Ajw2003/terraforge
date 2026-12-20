@@ -91,6 +91,20 @@ pub const SECTIONS: &[Section] = &[
         reset: |app| app.look = Default::default(),
     },
     Section {
+        key: "budgets",
+        what: "the performance budgets",
+        save: |app, out| out.json("budgets.json", &app.perf.budgets),
+        load: |app, i| {
+            app.perf.budgets = i.json("budgets.json")?;
+            app.perf.after_undo();
+            Ok(())
+        },
+        reset: |app| {
+            app.perf.budgets = Default::default();
+            app.perf.after_undo();
+        },
+    },
+    Section {
         key: "water",
         what: "lakes and rivers",
         save: |app, out| out.json("water.json", &app.water.doc),

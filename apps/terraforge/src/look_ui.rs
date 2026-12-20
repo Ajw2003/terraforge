@@ -286,8 +286,9 @@ fn card(name: &str, sentence: &str) -> String {
 
 /// Name on its own line, then the slider, so long names never get cut off.
 fn slider(ui: &mut egui::Ui, name: &str, s: egui::Slider<'_>, sentence: &str) -> egui::Response {
-    ui.label(name);
-    ui.add(s).note(card(name, sentence))
+    let label = ui.label(name);
+    // Screen readers name the slider by the label above it.
+    ui.add(s).labelled_by(label.id).note(card(name, sentence))
 }
 
 /// A 0 to 1 amount shown as 0 to 100 %.

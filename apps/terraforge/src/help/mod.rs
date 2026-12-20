@@ -70,6 +70,8 @@ pub enum HelpTab {
     Glossary,
     Keys,
     WhatsNew,
+    /// Performance budgets and the profiler (performance_ui.rs).
+    Performance,
 }
 
 /// Help and Focus mode state. Lasts for the session only.
@@ -78,6 +80,7 @@ pub struct HelpState {
     pub glossary_open: bool,
     pub keys_open: bool,
     pub whats_new_open: bool,
+    pub performance_open: bool,
     /// When TerraForge was updated since it last ran: the version it ran
     /// before. What's new marks every version after it as new.
     pub updated_from: Option<String>,
@@ -201,23 +204,32 @@ impl EditorApp {
     /// Whether the Help slot has a Guide tab: a running guide, the Rigging
     /// steps in Characters mode, or "Show every panel".
     fn guide_tab_shown(&self) -> bool {
-        self.settings.show_every_panel || self.mode.panels().guide || self.guide.is_some()
+        self.settings.show_every_panel
+            || self.mode.panels().guide
+            || self.guide.is_some()
+            || self.guides.picker_open
+            || self.guides.list_open
     }
 
-    /// F1, F11 and Ctrl+/. None of them fires while typing in a text box.
+    /// F1, F11, Ctrl+/ and Ctrl+Shift+P. None of them fires while typing in a text box.
     pub fn help_shortcuts(&mut self, ctx: &egui::Context) {
         use egui::{Key, KeyboardShortcut, Modifiers};
         if ctx.egui_wants_keyboard_input() {
             return;
         }
         let keys_sheet = KeyboardShortcut::new(Modifiers::COMMAND, Key::Slash);
-        let (keys, glossary, focus) = ctx.input_mut(|i| {
+        let performance_key = KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+        let (keys, glossary, focus, performance) = ctx.input_mut(|i| {
             (
                 i.consume_shortcut(&keys_sheet),
                 i.consume_key(Modifiers::NONE, Key::F1),
                 i.consume_key(Modifiers::NONE, Key::F11),
+                i.consume_shortcut(&performance_key),
             )
         });
+        if performance {
+            self.open_performance();
+        }
         if keys {
             self.open_keys();
         }
@@ -251,11 +263,32 @@ impl EditorApp {
         self.keep_help_in_focus();
     }
 
+    /// Open the guide list, or "What do you want to make?" with `picker`.
+    pub fn open_guides(&mut self, picker: bool) {
+        self.guides.picker_open = picker;
+        self.guides.list_open = !picker;
+        self.help.tab = HelpTab::Guide;
+        self.message = if picker {
+            "\"What do you want to make?\" is open at the top of the right column.".into()
+        } else {
+            "The guides are listed at the top of the right column.".into()
+        };
+        self.keep_help_in_focus();
+    }
+
     /// Open What's new: the release notes.
     pub fn open_whats_new(&mut self) {
         self.help.whats_new_open = true;
         self.help.tab = HelpTab::WhatsNew;
         self.message = "What's new is open at the top of the right column.".into();
+        self.keep_help_in_focus();
+    }
+
+    /// Open the Performance tab: budget lights, advice and the profiler.
+    pub fn open_performance(&mut self) {
+        self.help.performance_open = true;
+        self.help.tab = HelpTab::Performance;
+        self.message = "Performance is open at the top of the right column.".into();
         self.keep_help_in_focus();
     }
 
@@ -297,6 +330,11 @@ impl EditorApp {
             (HelpTab::Glossary, "Glossary", self.help.glossary_open),
             (HelpTab::Keys, "Keyboard shortcuts", self.help.keys_open),
             (HelpTab::WhatsNew, "What's new", self.help.whats_new_open),
+            (
+                HelpTab::Performance,
+                "Performance",
+                self.help.performance_open,
+            ),
         ]
         .into_iter()
         .filter(|t| t.2)
@@ -315,6 +353,9 @@ impl EditorApp {
                             HelpTab::Glossary => "Key words in plain language. F1",
                             HelpTab::Keys => "Every keyboard shortcut. Ctrl+/",
                             HelpTab::WhatsNew => "What changed in each version of TerraForge.",
+                            HelpTab::Performance => {
+                                "Whether this view fits your target devices, and where this computer spends each frame. Ctrl+Shift+P"
+                            }
                         })
                         .clicked()
                     {
@@ -328,7 +369,7 @@ impl EditorApp {
     }
 
     /// A heading with a Close button at the right. Returns true when pressed.
-    fn heading_with_close(ui: &mut egui::Ui, title: &str, hover: &str) -> bool {
+    pub(crate) fn heading_with_close(ui: &mut egui::Ui, title: &str, hover: &str) -> bool {
         let mut close = false;
         ui.horizontal(|ui| {
             ui.label(RichText::new(title).strong());

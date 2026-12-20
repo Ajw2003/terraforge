@@ -228,6 +228,14 @@ impl WaterRenderer {
         self.conditions = conditions;
     }
 
+    /// Triangles of each lake and river.
+    pub fn body_triangles(&self) -> Vec<u64> {
+        self.bodies
+            .iter()
+            .map(|b| b.index_count as u64 / 3)
+            .collect()
+    }
+
     pub fn has_bodies(&self) -> bool {
         !self.bodies.is_empty()
     }
@@ -272,6 +280,7 @@ impl WaterRenderer {
         pass: &mut wgpu::RenderPass<'_>,
         frame: &FrameSettings,
         size: (u32, u32),
+        drawn: &mut crate::Drawn,
     ) {
         let Some(bind_group) = &self.frame_bind_group else {
             return;
@@ -290,6 +299,7 @@ impl WaterRenderer {
             pass.set_vertex_buffer(0, b.vertices.slice(..));
             pass.set_index_buffer(b.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..b.index_count, 0, 0..1);
+            drawn.add(b.index_count, 1);
         }
     }
 }
