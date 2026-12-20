@@ -12,10 +12,12 @@
 pub mod check;
 pub mod csharp;
 pub mod defs;
+pub(crate) mod fast;
 pub mod fill;
 pub mod items;
 pub mod names;
 pub mod node;
+pub mod plan;
 pub mod run;
 pub mod scripts;
 pub mod search;

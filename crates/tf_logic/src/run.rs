@@ -5,13 +5,14 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use tf_core::glam::Vec3;
-use tf_graph::{Graph, InPin, NodeId, OutPin};
+use tf_graph::{Graph, NodeId, OutPin};
 use tf_physics::{Event, STEP};
 use tf_play::{Actions, PlayWorld, Problem};
 
 use crate::items::Items;
 use crate::names;
 use crate::node::{Behaviours, LogicNode, SCENE, ThingRef, Value};
+use crate::plan::{Plan, Src};
 use crate::scripts::{
     ScriptCommand, ScriptError, ScriptEvent, ScriptInstance, ScriptStart, ScriptStep, Scripts,
 };
@@ -19,12 +20,15 @@ use crate::types::{Typing, VarRef};
 use crate::vocab::{Elem, Op, PinKind};
 
 mod arith;
+mod fast;
 mod library;
 
 mod phones;
 
-/// More box runs than this in one step pause play: a Repeat that is far too
-/// big can't freeze the editor.
+/// More box runs than this in one chain in one step pause play: a Repeat
+/// that is far too big can't freeze the editor. Each chain has its own
+/// count, so a game with many things each running a small chain never
+/// reaches it.
 pub const MAX_RUNS_A_STEP: usize = 10_000;
 
 /// How long Show text stays up, in seconds.
@@ -113,6 +117,8 @@ struct Instance {
     fields: Vec<Value>,
     /// Types and scope of its graph, worked out once when play starts.
     typing: Arc<Typing>,
+    /// Its graph's tables, worked out once when play starts.
+    plan: Arc<Plan>,
     /// Timer name to the step it ends on.
     timers: BTreeMap<String, u64>,
 }
@@ -123,8 +129,9 @@ enum Item {
     Out(OutPin),
     /// Run this box.
     Run(NodeId),
-    /// A Repeat's i is this, for the turn about to run.
-    Index(NodeId, i32),
+    /// A Repeat's next turn: its i, and how many turns it has. Each turn is
+    /// put on the stack as the one before it ends, not all at the start.
+    Turn(NodeId, i32, i32),
     /// Where this loop's turns end: Break goes on from below it.
     LoopEnd(NodeId),
     /// Check this While's bool, and run another turn if it is true.
@@ -133,6 +140,29 @@ enum Item {
     Each(NodeId),
     /// The method a Call box ran ends here: go back to the caller.
     CallEnd,
+}
+
+/// A graph with the tables worked out for it when play started. It answers
+/// the questions the runner asks of a graph (a box by id, what is linked to
+/// a pin) from the tables, without searching.
+#[derive(Clone, Copy)]
+pub(crate) struct Code<'a> {
+    pub g: &'a Graph<LogicNode>,
+    pub plan: &'a Plan,
+}
+
+impl<'a> Code<'a> {
+    pub fn node(&self, id: NodeId) -> Option<&'a tf_graph::Node<LogicNode>> {
+        self.plan.node(self.g, id)
+    }
+}
+
+/// Go on along output `pin` of `node`: the boxes its flow link goes to are
+/// run next, in link order.
+fn go(stack: &mut Vec<Item>, plan: &Plan, node: NodeId, pin: usize) {
+    for &n in plan.next(OutPin { node, pin }).iter().rev() {
+        stack.push(Item::Run(n));
+    }
 }
 
 /// What a Call box puts aside while its method runs, to have it back after:
@@ -221,6 +251,9 @@ pub struct Game {
     /// Phones through Drop Motion, and what they did this step.
     phones: Option<tf_motion::SharedPhones>,
     phone_step: tf_motion::PhoneStep,
+    /// Work out number and bool maths on plain numbers (`crate::fast`).
+    /// Off only in tests that check it gives the usual answers.
+    fast: bool,
 }
 
 impl Game {
@@ -240,13 +273,17 @@ impl Game {
         }
         let behaviours = &behaviours;
         let mut instances = Vec::new();
-        let typings: BTreeMap<(String, usize), Arc<Typing>> = behaviours
+        let typings: BTreeMap<(String, usize), (Arc<Typing>, Arc<Plan>)> = behaviours
             .iter()
             .flat_map(|(key, list)| {
                 list.iter()
                     .enumerate()
                     .filter(|(_, b)| b.script.is_none())
-                    .map(|(i, b)| ((key.clone(), i), Arc::new(Typing::of(b))))
+                    .map(|(i, b)| {
+                        let typing = Typing::of(b);
+                        let plan = Plan::of(&b.graph, &typing);
+                        ((key.clone(), i), (Arc::new(typing), Arc::new(plan)))
+                    })
             })
             .collect();
         for (key, list) in behaviours {
@@ -278,7 +315,14 @@ impl Game {
                                 }
                             })
                             .collect(),
-                        typing: typings.get(&(key.clone(), b)).cloned().unwrap_or_default(),
+                        typing: typings
+                            .get(&(key.clone(), b))
+                            .map(|t| t.0.clone())
+                            .unwrap_or_default(),
+                        plan: typings
+                            .get(&(key.clone(), b))
+                            .map(|t| t.1.clone())
+                            .unwrap_or_default(),
                         timers: BTreeMap::new(),
                     });
                 }
@@ -306,6 +350,7 @@ impl Game {
             script_names: Vec::new(),
             phones: None,
             phone_step: tf_motion::PhoneStep::default(),
+            fast: true,
         }
     }
 
@@ -361,6 +406,13 @@ impl Game {
         }
         game.scripts = Some(scripts);
         Ok(game)
+    }
+
+    /// Turn the plain-number maths off or on. It is on unless a test turns
+    /// it off to check that it gives the usual answers.
+    #[doc(hidden)]
+    pub fn set_fast_maths(&mut self, on: bool) {
+        self.fast = on;
     }
 
     /// Lines the C# scripts printed since the last call, oldest first.
@@ -771,7 +823,12 @@ impl Game {
             for n in &ended {
                 inst.timers.remove(n);
             }
-            for node in graph.nodes() {
+            // Only the event boxes can start a chain.
+            let plan = Arc::clone(&inst.plan);
+            for &event in &plan.events {
+                let Some(node) = plan.node(graph, event) else {
+                    continue;
+                };
                 let k = &node.kind;
                 let start = |values: Vec<Value>| Task {
                     instance: idx,
@@ -842,14 +899,19 @@ impl Game {
             }
         }
 
-        let mut runs = 0usize;
         for mut task in tasks {
             if self.stop {
                 break;
             }
-            let Some(graph) = Self::graph(behaviours, &self.instances[task.instance]) else {
+            let Some(g) = Self::graph(behaviours, &self.instances[task.instance]) else {
                 continue;
             };
+            let plan = Arc::clone(&self.instances[task.instance].plan);
+            let graph = &Code { g, plan: &plan };
+            // Each chain has its own limit: a loop that never stops is in one
+            // chain, so a game with many things running small chains never
+            // reaches it.
+            let mut runs = 0usize;
             match self.run_task(graph, &mut task, now, &mut runs)? {
                 Ran::Done => {}
                 Ran::Waiting => self.waiting.push(task),
@@ -858,13 +920,9 @@ impl Game {
         Ok(())
     }
 
-    fn error_at(
-        &self,
-        graph: &Graph<LogicNode>,
-        task: &Task,
-        node: NodeId,
-        message: String,
-    ) -> LogicError {
+    #[cold]
+    #[inline(never)]
+    fn error_at(&self, graph: &Code, task: &Task, node: NodeId, message: String) -> LogicError {
         let inst = &self.instances[task.instance];
         LogicError {
             key: inst.key.clone(),
@@ -886,7 +944,7 @@ impl Game {
 
     fn run_task(
         &mut self,
-        graph: &Graph<LogicNode>,
+        graph: &Code,
         task: &mut Task,
         now: u64,
         runs: &mut usize,
@@ -894,19 +952,16 @@ impl Game {
         while let Some(item) = task.stack.pop() {
             match item {
                 Item::Out(out) => {
-                    let next: Vec<NodeId> = graph
-                        .links()
-                        .iter()
-                        .filter(|l| l.from == out && l.to.pin == 0)
-                        .map(|l| l.to.node)
-                        .filter(|n| graph.node(*n).is_some_and(|n| n.kind.op.takes_flow()))
-                        .collect();
-                    for n in next.into_iter().rev() {
+                    for &n in graph.plan.next(out).iter().rev() {
                         task.stack.push(Item::Run(n));
                     }
                 }
-                Item::Index(id, i) => {
-                    task.indices.insert(id, i);
+                Item::Turn(id, turn, times) => {
+                    if turn < times {
+                        task.indices.insert(id, turn);
+                        task.stack.push(Item::Turn(id, turn + 1, times));
+                        go(&mut task.stack, graph.plan, id, 0);
+                    }
                 }
                 Item::LoopEnd(id) => {
                     task.eaches.remove(&id);
@@ -937,7 +992,7 @@ impl Game {
                     }
                     if self.input(graph, task, id, 1, runs)?.yes() {
                         task.stack.push(Item::WhileCheck(id));
-                        task.stack.push(Item::Out(OutPin { node: id, pin: 0 }));
+                        go(&mut task.stack, graph.plan, id, 0);
                     }
                 }
                 Item::Each(id) => {
@@ -952,7 +1007,7 @@ impl Game {
                         g.next += 1;
                         g.item = item;
                         task.stack.push(Item::Each(id));
-                        task.stack.push(Item::Out(OutPin { node: id, pin: 0 }));
+                        go(&mut task.stack, graph.plan, id, 0);
                     }
                 }
                 Item::Run(id) => {
@@ -963,12 +1018,11 @@ impl Game {
                             task,
                             id,
                             format!(
-                                "more than {MAX_RUNS_A_STEP} boxes ran in one step, so play paused. A Repeat may be too big."
+                                "more than {MAX_RUNS_A_STEP} boxes ran in this chain in one step, so play paused. A Repeat may be too big."
                             ),
                         ));
                     }
                     let Some(node) = graph.node(id) else { continue };
-                    let then = |pin| Item::Out(OutPin { node: id, pin });
                     let op = node.kind.op;
                     match op {
                         Op::MoveBy | Op::SetPosition => {
@@ -991,7 +1045,7 @@ impl Game {
                             let from = self.world.pose(target).map_or(Vec3::ZERO, |p| p.position);
                             let to = if op == Op::MoveBy { from + v } else { v };
                             self.world.set_position(target, to);
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::Push => {
                             let thing = self.input(graph, task, id, 1, runs)?.thing();
@@ -1006,17 +1060,17 @@ impl Game {
                             if !ok {
                                 return Err(self.error_at(graph, task, id, "only things set to Pushed by physics can be pushed. Change its Moves in the Physics section.".into()));
                             }
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::ShowText => {
                             let t = self.input(graph, task, id, 1, runs)?.text();
                             let until = now + steps_for(TEXT_SECONDS);
                             self.text = Some((t, until));
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::SendMessage => {
                             self.messages.push(node.kind.name.clone());
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::ShowScreen | Op::HideScreen => {
                             let name = node.kind.name.trim().to_owned();
@@ -1025,7 +1079,7 @@ impl Game {
                             } else {
                                 ScreenChange::Hide(name)
                             });
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::StartTimer => {
                             let s = self.input(graph, task, id, 1, runs)?.number();
@@ -1033,7 +1087,7 @@ impl Game {
                             self.instances[task.instance]
                                 .timers
                                 .insert(node.kind.name.trim().to_owned(), end);
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::StopPlay => {
                             self.stop = true;
@@ -1043,15 +1097,15 @@ impl Game {
                             let kind = node.kind.ty.unwrap_or(PinKind::Number);
                             let v = self.input(graph, task, id, 1, runs)?.cast(kind);
                             task.locals.insert(id, v);
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         op if op.changes_variable() => {
                             self.change_variable(graph, task, id, runs)?;
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::If => {
                             let yes = self.input(graph, task, id, 1, runs)?.yes();
-                            task.stack.push(then(if yes { 0 } else { 1 }));
+                            go(&mut task.stack, graph.plan, id, if yes { 0 } else { 1 });
                         }
                         Op::Repeat => {
                             // C#'s `for (int i = 0; i < times; i++)`: 2.5
@@ -1071,15 +1125,12 @@ impl Game {
                                     "the repeats ran more than {MAX_RUNS_A_STEP} times in one step, so play paused. A Repeat inside another may be too big."
                                 )));
                             }
-                            task.stack.push(then(1));
+                            go(&mut task.stack, graph.plan, id, 1);
                             task.stack.push(Item::LoopEnd(id));
-                            for turn in (0..n as i32).rev() {
-                                task.stack.push(then(0));
-                                task.stack.push(Item::Index(id, turn));
-                            }
+                            task.stack.push(Item::Turn(id, 0, n as i32));
                         }
                         Op::While => {
-                            task.stack.push(then(1));
+                            go(&mut task.stack, graph.plan, id, 1);
                             task.stack.push(Item::LoopEnd(id));
                             task.stack.push(Item::WhileCheck(id));
                         }
@@ -1104,7 +1155,7 @@ impl Game {
                                     item: Value::Number(0.0),
                                 },
                             );
-                            task.stack.push(then(1));
+                            go(&mut task.stack, graph.plan, id, 1);
                             task.stack.push(Item::LoopEnd(id));
                             task.stack.push(Item::Each(id));
                         }
@@ -1127,7 +1178,7 @@ impl Game {
                             while let Some(top) = task.stack.last() {
                                 if matches!(
                                     top,
-                                    Item::Index(..)
+                                    Item::Turn(..)
                                         | Item::LoopEnd(_)
                                         | Item::WhileCheck(_)
                                         | Item::Each(_)
@@ -1140,12 +1191,7 @@ impl Game {
                         }
                         Op::Call => {
                             let name = node.kind.name.trim().to_owned();
-                            let Some(method) = graph
-                                .nodes()
-                                .iter()
-                                .find(|n| n.kind.op == Op::Method && n.kind.name.trim() == name)
-                                .map(|n| n.id)
-                            else {
+                            let Some(method) = graph.plan.method(id) else {
                                 return Err(self.error_at(graph, task, id, format!(
                                     "there is no Method box for {name}, so the Call has nothing to run."
                                 )));
@@ -1167,12 +1213,9 @@ impl Game {
                                 indices: std::mem::take(&mut task.indices),
                                 eaches: std::mem::take(&mut task.eaches),
                             });
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                             task.stack.push(Item::CallEnd);
-                            task.stack.push(Item::Out(OutPin {
-                                node: method,
-                                pin: 0,
-                            }));
+                            go(&mut task.stack, graph.plan, method, 0);
                         }
                         Op::Return => {
                             task.returned = if node.kind.returns.is_some() {
@@ -1200,7 +1243,7 @@ impl Game {
                                 .iter()
                                 .position(|c| arith::compare(Op::IsEqual, c.kind(), &v, c))
                                 .unwrap_or(node.kind.cases.len());
-                            task.stack.push(then(at));
+                            go(&mut task.stack, graph.plan, id, at);
                         }
                         Op::DebugLog => {
                             let t = self.input(graph, task, id, 1, runs)?.text();
@@ -1209,7 +1252,7 @@ impl Game {
                                 self.logged.remove(0);
                             }
                             self.logged.push(t);
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::ListAdd
                         | Op::ListInsert
@@ -1220,17 +1263,17 @@ impl Game {
                         | Op::ListReverse
                         | Op::SetItem => {
                             self.change_list(graph, task, id, runs)?;
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::Wait => {
                             let s = self.input(graph, task, id, 1, runs)?.number();
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                             task.wake = now + steps_for(s);
                             return Ok(Ran::Waiting);
                         }
                         Op::BuzzPhone | Op::RecentrePhone => {
                             self.phone_action(graph, task, id, runs)?;
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         _ => {}
                     }
@@ -1244,66 +1287,61 @@ impl Game {
     /// or the value typed into the box.
     fn input(
         &mut self,
-        graph: &Graph<LogicNode>,
+        graph: &Code,
         task: &Task,
         node: NodeId,
         pin: usize,
         runs: &mut usize,
     ) -> Result<Value, LogicError> {
-        let Some(n) = graph.node(node) else {
+        let Some(ip) = graph.plan.input(node, pin).copied() else {
             return Ok(Value::Number(0.0));
         };
-        let typing = self.instances[task.instance].typing.clone();
-        let want = typing.in_kind(graph, node, pin);
-        let raw = match graph.source(InPin { node, pin }) {
-            // A list typed into a box is a new list each time, like a
-            // `new List<int> { 1, 2 }` written there in C#.
-            None => n
-                .kind
-                .values
-                .get(pin)
-                .cloned()
-                .flatten()
-                .map(|v| v.fresh())
-                .or_else(|| Value::default_for(want)),
-            Some(from) if from.node == task.event => {
-                task.event_values.get(from.pin.wrapping_sub(1)).cloned()
-            }
-            Some(from) => {
-                let Some(src) = graph.node(from.node) else {
+        if self.fast
+            && ip.src == Src::Box
+            && let Some(e) = graph.plan.fast(node, pin)
+        {
+            return Ok(self.eval(graph, task, e, runs)?.value());
+        }
+        let want = ip.want;
+        let raw =
+            match (ip.from, ip.src) {
+                // A list typed into a box is a new list each time, like a
+                // `new List<int> { 1, 2 }` written there in C#.
+                (None, _) => graph
+                    .node(node)
+                    .and_then(|n| n.kind.values.get(pin))
+                    .and_then(Option::as_ref)
+                    .map(Value::fresh)
+                    .or_else(|| Value::default_for(want)),
+                (Some(from), _) if from.node == task.event => {
+                    task.event_values.get(from.pin.wrapping_sub(1)).cloned()
+                }
+                (Some(_), Src::Missing | Src::Typed) => {
                     return Ok(Value::default_for(want).unwrap_or(Value::Number(0.0)));
-                };
-                if src.kind.op.is_event() {
-                    let pin_name = src
-                        .kind
-                        .op
-                        .word()
-                        .outputs
-                        .get(from.pin)
-                        .map_or("value", |p| p.name);
+                }
+                (Some(from), Src::Starts) => {
+                    let op = graph.node(from.node).map_or(Op::PlayStarts, |s| s.kind.op);
+                    let pin_name = op.word().outputs.get(from.pin).map_or("value", |p| p.name);
                     return Err(self.error_at(graph, task, node, format!(
-                        "{pin_name} from {} is only known in the chain that starts at that box.",
-                        src.kind.op.word().title
-                    )));
+                    "{pin_name} from {} is only known in the chain that starts at that box.",
+                    op.word().title
+                )));
                 }
-                if src.kind.op == Op::Repeat {
-                    Some(Value::Int(
-                        task.indices.get(&from.node).copied().unwrap_or(0),
-                    ))
-                } else if src.kind.op == Op::Call {
+                (Some(from), Src::Repeat) => Some(Value::Int(
+                    task.indices.get(&from.node).copied().unwrap_or(0),
+                )),
+                (Some(from), Src::Call) => {
                     Some(task.results.get(&from.node).cloned().unwrap_or_else(|| {
-                        self.default_value(task, src.kind.returns.unwrap_or(PinKind::Number))
+                        let back = graph.node(from.node).and_then(|s| s.kind.returns);
+                        self.default_value(task, back.unwrap_or(PinKind::Number))
                     }))
-                } else if src.kind.op == Op::ForEach {
-                    Some(task.eaches.get(&from.node).map_or_else(
-                        || Value::default_for(want).unwrap_or(Value::Number(0.0)),
-                        |g| g.item.clone(),
-                    ))
-                } else {
-                    Some(self.value(graph, task, from.node, from.pin, runs)?)
                 }
-            }
-        };
+                (Some(from), Src::ForEach) => Some(task.eaches.get(&from.node).map_or_else(
+                    || Value::default_for(want).unwrap_or(Value::Number(0.0)),
+                    |g| g.item.clone(),
+                )),
+                (Some(from), Src::Box) => Some(self.value(graph, task, from.node, from.pin, runs)?),
+            };
         let v = raw.unwrap_or(Value::Number(0.0));
         let v = match v {
             Value::Thing(ThingRef::Me) => Value::Thing(match self.instances[task.instance].me {
@@ -1315,7 +1353,12 @@ impl Game {
         // As C# would take it (int into float); a link C# would refuse is
         // shown in Things to fix, and turned into the right type here so
         // the game still runs.
-        let v = v.fit(want).unwrap_or_else(|| v.cast(want));
+        // (`fit` would give the same: the value itself, or its cast.)
+        let v = if matches!(want, PinKind::Same | PinKind::Item) || v.kind() == want {
+            v
+        } else {
+            v.cast(want)
+        };
         // Your own enums and structs get their names and fields.
         Ok(match v {
             Value::Enum { .. } | Value::Struct { .. } => match self.behaviour_of(task) {
@@ -1329,7 +1372,7 @@ impl Game {
     /// Add to list, Remove at, Set item and the rest.
     fn change_list(
         &mut self,
-        graph: &Graph<LogicNode>,
+        graph: &Code,
         task: &mut Task,
         id: NodeId,
         runs: &mut usize,
@@ -1447,7 +1490,7 @@ impl Game {
     /// Set variable, Change variable, Count up and the rest.
     fn change_variable(
         &mut self,
-        graph: &Graph<LogicNode>,
+        graph: &Code,
         task: &mut Task,
         id: NodeId,
         runs: &mut usize,
@@ -1456,14 +1499,27 @@ impl Game {
             return Ok(());
         };
         let op = node.kind.op;
-        let name = node.kind.name.trim().to_owned();
-        let typing = self.instances[task.instance].typing.clone();
-        let Some(r) = typing.refs.get(&id).copied() else {
+        let Some(r) = graph.plan.var(id) else {
+            let name = node.kind.name.trim();
             return Err(self.error_at(graph, task, id, format!(
                 "there is no variable called {name} here. Things to fix in the Inspector says why."
             )));
         };
-        let kind = typing.box_kind(id);
+        let kind = graph.plan.box_kind(id);
+        // Numbers and bools are worked out without Values: the same
+        // answers, as `arith` gives them for these types.
+        if self.fast
+            && let Some(k) = crate::fast::Kind::of(kind)
+            && (op == Op::SetVariable
+                || (k != crate::fast::Kind::Bool
+                    && matches!(
+                        op,
+                        Op::ChangeVariable | Op::TakeFromVariable | Op::CountUp | Op::CountDown
+                    )))
+        {
+            return self.change_number(graph, task, id, op, r, k, runs);
+        }
+        let name = node.kind.name.trim();
         let by = if matches!(op, Op::CountUp | Op::CountDown) {
             Value::Int(1).cast(kind)
         } else {
@@ -1522,10 +1578,59 @@ impl Game {
         Ok(())
     }
 
+    /// Set variable, Change variable, Take from variable, Count up and
+    /// Count down on an int, float, double or bool.
+    #[allow(clippy::too_many_arguments)]
+    fn change_number(
+        &mut self,
+        graph: &Code,
+        task: &mut Task,
+        id: NodeId,
+        op: Op,
+        r: VarRef,
+        k: crate::fast::Kind,
+        runs: &mut usize,
+    ) -> Result<(), LogicError> {
+        use crate::fast::N;
+        let by = if matches!(op, Op::CountUp | Op::CountDown) {
+            N::I(1).to(k)
+        } else if let Some(e) = graph.plan.fast(id, 1) {
+            self.eval(graph, task, e, runs)?.to(k)
+        } else {
+            let v = self.input(graph, task, id, 1, runs)?;
+            match N::of(&v) {
+                Some(n) => n.to(k),
+                None => N::of(&v.cast(k.pin())).unwrap_or(N::I(0)).to(k),
+            }
+        };
+        let new = if op == Op::SetVariable {
+            by
+        } else {
+            let old = match r {
+                VarRef::Field(at) => self.instances[task.instance].fields.get(at).and_then(N::of),
+                VarRef::Local(d) => task.locals.get(&d).and_then(N::of),
+            }
+            .unwrap_or(N::I(0));
+            let add = matches!(op, Op::ChangeVariable | Op::CountUp);
+            match fast::arith_n(if add { Op::Add } else { Op::Subtract }, k, old, by) {
+                Ok(n) => n,
+                Err(m) => return Err(self.error_at(graph, task, id, m)),
+            }
+        };
+        let slot = match r {
+            VarRef::Field(at) => self.instances[task.instance].fields.get_mut(at),
+            VarRef::Local(d) => Some(task.locals.entry(d).or_insert(Value::Int(0))),
+        };
+        if let Some(slot) = slot {
+            fast::store(slot, new);
+        }
+        Ok(())
+    }
+
     /// What a value box gives on output `pin`.
     fn value(
         &mut self,
-        graph: &Graph<LogicNode>,
+        graph: &Code,
         task: &Task,
         node: NodeId,
         pin: usize,
@@ -1537,14 +1642,14 @@ impl Game {
                 graph,
                 task,
                 node,
-                "too many boxes ran in one step, so play paused.".into(),
+                "too many boxes ran in this chain in one step, so play paused.".into(),
             ));
         }
         let Some(n) = graph.node(node) else {
             return Ok(Value::Number(0.0));
         };
-        let k = n.kind.clone();
-        if k.op.is_phone() {
+        let k = &n.kind;
+        if graph.plan.phone(node) {
             return self.phone_value(graph, task, node, pin, runs);
         }
         let mut num = |me: &mut Self, p| me.input(graph, task, node, p, runs).map(|v| v.number());
@@ -1595,7 +1700,7 @@ impl Game {
             | Op::IsNotEqual
             | Op::AtLeast
             | Op::AtMost => {
-                let kind = self.instances[task.instance].typing.box_kind(node);
+                let kind = graph.plan.box_kind(node);
                 let a = self.input(graph, task, node, 0, runs)?;
                 let b = self.input(graph, task, node, 1, runs)?;
                 let done = if let Some(v) = matches!(k.op, Op::Add | Op::Subtract)
@@ -1622,7 +1727,7 @@ impl Game {
                 }
             }
             Op::Negate => {
-                let kind = self.instances[task.instance].typing.box_kind(node);
+                let kind = graph.plan.box_kind(node);
                 let a = self.input(graph, task, node, 0, runs)?;
                 match arith::arith(Op::Subtract, kind, &Value::Int(0).cast(kind), &a) {
                     Ok(v) => v,
@@ -1678,8 +1783,8 @@ impl Game {
             Op::SecondsPlayed => Value::Number(self.world.clock.seconds() as f32),
             Op::GetVariable => {
                 let inst = &self.instances[task.instance];
-                let kind = inst.typing.box_kind(node);
-                let found = match inst.typing.refs.get(&node) {
+                let kind = graph.plan.box_kind(node);
+                let found = match graph.plan.var(node).as_ref() {
                     Some(VarRef::Field(at)) => inst.fields.get(*at).cloned(),
                     Some(VarRef::Local(d)) => task.locals.get(d).cloned(),
                     None => None,
@@ -1699,7 +1804,7 @@ impl Game {
                 Value::Number(c.get(pin).copied().unwrap_or(0.0))
             }
             Op::VectorLength | Op::Normalize | Op::Dot => {
-                let kind = self.instances[task.instance].typing.box_kind(node);
+                let kind = graph.plan.box_kind(node);
                 let a = self.input(graph, task, node, 0, runs)?;
                 let b = if k.op == Op::Dot {
                     self.input(graph, task, node, 1, runs)?
@@ -1714,7 +1819,7 @@ impl Game {
                 Value::Position(a.cross(b).to_array())
             }
             Op::Abs | Op::Min | Op::Max | Op::Clamp => {
-                let kind = self.instances[task.instance].typing.box_kind(node);
+                let kind = graph.plan.box_kind(node);
                 let mut vals = Vec::new();
                 for p in 0..k.inputs().len() {
                     vals.push(self.input(graph, task, node, p, runs)?);
@@ -1739,7 +1844,7 @@ impl Game {
             }
             Op::Pi => library::mathf_float(k.op, 0.0, 0.0),
             Op::Lerp | Op::MoveTowards => {
-                let kind = self.instances[task.instance].typing.box_kind(node);
+                let kind = graph.plan.box_kind(node);
                 let a = self.input(graph, task, node, 0, runs)?;
                 let b = self.input(graph, task, node, 1, runs)?;
                 let t = self.input(graph, task, node, 2, runs)?.number();
@@ -1810,12 +1915,12 @@ impl Game {
                 _ => Value::Number(0.0),
             },
             Op::NewList => {
-                let kind = self.instances[task.instance].typing.box_kind(node);
+                let kind = graph.plan.box_kind(node);
                 Value::default_for(kind).unwrap_or(Value::Number(0.0))
             }
             Op::NewArray => {
                 let len = self.input(graph, task, node, 0, runs)?.int();
-                let kind = self.instances[task.instance].typing.box_kind(node);
+                let kind = graph.plan.box_kind(node);
                 if len < 0 {
                     return Err(self.error_at(graph, task, node, format!(
                         "an array can't have {len} slots. C# stops here too (OverflowException)."

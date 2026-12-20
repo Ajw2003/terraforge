@@ -76,6 +76,11 @@ jobs:
       - name: Tests
         run: cargo test --workspace --locked
 
+      # Logic's speed test only times in an optimised build
+      # (crates/tf_logic/tests/speed.rs).
+      - name: Logic speed
+        run: cargo test --release --locked -p tf_logic --test speed
+
       - name: App tester
         env:
           MONKEY_SECONDS: ${{ inputs.monkey_seconds || 240 }}

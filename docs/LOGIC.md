@@ -194,8 +194,16 @@ app-enums-structs.png). They are its C# class's own methods and nested types.
 - A mistake (moving nobody, pushing something physics doesn't move, a value used outside its
   chain) pauses play and says which box. **Show me** stops play and opens the rules at the box;
   **Go on** carries on.
-- More than 10,000 boxes or repeat turns in one step pauses play too, so a Repeat that is far too
-  big can't freeze the editor.
+- More than 10,000 boxes or repeat turns in one chain in one step pauses play too, so a Repeat
+  that is far too big can't freeze the editor. Each chain counts its own, so 300 things each
+  running their own rules every step play on: only a loop that never stops reaches it.
+- Rules run inside Terra Forge's engine, with no .NET. When play starts, each graph is worked out
+  once: each box gets a number, and its links, pin types and variable go in tables, so running
+  never searches the graph. Maths on `int`, `float`, `double` and `bool` (typed values, variables,
+  Repeat's `i`, Add to Remainder, Negative, comparing, Not, And, Or and the number Convert boxes)
+  is worked out on plain numbers instead of values. The answers, errors and box counts are the
+  same either way; it is about six times faster than in 0.9.0, and a test fails if it slows
+  down again.
 
 ## Show as C#
 
@@ -217,6 +225,12 @@ Behaviours save in the scene file's `logic` section as `behaviours.json`. Old sc
 with no behaviours. Every change is one step in History.
 
 ## Checked so far
+
+Speed: `crates/tf_logic/tests/speed.rs` (300 things each running about 100 boxes a step play
+without pausing, and a Repeat turn of `sum += i * 2` stays under 250 nanoseconds in an optimised
+build; the Checks workflow runs it that way), and `crates/tf_logic/tests/fast.rs` (600 made-up
+graphs of number and bool maths, with ints divided by 0 among them, give the same fields and the
+same mistakes with the plain-number maths on and off).
 
 Tests: Hello when play starts; a door that opens when the player walks into its zone; Wait
 carries on after the right number of steps; Repeat and Change variable; a Repeat over the limit

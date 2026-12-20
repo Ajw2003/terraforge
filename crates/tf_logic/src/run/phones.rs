@@ -3,7 +3,9 @@
 //! pressed, the phone values, and Buzz and Recentre. The phones themselves
 //! (Drop Motion's feed, the gestures, pretend phones) are in `tf_motion`.
 
-use tf_graph::{Graph, NodeId};
+use tf_graph::NodeId;
+
+use crate::run::Code;
 use tf_motion::{BUTTONS, PhoneEvent, PhoneStep, Reading, SEATS, SharedPhones, button_bit};
 use tf_physics::STEP;
 
@@ -59,7 +61,7 @@ impl Game {
     /// The phone number on input `pin`, as a seat 0 to 7.
     fn seat(
         &mut self,
-        graph: &Graph<LogicNode>,
+        graph: &Code,
         task: &Task,
         node: NodeId,
         pin: usize,
@@ -96,7 +98,7 @@ impl Game {
     /// Buzz phone and Recentre phone.
     pub(super) fn phone_action(
         &mut self,
-        graph: &Graph<LogicNode>,
+        graph: &Code,
         task: &Task,
         id: NodeId,
         runs: &mut usize,
@@ -118,7 +120,7 @@ impl Game {
     /// What a Phones value box gives on output `pin`.
     pub(super) fn phone_value(
         &mut self,
-        graph: &Graph<LogicNode>,
+        graph: &Code,
         task: &Task,
         node: NodeId,
         pin: usize,
