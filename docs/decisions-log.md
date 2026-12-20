@@ -574,7 +574,9 @@ Design: docs/design/2026-12-19-drop-motion-logic-design.md, approved by the owne
    check for phones keeps to one Move a step.
 
 ## 2026-12-19: Performance budgets and profiling
+
 Design: docs/design/2026-12-19-performance-budgets-design.md (issue #54), approved by the owner.
+
 1. **Advice points to Far scenery, not to "make detail levels".** Every Library model already has
    detail levels (Balanced unless changed in Prepare models), and the counts use them. So the advice
    for a heavy model is to switch to Far scenery, and to spread fewer copies once it is already there.
