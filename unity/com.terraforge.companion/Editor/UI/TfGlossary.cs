@@ -109,6 +109,7 @@ namespace TerraForge.EditorTools
             T("Relief map", "A picture of ground seen from above, shaded as if lit from one side so hills and valleys stand out."),
             T("Renderer feature", "An extra drawing step added to URP's renderer, such as the TerraForge Look feature.", true),
             T("Rig", "The hidden skeleton inside a character that lets it bend. Rigging is the job of adding it."),
+            T("Rotation", "Which way something faces, kept as four numbers (a quaternion). You set it with angles in degrees around X, Y and Z. Terra Forge calls it Rotation; Unity calls it Quaternion."),
             T("Roughness and metallic", "Whether a surface is shiny or matte, and whether it is bare metal."),
             T("Scatter", "Placing many copies of objects, such as trees and rocks, by painting them on."),
             T("Scene view", "Unity's window where you look around the scene and work on it with the mouse.", true),

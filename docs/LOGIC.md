@@ -44,6 +44,7 @@ and boxes that nothing starts, each with **Show me**.
 | Decide and wait | If (a No that goes straight to another If is `else if`), Repeat (with its counter `i`), While, For each (with its `Item`), Break, Continue, Wait |
 | Variables | Variable, Set variable, Change variable (`+=`), Take from variable (`-=`), Count up (`++`), Count down (`--`), Local variable |
 | Values | int, float, double, bool, string, char, Position, X, Y and Z of, Vector2, x and y of, Color, r, g, b and a of, This thing, The player, Nobody (`null`), Position of, Distance, Is the player, Random number, Seconds played |
+| Things and turning | Set rotation, Turn (`transform.Rotate`), Look at, Set size, Rotation of, Forward, right and up of, Size of, Name of, Every copy of (`FindAll`), Find by name (`Find`), Rotation from angles (`Rotation.Euler`), Angles of (`.EulerAngles`), Turn a position (`rotation * position`), Combine rotations (`a * b`), Rotation facing (`Rotation.LookRotation`) |
 | Math | Add, Take away, Times, Divide, Remainder (`%`), Negative, Scale a position, Length of (`.Length`, `.magnitude`), Direction of (`.Normalized`, `.normalized`), Dot, Cross |
 | Mathf | Abs, Min, Max, Clamp, Round, Floor, Ceil, Round to int, Floor to int, Square root, Power, Sin, Cos, Lerp, Move towards, PI |
 | Compare and logic | Is the same as (`==`), Is not the same as (`!=`), Is more than, Is less than, Is at least (`>=`), Is at most (`<=`), Not, And, Or, Pick one (`?:`) |
@@ -106,6 +107,36 @@ field starting at 0, with a C# name made from it ("high score" becomes `highScor
 Repeat's times become an `int`. Screens match names ignoring case, spaces and punctuation, so a
 HUD showing "high score" still finds it. Scenes saved now need this version or later to open
 their Logic.
+
+## Things and turning
+
+Unity's transform and Find, with Terra Forge's names (picture:
+docs/design/unity-csharp/app-things-and-turning.png):
+
+- **Rotation** is a type like the others, for fields, locals, lists and pins: which way something
+  faces. It is Unity's `Quaternion` under Terra Forge's name, as `Position` is Unity's `Vector3`.
+  You give it angles in degrees: **Rotation from angles** turns around Z, then X, then Y, as Unity's
+  `Quaternion.Euler`, and **Angles of** gives them back from 0 to 360, as `eulerAngles`. The
+  Inspector shows a rotation as its three angles. A Rotation starts as no turn at all
+  (`Rotation.Identity`), and its text is Unity's: `(0.00000, 0.70711, 0.00000, 0.70711)`. Is the
+  same as is Unity's `==`, very nearly the same numbers.
+- A thing's front is its -Z side, the way the camera looks before it turns, and turning left
+  around Y adds, as the camera's turn does. **Forward, right and up of** gives the three
+  directions, each 1 metre long: Forward times a speed into Move walks a thing the way it faces.
+- **Turn** turns a thing by angles around its own axes, from the way it faces now, as Unity's
+  `transform.Rotate`. From Every step, multiply by Seconds for a steady spin. **Set rotation**
+  faces it a set way, **Look at** turns its front towards a position, staying upright, and
+  **Rotation facing** is the rotation that faces along a direction (`LookRotation`).
+- Two Turns (or two Moves) in one chain both count, as in C#: a box that reads where a thing is
+  or how it faces sees what the boxes before it did, even on a thing that physics carries.
+- **Set size** makes a thing a number of times its model's size, the same in every direction, and
+  its body in physics grows or shrinks with it, keeping its speed. Unity's `localScale` is a
+  Vector3; Terra Forge things grow evenly. A size below 0 pauses play.
+- **Every copy of** gives a `List<Thing>` of every copy of the Library object or model named in
+  the box, in the order they were placed; **Find by name** gives the thing with that exact name
+  (like Coin 12), or else the first copy of the object with that name, or `null`. Names ignore
+  case. **Name of** gives a thing's name, or "the player".
+- Game rules can't turn or resize the player yet; Rotation of the player is the way it looks.
 
 ## Lists and arrays
 
@@ -225,6 +256,15 @@ Behaviours save in the scene file's `logic` section as `behaviours.json`. Old sc
 with no behaviours. Every change is one step in History.
 
 ## Checked so far
+
+Things and turning: `crates/tf_logic/tests/things.rs` (Turn from Every step spins a quarter turn
+a second, two Turns in one chain both count, Look at points the front at the target, Set size
+grows a thing that physics pushes, Every copy of and Find by name, Rotation fields and maths
+against Unity's numbers, and turning nobody, turning the player and a size below 0 pausing play),
+`crates/tf_logic/src/rotation.rs` (Quaternion.Euler's order against a value from Unity, the
+angles back, and LookRotation), `crates/tf_physics/tests/world.rs` (a body grows with Set size
+and keeps falling), and a graph using them giving the same text in C# in
+`crates/tf_csharp/tests/run.rs`.
 
 Speed: `crates/tf_logic/tests/speed.rs` (300 things each running about 100 boxes a step play
 without pausing, and a Repeat turn of `sum += i * 2` stays under 250 nanoseconds in an optimised

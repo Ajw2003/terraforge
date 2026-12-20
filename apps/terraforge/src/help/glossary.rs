@@ -419,6 +419,11 @@ pub const GLOSSARY: &[Term] = &[
         &["rig", "rigging"],
     ),
     t(
+        "Rotation",
+        "Which way something faces, kept as four numbers (a quaternion). You set it with angles in degrees around X, Y and Z. Terra Forge calls it Rotation; Unity calls it Quaternion.",
+        &["rotation", "rotations", "quaternion", "quaternions"],
+    ),
+    t(
         "Roughness and metallic",
         "Whether a surface is shiny or matte, and whether it is bare metal.",
         &["roughness", "metallic"],

@@ -532,12 +532,12 @@ impl EditorApp {
         let Some(s) = &self.play.session else {
             return;
         };
-        let poses: Vec<(u64, Pose)> = s
+        let poses: Vec<(u64, Pose, f32)> = s
             .game
             .world
             .moving()
             .filter(|(id, _, _)| id & MODEL_BIT != 0)
-            .map(|(id, pose, _)| (id & !MODEL_BIT, pose))
+            .map(|(id, pose, scale)| (id & !MODEL_BIT, pose, scale))
             .collect();
         if poses.is_empty() {
             return;
@@ -545,12 +545,15 @@ impl EditorApp {
         let meshes = self.models.world_meshes();
         let moved: std::collections::HashMap<u64, tf_core::glam::Mat4> = poses
             .into_iter()
-            .filter_map(|(id, pose)| {
+            .filter_map(|(id, pose, scale)| {
                 let (_, mesh) = meshes.iter().find(|(m, _)| *m == id)?;
                 let base = model_base(mesh);
-                let m =
-                    tf_core::glam::Mat4::from_rotation_translation(pose.rotation, pose.position)
-                        * tf_core::glam::Mat4::from_translation(-base);
+                // Set size grows a model around its base, where it stands.
+                let m = tf_core::glam::Mat4::from_scale_rotation_translation(
+                    Vec3::splat(scale),
+                    pose.rotation,
+                    pose.position,
+                ) * tf_core::glam::Mat4::from_translation(-base);
                 Some((id, m))
             })
             .collect();

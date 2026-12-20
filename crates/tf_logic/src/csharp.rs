@@ -315,6 +315,27 @@ impl<'a> Writer<'a> {
                 self.line(Some(id), s);
                 self.chain(event, then);
             }
+            Op::SetRotation | Op::LookAt | Op::SetSize => {
+                let s = format!(
+                    "{}({}, {});",
+                    k.op.word().csharp,
+                    arg(self, 1),
+                    arg(self, 2)
+                );
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::Turn => {
+                let s = format!(
+                    "Turn({}, {}, {}, {});",
+                    arg(self, 1),
+                    arg(self, 2),
+                    arg(self, 3),
+                    arg(self, 4)
+                );
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
             Op::Push => {
                 let s = format!(
                     "Push({}, {}, {});",
@@ -711,6 +732,23 @@ impl<'a> Writer<'a> {
             Op::ThePlayer => "Player".into(),
             Op::Nobody => "null".into(),
             Op::PositionOf => format!("PositionOf({})", a(0)),
+            Op::RotationOf | Op::SizeOf | Op::NameOf => {
+                format!("{}({})", k.op.word().csharp, a(0))
+            }
+            Op::Directions => {
+                let f = ["ForwardOf", "RightOf", "UpOf"]
+                    .get(from.pin)
+                    .copied()
+                    .unwrap_or("ForwardOf");
+                format!("{f}({})", a(0))
+            }
+            Op::EveryCopyOf | Op::FindByName => {
+                format!("{}({})", k.op.word().csharp, string(k.name.trim()))
+            }
+            Op::MakeRotation => format!("Rotation.Euler({}, {}, {})", a(0), a(1), a(2)),
+            Op::RotationAngles => format!("{}.EulerAngles", a(0)),
+            Op::TurnPosition | Op::CombineRotations => format!("({} * {})", a(0), a(1)),
+            Op::LookRotation => format!("Rotation.LookRotation({})", a(0)),
             Op::Distance => format!("Distance({}, {})", a(0), a(1)),
             Op::IsPlayer => format!("IsPlayer({})", a(0)),
             // Position has Equals, not ==.
@@ -968,6 +1006,14 @@ pub fn literal_in(b: Option<&Behaviour>, v: &Value) -> String {
             number(*z)
         ),
         Value::Vector2([x, y]) => format!("new Vector2({}, {})", number(*x), number(*y)),
+        Value::Rotation([0.0, 0.0, 0.0, 1.0]) => "Rotation.Identity".into(),
+        Value::Rotation([x, y, z, w]) => format!(
+            "new Rotation({}, {}, {}, {})",
+            number(*x),
+            number(*y),
+            number(*z),
+            number(*w)
+        ),
         Value::Color([r, g, b, a]) => format!(
             "new Color({}, {}, {}, {})",
             number(*r),

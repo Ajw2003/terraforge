@@ -2,8 +2,8 @@
 
 use std::collections::BTreeSet;
 
-use tf_core::glam::{Vec2, Vec3};
-use tf_physics::{AddError, Event, Moves, Pose, ThingId, World};
+use tf_core::glam::{Quat, Vec2, Vec3};
+use tf_physics::{AddError, Event, Moves, Pose, Settings, ThingId, World};
 
 use crate::clock::Clock;
 use crate::player::{Actions, Body, Motion, PLAYER, Player, PlayerKind, PlayerSettings, View};
@@ -64,8 +64,15 @@ struct Tracked {
     name: String,
     key: String,
     scale: f32,
+    /// What it is made of, to change its size while playing.
+    settings: Settings,
+    shape: Option<tf_physics::Resolved>,
     before: Pose,
     now: Pose,
+    /// Where game rules put a thing that physics moves, until the step
+    /// carries it there: rules read it back at once, as C# reads a
+    /// transform it just set.
+    aim: Option<Pose>,
     /// In the physics world.
     in_physics: bool,
     /// Physics moves it each step (Pushed by physics or Moved by logic).
@@ -80,6 +87,8 @@ pub struct PlayWorld {
     pub clock: Clock,
     player: Player,
     things: Vec<Tracked>,
+    /// A thing's id to its place in `things`, so game rules find it at once.
+    index: std::collections::HashMap<u64, usize>,
     fall_below: f32,
     /// Problems found when play started.
     pub problems: Vec<Problem>,
@@ -120,8 +129,11 @@ impl PlayWorld {
                 name: t.name.clone(),
                 key: t.key.clone(),
                 scale: t.scale,
+                settings: t.settings,
+                shape: t.shape.clone(),
                 before: t.pose,
                 now: t.pose,
+                aim: None,
                 in_physics,
                 moves,
                 drawn: moves,
@@ -173,11 +185,13 @@ impl PlayWorld {
             scene.pitch,
             facing,
         );
+        let index = things.iter().enumerate().map(|(i, t)| (t.id, i)).collect();
         Self {
             physics,
             clock: Clock::default(),
             player,
             things,
+            index,
             fall_below: g.lowest() - FALL_LIMIT,
             problems,
             events: Vec::new(),
@@ -235,6 +249,7 @@ impl PlayWorld {
         self.physics.step();
         self.clock.steps += 1;
         for t in &mut self.things {
+            t.aim = None;
             if t.stopped || !t.in_physics || !t.drawn {
                 continue;
             }
@@ -319,32 +334,63 @@ impl PlayWorld {
             .map(|m| (m.id, m.now.position))
     }
 
+    /// Things that move or were moved, turned or resized: where they are,
+    /// which way they face and their size after the last step.
+    pub fn moved_poses(&self) -> impl Iterator<Item = (u64, Pose, f32)> + '_ {
+        self.things
+            .iter()
+            .filter(|m| m.drawn)
+            .map(|m| (m.id, m.now, m.scale))
+    }
+
     /// Where a thing is after the last step.
     pub fn pose(&self, id: u64) -> Option<Pose> {
-        self.find(id).map(|m| m.now)
+        self.find(id).map(|m| m.aim.unwrap_or(m.now))
     }
 
     fn find(&self, id: u64) -> Option<&Tracked> {
-        self.things.iter().find(|m| m.id == id)
+        self.things.get(*self.index.get(&id)?)
     }
 
     /// Put a thing somewhere, keeping its turn. Physics carries it there on
     /// the next step: smoothly for Moved by logic, at once for the others.
     pub fn set_position(&mut self, id: u64, position: Vec3) -> bool {
-        let Some(t) = self.things.iter_mut().find(|m| m.id == id) else {
+        let Some(rotation) = self.find(id).map(|t| t.now.rotation) else {
             return false;
         };
+        self.set_pose(id, Pose { position, rotation })
+    }
+
+    /// Turn a thing to face `rotation`, keeping where it is.
+    pub fn set_rotation(&mut self, id: u64, rotation: Quat) -> bool {
+        let Some(position) = self.find(id).map(|t| t.now.position) else {
+            return false;
+        };
+        self.set_pose(
+            id,
+            Pose {
+                position,
+                rotation: rotation.normalize(),
+            },
+        )
+    }
+
+    /// Put a thing somewhere and turn it. Physics carries it there on the
+    /// next step: smoothly for Moved by logic, at once for the others.
+    pub fn set_pose(&mut self, id: u64, pose: Pose) -> bool {
+        let Some(&at) = self.index.get(&id) else {
+            return false;
+        };
+        let t = &mut self.things[at];
         if t.stopped {
             return false;
         }
-        let pose = Pose {
-            position,
-            rotation: t.now.rotation,
-        };
         t.drawn = true;
         if t.in_physics {
             self.physics.set_target(ThingId(id), pose);
-            if !t.moves {
+            if t.moves {
+                t.aim = Some(pose);
+            } else {
                 // A still body jumps there; read it back after the step.
                 t.now = pose;
             }
@@ -352,6 +398,35 @@ impl PlayWorld {
             t.now = pose;
         }
         true
+    }
+
+    /// Make a thing `scale` times the size of its model. Its body in physics
+    /// grows or shrinks with it.
+    pub fn set_scale(&mut self, id: u64, scale: f32) -> bool {
+        let scale = scale.max(0.0);
+        let Some(&at) = self.index.get(&id) else {
+            return false;
+        };
+        let t = &mut self.things[at];
+        if t.stopped {
+            return false;
+        }
+        if t.in_physics
+            && let Some(shape) = &t.shape
+            && !self
+                .physics
+                .set_scale(ThingId(id), &t.settings, shape, scale.max(0.001))
+        {
+            return false;
+        }
+        t.scale = scale;
+        t.drawn = true;
+        true
+    }
+
+    /// A thing's size as a multiple of its model's.
+    pub fn scale_of(&self, id: u64) -> Option<f32> {
+        self.find(id).map(|t| t.scale)
     }
 
     /// Shove a thing that is pushed by physics (kg m/s). Others don't move.
@@ -380,6 +455,41 @@ impl PlayWorld {
 
     pub fn name_of(&self, id: u64) -> Option<&str> {
         self.find(id).map(|t| t.name.as_str())
+    }
+
+    /// The name of what a thing is a copy of: its name without the number
+    /// a placed copy gets ("Coin" for "Coin 12").
+    pub fn kind_name_of(&self, id: u64) -> Option<&str> {
+        self.find(id).map(|t| {
+            t.name
+                .strip_suffix(t.id.to_string().as_str())
+                .and_then(|n| n.strip_suffix(' '))
+                .unwrap_or(&t.name)
+        })
+    }
+
+    /// Every thing whose object or model has this name (case and spaces at
+    /// the ends ignored), in the order they were placed.
+    pub fn things_named<'a>(&'a self, kind: &'a str) -> impl Iterator<Item = u64> + 'a {
+        let kind = kind.trim();
+        self.things
+            .iter()
+            .filter(move |t| {
+                self.kind_name_of(t.id)
+                    .is_some_and(|k| k.trim().eq_ignore_ascii_case(kind))
+            })
+            .map(|t| t.id)
+    }
+
+    /// The thing with this exact name, or else the first copy of the object
+    /// with this name: Unity's GameObject.Find.
+    pub fn find_by_name(&self, name: &str) -> Option<u64> {
+        let name = name.trim();
+        self.things
+            .iter()
+            .find(|t| t.name.trim().eq_ignore_ascii_case(name))
+            .map(|t| t.id)
+            .or_else(|| self.things_named(name).next())
     }
 
     /// The id physics events use for the player.

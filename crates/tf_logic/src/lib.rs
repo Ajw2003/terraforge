@@ -18,6 +18,7 @@ pub mod items;
 pub mod names;
 pub mod node;
 pub mod plan;
+pub mod rotation;
 pub mod run;
 pub mod scripts;
 pub mod search;
@@ -32,7 +33,8 @@ pub use node::PinInfo;
 pub use node::{Behaviour, Behaviours, Field, LogicNode, SCENE, ThingRef, Value, script_class};
 pub use run::{Game, GameFrame, KeyChange, LogicError, MAX_RUNS_A_STEP, ScreenChange};
 pub use scripts::{
-    ScriptCommand, ScriptError, ScriptEvent, ScriptInstance, ScriptStart, ScriptStep, Scripts,
+    ScriptCommand, ScriptError, ScriptEvent, ScriptInstance, ScriptStart, ScriptStep, ScriptThing,
+    Scripts,
 };
 pub use types::{Typing, VarRef};
 pub use vocab::{Elem, Group, Op, Pin, PinKind, Word};

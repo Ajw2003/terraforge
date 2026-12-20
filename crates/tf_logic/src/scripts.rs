@@ -15,13 +15,28 @@ pub struct ScriptInstance {
     pub tweaks: Vec<(String, f32)>,
 }
 
+/// One thing as the scripts know it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScriptThing {
+    pub id: u64,
+    pub position: Vec3,
+    /// Which way it faces: x, y, z and w.
+    pub rotation: [f32; 4],
+    /// Its size as a multiple of its model's.
+    pub size: f32,
+    /// "Coin 12".
+    pub name: String,
+    /// What it is a copy of: "Coin".
+    pub kind: String,
+}
+
 /// Everything the scripts start from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScriptStart {
     pub instances: Vec<ScriptInstance>,
     pub player: u64,
-    /// Where every thing is.
-    pub things: Vec<(u64, Vec3)>,
+    /// Every thing: where it is, which way it faces, its size and name.
+    pub things: Vec<ScriptThing>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -38,8 +53,11 @@ pub struct ScriptStep {
     /// The first step of play: WhenPlayStarts runs.
     pub first: bool,
     pub player: Vec3,
-    /// Things that may have moved, and where they are.
-    pub moved: Vec<(u64, Vec3)>,
+    /// Which way the player looks, in radians: 0 is along -Z, turning left adds.
+    pub yaw: f32,
+    /// Things that may have moved or turned: where they are, which way they
+    /// face and their size.
+    pub moved: Vec<(u64, Vec3, [f32; 4], f32)>,
     pub events: Vec<ScriptEvent>,
     pub keys: Vec<KeyChange>,
     pub messages: Vec<String>,
@@ -55,6 +73,10 @@ pub struct ScriptStep {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ScriptCommand {
     Set(u64, Vec3),
+    /// Face this way: x, y, z and w.
+    Turn(u64, [f32; 4]),
+    /// Make it this many times its model's size.
+    Size(u64, f32),
     Push(u64, Vec3),
     Text(String),
     Message(String),

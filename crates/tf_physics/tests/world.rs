@@ -277,3 +277,52 @@ fn walk_through_things_are_not_added() {
     );
     assert!(!w.contains(ThingId(1)));
 }
+
+#[test]
+fn set_scale_grows_the_body_and_keeps_it_moving() {
+    // A still box 1 m across, then 3 m across: a ray from above hits its
+    // top 1.5 m higher, as its middle stays where it was.
+    let mut w = World::new();
+    flat(&mut w);
+    let s = Settings {
+        shape: Shape::Box,
+        moves: Moves::StaysStill,
+        ..Settings::default()
+    };
+    let shape = resolve(&s, &unit_points(), &[]).unwrap();
+    w.add(
+        ThingId(1),
+        &s,
+        &shape,
+        Pose::at(Vec3::new(16.0, 5.0, 16.0)),
+        1.0,
+    )
+    .unwrap();
+    w.step();
+    let top = |w: &World| {
+        w.ray(Vec3::new(16.0, 20.0, 16.0), Vec3::NEG_Y, 40.0)
+            .unwrap()
+            .point
+            .y
+    };
+    assert!((top(&w) - 5.5).abs() < 0.01, "{}", top(&w));
+    assert!(w.set_scale(ThingId(1), &s, &shape, 3.0));
+    w.step();
+    assert!((top(&w) - 6.5).abs() < 0.01, "{}", top(&w));
+    assert!(!w.set_scale(ThingId(9), &s, &shape, 3.0), "no such thing");
+    // A falling ball keeps falling as it grows.
+    let b = ball_settings();
+    let ball = resolve(&b, &unit_points(), &[]).unwrap();
+    w.add(
+        ThingId(2),
+        &b,
+        &ball,
+        Pose::at(Vec3::new(8.0, 10.0, 8.0)),
+        1.0,
+    )
+    .unwrap();
+    run(&mut w, 0.5);
+    let before = w.velocity(ThingId(2)).unwrap().y;
+    assert!(w.set_scale(ThingId(2), &b, &ball, 2.0));
+    assert_eq!(w.velocity(ThingId(2)).unwrap().y, before);
+}

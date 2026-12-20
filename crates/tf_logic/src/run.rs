@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use tf_core::glam::Vec3;
+use tf_core::glam::{Quat, Vec3};
 use tf_graph::{Graph, NodeId, OutPin};
 use tf_physics::{Event, STEP};
 use tf_play::{Actions, PlayWorld, Problem};
@@ -13,8 +13,10 @@ use crate::items::Items;
 use crate::names;
 use crate::node::{Behaviours, LogicNode, SCENE, ThingRef, Value};
 use crate::plan::{Plan, Src};
+use crate::rotation;
 use crate::scripts::{
-    ScriptCommand, ScriptError, ScriptEvent, ScriptInstance, ScriptStart, ScriptStep, Scripts,
+    ScriptCommand, ScriptError, ScriptEvent, ScriptInstance, ScriptStart, ScriptStep, ScriptThing,
+    Scripts,
 };
 use crate::types::{Typing, VarRef};
 use crate::vocab::{Elem, Op, PinKind};
@@ -394,7 +396,14 @@ impl Game {
         let things = game
             .world
             .all_things()
-            .map(|(id, p)| (id, p.position))
+            .map(|(id, p)| ScriptThing {
+                id,
+                position: p.position,
+                rotation: p.rotation.to_array(),
+                size: game.world.scale_of(id).unwrap_or(1.0),
+                name: game.world.name_of(id).unwrap_or_default().to_owned(),
+                kind: game.world.kind_name_of(id).unwrap_or_default().to_owned(),
+            })
             .collect();
         let start = ScriptStart {
             instances: game.script_instances.clone(),
@@ -736,11 +745,16 @@ impl Game {
                 }
             }
         }
-        let moved = self.world.moved_things().collect();
+        let moved = self
+            .world
+            .moved_poses()
+            .map(|(id, p, size)| (id, p.position, p.rotation.to_array(), size))
+            .collect();
         let step = ScriptStep {
             step: now,
             first: inputs.first,
             player: self.world.player_position(),
+            yaw: self.world.view().yaw,
             moved,
             events,
             keys: inputs.keys.clone(),
@@ -760,6 +774,13 @@ impl Game {
             match c {
                 ScriptCommand::Set(id, p) => {
                     self.world.set_position(id, p);
+                }
+                ScriptCommand::Turn(id, q) => {
+                    self.world
+                        .set_rotation(id, Quat::from_array(rotation::normalize(q)));
+                }
+                ScriptCommand::Size(id, s) => {
+                    self.world.set_scale(id, s.max(0.0));
                 }
                 ScriptCommand::Push(id, v) => {
                     if !self.world.push(id, v) {
@@ -1045,6 +1066,10 @@ impl Game {
                             let from = self.world.pose(target).map_or(Vec3::ZERO, |p| p.position);
                             let to = if op == Op::MoveBy { from + v } else { v };
                             self.world.set_position(target, to);
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SetRotation | Op::Turn | Op::LookAt | Op::SetSize => {
+                            self.thing_action(graph, task, id, op, runs)?;
                             go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::Push => {
@@ -1680,6 +1705,80 @@ impl Game {
                     }
                 }
             }
+            Op::RotationOf | Op::Directions | Op::SizeOf | Op::NameOf => {
+                let t = self.input(graph, task, node, 0, runs)?.thing();
+                let what = match k.op {
+                    Op::SizeOf => "the size of",
+                    Op::NameOf => "the name of",
+                    _ => "which way it faces for",
+                };
+                let found = match k.op {
+                    Op::NameOf => Some(Value::Text(match t {
+                        ThingRef::Player => "the player".into(),
+                        ThingRef::Id(i) => self.world.name_of(i).unwrap_or_default().to_owned(),
+                        _ => String::new(),
+                    })),
+                    Op::SizeOf => match t {
+                        ThingRef::Player => Some(Value::Number(1.0)),
+                        ThingRef::Id(i) => self.world.scale_of(i).map(Value::Number),
+                        _ => None,
+                    },
+                    _ => self.rotation_of(t).map(|q| {
+                        if k.op == Op::RotationOf {
+                            Value::Rotation(q)
+                        } else {
+                            let axes = rotation::axes(q);
+                            Value::Position(axes.get(pin).copied().unwrap_or(axes[0]))
+                        }
+                    }),
+                };
+                match found {
+                    Some(v) => v,
+                    None => {
+                        return Err(self.error_at(
+                            graph,
+                            task,
+                            node,
+                            format!("there is no thing here to find {what}."),
+                        ));
+                    }
+                }
+            }
+            Op::EveryCopyOf => {
+                let things: Vec<Value> = self
+                    .world
+                    .things_named(&k.name)
+                    .map(|i| Value::Thing(ThingRef::Id(i)))
+                    .collect();
+                Value::List(Items::new(Elem::Thing, things))
+            }
+            Op::FindByName => Value::Thing(
+                self.world
+                    .find_by_name(&k.name)
+                    .map_or(ThingRef::Nobody, ThingRef::Id),
+            ),
+            Op::MakeRotation => {
+                let (x, y, z) = (num(self, 0)?, num(self, 1)?, num(self, 2)?);
+                Value::Rotation(rotation::euler(x, y, z))
+            }
+            Op::RotationAngles => {
+                let q = self.input(graph, task, node, 0, runs)?.rotation();
+                Value::Position(rotation::angles(q))
+            }
+            Op::TurnPosition => {
+                let q = self.input(graph, task, node, 0, runs)?.rotation();
+                let p = self.input(graph, task, node, 1, runs)?.position();
+                Value::Position(rotation::rotate(q, p))
+            }
+            Op::CombineRotations => {
+                let a = self.input(graph, task, node, 0, runs)?.rotation();
+                let b = self.input(graph, task, node, 1, runs)?.rotation();
+                Value::Rotation(rotation::mul(a, b))
+            }
+            Op::LookRotation => {
+                let d = self.input(graph, task, node, 0, runs)?.position();
+                Value::Rotation(rotation::look(d))
+            }
             Op::Distance => {
                 let a = Vec3::from(self.input(graph, task, node, 0, runs)?.position());
                 let b = Vec3::from(self.input(graph, task, node, 1, runs)?.position());
@@ -2023,6 +2122,93 @@ impl Game {
             }
         }
         out
+    }
+
+    /// Which way a thing faces: the player faces the way it looks.
+    fn rotation_of(&self, t: ThingRef) -> Option<[f32; 4]> {
+        match t {
+            ThingRef::Player => Some(rotation::euler(
+                0.0,
+                self.world.view().yaw.to_degrees(),
+                0.0,
+            )),
+            ThingRef::Id(id) => self.world.pose(id).map(|p| p.rotation.to_array()),
+            _ => None,
+        }
+    }
+
+    /// Set rotation, Turn, Look at and Set size.
+    fn thing_action(
+        &mut self,
+        graph: &Code,
+        task: &mut Task,
+        id: NodeId,
+        op: Op,
+        runs: &mut usize,
+    ) -> Result<(), LogicError> {
+        let thing = self.input(graph, task, id, 1, runs)?.thing();
+        let verb = if op == Op::SetSize { "resize" } else { "turn" };
+        let target = match thing {
+            ThingRef::Id(t) => t,
+            ThingRef::Player => {
+                return Err(self.error_at(
+                    graph,
+                    task,
+                    id,
+                    format!("game rules can't {verb} the player yet."),
+                ));
+            }
+            _ => {
+                return Err(self.error_at(graph, task, id, format!(
+                    "there is no thing to {verb}. Link one to Thing, or put this behaviour on a thing."
+                )));
+            }
+        };
+        let now = self
+            .world
+            .pose(target)
+            .unwrap_or(tf_play::Pose::at(Vec3::ZERO));
+        match op {
+            Op::SetRotation => {
+                let q = self.input(graph, task, id, 2, runs)?.rotation();
+                let q = rotation::normalize(q);
+                self.world.set_rotation(target, Quat::from_array(q));
+            }
+            Op::Turn => {
+                let x = self.input(graph, task, id, 2, runs)?.number();
+                let y = self.input(graph, task, id, 3, runs)?.number();
+                let z = self.input(graph, task, id, 4, runs)?.number();
+                // Around its own axes, as Unity's transform.Rotate.
+                let q = rotation::mul(now.rotation.to_array(), rotation::euler(x, y, z));
+                self.world
+                    .set_rotation(target, Quat::from_array(rotation::normalize(q)));
+            }
+            Op::LookAt => {
+                let to = Vec3::from(self.input(graph, task, id, 2, runs)?.position());
+                let d = to - now.position;
+                // Looking at where it already is leaves it as it faces.
+                if d.length_squared() > 1e-12 {
+                    let q = rotation::look(d.to_array());
+                    self.world.set_rotation(target, Quat::from_array(q));
+                }
+            }
+            _ => {
+                let size = self.input(graph, task, id, 2, runs)?.number();
+                if size.is_nan() || size < 0.0 || !size.is_finite() {
+                    return Err(self.error_at(
+                        graph,
+                        task,
+                        id,
+                        format!(
+                            "a size of {} can't be used. Use 0 or more: 1 is the model's own size.",
+                            crate::node::trim(size)
+                        ),
+                    ));
+                }
+                self.world.set_scale(target, size);
+            }
+        }
+        Ok(())
     }
 
     fn position_of(&self, t: ThingRef) -> Option<Vec3> {

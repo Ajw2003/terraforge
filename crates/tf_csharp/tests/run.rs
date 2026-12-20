@@ -6,15 +6,23 @@ use std::time::Duration;
 
 use tf_core::glam::{Quat, Vec3};
 use tf_csharp::{PrepareError, ScriptHost, find_dotnet, prepare};
-use tf_graph::{Graph, InPin, OutPin};
+use tf_graph::{Graph, InPin, NodeId, OutPin};
 use tf_logic::{Behaviour, Behaviours, Game, LogicNode, Op, Value, csharp};
 use tf_physics::{Moves, Settings, resolve};
 use tf_play::{
     Actions, Ground, PlayScene, PlayWorld, PlayerKind, PlayerSettings, Pose, SceneThing,
 };
 
+/// Each test builds in its own folder. Tests run side by side, and two
+/// builds sharing one folder could read each other's scripts.
 fn work() -> PathBuf {
-    std::env::temp_dir().join("terraforge-csharp-tests")
+    let test = std::thread::current()
+        .name()
+        .unwrap_or("main")
+        .replace("::", "-");
+    std::env::temp_dir()
+        .join("terraforge-csharp-tests")
+        .join(test)
 }
 
 fn have_dotnet() -> bool {
@@ -690,6 +698,136 @@ fn your_own_methods_enums_and_structs_run_the_same_in_csharp() {
     let script = Behaviour::script("Methods", source.clone());
     let want = "Total 120, Bow, damage 2, health 42";
     let (graph_game, _) = play(&on_door(b), 3);
+    assert_eq!(graph_game.shown_text(), Some(want), "{source}");
+    if !have_dotnet() {
+        return;
+    }
+    let (script_game, _) = play(&on_door(script), 3);
+    assert_eq!(script_game.shown_text(), Some(want), "{source}");
+}
+
+#[test]
+fn turning_sizing_and_finding_things_run_the_same_in_csharp() {
+    use tf_logic::{Field, PinKind};
+    let mut g: Graph<LogicNode> = Graph::new();
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    let set_pin = |g: &mut Graph<LogicNode>, n, pin: usize, v: Value| {
+        g.node_mut(n).unwrap().kind.values[pin] = Some(v);
+    };
+    // Turn(Me, 0f, 90f, 0f); Turn(Me, 30f, 0f, 0f); SetSize(Me, 2f);
+    // ax = Mathf.RoundToInt(RotationOf(Me).EulerAngles.X); (and Y)
+    // fx = Mathf.RoundToInt((ForwardOf(Me).X * 1000f)); (and Y)
+    // size = SizeOf(Me); n = FindAll("door").Count; nm = NameOf(Find("door"));
+    // same = (RotationOf(Me) == (Rotation.Euler(0f, 90f, 0f) * Rotation.Euler(30f, 0f, 0f)));
+    // sx = Mathf.RoundToInt((Rotation.LookRotation(new Position(1f, 0f, 0f)) * new Position(0f, 0f, -2f)).X);
+    let start = add(&mut g, Op::PlayStarts, "");
+    let turn1 = add(&mut g, Op::Turn, "");
+    set_pin(&mut g, turn1, 3, Value::Number(90.0));
+    let turn2 = add(&mut g, Op::Turn, "");
+    set_pin(&mut g, turn2, 2, Value::Number(30.0));
+    let grow = add(&mut g, Op::SetSize, "");
+    set_pin(&mut g, grow, 2, Value::Number(2.0));
+    link(&mut g, start, 0, turn1, 0);
+    link(&mut g, turn1, 0, turn2, 0);
+    link(&mut g, turn2, 0, grow, 0);
+    let mut last = grow;
+    let mut then = |g: &mut Graph<LogicNode>, name: &str, from: NodeId, pin: usize| {
+        let set = add(g, Op::SetVariable, name);
+        link(g, last, 0, set, 0);
+        link(g, from, pin, set, 1);
+        last = set;
+    };
+    let rot = add(&mut g, Op::RotationOf, "");
+    let angles = add(&mut g, Op::RotationAngles, "");
+    link(&mut g, rot, 0, angles, 0);
+    let parts = add(&mut g, Op::PositionParts, "");
+    link(&mut g, angles, 0, parts, 0);
+    for (name, pin) in [("ax", 0), ("ay", 1)] {
+        let r = add(&mut g, Op::RoundToInt, "");
+        link(&mut g, parts, pin, r, 0);
+        then(&mut g, name, r, 0);
+    }
+    let dirs = add(&mut g, Op::Directions, "");
+    let fparts = add(&mut g, Op::PositionParts, "");
+    link(&mut g, dirs, 0, fparts, 0);
+    for (name, pin) in [("fx", 0), ("fy", 1)] {
+        let times = add(&mut g, Op::Multiply, "");
+        set_pin(&mut g, times, 1, Value::Number(1000.0));
+        link(&mut g, fparts, pin, times, 0);
+        let r = add(&mut g, Op::RoundToInt, "");
+        link(&mut g, times, 0, r, 0);
+        then(&mut g, name, r, 0);
+    }
+    let size = add(&mut g, Op::SizeOf, "");
+    then(&mut g, "size", size, 0);
+    let all = add(&mut g, Op::EveryCopyOf, "door");
+    let count = add(&mut g, Op::ListCount, "");
+    link(&mut g, all, 0, count, 0);
+    then(&mut g, "n", count, 0);
+    let found = add(&mut g, Op::FindByName, "door");
+    let name = add(&mut g, Op::NameOf, "");
+    link(&mut g, found, 0, name, 0);
+    then(&mut g, "nm", name, 0);
+    let rot2 = add(&mut g, Op::RotationOf, "");
+    let yaw = add(&mut g, Op::MakeRotation, "");
+    set_pin(&mut g, yaw, 1, Value::Number(90.0));
+    let tilt = add(&mut g, Op::MakeRotation, "");
+    set_pin(&mut g, tilt, 0, Value::Number(30.0));
+    let both = add(&mut g, Op::CombineRotations, "");
+    link(&mut g, yaw, 0, both, 0);
+    link(&mut g, tilt, 0, both, 1);
+    let same = add(&mut g, Op::IsEqual, "");
+    link(&mut g, rot2, 0, same, 0);
+    link(&mut g, both, 0, same, 1);
+    then(&mut g, "same", same, 0);
+    let face = add(&mut g, Op::LookRotation, "");
+    set_pin(&mut g, face, 0, Value::Position([1.0, 0.0, 0.0]));
+    let spot = add(&mut g, Op::TurnPosition, "");
+    set_pin(&mut g, spot, 1, Value::Position([0.0, 0.0, -2.0]));
+    link(&mut g, face, 0, spot, 0);
+    let sparts = add(&mut g, Op::PositionParts, "");
+    link(&mut g, spot, 0, sparts, 0);
+    let sr = add(&mut g, Op::RoundToInt, "");
+    link(&mut g, sparts, 0, sr, 0);
+    then(&mut g, "sx", sr, 0);
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(
+        &mut g,
+        Op::TextWithValues,
+        "{ax} {ay} {fx} {fy} {size} {n} {nm} {same} {sx}",
+    );
+    link(&mut g, text, 0, show, 1);
+    link(&mut g, last, 0, show, 0);
+    let mut fields: Vec<Field> = ["ax", "ay", "fx", "fy", "n", "sx"]
+        .into_iter()
+        .map(|n| Field::new(n, PinKind::Int))
+        .collect();
+    fields.push(Field::new("size", PinKind::Number));
+    fields.push(Field::new("nm", PinKind::Text));
+    fields.push(Field::new("same", PinKind::YesNo));
+    let graph = Behaviour {
+        name: "Turning".into(),
+        graph: g,
+        fields,
+        ..Behaviour::default()
+    };
+    assert!(
+        tf_logic::check(&graph).is_empty(),
+        "{:?}",
+        tf_logic::check(&graph)
+    );
+    let source = csharp::text(&graph);
+    let script = Behaviour::script("Turning", source.clone());
+    let want = "30 90 -866 500 2 1 door True 2";
+    let (graph_game, _) = play(&on_door(graph), 3);
     assert_eq!(graph_game.shown_text(), Some(want), "{source}");
     if !have_dotnet() {
         return;

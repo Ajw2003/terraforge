@@ -274,6 +274,31 @@ impl World {
         }
     }
 
+    /// Make a thing `scale` times the size of its model, keeping its body,
+    /// speed and weight. `false` when it isn't in the world or no shape fits.
+    pub fn set_scale(
+        &mut self,
+        id: ThingId,
+        settings: &Settings,
+        shape: &Resolved,
+        scale: f32,
+    ) -> bool {
+        let Some((_, collider)) = self.things.get(&id) else {
+            return false;
+        };
+        let Some((offset, shared)) = shape.shared(scale) else {
+            return false;
+        };
+        let volume = shared.mass_properties(1.0).mass().max(1e-6);
+        let Some(c) = self.inner.colliders.get_mut(*collider) else {
+            return false;
+        };
+        c.set_shape(shared);
+        c.set_translation_wrt_parent(to_r(offset));
+        c.set_density(settings.weight_kg.max(0.01) / volume);
+        true
+    }
+
     /// Give a Pushed by physics thing a shove (kg m/s).
     pub fn push(&mut self, id: ThingId, impulse: Vec3) {
         if let Some((body, _)) = self.things.get(&id)

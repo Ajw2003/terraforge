@@ -248,7 +248,11 @@ impl Scripts for ScriptHost {
         let things: Vec<Json> = start
             .things
             .iter()
-            .map(|(id, p)| json!([id, p.x, p.y, p.z]))
+            .map(|t| {
+                let [qx, qy, qz, qw] = t.rotation;
+                let p = t.position;
+                json!([t.id, p.x, p.y, p.z, qx, qy, qz, qw, t.size, t.name, t.kind])
+            })
             .collect();
         let line = json!({ "start": {
             "player": start.player,
@@ -286,12 +290,13 @@ impl Scripts for ScriptHost {
         let moved: Vec<Json> = step
             .moved
             .iter()
-            .map(|(id, p)| json!([id, p.x, p.y, p.z]))
+            .map(|(id, p, [qx, qy, qz, qw], size)| json!([id, p.x, p.y, p.z, qx, qy, qz, qw, size]))
             .collect();
         let line = json!({ "step": {
             "n": step.step,
             "first": step.first,
             "player": pos(step.player),
+            "yaw": step.yaw,
             "moved": moved,
             "events": events,
             "keys": keys,
@@ -323,6 +328,15 @@ pub fn commands(reply: &Json) -> Vec<ScriptCommand> {
         if let Some(a) = c.get("set") {
             if let (Some(id), Some(p)) = (id(a), vec3(a, 1)) {
                 out.push(ScriptCommand::Set(id, p));
+            }
+        } else if let Some(a) = c.get("turn") {
+            let n = |i: usize| a.get(i).and_then(Json::as_f64).unwrap_or(0.0) as f32;
+            if let Some(id) = id(a) {
+                out.push(ScriptCommand::Turn(id, [n(1), n(2), n(3), n(4)]));
+            }
+        } else if let Some(a) = c.get("size") {
+            if let (Some(id), Some(s)) = (id(a), a.get(1).and_then(Json::as_f64)) {
+                out.push(ScriptCommand::Size(id, s as f32));
             }
         } else if let Some(a) = c.get("push") {
             if let (Some(id), Some(p)) = (id(a), vec3(a, 1)) {

@@ -104,6 +104,7 @@ pub fn pin_colour(ui: &egui::Ui, kind: PinKind) -> Color32 {
         PinKind::Char => Color32::from_rgb(230, 150, 205),
         PinKind::Vector2 => Color32::from_rgb(130, 200, 90),
         PinKind::Color => Color32::from_rgb(235, 95, 95),
+        PinKind::Rotation => Color32::from_rgb(160, 205, 235),
         // A list's pins wear its items' colour.
         PinKind::List(e) | PinKind::Array(e) => pin_colour(ui, e.kind()),
         // Your own types: one colour each, enums warm and structs cool.
@@ -1227,6 +1228,24 @@ fn value_editor(ui: &mut egui::Ui, label: &str, v: &mut Value, defs: &Behaviour)
                 for (axis, c) in ["x", "y"].iter().zip(p.iter_mut()) {
                     ui.label(*axis);
                     changed |= ui.add(egui::DragValue::new(c).speed(0.1)).changed();
+                }
+            }
+            Value::Rotation(q) => {
+                // Edited as angles in degrees, as Unity's Inspector shows a rotation.
+                let mut a = tf_logic::rotation::angles(*q);
+                let mut moved = false;
+                for (axis, c) in ["X", "Y", "Z"].iter().zip(a.iter_mut()) {
+                    ui.label(*axis);
+                    moved |= ui
+                        .add(egui::DragValue::new(c).speed(1.0).suffix("°"))
+                        .note(format!(
+                            "{axis}\nDegrees around {axis}. Y turns left and right, X tips forward and back, Z leans to the side."
+                        ))
+                        .changed();
+                }
+                if moved {
+                    *q = tf_logic::rotation::euler(a[0], a[1], a[2]);
+                    changed = true;
                 }
             }
             Value::Color(c) => {

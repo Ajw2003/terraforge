@@ -44,6 +44,8 @@ pub enum PinKind {
     Enum(u8),
     /// One of the behaviour's own structs, by its place in `Behaviour::structs`.
     Struct(u8),
+    /// Which way a thing points: Terra Forge's `Rotation`, Unity's `Quaternion`.
+    Rotation,
 }
 
 /// What a list or an array holds: one of the single types.
@@ -63,10 +65,11 @@ pub enum Elem {
     Enum(u8),
     /// One of the behaviour's own structs.
     Struct(u8),
+    Rotation,
 }
 
 impl Elem {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Int,
         Self::Float,
         Self::Double,
@@ -77,6 +80,7 @@ impl Elem {
         Self::Thing,
         Self::Vector2,
         Self::Color,
+        Self::Rotation,
     ];
 
     /// The single type an item has.
@@ -92,6 +96,7 @@ impl Elem {
             Self::Thing => PinKind::Thing,
             Self::Vector2 => PinKind::Vector2,
             Self::Color => PinKind::Color,
+            Self::Rotation => PinKind::Rotation,
             Self::Enum(i) => PinKind::Enum(i),
             Self::Struct(i) => PinKind::Struct(i),
         }
@@ -119,13 +124,14 @@ impl Elem {
             Self::Thing => "TerraForge.Thing",
             Self::Vector2 => "TerraForge.Vector2",
             Self::Color => "TerraForge.Color",
+            Self::Rotation => "TerraForge.Rotation",
             // Named by the behaviour; see Behaviour::type_name.
             Self::Enum(_) | Self::Struct(_) => "",
         }
     }
 }
 
-const LIST_NAMES: [&str; 10] = [
+const LIST_NAMES: [&str; 11] = [
     "List<int>",
     "List<float>",
     "List<double>",
@@ -136,8 +142,9 @@ const LIST_NAMES: [&str; 10] = [
     "List<Thing>",
     "List<Vector2>",
     "List<Color>",
+    "List<Rotation>",
 ];
-const ARRAY_NAMES: [&str; 10] = [
+const ARRAY_NAMES: [&str; 11] = [
     "int[]",
     "float[]",
     "double[]",
@@ -148,12 +155,13 @@ const ARRAY_NAMES: [&str; 10] = [
     "Thing[]",
     "Vector2[]",
     "Color[]",
+    "Rotation[]",
 ];
 
 impl PinKind {
     /// Every type a value, a field or a local can have, in the order the
     /// pickers list them.
-    pub const VALUES: [Self; 10] = [
+    pub const VALUES: [Self; 11] = [
         Self::Int,
         Self::Number,
         Self::Double,
@@ -163,6 +171,7 @@ impl PinKind {
         Self::Position,
         Self::Vector2,
         Self::Color,
+        Self::Rotation,
         Self::Thing,
     ];
 
@@ -192,6 +201,7 @@ impl PinKind {
             Self::Item => "var",
             Self::Vector2 => "Vector2",
             Self::Color => "Color",
+            Self::Rotation => "Rotation",
             // Your own types are named by the behaviour: Behaviour::type_name.
             Self::Enum(_) => "enum",
             Self::Struct(_) => "struct",
@@ -223,6 +233,9 @@ impl PinKind {
             }
             Self::Color => {
                 "A colour: red, green and blue, and alpha (how solid it is), each from 0 to 1. Unity's Color."
+            }
+            Self::Rotation => {
+                "Which way something points. Made from angles in degrees around X, Y and Z. Unity calls it a Quaternion."
             }
             Self::Same => "The same type as the box works with.",
             Self::Item => "One item of the list or array, of the type it holds.",
@@ -349,15 +362,18 @@ pub enum Group {
     Types,
     /// Phones as motion controllers, through Drop Motion.
     Phones,
+    /// Things while playing: turning, size, finding them.
+    Things,
 }
 
 impl Group {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Events,
         Self::Actions,
         Self::Flow,
         Self::Variables,
         Self::Values,
+        Self::Things,
         Self::Math,
         Self::Mathf,
         Self::Compare,
@@ -387,6 +403,7 @@ impl Group {
             Self::Methods => "Methods",
             Self::Types => "Enums and structs",
             Self::Phones => "Phones",
+            Self::Things => "Things and turning",
         }
     }
 
@@ -432,6 +449,9 @@ impl Group {
             }
             Self::Phones => {
                 "Phones as motion controllers, through Drop Motion: tilt, twist, turn, pointer, swing, shake and throw."
+            }
+            Self::Things => {
+                "Things while playing: which way they point (Rotation, Unity's Quaternion), turning them, their size, and finding them by name. Unity's transform and Find."
             }
         }
     }
@@ -596,6 +616,22 @@ pub enum Op {
     NewStruct,
     StructFields,
     SetStructField,
+    // ---- Things at play time (Unity plan, slice 2) ----
+    MakeRotation,
+    RotationOf,
+    RotationAngles,
+    TurnPosition,
+    CombineRotations,
+    LookRotation,
+    Directions,
+    SetRotation,
+    Turn,
+    LookAt,
+    SetSize,
+    SizeOf,
+    EveryCopyOf,
+    FindByName,
+    NameOf,
 }
 
 /// Everything about one word.
@@ -621,7 +657,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 146] = [
+    pub const ALL: [Op; 161] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::KeyPressed,
@@ -768,6 +804,21 @@ impl Op {
         Op::PhoneButtonHeld,
         Op::PhoneJoined,
         Op::PhonesJoined,
+        Op::SetRotation,
+        Op::Turn,
+        Op::LookAt,
+        Op::SetSize,
+        Op::RotationOf,
+        Op::Directions,
+        Op::SizeOf,
+        Op::NameOf,
+        Op::EveryCopyOf,
+        Op::FindByName,
+        Op::MakeRotation,
+        Op::RotationAngles,
+        Op::TurnPosition,
+        Op::CombineRotations,
+        Op::LookRotation,
     ];
 
     pub fn word(self) -> Word {
@@ -2150,6 +2201,155 @@ impl Op {
                 const { &[GO] },
                 THEN,
                 Some("Variable"),
+            ),
+            Op::SetRotation => w(
+                "Set rotation",
+                "SetRotation",
+                G::Things,
+                "Turns the thing to point this way at once. An empty Thing is the thing these rules are on.",
+                const { &[GO, pin("Thing", Thing), pin("To", Rotation)] },
+                THEN,
+                None,
+            ),
+            Op::Turn => w(
+                "Turn",
+                "Turn",
+                G::Things,
+                "Turns the thing by these angles in degrees, around its own X, Y and Z, from the way it points now. From Every step, multiply by Seconds for a steady spin.",
+                const {
+                    &[
+                        GO,
+                        pin("Thing", Thing),
+                        pin("X", Number),
+                        pin("Y", Number),
+                        pin("Z", Number),
+                    ]
+                },
+                THEN,
+                None,
+            ),
+            Op::LookAt => w(
+                "Look at",
+                "LookAt",
+                G::Things,
+                "Turns the thing so its front points at the position, staying upright.",
+                const { &[GO, pin("Thing", Thing), pin("Target", Position)] },
+                THEN,
+                None,
+            ),
+            Op::SetSize => w(
+                "Set size",
+                "SetSize",
+                G::Things,
+                "Makes the thing this many times the size of its model, in every direction. 1 is as made; 2 is twice as big.",
+                const { &[GO, pin("Thing", Thing), pin("Size", Number)] },
+                THEN,
+                None,
+            ),
+            Op::RotationOf => w(
+                "Rotation of",
+                "RotationOf",
+                G::Things,
+                "Which way a thing points now.",
+                const { &[pin("Thing", Thing)] },
+                const { &[pin("Rotation", Rotation)] },
+                None,
+            ),
+            Op::Directions => w(
+                "Forward, right and up of",
+                "ForwardOf RightOf UpOf",
+                G::Things,
+                "The directions a thing's front, right side and top point in now, each 1 metre long.",
+                const { &[pin("Thing", Thing)] },
+                const {
+                    &[
+                        pin("Forward", Position),
+                        pin("Right", Position),
+                        pin("Up", Position),
+                    ]
+                },
+                None,
+            ),
+            Op::SizeOf => w(
+                "Size of",
+                "SizeOf",
+                G::Things,
+                "How many times the size of its model a thing is now.",
+                const { &[pin("Thing", Thing)] },
+                const { &[pin("Size", Number)] },
+                None,
+            ),
+            Op::NameOf => w(
+                "Name of",
+                "NameOf",
+                G::Things,
+                "A thing's name, like Coin 12, or the player.",
+                const { &[pin("Thing", Thing)] },
+                const { &[pin("Name", Text)] },
+                None,
+            ),
+            Op::EveryCopyOf => w(
+                "Every copy of",
+                "FindAll",
+                G::Things,
+                "A list of every thing in the game that is a copy of the Library object or model with this name, in the order they were placed.",
+                &[],
+                const { &[pin("Things", List(Elem::Thing))] },
+                Some("Object"),
+            ),
+            Op::FindByName => w(
+                "Find by name",
+                "Find",
+                G::Things,
+                "The thing with this name, like Coin 12, or else the first copy of the object with this name. null when there is none.",
+                &[],
+                const { &[pin("Thing", Thing)] },
+                Some("Name"),
+            ),
+            Op::MakeRotation => w(
+                "Rotation from angles",
+                "Rotation.Euler",
+                G::Things,
+                "A rotation from angles in degrees around X, Y and Z, like Unity's Quaternion.Euler.",
+                const { &[pin("X", Number), pin("Y", Number), pin("Z", Number)] },
+                const { &[pin("Rotation", Rotation)] },
+                None,
+            ),
+            Op::RotationAngles => w(
+                "Angles of",
+                ".EulerAngles",
+                G::Things,
+                "A rotation as angles in degrees around X, Y and Z, each from 0 to 360, like Unity's eulerAngles.",
+                const { &[pin("Rotation", Rotation)] },
+                const { &[pin("Angles", Position)] },
+                None,
+            ),
+            Op::TurnPosition => w(
+                "Turn a position",
+                "rotation * position",
+                G::Things,
+                "A position or direction turned by a rotation, like Unity's rotation * vector.",
+                const { &[pin("Rotation", Rotation), pin("Position", Position)] },
+                const { &[pin("Result", Position)] },
+                None,
+            ),
+            Op::CombineRotations => w(
+                "Combine rotations",
+                "a * b",
+                G::Things,
+                "Turns by A, then by B around A's new axes, like Unity's a * b.",
+                const { &[pin("A", Rotation), pin("B", Rotation)] },
+                const { &[pin("Rotation", Rotation)] },
+                None,
+            ),
+            Op::LookRotation => w(
+                "Rotation facing",
+                "Rotation.LookRotation",
+                G::Things,
+                "The rotation whose front points along this direction, staying upright, like Unity's Quaternion.LookRotation.",
+                const { &[pin("Direction", Position)] },
+                const { &[pin("Rotation", Rotation)] },
+                None,
             ),
         }
     }

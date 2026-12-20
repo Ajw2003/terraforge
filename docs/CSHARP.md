@@ -70,6 +70,11 @@ A behaviour can use `Me`, `Player`, `Position`, `PositionOf(thing)`, `Distance(a
 `Vector2` (with `x`, `y`, `magnitude` and `normalized`), `Color` (with `r`, `g`, `b`, `a` and
 `Color.red` and friends) and `Debug.Log` are there with Unity's names and answers: `Mathf.Round`
 takes a half to the even number, and `==` on a `Vector2` or a `Color` is Unity's near match.
+Things turn and grow as the Things and turning boxes say: `Rotation` (Unity's `Quaternion`, with
+`Rotation.Euler`, `Rotation.LookRotation`, `Rotation.Identity`, `.EulerAngles`, `*` to combine or
+turn a `Position`, and Unity's `==`), `RotationOf(thing)`, `SetRotation`, `Turn(thing, x, y, z)`,
+`LookAt(thing, position)`, `SetSize`, `SizeOf`, `ForwardOf`, `RightOf`, `UpOf`, `NameOf`,
+`FindAll("Coin")` (a `List<Thing>`) and `Find("Coin 12")`.
 `Console.WriteLine` and `Debug.Log` show their last line in the strip above the view while playing. A behaviour's public `int`, `float`, `double`
 and `bool` fields show in screens' fill-ins and bars by name (case, spaces and punctuation
 ignored), and a screen's slider or toggle sets the public fields of that name. `Vars["name"]`
@@ -113,11 +118,11 @@ scripts, the newest six kept) and builds it with `dotnet build`. The built progr
 and TerraForge sends it one line of JSON each fixed step and reads back one line of what the
 scripts did:
 
-- `{"start": {"player": id, "things": [[id, x, y, z]], "behaviours": [{"class", "me", "tweaks"}]}}`,
+- `{"start": {"player": id, "things": [[id, x, y, z, qx, qy, qz, qw, size, name, kind]], "behaviours": [{"class", "me", "tweaks"}]}}`,
   answered with `{"ok": true}` or an error.
-- `{"step": {"n", "first", "player": [x, y, z], "moved": [[id, x, y, z]], "events": [{"kind":
+- `{"step": {"n", "first", "player": [x, y, z], "yaw", "moved": [[id, x, y, z, qx, qy, qz, qw, size]], "events": [{"kind":
   "enters" | "leaves" | "touches", "me", "other"}], "keys": [["down" | "up", key]], "messages"}}`,
-  answered with `{"commands": [{"set": [id, x, y, z]}, {"push": [id, x, y, z]}, {"text": "..."},
+  answered with `{"commands": [{"set": [id, x, y, z]}, {"turn": [id, qx, qy, qz, qw]}, {"size": [id, s]}, {"push": [id, x, y, z]}, {"text": "..."},
   {"message": "..."}, {"stop": true}]}`.
 - An error is `{"error": {"class", "message", "file", "line"}}`; `{"quit": true}` ends it.
 - `--describe` prints each class's tweaks and `[Action]` methods.

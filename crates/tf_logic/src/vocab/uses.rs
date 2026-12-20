@@ -298,6 +298,52 @@ impl Op {
             Op::SetStructField => {
                 "Changing one part of a struct in a variable, like taking 10 off the boss's health."
             }
+            // ---- Things and turning ----
+            Op::SetRotation => {
+                "Putting a thing straight back, or facing it a set way when play starts, like a door shut at 0 degrees."
+            }
+            Op::Turn => {
+                "Spinning a coin or a fan in Every step (Y times Seconds), or turning a door open by 90 degrees."
+            }
+            Op::LookAt => {
+                "A turret, a guard or an eye that keeps facing the player: Look at the player's position."
+            }
+            Op::SetSize => {
+                "Growing a power-up, shrinking a pickup as it is collected, or a pulse that swells and shrinks."
+            }
+            Op::RotationOf => {
+                "Remembering how something pointed, to put it back later, or passing a thing's rotation to Turn a position."
+            }
+            Op::Directions => {
+                "Moving a thing the way it points: Forward times a speed into Move. Right for sidestepping, Up for jumping."
+            }
+            Op::SizeOf => {
+                "Checking how big something has grown, like stopping a balloon at size 3."
+            }
+            Op::NameOf => {
+                "Telling which thing touched this one, or showing a name in the log or on a screen."
+            }
+            Op::EveryCopyOf => {
+                "Doing something to every coin, enemy or door at once: For each over the list, or Count of list to see how many are left."
+            }
+            Op::FindByName => {
+                "Reaching one particular thing from the scene's rules, like the Exit door, without putting rules on it."
+            }
+            Op::MakeRotation => {
+                "Giving Set rotation a facing in degrees: Y is turning left and right, X is tipping forward, Z is leaning sideways."
+            }
+            Op::RotationAngles => {
+                "Reading how far a thing has turned, like checking a door has opened past 80 degrees."
+            }
+            Op::TurnPosition => {
+                "Working out where something is from a thing's point of view, like a spot 2 metres in front of it."
+            }
+            Op::CombineRotations => {
+                "Adding a turn to a facing, like tilting a facing by 30 degrees more."
+            }
+            Op::LookRotation => {
+                "A facing along a direction you have, like the way something is moving, for Set rotation."
+            }
         }
     }
 }

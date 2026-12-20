@@ -216,3 +216,16 @@ boxes):
 - A speed test fails if the turn above takes more than 250 ns (Checks runs it in an optimised
   build), and 600 made-up graphs of number and bool maths, some dividing ints by 0, end with the
   same fields and the same mistakes with the plain-number maths on and off.
+
+## 9 How slice 2 is split
+Slice 2 comes as two PRs, so each is small enough to check properly.
+
+- **2a, turning, size and finding (this PR):** the `Rotation` type, Set rotation, Turn, Look at,
+  Set size, Rotation of, Forward, right and up of, Size of, Name of, Every copy of, Find by name,
+  Rotation from angles, Angles of, Turn a position, Combine rotations and Rotation facing, in the
+  folded "Things and turning" group, with the same C# in Show as C# and `TerraForge.cs`.
+- **2b, making and attaching:** Make a copy (`Instantiate`) and Attach to (`SetParent`). They
+  change which things exist and how they move together, so physics, saving what Play changed and
+  the C# host all need more work than 2a's boxes.
+- Destroy, Hide, Show and Play a sound are being added by the guides work, so they are not in
+  either part.

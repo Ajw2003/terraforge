@@ -22,7 +22,12 @@ namespace TerraForge
         internal static ulong PlayerId;
 
         static readonly Dictionary<ulong, Position> positions = new Dictionary<ulong, Position>();
+        static readonly Dictionary<ulong, Rotation> rotations = new Dictionary<ulong, Rotation>();
+        static readonly Dictionary<ulong, float> sizes = new Dictionary<ulong, float>();
+        /// <summary>Every thing's name and what it is a copy of, in the order they were placed.</summary>
+        static readonly List<(ulong id, string name, string kind)> names = new List<(ulong, string, string)>();
         static Position playerPosition;
+        static float playerYaw;
         static readonly List<Behaviour> running = new List<Behaviour>();
         static readonly List<(ulong wake, Action carryOn, Behaviour owner)> later = new List<(ulong, Action, Behaviour)>();
         static readonly List<Action<Utf8JsonWriter>> commands = new List<Action<Utf8JsonWriter>>();
@@ -44,6 +49,79 @@ namespace TerraForge
         {
             positions[id] = to;
             Command("set", id, to);
+        }
+
+        /// <summary>Which way a thing faces; the player faces the way it looks.</summary>
+        internal static Rotation RotationOf(ulong id)
+        {
+            if (id == PlayerId) return Rotation.Euler(0f, playerYaw * (180f / MathF.PI), 0f);
+            return rotations.TryGetValue(id, out var r) ? r : Rotation.Identity;
+        }
+
+        internal static void SetRotation(ulong id, Rotation to)
+        {
+            to = to.Normalized;
+            rotations[id] = to;
+            commands.Add(w =>
+            {
+                w.WriteStartArray("turn");
+                w.WriteNumberValue(id);
+                w.WriteNumberValue(to.X);
+                w.WriteNumberValue(to.Y);
+                w.WriteNumberValue(to.Z);
+                w.WriteNumberValue(to.W);
+                w.WriteEndArray();
+            });
+        }
+
+        internal static float SizeOf(ulong id) =>
+            id == PlayerId ? 1f : sizes.TryGetValue(id, out var s) ? s : 1f;
+
+        internal static void SetSize(ulong id, float size)
+        {
+            sizes[id] = size;
+            commands.Add(w =>
+            {
+                w.WriteStartArray("size");
+                w.WriteNumberValue(id);
+                w.WriteNumberValue(size);
+                w.WriteEndArray();
+            });
+        }
+
+        internal static string NameOf(ulong id)
+        {
+            if (id == PlayerId) return "the player";
+            foreach (var n in names) if (n.id == id) return n.name;
+            return "";
+        }
+
+        /// <summary>Every thing that is a copy of the object with this name, as the FindAll box.</summary>
+        internal static IEnumerable<ulong> Named(string kind)
+        {
+            kind = (kind ?? "").Trim();
+            return names.Where(n => string.Equals(n.kind.Trim(), kind, StringComparison.OrdinalIgnoreCase)).Select(n => n.id);
+        }
+
+        /// <summary>The thing with this name, or else the first copy of the object with this name.</summary>
+        internal static ulong? Find(string name)
+        {
+            name = (name ?? "").Trim();
+            foreach (var n in names)
+                if (string.Equals(n.name.Trim(), name, StringComparison.OrdinalIgnoreCase)) return n.id;
+            foreach (var id in Named(name)) return id;
+            return null;
+        }
+
+        /// <summary>A thing's place, facing and size, from a line's [id, x, y, z, qx, qy, qz, qw, size, ...].</summary>
+        static void ReadThing(JsonElement t)
+        {
+            ulong id = t[0].GetUInt64();
+            positions[id] = Pos(t, 1);
+            int n = t.GetArrayLength();
+            if (n >= 8) rotations[id] = new Rotation(t[4].GetSingle(), t[5].GetSingle(), t[6].GetSingle(), t[7].GetSingle());
+            if (n >= 9) sizes[id] = t[8].GetSingle();
+            if (n >= 11) names.Add((id, t[9].GetString() ?? "", t[10].GetString() ?? ""));
         }
 
         internal static void Command(string what, ulong id, Position p) => commands.Add(w =>
@@ -164,7 +242,7 @@ namespace TerraForge
         static string Start(JsonElement start)
         {
             PlayerId = start.GetProperty("player").GetUInt64();
-            foreach (var t in start.GetProperty("things").EnumerateArray()) positions[t[0].GetUInt64()] = Pos(t, 1);
+            foreach (var t in start.GetProperty("things").EnumerateArray()) ReadThing(t);
             var kinds = Kinds().ToDictionary(t => t.Name);
             foreach (var b in start.GetProperty("behaviours").EnumerateArray())
             {
@@ -200,7 +278,8 @@ namespace TerraForge
         {
             Step = step.GetProperty("n").GetUInt64();
             playerPosition = Pos(step.GetProperty("player"), 0);
-            foreach (var t in step.GetProperty("moved").EnumerateArray()) positions[t[0].GetUInt64()] = Pos(t, 1);
+            if (step.TryGetProperty("yaw", out var yaw)) playerYaw = yaw.GetSingle();
+            foreach (var t in step.GetProperty("moved").EnumerateArray()) ReadThing(t);
             ReadPhones(step);
             commands.Clear();
             try
