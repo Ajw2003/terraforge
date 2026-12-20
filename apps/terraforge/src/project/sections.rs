@@ -765,6 +765,7 @@ mod characters {
 mod models {
     use super::*;
     use crate::modeling::ModelDoc;
+    use crate::scene_groups::{Groups, GroupsView};
     use serde::Deserialize;
     use tf_model::ModelList;
 
@@ -772,15 +773,32 @@ mod models {
     struct Saved {
         list: ModelList,
         active: Option<u64>,
+        /// Groups in the In the scene list. Files from before groups have none.
+        #[serde(default, skip_serializing_if = "Groups::is_empty")]
+        groups: Groups,
+        /// Groups shut in the list.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        shut_groups: Vec<u64>,
     }
 
     pub fn save(app: &EditorApp, out: &mut Out<'_>) -> Result<(), String> {
         let d = &app.models.doc;
+        let groups = app.groups_for_saving();
+        let shut_groups = app
+            .models
+            .groups_view
+            .shut
+            .iter()
+            .copied()
+            .filter(|g| groups.get(*g).is_some())
+            .collect();
         out.json(
             "models.json",
             &Saved {
                 list: d.list.clone(),
                 active: d.active,
+                groups,
+                shut_groups,
             },
         )
     }
@@ -791,7 +809,12 @@ mod models {
         app.models.doc = ModelDoc {
             list: s.list,
             active,
+            groups: s.groups,
             ..Default::default()
+        };
+        app.models.groups_view = GroupsView {
+            shut: s.shut_groups.into_iter().collect(),
+            renaming: None,
         };
         Ok(())
     }

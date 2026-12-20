@@ -576,6 +576,14 @@ impl History {
         }
     }
 
+    /// Give the newest step a new History line, when a step grew into more
+    /// than its first label says (its "before" stays as it was).
+    pub fn relabel_last(&mut self, label: impl Into<String>) {
+        if let Some(last) = self.undo.last_mut() {
+            last.0 = label.into();
+        }
+    }
+
     /// Bytes of terrain data held by undo and redo steps.
     pub fn terrain_bytes(&self) -> usize {
         self.undo

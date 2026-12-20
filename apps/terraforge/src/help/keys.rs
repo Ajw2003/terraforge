@@ -251,6 +251,21 @@ pub const SHORTCUTS: &[Shortcut] = &[
     k("Ctrl+R", "Loop cut", Only(&[Model])),
     k("Ctrl+J", "Join the picked models into one", Only(&[Model])),
     k(
+        "Ctrl+G",
+        "Put the picked models, objects and sounds in a new group",
+        Only(&[Model]),
+    ),
+    k(
+        "Ctrl+Shift+G",
+        "Ungroup: take the picked group's folder away, keeping what is in it",
+        Only(&[Model]),
+    ),
+    k(
+        "Shift + click",
+        "In the 3D view: add to what is picked; on a thing in a group, add its whole group",
+        Only(&[Model]),
+    ),
+    k(
         "Ctrl+I",
         "Swap what is picked and what is not",
         Only(&[Model]),

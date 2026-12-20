@@ -51,6 +51,10 @@ pub struct ModelDoc {
     pub picked_sounds: std::collections::BTreeSet<u64>,
     /// The last thing clicked; the first in the list after a box pick.
     pub active_thing: Option<Thing>,
+    /// Groups in the In the scene list (folders; nothing moves with them).
+    pub groups: crate::scene_groups::Groups,
+    /// The group last picked by its row, for the Inspector's heading.
+    pub picked_group: Option<u64>,
 }
 
 impl ModelDoc {
@@ -251,6 +255,8 @@ pub struct ModelState {
     pub tab_pressed: bool,
     /// An Inspector number drag on a placed object or the character.
     pub row_edit: Option<crate::things::RowEdit>,
+    /// Which groups are shut in the list, and a name being typed.
+    pub groups_view: crate::scene_groups::GroupsView,
 }
 
 use eframe::egui;
@@ -282,6 +288,7 @@ impl Default for ModelState {
             export_to_origin: true,
             tab_pressed: false,
             row_edit: None,
+            groups_view: Default::default(),
         }
     }
 }
@@ -314,7 +321,10 @@ impl ModelState {
         if self.cache_generation != Some(self.generation) {
             self.cache.clear();
             self.held_back.clear();
-            for m in self.doc.list.models.iter().filter(|m| m.visible) {
+            let groups = &self.doc.groups;
+            let shown =
+                |m: &&Model| m.visible && groups.shows(crate::scene_groups::Member::Model(m.id));
+            for m in self.doc.list.models.iter().filter(shown) {
                 let Some((mut mesh, held)) = self.doc.list.evaluated_noting(m.id) else {
                     continue;
                 };
@@ -1152,10 +1162,37 @@ impl EditorApp {
         } else {
             ""
         };
+        // Groups in the In the scene list become parent nodes in the file.
+        let placed: Vec<(crate::scene_groups::Member, Vec3)> = finished
+            .iter()
+            .zip(&objects)
+            .map(|((id, ..), o)| {
+                (
+                    crate::scene_groups::Member::Model(*id),
+                    o.transform.translation,
+                )
+            })
+            .collect();
+        let (parents, object_parent) = self.models.doc.groups.export_tree(&placed);
+        let hierarchy = tf_model::export::Hierarchy {
+            parents: parents
+                .iter()
+                .map(|(name, position, parent)| tf_model::export::ExportParent {
+                    name,
+                    position: *position,
+                    parent: *parent,
+                })
+                .collect(),
+            object_parent,
+        };
+        // One whole group exported: the file takes the group's name.
+        let one_group = (hierarchy.parents.len() == 1
+            && hierarchy.object_parent.iter().all(|p| p.is_some()))
+        .then(|| file_name(hierarchy.parents[0].name));
         let base = if objects.len() == 1 {
             file_name(objects[0].name)
         } else {
-            "models".to_string()
+            one_group.unwrap_or_else(|| "models".to_string())
         };
         let dir = std::env::current_dir().unwrap_or_default().join("exports");
         let result = std::fs::create_dir_all(&dir).and_then(|_| match format {
@@ -1170,14 +1207,15 @@ impl EditorApp {
             }
             ExportFormat::Fbx => {
                 let path = dir.join(format!("{base}.fbx"));
-                std::fs::write(&path, tf_model::fbx::to_fbx(&objects))?;
+                std::fs::write(&path, tf_model::fbx::to_fbx_grouped(&objects, &hierarchy))?;
                 Ok(format!(
                     "Saved {}. Unity opens .fbx with no extra package.{painted_note}",
                     path.display()
                 ))
             }
             ExportFormat::Glb => {
-                let (bytes, summary) = tf_model::export::to_glb_textured(&objects, &painted_refs);
+                let (bytes, summary) =
+                    tf_model::export::to_glb_grouped(&objects, &painted_refs, &hierarchy);
                 let path = dir.join(format!("{base}.glb"));
                 std::fs::write(&path, bytes)?;
                 Ok(summary.message(&path.display().to_string()))

@@ -96,6 +96,7 @@ impl EditorApp {
             self.perf.lap_upload(UploadPart::Ground);
             self.renderer = Some(r);
         }
+        self.sync_group_hiding();
         let renderer = self
             .renderer
             .get_or_insert_with(|| ViewportRenderer::new(&rs.device));

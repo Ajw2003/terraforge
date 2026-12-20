@@ -478,6 +478,8 @@ pub static KEYS: &[&str] = &[
     "ctrl+A",
     "ctrl+/",
     "ctrl+shift+M",
+    "ctrl+G",
+    "ctrl+shift+G",
     "copy",
     "cut",
     "paste",
