@@ -15,8 +15,8 @@ use crate::node::{Behaviours, LogicNode, SCENE, ThingRef, Value};
 use crate::plan::{Plan, Src};
 use crate::rotation;
 use crate::scripts::{
-    ScriptCommand, ScriptError, ScriptEvent, ScriptInstance, ScriptStart, ScriptStep, ScriptThing,
-    Scripts,
+    ScriptCommand, ScriptError, ScriptEvent, ScriptInstance, ScriptMade, ScriptStart, ScriptStep,
+    ScriptThing, Scripts,
 };
 use crate::types::{Typing, VarRef};
 use crate::vocab::{Elem, Op, PinKind};
@@ -123,7 +123,13 @@ struct Instance {
     plan: Arc<Plan>,
     /// Timer name to the step it ends on.
     timers: BTreeMap<String, u64>,
+    /// Made while playing (on a copy) and its When play starts hasn't run:
+    /// it runs at the start of the next step, as Unity's Start does.
+    fresh: bool,
 }
+
+/// Each behaviour's types and tables, by owner key and place in its list.
+type Typings = BTreeMap<(String, usize), (Arc<Typing>, Arc<Plan>)>;
 
 #[derive(Clone, Copy, Debug)]
 enum Item {
@@ -256,6 +262,12 @@ pub struct Game {
     /// Work out number and bool maths on plain numbers (`crate::fast`).
     /// Off only in tests that check it gives the usual answers.
     fast: bool,
+    /// Types and tables for every behaviour, for copies made while playing.
+    typings: Arc<Typings>,
+    /// Copies the boxes made (and copies of what was attached to a script's
+    /// copy) that the C# scripts hear about next step, with what each was
+    /// copied from.
+    made_for_scripts: Vec<(u64, u64)>,
 }
 
 impl Game {
@@ -274,8 +286,7 @@ impl Game {
             }
         }
         let behaviours = &behaviours;
-        let mut instances = Vec::new();
-        let typings: BTreeMap<(String, usize), (Arc<Typing>, Arc<Plan>)> = behaviours
+        let typings: Typings = behaviours
             .iter()
             .flat_map(|(key, list)| {
                 list.iter()
@@ -288,46 +299,15 @@ impl Game {
                     })
             })
             .collect();
-        for (key, list) in behaviours {
+        let mut instances = Vec::new();
+        for key in behaviours.keys() {
             let owners: Vec<Option<u64>> = if key == SCENE {
                 vec![None]
             } else {
                 world.things_with_key(key).map(Some).collect()
             };
             for me in owners {
-                for (b, behaviour) in list.iter().enumerate() {
-                    if behaviour.script.is_some() {
-                        continue;
-                    }
-                    instances.push(Instance {
-                        key: key.clone(),
-                        behaviour: b,
-                        name: behaviour.name.clone(),
-                        me,
-                        fields: behaviour
-                            .fields
-                            .iter()
-                            .map(|f| {
-                                if f.kind == PinKind::Thing {
-                                    Value::Thing(ThingRef::Nobody)
-                                } else {
-                                    // Each thing gets its own list, as each
-                                    // C# object gets its own `new List<int>()`.
-                                    f.start.cast(f.kind).fresh()
-                                }
-                            })
-                            .collect(),
-                        typing: typings
-                            .get(&(key.clone(), b))
-                            .map(|t| t.0.clone())
-                            .unwrap_or_default(),
-                        plan: typings
-                            .get(&(key.clone(), b))
-                            .map(|t| t.1.clone())
-                            .unwrap_or_default(),
-                        timers: BTreeMap::new(),
-                    });
-                }
+                instances.extend(new_instances(behaviours, &typings, key, me, None));
             }
         }
         Self {
@@ -353,6 +333,8 @@ impl Game {
             phones: None,
             phone_step: tf_motion::PhoneStep::default(),
             fast: true,
+            typings: Arc::new(typings),
+            made_for_scripts: Vec::new(),
         }
     }
 
@@ -393,17 +375,10 @@ impl Game {
             }
         }
         game.script_names = names;
-        let things = game
-            .world
-            .all_things()
-            .map(|(id, p)| ScriptThing {
-                id,
-                position: p.position,
-                rotation: p.rotation.to_array(),
-                size: game.world.scale_of(id).unwrap_or(1.0),
-                name: game.world.name_of(id).unwrap_or_default().to_owned(),
-                kind: game.world.kind_name_of(id).unwrap_or_default().to_owned(),
-            })
+        let ids: Vec<u64> = game.world.all_things().map(|(id, _)| id).collect();
+        let things = ids
+            .into_iter()
+            .filter_map(|id| game.script_thing(id))
             .collect();
         let start = ScriptStart {
             instances: game.script_instances.clone(),
@@ -630,6 +605,22 @@ impl Game {
             .and_then(|i| i.fields.get(at).cloned())
     }
 
+    /// A field's value on one thing, such as a copy made while playing.
+    pub fn field_value_on(
+        &self,
+        key: &str,
+        behaviour: usize,
+        me: u64,
+        name: &str,
+    ) -> Option<Value> {
+        let b = self.behaviours.get(key)?.get(behaviour)?;
+        let at = b.field(name)?;
+        self.instances
+            .iter()
+            .find(|i| i.key == key && i.behaviour == behaviour && i.me == Some(me))
+            .and_then(|i| i.fields.get(at).cloned())
+    }
+
     fn step(&mut self, actions: &Actions) -> Option<LogicError> {
         // A mistake holds the game where it happened until it is cleared.
         if let Some(e) = &self.error {
@@ -762,6 +753,16 @@ impl Game {
             buttons: inputs.buttons.clone(),
             values: inputs.values.clone(),
             phones: self.phones.as_ref().map(|_| self.phone_step.clone()),
+            made: std::mem::take(&mut self.made_for_scripts)
+                .into_iter()
+                .filter_map(|(id, original)| {
+                    Some(ScriptMade {
+                        thing: self.script_thing(id)?,
+                        original,
+                    })
+                })
+                .collect(),
+            attached: self.world.attached().collect(),
         };
         let Some(scripts) = self.scripts.as_mut() else {
             return Ok(());
@@ -781,6 +782,34 @@ impl Game {
                 }
                 ScriptCommand::Size(id, s) => {
                     self.world.set_scale(id, s.max(0.0));
+                }
+                ScriptCommand::Copy {
+                    id,
+                    original,
+                    position,
+                    rotation: q,
+                } => {
+                    let pose = tf_play::Pose {
+                        position,
+                        rotation: Quat::from_array(rotation::normalize(q)),
+                    };
+                    match self.world.make_copy_as(original, id, pose) {
+                        Ok(made) => {
+                            self.add_copies(&made);
+                            // The script made the first; it learns its name
+                            // and gets the copies of what was attached.
+                            self.made_for_scripts.extend(made);
+                        }
+                        Err(e) => return Err(self.script_error(command_error(&e, "copy"))),
+                    }
+                }
+                ScriptCommand::Attach(id, Some(parent)) => {
+                    if let Err(e) = self.world.attach(id, parent) {
+                        return Err(self.script_error(command_error(&e, "attach")));
+                    }
+                }
+                ScriptCommand::Attach(id, None) => {
+                    self.world.detach(id);
                 }
                 ScriptCommand::Push(id, v) => {
                     if !self.world.push(id, v) {
@@ -869,7 +898,7 @@ impl Game {
                 };
                 let same = |name: &str| k.name.trim().eq_ignore_ascii_case(name.trim());
                 match k.op {
-                    Op::PlayStarts if first => tasks.push(start(vec![])),
+                    Op::PlayStarts if first || inst.fresh => tasks.push(start(vec![])),
                     Op::EveryStep => tasks.push(start(vec![Value::Number(STEP)])),
                     Op::KeyPressed | Op::KeyReleased => {
                         for c in keys {
@@ -918,6 +947,7 @@ impl Game {
                     _ => {}
                 }
             }
+            inst.fresh = false;
         }
 
         for mut task in tasks {
@@ -1070,6 +1100,10 @@ impl Game {
                         }
                         Op::SetRotation | Op::Turn | Op::LookAt | Op::SetSize => {
                             self.thing_action(graph, task, id, op, runs)?;
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::MakeCopy | Op::AttachTo | Op::Detach => {
+                            self.copy_or_attach(graph, task, id, op, runs)?;
                             go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::Push => {
@@ -1357,7 +1391,11 @@ impl Game {
                 )),
                 (Some(from), Src::Call) => {
                     Some(task.results.get(&from.node).cloned().unwrap_or_else(|| {
-                        let back = graph.node(from.node).and_then(|s| s.kind.returns);
+                        let source = graph.node(from.node).map(|s| &s.kind);
+                        if source.is_some_and(|k| k.op == Op::MakeCopy) {
+                            return Value::Thing(ThingRef::Nobody);
+                        }
+                        let back = source.and_then(|k| k.returns);
                         self.default_value(task, back.unwrap_or(PinKind::Number))
                     }))
                 }
@@ -1751,6 +1789,18 @@ impl Game {
                     .map(|i| Value::Thing(ThingRef::Id(i)))
                     .collect();
                 Value::List(Items::new(Elem::Thing, things))
+            }
+            Op::ParentOf => {
+                let thing = self.input(graph, task, node, 0, runs)?.thing();
+                let parent = match thing {
+                    ThingRef::Id(t) => self.world.parent_of(t),
+                    _ => None,
+                };
+                Value::Thing(match parent {
+                    Some(p) if p == PlayWorld::player_id() => ThingRef::Player,
+                    Some(p) => ThingRef::Id(p),
+                    None => ThingRef::Nobody,
+                })
             }
             Op::FindByName => Value::Thing(
                 self.world
@@ -2211,6 +2261,103 @@ impl Game {
         Ok(())
     }
 
+    /// Make a copy, Attach to and Let go.
+    fn copy_or_attach(
+        &mut self,
+        graph: &Code,
+        task: &mut Task,
+        id: NodeId,
+        op: Op,
+        runs: &mut usize,
+    ) -> Result<(), LogicError> {
+        let thing = self.input(graph, task, id, 1, runs)?.thing();
+        let verb = match op {
+            Op::MakeCopy => "copy",
+            Op::AttachTo => "attach",
+            _ => "let go of",
+        };
+        let target = match thing {
+            ThingRef::Id(t) => t,
+            ThingRef::Player => {
+                return Err(self.error_at(
+                    graph,
+                    task,
+                    id,
+                    format!("game rules can't {verb} the player."),
+                ));
+            }
+            _ => {
+                return Err(self.error_at(graph, task, id, format!(
+                    "there is no thing to {verb}. Link one to Thing, or put this behaviour on a thing."
+                )));
+            }
+        };
+        let done = match op {
+            Op::MakeCopy => {
+                let at = Vec3::from(self.input(graph, task, id, 2, runs)?.position());
+                let q = rotation::normalize(self.input(graph, task, id, 3, runs)?.rotation());
+                let pose = tf_play::Pose {
+                    position: at,
+                    rotation: Quat::from_array(q),
+                };
+                self.world.make_copy(target, pose).map(|made| {
+                    task.results
+                        .insert(id, Value::Thing(ThingRef::Id(made[0].0)));
+                    self.add_copies(&made);
+                    if self.scripts.is_some() {
+                        self.made_for_scripts.extend(made);
+                    }
+                })
+            }
+            Op::AttachTo => match self.input(graph, task, id, 2, runs)?.thing() {
+                ThingRef::Id(p) => self.world.attach(target, p),
+                ThingRef::Player => self.world.attach(target, PlayWorld::player_id()),
+                // Attaching to nobody lets go, as SetParent(null).
+                _ => {
+                    self.world.detach(target);
+                    Ok(())
+                }
+            },
+            _ => {
+                self.world.detach(target);
+                Ok(())
+            }
+        };
+        done.map_err(|e| self.error_at(graph, task, id, thing_problem(&e, verb)))
+    }
+
+    /// A thing as the scripts know it.
+    fn script_thing(&self, id: u64) -> Option<ScriptThing> {
+        let p = self.world.pose(id)?;
+        Some(ScriptThing {
+            id,
+            position: p.position,
+            rotation: p.rotation.to_array(),
+            size: self.world.scale_of(id).unwrap_or(1.0),
+            name: self.world.name_of(id).unwrap_or_default().to_owned(),
+            kind: self.world.kind_name_of(id).unwrap_or_default().to_owned(),
+        })
+    }
+
+    /// Start the box behaviours on copies the world just made.
+    fn add_copies(&mut self, made: &[(u64, u64)]) {
+        let behaviours = Arc::clone(&self.behaviours);
+        let typings = Arc::clone(&self.typings);
+        for &(copy, from) in made {
+            let Some(key) = self.world.key_of(copy).map(str::to_owned) else {
+                continue;
+            };
+            let new = new_instances(
+                &behaviours,
+                &typings,
+                &key,
+                Some(copy),
+                Some((&self.instances, from)),
+            );
+            self.instances.extend(new);
+        }
+    }
+
     fn position_of(&self, t: ThingRef) -> Option<Vec3> {
         match t {
             ThingRef::Player => Some(self.world.player_position()),
@@ -2232,4 +2379,89 @@ fn same_item(a: &Value, b: &Value) -> bool {
 /// Whole steps for a number of seconds, at least one.
 fn steps_for(seconds: f32) -> u64 {
     ((seconds.max(0.0) / STEP).round() as u64).max(1)
+}
+
+/// The instances of `key`'s box behaviours on `me`. For a copy, `from` is
+/// the instance list to copy fields from and the thing copied: a copy's
+/// fields start as the original's are now, as Unity's Instantiate copies
+/// them. Each list is its own, not the original's.
+fn new_instances(
+    behaviours: &Behaviours,
+    typings: &Typings,
+    key: &str,
+    me: Option<u64>,
+    from: Option<(&[Instance], u64)>,
+) -> Vec<Instance> {
+    let Some(list) = behaviours.get(key) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (b, behaviour) in list.iter().enumerate() {
+        if behaviour.script.is_some() {
+            continue;
+        }
+        let copied = from.and_then(|(all, original)| {
+            all.iter()
+                .find(|i| i.key == key && i.behaviour == b && i.me == Some(original))
+        });
+        let fields = match copied {
+            Some(i) => i.fields.iter().map(Value::fresh).collect(),
+            None => behaviour
+                .fields
+                .iter()
+                .map(|f| {
+                    if f.kind == PinKind::Thing {
+                        Value::Thing(ThingRef::Nobody)
+                    } else {
+                        // Each thing gets its own list, as each C# object
+                        // gets its own `new List<int>()`.
+                        f.start.cast(f.kind).fresh()
+                    }
+                })
+                .collect(),
+        };
+        let t = typings.get(&(key.to_owned(), b));
+        out.push(Instance {
+            key: key.to_owned(),
+            behaviour: b,
+            name: behaviour.name.clone(),
+            me,
+            fields,
+            typing: t.map(|t| t.0.clone()).unwrap_or_default(),
+            plan: t.map(|t| t.1.clone()).unwrap_or_default(),
+            timers: BTreeMap::new(),
+            fresh: from.is_some(),
+        });
+    }
+    out
+}
+
+/// What went wrong making a copy or attaching, as the end of a sentence
+/// that starts with the box's name.
+fn thing_problem(e: &tf_play::ThingError, verb: &str) -> String {
+    match e {
+        tf_play::ThingError::Missing => {
+            format!("there is no thing to {verb}: it may have fallen out of the world.")
+        }
+        tf_play::ThingError::Player => format!("game rules can't {verb} the player."),
+        // MAX_COPIES, written for reading.
+        tf_play::ThingError::TooManyCopies => "10,000 copies are in play, so play paused. Make copies when something happens, like a key or a timer, rather than every step.".into(),
+        tf_play::ThingError::Ring => {
+            "a thing can't be attached to itself, or to something attached to it.".into()
+        }
+    }
+}
+
+/// A script's copy or attach that the world refused, as a script mistake.
+fn command_error(e: &tf_play::ThingError, verb: &str) -> ScriptError {
+    let mut message = thing_problem(e, verb);
+    if let Some(first) = message.get(..1) {
+        message = first.to_uppercase() + &message[1..];
+    }
+    ScriptError {
+        class: String::new(),
+        file: None,
+        line: None,
+        message,
+    }
 }

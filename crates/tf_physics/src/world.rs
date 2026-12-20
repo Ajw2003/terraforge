@@ -299,6 +299,31 @@ impl World {
         true
     }
 
+    /// Carry a thing that is attached to another: game rules place it each
+    /// step, so physics stops pushing it, as Unity users set a carried
+    /// Rigidbody to kinematic. `false` puts back what its settings say, at
+    /// rest. Does nothing to a thing that stays still or isn't in the world.
+    pub fn set_carried(&mut self, id: ThingId, settings: &Settings, carried: bool) {
+        let Some((body, _)) = self.things.get(&id) else {
+            return;
+        };
+        let Some(b) = self.inner.bodies.get_mut(*body) else {
+            return;
+        };
+        if settings.trigger_zone || settings.moves == Moves::StaysStill {
+            return;
+        }
+        let kind = match (carried, settings.moves) {
+            (true, _) | (false, Moves::MovedByLogic) => RigidBodyType::KinematicPositionBased,
+            (false, _) => RigidBodyType::Dynamic,
+        };
+        if b.body_type() != kind {
+            b.set_body_type(kind, true);
+        }
+        b.set_linvel(Vector::ZERO, true);
+        b.set_angvel(Vector::ZERO, true);
+    }
+
     /// Give a Pushed by physics thing a shove (kg m/s).
     pub fn push(&mut self, id: ThingId, impulse: Vec3) {
         if let Some((body, _)) = self.things.get(&id)

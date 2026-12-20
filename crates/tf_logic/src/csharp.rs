@@ -325,6 +325,46 @@ impl<'a> Writer<'a> {
                 self.line(Some(id), s);
                 self.chain(event, then);
             }
+            Op::MakeCopy => {
+                let call = format!(
+                    "Instantiate({}, {}, {})",
+                    arg(self, 1),
+                    arg(self, 2),
+                    arg(self, 3)
+                );
+                let used = self
+                    .graph
+                    .links()
+                    .iter()
+                    .any(|l| l.from == OutPin { node: id, pin: 1 });
+                if used {
+                    let taken = self
+                        .calls
+                        .values()
+                        .filter(|v| v.starts_with("copy"))
+                        .count();
+                    let v = if taken == 0 {
+                        "copy".to_string()
+                    } else {
+                        format!("copy{}", taken + 1)
+                    };
+                    self.calls.insert(id, v.clone());
+                    self.line(Some(id), format!("Thing {v} = {call};"));
+                } else {
+                    self.line(Some(id), format!("{call};"));
+                }
+                self.chain(event, then);
+            }
+            Op::AttachTo => {
+                let s = format!("AttachTo({}, {});", arg(self, 1), arg(self, 2));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::Detach => {
+                let s = format!("Detach({});", arg(self, 1));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
             Op::Turn => {
                 let s = format!(
                     "Turn({}, {}, {}, {});",
@@ -699,6 +739,11 @@ impl<'a> Writer<'a> {
                 .get(&from.node)
                 .cloned()
                 .unwrap_or_else(|| "default /* only after its Call */".into()),
+            Op::MakeCopy => self
+                .calls
+                .get(&from.node)
+                .cloned()
+                .unwrap_or_else(|| "null /* only after its Make a copy */".into()),
             Op::EnumValue => k
                 .constant
                 .as_ref()
@@ -732,7 +777,7 @@ impl<'a> Writer<'a> {
             Op::ThePlayer => "Player".into(),
             Op::Nobody => "null".into(),
             Op::PositionOf => format!("PositionOf({})", a(0)),
-            Op::RotationOf | Op::SizeOf | Op::NameOf => {
+            Op::RotationOf | Op::SizeOf | Op::NameOf | Op::ParentOf => {
                 format!("{}({})", k.op.word().csharp, a(0))
             }
             Op::Directions => {

@@ -325,11 +325,13 @@ impl EditorApp {
             return;
         };
         self.camera = s.editor_camera;
-        if self.models.play_poses.take().is_some() {
+        if self.models.play_poses.take().is_some() || !self.models.play_copies.is_empty() {
+            self.models.play_copies.clear();
             self.models.redraw();
         }
         self.chars.play = None;
         self.scatter.play_poses = None;
+        self.scatter.play_copies.clear();
         self.scatter.objects_dirty = true;
         if let Some(ctx) = ctx {
             free_mouse(ctx);
@@ -516,12 +518,20 @@ impl EditorApp {
             .game
             .world
             .moving()
-            .filter(|(id, _, _)| id & MODEL_BIT == 0)
+            .filter(|(id, _, _)| id & (MODEL_BIT | tf_play::COPY_BIT) == 0)
             .map(|(id, pose, scale)| (id, (pose, scale)))
             .collect();
+        let copies: Vec<(u64, Pose, f32)> = s
+            .game
+            .world
+            .copies()
+            .filter(|(_, original, _, _)| original & MODEL_BIT == 0)
+            .map(|(_, original, pose, scale)| (original, pose, scale))
+            .collect();
         self.show_play_models();
-        if !poses.is_empty() {
+        if !poses.is_empty() || !copies.is_empty() || !self.scatter.play_copies.is_empty() {
             self.scatter.play_poses = Some(poses);
+            self.scatter.play_copies = copies;
             self.scatter.objects_dirty = true;
         }
         ctx.request_repaint();
@@ -536,28 +546,42 @@ impl EditorApp {
             .game
             .world
             .moving()
-            .filter(|(id, _, _)| id & MODEL_BIT != 0)
+            .filter(|(id, _, _)| id & MODEL_BIT != 0 && id & tf_play::COPY_BIT == 0)
             .map(|(id, pose, scale)| (id & !MODEL_BIT, pose, scale))
             .collect();
-        if poses.is_empty() {
+        let copies: Vec<(u64, Pose, f32)> = s
+            .game
+            .world
+            .copies()
+            .filter(|(_, original, _, _)| original & MODEL_BIT != 0)
+            .map(|(_, original, pose, scale)| (original & !MODEL_BIT, pose, scale))
+            .collect();
+        if poses.is_empty() && copies.is_empty() && self.models.play_copies.is_empty() {
             return;
         }
         let meshes = self.models.world_meshes();
-        let moved: std::collections::HashMap<u64, tf_core::glam::Mat4> = poses
-            .into_iter()
-            .filter_map(|(id, pose, scale)| {
-                let (_, mesh) = meshes.iter().find(|(m, _)| *m == id)?;
-                let base = model_base(mesh);
-                // Set size grows a model around its base, where it stands.
-                let m = tf_core::glam::Mat4::from_scale_rotation_translation(
+        let matrix = |id: u64, pose: Pose, scale: f32| {
+            let (_, mesh) = meshes.iter().find(|(m, _)| *m == id)?;
+            let base = model_base(mesh);
+            // Set size grows a model around its base, where it stands.
+            Some(
+                tf_core::glam::Mat4::from_scale_rotation_translation(
                     Vec3::splat(scale),
                     pose.rotation,
                     pose.position,
-                ) * tf_core::glam::Mat4::from_translation(-base);
-                Some((id, m))
-            })
+                ) * tf_core::glam::Mat4::from_translation(-base),
+            )
+        };
+        let moved: std::collections::HashMap<u64, tf_core::glam::Mat4> = poses
+            .into_iter()
+            .filter_map(|(id, pose, scale)| Some((id, matrix(id, pose, scale)?)))
             .collect();
-        if self.models.play_poses.as_ref() != Some(&moved) {
+        let copied: Vec<(u64, tf_core::glam::Mat4)> = copies
+            .into_iter()
+            .filter_map(|(id, pose, scale)| Some((id, matrix(id, pose, scale)?)))
+            .collect();
+        if self.models.play_poses.as_ref() != Some(&moved) || self.models.play_copies != copied {
+            self.models.play_copies = copied;
             self.models.play_poses = Some(moved);
             // Send the models to the GPU again, in their new places.
             self.models.redraw();

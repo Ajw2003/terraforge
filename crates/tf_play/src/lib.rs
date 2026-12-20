@@ -16,7 +16,9 @@ pub use player::{
     Actions, CAMERA_FURTHEST, CAMERA_NEAREST, Motion, PlayerKind, PlayerSettings, View,
 };
 pub use tf_physics::{Pose, Resolved, Settings};
-pub use world::{FALL_LIMIT, Frame, PlayWorld, Problem};
+pub use world::{
+    COPY_BIT, FALL_LIMIT, Frame, MAX_COPIES, PlayWorld, Problem, SCRIPT_COPY_BIT, ThingError,
+};
 
 use tf_core::glam::Vec3;
 

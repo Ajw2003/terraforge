@@ -344,6 +344,16 @@ impl Op {
             Op::LookRotation => {
                 "A facing along a direction you have, like the way something is moving, for Set rotation."
             }
+            Op::MakeCopy => {
+                "Shooting: a copy of a bullet at the gun's position, then Push the Copy forward. Spawning enemies or coins when a timer ends."
+            }
+            Op::AttachTo => {
+                "Picking something up: attach a torch to the player. A sword in a hand, a rider on a horse, a lid on a chest."
+            }
+            Op::Detach => "Dropping what the player carries, or throwing it: let go, then Push it.",
+            Op::ParentOf => {
+                "Checking whether something is already being carried, and by what, before picking it up."
+            }
         }
     }
 }

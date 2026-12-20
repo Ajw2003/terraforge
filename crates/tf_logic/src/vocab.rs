@@ -623,6 +623,10 @@ pub enum Op {
     TurnPosition,
     CombineRotations,
     LookRotation,
+    MakeCopy,
+    AttachTo,
+    Detach,
+    ParentOf,
     Directions,
     SetRotation,
     Turn,
@@ -657,7 +661,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 161] = [
+    pub const ALL: [Op; 165] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::KeyPressed,
@@ -808,10 +812,14 @@ impl Op {
         Op::Turn,
         Op::LookAt,
         Op::SetSize,
+        Op::MakeCopy,
+        Op::AttachTo,
+        Op::Detach,
         Op::RotationOf,
         Op::Directions,
         Op::SizeOf,
         Op::NameOf,
+        Op::ParentOf,
         Op::EveryCopyOf,
         Op::FindByName,
         Op::MakeRotation,
@@ -2349,6 +2357,49 @@ impl Op {
                 "The rotation whose front points along this direction, staying upright, like Unity's Quaternion.LookRotation.",
                 const { &[pin("Direction", Position)] },
                 const { &[pin("Rotation", Rotation)] },
+                None,
+            ),
+            Op::MakeCopy => w(
+                "Make a copy",
+                "Instantiate",
+                G::Things,
+                "Makes a copy of the thing at this position and rotation, then goes on along Then. Copy is the new thing: it has the thing's size, physics and rules, and its fields as they are now. Things attached to it are copied too. An empty Thing copies the thing these rules are on.",
+                const {
+                    &[
+                        GO,
+                        pin("Thing", Thing),
+                        pin("Position", Position),
+                        pin("Rotation", Rotation),
+                    ]
+                },
+                const { &[flow("Then"), pin("Copy", Thing)] },
+                None,
+            ),
+            Op::AttachTo => w(
+                "Attach to",
+                "AttachTo",
+                G::Things,
+                "Attaches the thing to Parent, keeping where it is now. From then on it goes where Parent goes and turns as it turns, and physics doesn't push it. Parent can be the player.",
+                const { &[GO, pin("Thing", Thing), pin("Parent", Thing)] },
+                THEN,
+                None,
+            ),
+            Op::Detach => w(
+                "Let go",
+                "Detach",
+                G::Things,
+                "Takes the thing off what it is attached to. It stays where it is, and physics moves it again.",
+                const { &[GO, pin("Thing", Thing)] },
+                THEN,
+                None,
+            ),
+            Op::ParentOf => w(
+                "Parent of",
+                "ParentOf",
+                G::Things,
+                "What the thing is attached to, or nobody (null) when it isn't attached.",
+                const { &[pin("Thing", Thing)] },
+                const { &[pin("Parent", Thing)] },
                 None,
             ),
         }

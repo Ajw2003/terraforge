@@ -847,13 +847,30 @@ impl EditorApp {
         let mut indices: Vec<u32> = Vec::new();
         let painted = self.texpaint.shown().clone();
         let play_poses = self.models.play_poses.clone();
-        for (id, mesh) in self.models.world_meshes() {
-            if painted.contains(id) {
-                // Drawn with its painted pictures instead.
+        let play_copies = self.models.play_copies.clone();
+        // Each model as placed or moved by play, then the copies play made.
+        let shapes: Vec<(u64, Option<tf_core::glam::Mat4>, bool)> = self
+            .models
+            .world_meshes()
+            .iter()
+            .map(|(id, _)| {
+                let moved = play_poses.as_ref().and_then(|p| p.get(id)).copied();
+                (*id, moved, false)
+            })
+            .chain(play_copies.iter().map(|(id, m)| (*id, Some(*m), true)))
+            .collect();
+        let meshes = self.models.world_meshes();
+        for (id, moved_by, copy) in &shapes {
+            if painted.contains(id) && !copy {
+                // Drawn with its painted pictures instead. Copies made
+                // while playing are drawn in their plain colours.
                 continue;
             }
+            let Some((_, mesh)) = meshes.iter().find(|(m, _)| m == id) else {
+                continue;
+            };
             let moved;
-            let mesh = match play_poses.as_ref().and_then(|p| p.get(id)) {
+            let mesh = match moved_by {
                 Some(m) => {
                     let mut copy = mesh.clone();
                     copy.transform(*m);

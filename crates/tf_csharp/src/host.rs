@@ -292,6 +292,18 @@ impl Scripts for ScriptHost {
             .iter()
             .map(|(id, p, [qx, qy, qz, qw], size)| json!([id, p.x, p.y, p.z, qx, qy, qz, qw, size]))
             .collect();
+        let made: Vec<Json> = step
+            .made
+            .iter()
+            .map(|m| {
+                let t = &m.thing;
+                let [qx, qy, qz, qw] = t.rotation;
+                let p = t.position;
+                json!([
+                    t.id, m.original, p.x, p.y, p.z, qx, qy, qz, qw, t.size, t.name, t.kind
+                ])
+            })
+            .collect();
         let line = json!({ "step": {
             "n": step.step,
             "first": step.first,
@@ -304,6 +316,8 @@ impl Scripts for ScriptHost {
             "buttons": step.buttons,
             "values": step.values.iter().map(|(n, v)| json!([n, v])).collect::<Vec<_>>(),
             "phones": step.phones.as_ref().map(phones_json),
+            "made": made,
+            "attached": step.attached.iter().map(|(c, p)| json!([c, p])).collect::<Vec<_>>(),
         }});
         // The first steps also load and get ready the scripts' code.
         let timeout = if self.steps < 2 {
@@ -337,6 +351,22 @@ pub fn commands(reply: &Json) -> Vec<ScriptCommand> {
         } else if let Some(a) = c.get("size") {
             if let (Some(id), Some(s)) = (id(a), a.get(1).and_then(Json::as_f64)) {
                 out.push(ScriptCommand::Size(id, s as f32));
+            }
+        } else if let Some(a) = c.get("copy") {
+            let n = |i: usize| a.get(i).and_then(Json::as_f64).unwrap_or(0.0) as f32;
+            if let (Some(id), Some(original), Some(p)) =
+                (id(a), a.get(1).and_then(Json::as_u64), vec3(a, 2))
+            {
+                out.push(ScriptCommand::Copy {
+                    id,
+                    original,
+                    position: p,
+                    rotation: [n(5), n(6), n(7), n(8)],
+                });
+            }
+        } else if let Some(a) = c.get("attach") {
+            if let Some(id) = id(a) {
+                out.push(ScriptCommand::Attach(id, a.get(1).and_then(Json::as_u64)));
             }
         } else if let Some(a) = c.get("push") {
             if let (Some(id), Some(p)) = (id(a), vec3(a, 1)) {

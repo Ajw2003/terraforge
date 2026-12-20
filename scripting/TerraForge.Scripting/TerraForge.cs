@@ -469,6 +469,39 @@ namespace TerraForge
         /// <summary>The thing with this name, or else the first copy of the object with this name; null for none.</summary>
         public Thing Find(string name) => Host.Find(name) is ulong id ? new Thing(id) : null;
 
+        /// <summary>
+        /// Makes a copy of the thing at this position and rotation, as Unity's Instantiate: it has the
+        /// thing's size, physics and behaviours, with their fields as they are now. Things attached to it
+        /// are copied too. Its WhenPlayStarts runs at the start of the next step.
+        /// </summary>
+        public Thing Instantiate(Thing original, Position position, Rotation rotation) =>
+            new Thing(Host.Copy(Copyable(original), position, rotation));
+
+        /// <summary>A copy of the thing where it is, facing the same way.</summary>
+        public Thing Instantiate(Thing original)
+        {
+            ulong id = Copyable(original);
+            return new Thing(Host.Copy(id, Host.PositionOf(id), Host.RotationOf(id)));
+        }
+
+        /// <summary>
+        /// Attaches the thing to parent, keeping where it is: it then goes where parent goes and turns as
+        /// it turns, and physics doesn't push it. Unity's transform.SetParent(parent). A null parent lets go.
+        /// </summary>
+        public void AttachTo(Thing thing, Thing parent)
+        {
+            Need(thing, "attach");
+            if (Host.IsPlayerId(thing.Id)) throw new InvalidOperationException("Game rules can't attach the player.");
+            Host.Attach(thing.Id, parent?.Id);
+        }
+
+        /// <summary>Takes the thing off what it is attached to: Unity's transform.SetParent(null).</summary>
+        public void Detach(Thing thing) => Host.Attach(Need(thing, "let go of").Id, null);
+
+        /// <summary>What the thing is attached to, or null: Unity's transform.parent.</summary>
+        public Thing ParentOf(Thing thing) =>
+            thing is not null && Host.ParentOf(thing.Id) is ulong p ? new Thing(p) : null;
+
         public void ShowText(string text) => Host.Text(text ?? "");
         public void SendMessage(string message) => Host.Message(message ?? "");
         public void StartTimer(string timer, float seconds) => timers[timer ?? ""] = Host.Step + Host.StepsFor(seconds);
@@ -491,6 +524,13 @@ namespace TerraForge
         {
             Need(thing, what);
             if (Host.IsPlayerId(thing.Id)) throw new InvalidOperationException($"Game rules can't {what} the player yet.");
+            return thing.Id;
+        }
+
+        static ulong Copyable(Thing thing)
+        {
+            Need(thing, "copy");
+            if (Host.IsPlayerId(thing.Id)) throw new InvalidOperationException("Game rules can't copy the player.");
             return thing.Id;
         }
 

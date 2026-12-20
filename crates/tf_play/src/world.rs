@@ -12,6 +12,29 @@ use crate::{PlayScene, SceneThing};
 /// Things that fall this far below the lowest ground are stopped.
 pub const FALL_LIMIT: f32 = 100.0;
 
+/// Copies made while playing have ids with this bit, so they never share an
+/// id with a placed thing (whose ids are below it).
+pub const COPY_BIT: u64 = 1 << 61;
+/// Copies a C# script made have this bit too: scripts count their own, so
+/// a script and the boxes can both make copies in one step.
+pub const SCRIPT_COPY_BIT: u64 = 1 << 60;
+/// The most copies that can be in play at once. Making copies in Every step
+/// with no end would otherwise slow play until it stops.
+pub const MAX_COPIES: usize = 10_000;
+
+/// Why a copy couldn't be made or a thing couldn't be attached.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ThingError {
+    /// No thing has that id, or it fell out of the world.
+    Missing,
+    /// The player isn't a thing that can be copied or attached.
+    Player,
+    /// [`MAX_COPIES`] are in play already.
+    TooManyCopies,
+    /// Attaching would make a ring: a thing would carry itself.
+    Ring,
+}
+
 /// Something worth telling the person while playing.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Problem {
@@ -63,6 +86,12 @@ struct Tracked {
     id: u64,
     name: String,
     key: String,
+    /// The name of what it is a copy of, like "Coin" for "Coin 5".
+    kind: String,
+    /// For a copy made while playing: the placed thing it was copied from.
+    copy_of: Option<u64>,
+    /// The thing it is attached to, and where it sits on it.
+    parent: Option<(u64, Pose)>,
     scale: f32,
     /// What it is made of, to change its size while playing.
     settings: Settings,
@@ -96,6 +125,8 @@ pub struct PlayWorld {
     touched: BTreeSet<u64>,
     /// Problems from steps not yet handed out.
     pending: Vec<Problem>,
+    /// Copies the boxes have made, for the next copy's id.
+    copies_made: u64,
 }
 
 /// Events kept for the game rules between reads.
@@ -128,6 +159,9 @@ impl PlayWorld {
                 id: t.id,
                 name: t.name.clone(),
                 key: t.key.clone(),
+                kind: kind_name(&t.name, t.id).to_owned(),
+                copy_of: None,
+                parent: None,
                 scale: t.scale,
                 settings: t.settings,
                 shape: t.shape.clone(),
@@ -197,6 +231,7 @@ impl PlayWorld {
             events: Vec::new(),
             touched: BTreeSet::new(),
             pending: Vec::new(),
+            copies_made: 0,
         }
     }
 
@@ -267,6 +302,7 @@ impl PlayWorld {
                 });
             }
         }
+        self.carry();
         for e in self.physics.events() {
             if let Event::Touched { a, b } = e {
                 for t in [a, b].into_iter().flatten() {
@@ -355,6 +391,15 @@ impl PlayWorld {
     /// Put a thing somewhere, keeping its turn. Physics carries it there on
     /// the next step: smoothly for Moved by logic, at once for the others.
     pub fn set_position(&mut self, id: u64, position: Vec3) -> bool {
+        // An attached thing moves where it sits on its parent and keeps
+        // its turn there, as setting a child's transform.position does.
+        if let Some((parent, sits, carrier)) = self.attached_to(id) {
+            let local = Pose {
+                position: carrier.rotation.inverse() * (position - carrier.position),
+                rotation: sits.rotation,
+            };
+            return self.place_on(id, parent, carrier, local);
+        }
         // From where rules last put it, so Move then Turn in one step keeps both.
         let Some(rotation) = self.pose(id).map(|p| p.rotation) else {
             return false;
@@ -364,21 +409,48 @@ impl PlayWorld {
 
     /// Turn a thing to face `rotation`, keeping where it is.
     pub fn set_rotation(&mut self, id: u64, rotation: Quat) -> bool {
+        let rotation = rotation.normalize();
+        // An attached thing turns where it sits and stays there, so a
+        // thing that spins on a spinning parent still goes round with it.
+        if let Some((parent, sits, carrier)) = self.attached_to(id) {
+            let local = Pose {
+                position: sits.position,
+                rotation: (carrier.rotation.inverse() * rotation).normalize(),
+            };
+            return self.place_on(id, parent, carrier, local);
+        }
         let Some(position) = self.pose(id).map(|p| p.position) else {
             return false;
         };
-        self.set_pose(
-            id,
-            Pose {
-                position,
-                rotation: rotation.normalize(),
-            },
-        )
+        self.set_pose(id, Pose { position, rotation })
     }
 
     /// Put a thing somewhere and turn it. Physics carries it there on the
     /// next step: smoothly for Moved by logic, at once for the others.
     pub fn set_pose(&mut self, id: u64, pose: Pose) -> bool {
+        if let Some((parent, _, carrier)) = self.attached_to(id) {
+            return self.place_on(id, parent, carrier, offset(carrier, pose));
+        }
+        self.put(id, pose)
+    }
+
+    /// What an attached thing sits on: the parent, where it sits on it, and
+    /// where the parent is now.
+    fn attached_to(&self, id: u64) -> Option<(u64, Pose, Pose)> {
+        let t = self.find(id).filter(|t| !t.stopped)?;
+        let (parent, sits) = t.parent?;
+        Some((parent, sits, self.carrier_pose(parent)?))
+    }
+
+    /// Sit an attached thing at `local` on its parent, and put it there.
+    fn place_on(&mut self, id: u64, parent: u64, carrier: Pose, local: Pose) -> bool {
+        if let Some(&at) = self.index.get(&id) {
+            self.things[at].parent = Some((parent, local));
+        }
+        self.put(id, place(carrier, local))
+    }
+
+    fn put(&mut self, id: u64, pose: Pose) -> bool {
         let Some(&at) = self.index.get(&id) else {
             return false;
         };
@@ -461,12 +533,7 @@ impl PlayWorld {
     /// The name of what a thing is a copy of: its name without the number
     /// a placed copy gets ("Coin" for "Coin 12").
     pub fn kind_name_of(&self, id: u64) -> Option<&str> {
-        self.find(id).map(|t| {
-            t.name
-                .strip_suffix(t.id.to_string().as_str())
-                .and_then(|n| n.strip_suffix(' '))
-                .unwrap_or(&t.name)
-        })
+        self.find(id).map(|t| t.kind.as_str())
     }
 
     /// Every thing whose object or model has this name (case and spaces at
@@ -491,6 +558,246 @@ impl PlayWorld {
             .find(|t| t.name.trim().eq_ignore_ascii_case(name))
             .map(|t| t.id)
             .or_else(|| self.things_named(name).next())
+    }
+
+    /// Make a copy of `original` at `pose` while playing, as Unity's
+    /// Instantiate does: its size, its physics and what it is a copy of are
+    /// the original's. Things attached to the original are copied too, and
+    /// attached to the copy in the same places. Each copy made, with the
+    /// thing it was copied from: the copy first, then the copies of what was
+    /// attached to it.
+    pub fn make_copy(&mut self, original: u64, pose: Pose) -> Result<Vec<(u64, u64)>, ThingError> {
+        self.copies_made += 1;
+        self.make_copy_as(original, COPY_BIT | self.copies_made, pose)
+    }
+
+    /// [`PlayWorld::make_copy`] with the copy's id chosen by the caller: a C#
+    /// script gives ids with [`SCRIPT_COPY_BIT`] so its copies have the same
+    /// id in the script as here. Copies of attached things still take ids
+    /// from the boxes' run.
+    pub fn make_copy_as(
+        &mut self,
+        original: u64,
+        id: u64,
+        pose: Pose,
+    ) -> Result<Vec<(u64, u64)>, ThingError> {
+        if original == PLAYER.0 {
+            return Err(ThingError::Player);
+        }
+        if self.index.contains_key(&id) {
+            return Err(ThingError::Missing);
+        }
+        let first = self.copy_one(original, id, pose, None)?;
+        let mut made = vec![(first, original)];
+        // Then what was attached to the original, and what was attached to
+        // that, each onto its new carrier.
+        let mut todo = vec![(original, first)];
+        while let Some((from, to)) = todo.pop() {
+            let children: Vec<(u64, Pose)> = self
+                .things
+                .iter()
+                .filter(|t| !t.stopped)
+                .filter_map(|t| t.parent.filter(|(p, _)| *p == from).map(|(_, o)| (t.id, o)))
+                .collect();
+            let carrier = self.pose(to).unwrap_or(pose);
+            for (child, sits) in children {
+                self.copies_made += 1;
+                let at = place(carrier, sits);
+                let c = self.copy_one(child, COPY_BIT | self.copies_made, at, Some((to, sits)))?;
+                made.push((c, child));
+                todo.push((child, c));
+            }
+        }
+        Ok(made)
+    }
+
+    fn copy_one(
+        &mut self,
+        original: u64,
+        id: u64,
+        pose: Pose,
+        parent: Option<(u64, Pose)>,
+    ) -> Result<u64, ThingError> {
+        let live = self
+            .things
+            .iter()
+            .filter(|t| t.copy_of.is_some() && !t.stopped);
+        if live.count() >= MAX_COPIES {
+            return Err(ThingError::TooManyCopies);
+        }
+        let o = self
+            .find(original)
+            .filter(|t| !t.stopped)
+            .ok_or(ThingError::Missing)?;
+        let root = o.copy_of.unwrap_or(original);
+        let number = 1 + self
+            .things
+            .iter()
+            .filter(|t| t.copy_of == Some(root))
+            .count();
+        let (key, kind, scale, settings, shape) = (
+            o.key.clone(),
+            o.kind.clone(),
+            o.scale,
+            o.settings,
+            o.shape.clone(),
+        );
+        let in_physics = settings.is_active()
+            && shape.as_ref().is_some_and(|sh| {
+                self.physics
+                    .add(ThingId(id), &settings, sh, pose, scale.max(0.001))
+                    .is_ok()
+            });
+        let moves = in_physics && !settings.trigger_zone && settings.moves != Moves::StaysStill;
+        if parent.is_some() && in_physics {
+            self.physics.set_carried(ThingId(id), &settings, true);
+        }
+        self.index.insert(id, self.things.len());
+        self.things.push(Tracked {
+            id,
+            name: format!("{kind} copy {number}"),
+            key,
+            kind,
+            copy_of: Some(root),
+            parent,
+            scale,
+            settings,
+            shape,
+            before: pose,
+            now: pose,
+            aim: None,
+            in_physics,
+            moves,
+            drawn: true,
+            stopped: false,
+        });
+        Ok(id)
+    }
+
+    /// Copies made while playing, where they are now (smoothed between
+    /// steps), as (copy, the placed thing it was copied from, pose, size).
+    pub fn copies(&self) -> impl Iterator<Item = (u64, u64, Pose, f32)> + '_ {
+        let t = self.clock.between();
+        self.things
+            .iter()
+            .filter(|m| !m.stopped)
+            .filter_map(move |m| {
+                let pose = Pose {
+                    position: m.before.position.lerp(m.now.position, t),
+                    rotation: m.before.rotation.slerp(m.now.rotation, t),
+                };
+                m.copy_of.map(|o| (m.id, o, pose, m.scale))
+            })
+    }
+
+    /// Attach `child` to `parent`, keeping where it is: from then on it
+    /// goes where its parent goes and turns as it turns, as Unity's
+    /// SetParent(parent, true). `parent` can be the player. While attached,
+    /// physics doesn't push it.
+    pub fn attach(&mut self, child: u64, parent: u64) -> Result<(), ThingError> {
+        if child == PLAYER.0 {
+            return Err(ThingError::Player);
+        }
+        let Some(&at) = self.index.get(&child) else {
+            return Err(ThingError::Missing);
+        };
+        if self.things[at].stopped {
+            return Err(ThingError::Missing);
+        }
+        // Walk up from the new parent: meeting the child means a ring.
+        let mut up = Some(parent);
+        while let Some(p) = up {
+            if p == child {
+                return Err(ThingError::Ring);
+            }
+            up = self.parent_of(p);
+        }
+        let carrier = self.carrier_pose(parent).ok_or(ThingError::Missing)?;
+        let now = self.pose(child).ok_or(ThingError::Missing)?;
+        let t = &mut self.things[at];
+        if t.parent.is_none() && t.in_physics {
+            self.physics.set_carried(ThingId(child), &t.settings, true);
+        }
+        t.parent = Some((parent, offset(carrier, now)));
+        t.drawn = true;
+        Ok(())
+    }
+
+    /// Let go of `child`: it stays where it is and physics moves it again,
+    /// as Unity's SetParent(null). `false` when it wasn't attached.
+    pub fn detach(&mut self, child: u64) -> bool {
+        let Some(&at) = self.index.get(&child) else {
+            return false;
+        };
+        let t = &mut self.things[at];
+        if t.parent.take().is_none() {
+            return false;
+        }
+        if t.in_physics && !t.stopped {
+            self.physics.set_carried(ThingId(child), &t.settings, false);
+            self.physics.set_target(ThingId(child), t.now);
+        }
+        true
+    }
+
+    /// What a thing is attached to, if anything: Unity's transform.parent.
+    pub fn parent_of(&self, id: u64) -> Option<u64> {
+        self.find(id).and_then(|t| t.parent.map(|(p, _)| p))
+    }
+
+    /// Every attached thing and what carries it.
+    pub fn attached(&self) -> impl Iterator<Item = (u64, u64)> + '_ {
+        self.things
+            .iter()
+            .filter_map(|t| t.parent.map(|(p, _)| (t.id, p)))
+    }
+
+    /// Where a carrier is: a thing, or the player (standing, facing its view).
+    fn carrier_pose(&self, id: u64) -> Option<Pose> {
+        if id == PLAYER.0 {
+            return Some(Pose {
+                position: self.player_position(),
+                rotation: Quat::from_rotation_y(self.player.view(1.0).yaw),
+            });
+        }
+        self.pose(id)
+    }
+
+    /// Put every attached thing where its parent now carries it, parents
+    /// first, so a hand on an arm on a body follows all three.
+    fn carry(&mut self) {
+        let attached: Vec<usize> = (0..self.things.len())
+            .filter(|&i| self.things[i].parent.is_some() && !self.things[i].stopped)
+            .collect();
+        if attached.is_empty() {
+            return;
+        }
+        let depth = |w: &Self, i: usize| {
+            let mut d = 0;
+            let mut up = w.things[i].parent.map(|(p, _)| p);
+            while let Some(p) = up {
+                d += 1;
+                up = w.parent_of(p);
+            }
+            d
+        };
+        let mut order: Vec<(usize, usize)> =
+            attached.iter().map(|&i| (depth(self, i), i)).collect();
+        order.sort();
+        for (_, i) in order {
+            let Some((parent, sits)) = self.things[i].parent else {
+                continue;
+            };
+            let Some(carrier) = self.carrier_pose(parent) else {
+                continue;
+            };
+            let pose = place(carrier, sits);
+            let t = &mut self.things[i];
+            t.now = pose;
+            if t.in_physics {
+                self.physics.set_target(ThingId(t.id), pose);
+            }
+        }
     }
 
     /// The id physics events use for the player.
@@ -545,4 +852,28 @@ fn add(physics: &mut World, t: &SceneThing) -> Result<(), AddError> {
     }
     let shape = t.shape.as_ref().ok_or(AddError::BadShape)?;
     physics.add(ThingId(t.id), &t.settings, shape, t.pose, t.scale)
+}
+
+/// The kind name in a placed thing's name: "Coin" for "Coin 12".
+fn kind_name(name: &str, id: u64) -> &str {
+    name.strip_suffix(id.to_string().as_str())
+        .and_then(|n| n.strip_suffix(' '))
+        .unwrap_or(name)
+}
+
+/// Where `pose` sits on `carrier`, in the carrier's own space.
+fn offset(carrier: Pose, pose: Pose) -> Pose {
+    let back = carrier.rotation.inverse();
+    Pose {
+        position: back * (pose.position - carrier.position),
+        rotation: (back * pose.rotation).normalize(),
+    }
+}
+
+/// Where something that sits at `sits` on `carrier` is in the world.
+fn place(carrier: Pose, sits: Pose) -> Pose {
+    Pose {
+        position: carrier.position + carrier.rotation * sits.position,
+        rotation: (carrier.rotation * sits.rotation).normalize(),
+    }
 }

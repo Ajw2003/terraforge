@@ -349,6 +349,11 @@ pub const GLOSSARY: &[Term] = &[
         &["paint layer", "splat map", "splatmap"],
     ),
     t(
+        "Parent",
+        "The thing another thing is attached to. The attached thing goes where its parent goes and turns as it turns. Unity's transform.parent.",
+        &["parent", "parents"],
+    ),
+    t(
         "Particle",
         "One of the tiny pieces, such as sparks or drops, that make up an effect.",
         &["particle"],

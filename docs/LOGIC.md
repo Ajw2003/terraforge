@@ -44,7 +44,7 @@ and boxes that nothing starts, each with **Show me**.
 | Decide and wait | If (a No that goes straight to another If is `else if`), Repeat (with its counter `i`), While, For each (with its `Item`), Break, Continue, Wait |
 | Variables | Variable, Set variable, Change variable (`+=`), Take from variable (`-=`), Count up (`++`), Count down (`--`), Local variable |
 | Values | int, float, double, bool, string, char, Position, X, Y and Z of, Vector2, x and y of, Color, r, g, b and a of, This thing, The player, Nobody (`null`), Position of, Distance, Is the player, Random number, Seconds played |
-| Things and turning | Set rotation, Turn (`transform.Rotate`), Look at, Set size, Rotation of, Forward, right and up of, Size of, Name of, Every copy of (`FindAll`), Find by name (`Find`), Rotation from angles (`Rotation.Euler`), Angles of (`.EulerAngles`), Turn a position (`rotation * position`), Combine rotations (`a * b`), Rotation facing (`Rotation.LookRotation`) |
+| Things and turning | Set rotation, Turn (`transform.Rotate`), Look at, Set size, Rotation of, Forward, right and up of, Size of, Name of, Every copy of (`FindAll`), Find by name (`Find`), Rotation from angles (`Rotation.Euler`), Angles of (`.EulerAngles`), Turn a position (`rotation * position`), Combine rotations (`a * b`), Rotation facing (`Rotation.LookRotation`), Make a copy (`Instantiate`), Attach to (`SetParent`), Let go (`SetParent(null)`), Parent of (`transform.parent`) |
 | Math | Add, Take away, Times, Divide, Remainder (`%`), Negative, Scale a position, Length of (`.Length`, `.magnitude`), Direction of (`.Normalized`, `.normalized`), Dot, Cross |
 | Mathf | Abs, Min, Max, Clamp, Round, Floor, Ceil, Round to int, Floor to int, Square root, Power, Sin, Cos, Lerp, Move towards, PI |
 | Compare and logic | Is the same as (`==`), Is not the same as (`!=`), Is more than, Is less than, Is at least (`>=`), Is at most (`<=`), Not, And, Or, Pick one (`?:`) |
@@ -127,8 +127,9 @@ docs/design/unity-csharp/app-things-and-turning.png):
   `transform.Rotate`. From Every step, multiply by Seconds for a steady spin. **Set rotation**
   faces it a set way, **Look at** turns its front towards a position, staying upright, and
   **Rotation facing** is the rotation that faces along a direction (`LookRotation`).
-- Two Turns (or two Moves) in one chain both count, as in C#: a box that reads where a thing is
-  or how it faces sees what the boxes before it did, even on a thing that physics carries.
+- Two Turns, two Moves, or a Move and a Turn in one chain all count, as in C#: a box that reads
+  where a thing is or how it faces sees what the boxes before it did, even on a thing that physics
+  carries.
 - **Set size** makes a thing a number of times its model's size, the same in every direction, and
   its body in physics grows or shrinks with it, keeping its speed. Unity's `localScale` is a
   Vector3; Terra Forge things grow evenly. A size below 0 pauses play.
@@ -137,6 +138,35 @@ docs/design/unity-csharp/app-things-and-turning.png):
   (like Coin 12), or else the first copy of the object with that name, or `null`. Names ignore
   case. **Name of** gives a thing's name, or "the player".
 - Game rules can't turn or resize the player yet; Rotation of the player is the way it looks.
+
+### Copies and attaching
+
+Unity's `Instantiate` and `SetParent` (picture:
+docs/design/unity-csharp/app-copies-and-attaching.png):
+
+- **Make a copy** copies a thing to a position and rotation and goes on along Then; its **Copy**
+  pin is the new thing, and only exists after the box, in its block, as a C# local. Link Position
+  of a spawn point, or of a gun, to make it there; a typed position is a spot in the world, as
+  `Instantiate(bullet, Vector3.zero, Quaternion.identity)` is.
+- A copy is everything the original is: its model or object, its size, its physics settings, and
+  its rules. Its fields start as the original's are at that moment, as Unity copies a
+  component's fields (lists and arrays are its own, not shared). Its **When play starts** runs at
+  the start of the next step, as Unity's `Start` does, and then its other rules run as usual.
+  Copying a copy works the same.
+- Copies are named after what they copy: "Coin copy 1", "Coin copy 2". **Every copy of** and
+  **Find by name** find them with the placed ones.
+- Things attached to the thing are copied too, and attached to the copy in the same places, as
+  Unity copies a GameObject's children.
+- **Attach to** fixes a thing to a Parent where it is now: from then on it goes where the parent
+  goes and turns as it turns, every step after physics moves the parent. Parent can be the
+  player, to carry something. Physics doesn't push an attached thing; **Let go** (or Attach to
+  nobody) gives it back to physics where it is, at rest. Moving or turning an attached thing moves
+  where it sits on its parent, as setting a child's position does in Unity. **Parent of** gives
+  what it is attached to, or nobody.
+- Mistakes pause play: copying or attaching the player, attaching a thing to itself or to
+  something attached to it, and more than 10,000 copies in play at once (make copies when
+  something happens, like a key or a timer, rather than every step).
+- Destroying a copy comes with the guides work's Destroy box.
 
 ## Lists and arrays
 
@@ -261,6 +291,11 @@ Things and turning: `crates/tf_logic/tests/things.rs` (Turn from Every step spin
 a second, two Turns in one chain both count, Look at points the front at the target, Set size
 grows a thing that physics pushes, Every copy of and Find by name, Rotation fields and maths
 against Unity's numbers, and turning nobody, turning the player and a size below 0 pausing play),
+`crates/tf_logic/tests/copies.rs` (a copy is placed, named, found, starts its own rules with the
+fields the original had; Attach to carries a crate on a turning cart and Let go drops it where it
+was; copying a horse copies its rider onto it; copying the player, a ring and 10,000 copies pause
+play; Copy outside its block is a Thing to fix), a graph copying, attaching and reading where the
+copy went giving the same text in C# (`crates/tf_csharp/tests/run.rs`),
 `crates/tf_logic/src/rotation.rs` (Quaternion.Euler's order against a value from Unity, the
 angles back, and LookRotation), `crates/tf_physics/tests/world.rs` (a body grows with Set size
 and keeps falling), and a graph using them giving the same text in C# in

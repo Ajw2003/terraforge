@@ -26,6 +26,17 @@ namespace TerraForge
         static readonly Dictionary<ulong, float> sizes = new Dictionary<ulong, float>();
         /// <summary>Every thing's name and what it is a copy of, in the order they were placed.</summary>
         static readonly List<(ulong id, string name, string kind)> names = new List<(ulong, string, string)>();
+        /// <summary>Copies made while playing have ids with this bit; a script's copies have <see cref="ScriptCopyBit"/> too.</summary>
+        const ulong CopyBit = 1UL << 61;
+        const ulong ScriptCopyBit = 1UL << 60;
+        const int MaxCopies = 10_000;
+        static ulong scriptCopies;
+        /// <summary>A copy to the placed thing it was copied from.</summary>
+        static readonly Dictionary<ulong, ulong> copyOf = new Dictionary<ulong, ulong>();
+        /// <summary>An attached thing to what carries it.</summary>
+        static readonly Dictionary<ulong, ulong> parents = new Dictionary<ulong, ulong>();
+        /// <summary>Behaviours on copies made this step: they join at the start of the next one, with WhenPlayStarts.</summary>
+        static readonly List<Behaviour> fresh = new List<Behaviour>();
         static Position playerPosition;
         static float playerYaw;
         static readonly List<Behaviour> running = new List<Behaviour>();
@@ -112,6 +123,91 @@ namespace TerraForge
             foreach (var id in Named(name)) return id;
             return null;
         }
+
+        /// <summary>A copy of a thing, as Unity's Instantiate: TerraForge makes it in the world when the step ends.</summary>
+        internal static ulong Copy(ulong original, Position at, Rotation rotation)
+        {
+            int index = names.FindIndex(n => n.id == original);
+            if (index < 0) throw new InvalidOperationException("There is no thing to copy: it may have fallen out of the world.");
+            if (copyOf.Count >= MaxCopies)
+                throw new InvalidOperationException("10,000 copies are in play, so play paused. Make copies when something happens, like a key or a timer, rather than every step.");
+            ulong id = CopyBit | ScriptCopyBit | ++scriptCopies;
+            rotation = rotation.Normalized;
+            Made(id, original, at, rotation, SizeOf(original), null, names[index].kind);
+            commands.Add(w =>
+            {
+                w.WriteStartArray("copy");
+                w.WriteNumberValue(id);
+                w.WriteNumberValue(original);
+                w.WriteNumberValue(at.X);
+                w.WriteNumberValue(at.Y);
+                w.WriteNumberValue(at.Z);
+                w.WriteNumberValue(rotation.X);
+                w.WriteNumberValue(rotation.Y);
+                w.WriteNumberValue(rotation.Z);
+                w.WriteNumberValue(rotation.W);
+                w.WriteEndArray();
+            });
+            return id;
+        }
+
+        /// <summary>
+        /// A new copy: where it is, its name, and copies of the original's behaviours with their fields as
+        /// they are now. A name of null is worked out as TerraForge does ("Coin copy 2").
+        /// </summary>
+        static void Made(ulong id, ulong original, Position at, Rotation rotation, float size, string name, string kind)
+        {
+            positions[id] = at;
+            rotations[id] = rotation;
+            sizes[id] = size;
+            ulong root = copyOf.TryGetValue(original, out var r) ? r : original;
+            name ??= $"{kind} copy {1 + copyOf.Values.Count(v => v == root)}";
+            copyOf[id] = root;
+            names.Add((id, name, kind));
+            foreach (var b in running.Concat(fresh).Where(b => b.me == original).ToList()) fresh.Add(CloneOf(b, id));
+        }
+
+        /// <summary>A behaviour like this one on another thing, with the same fields; lists and arrays are its own.</summary>
+        static Behaviour CloneOf(Behaviour b, ulong me)
+        {
+            var type = b.GetType();
+            var c = (Behaviour)Activator.CreateInstance(type);
+            for (var t = type; t != null && t != typeof(Behaviour); t = t.BaseType)
+            {
+                foreach (var f in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                {
+                    object v = f.GetValue(b);
+                    if (v is Array a) v = a.Clone();
+                    else if (v != null && v.GetType().IsGenericType && v.GetType().GetGenericTypeDefinition() == typeof(List<>))
+                        v = Activator.CreateInstance(v.GetType(), v);
+                    f.SetValue(c, v);
+                }
+            }
+            c.me = me;
+            return c;
+        }
+
+        internal static void Attach(ulong child, ulong? parent)
+        {
+            if (parent is ulong p)
+            {
+                for (ulong? up = p; up is ulong u; up = parents.TryGetValue(u, out var q) ? q : null)
+                {
+                    if (u == child) throw new InvalidOperationException("A thing can't be attached to itself, or to something attached to it.");
+                }
+                parents[child] = p;
+            }
+            else parents.Remove(child);
+            commands.Add(w =>
+            {
+                w.WriteStartArray("attach");
+                w.WriteNumberValue(child);
+                if (parent is ulong to) w.WriteNumberValue(to);
+                w.WriteEndArray();
+            });
+        }
+
+        internal static ulong? ParentOf(ulong id) => parents.TryGetValue(id, out var p) ? p : null;
 
         /// <summary>A thing's place, facing and size, from a line's [id, x, y, z, qx, qy, qz, qw, size, ...].</summary>
         static void ReadThing(JsonElement t)
@@ -282,8 +378,32 @@ namespace TerraForge
             foreach (var t in step.GetProperty("moved").EnumerateArray()) ReadThing(t);
             ReadPhones(step);
             commands.Clear();
+            // Copies made last step start now, before anything else runs.
+            var starting = fresh.ToList();
+            fresh.Clear();
+            running.AddRange(starting);
+            if (step.TryGetProperty("made", out var made))
+            {
+                // [id, original, x, y, z, qx, qy, qz, qw, size, name, kind]
+                foreach (var m in made.EnumerateArray())
+                {
+                    ulong id = m[0].GetUInt64();
+                    string name = m[10].GetString() ?? "", kind = m[11].GetString() ?? "";
+                    int known = names.FindIndex(n => n.id == id);
+                    if (known >= 0) names[known] = (id, name, kind);
+                    else Made(id, m[1].GetUInt64(), Pos(m, 2),
+                        new Rotation(m[5].GetSingle(), m[6].GetSingle(), m[7].GetSingle(), m[8].GetSingle()),
+                        m[9].GetSingle(), name, kind);
+                }
+            }
+            if (step.TryGetProperty("attached", out var attached))
+            {
+                parents.Clear();
+                foreach (var a in attached.EnumerateArray()) parents[a[0].GetUInt64()] = a[1].GetUInt64();
+            }
             try
             {
+                foreach (var b in starting) Call(b, "WhenPlayStarts");
                 // Waiting methods carry on first, in the order they waited.
                 var ready = later.Where(l => l.wake <= Step).ToList();
                 later.RemoveAll(l => l.wake <= Step);

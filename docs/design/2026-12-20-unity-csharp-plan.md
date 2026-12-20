@@ -224,8 +224,8 @@ Slice 2 comes as two PRs, so each is small enough to check properly.
   Set size, Rotation of, Forward, right and up of, Size of, Name of, Every copy of, Find by name,
   Rotation from angles, Angles of, Turn a position, Combine rotations and Rotation facing, in the
   folded "Things and turning" group, with the same C# in Show as C# and `TerraForge.cs`.
-- **2b, making and attaching:** Make a copy (`Instantiate`) and Attach to (`SetParent`). They
-  change which things exist and how they move together, so physics, saving what Play changed and
-  the C# host all need more work than 2a's boxes.
+- **2b, making and attaching:** Make a copy (`Instantiate`) and Attach to (`SetParent`), with Let
+  go and Parent of. They change which things exist and how they move together, so physics,
+  drawing in Play and the C# host all need more work than 2a's boxes.
 - Destroy, Hide, Show and Play a sound are being added by the guides work, so they are not in
   either part.

@@ -835,3 +835,116 @@ fn turning_sizing_and_finding_things_run_the_same_in_csharp() {
     let (script_game, _) = play(&on_door(script), 3);
     assert_eq!(script_game.shown_text(), Some(want), "{source}");
 }
+
+#[test]
+fn copies_and_attaching_run_the_same_in_csharp() {
+    use tf_logic::{Field, PinKind};
+    let mut g: Graph<LogicNode> = Graph::new();
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    let set_pin = |g: &mut Graph<LogicNode>, n, pin: usize, v: Value| {
+        g.node_mut(n).unwrap().kind.values[pin] = Some(v);
+    };
+    // if (!copied) { copied = true; Thing copy = Instantiate(Me, new Position(20, 0, 10), Rotation.Identity);
+    //   made = copy; AttachTo(made, Me); Turn(Me, 0, 90, 0); await Wait(0.1f);
+    //   ShowText($"{FindAll("door").Count} {NameOf(made)} {NameOf(ParentOf(made))} {x} {z}"); }
+    // The copy has copied = true too, as fields are copied, so it makes no copy of its own.
+    let start = add(&mut g, Op::PlayStarts, "");
+    let copied = add(&mut g, Op::GetVariable, "copied");
+    let not = add(&mut g, Op::Not, "");
+    link(&mut g, copied, 0, not, 0);
+    let branch = add(&mut g, Op::If, "");
+    link(&mut g, start, 0, branch, 0);
+    link(&mut g, not, 0, branch, 1);
+    let mark = add(&mut g, Op::SetVariable, "copied");
+    set_pin(&mut g, mark, 1, Value::YesNo(true));
+    link(&mut g, branch, 0, mark, 0);
+    let copy = add(&mut g, Op::MakeCopy, "");
+    set_pin(&mut g, copy, 2, Value::Position([20.0, 0.0, 10.0]));
+    link(&mut g, mark, 0, copy, 0);
+    let keep = add(&mut g, Op::SetVariable, "made");
+    link(&mut g, copy, 0, keep, 0);
+    link(&mut g, copy, 1, keep, 1);
+    let made = add(&mut g, Op::GetVariable, "made");
+    let attach = add(&mut g, Op::AttachTo, "");
+    link(&mut g, keep, 0, attach, 0);
+    link(&mut g, made, 0, attach, 1);
+    let me = add(&mut g, Op::Me, "");
+    link(&mut g, me, 0, attach, 2);
+    let turn = add(&mut g, Op::Turn, "");
+    set_pin(&mut g, turn, 3, Value::Number(90.0));
+    link(&mut g, attach, 0, turn, 0);
+    let wait = add(&mut g, Op::Wait, "");
+    set_pin(&mut g, wait, 1, Value::Number(0.1));
+    link(&mut g, turn, 0, wait, 0);
+    let mut last = wait;
+    let mut then = |g: &mut Graph<LogicNode>, name: &str, from: NodeId, pin: usize| {
+        let set = add(g, Op::SetVariable, name);
+        link(g, last, 0, set, 0);
+        link(g, from, pin, set, 1);
+        last = set;
+    };
+    let all = add(&mut g, Op::EveryCopyOf, "door");
+    let count = add(&mut g, Op::ListCount, "");
+    link(&mut g, all, 0, count, 0);
+    then(&mut g, "n", count, 0);
+    let name = add(&mut g, Op::NameOf, "");
+    link(&mut g, made, 0, name, 0);
+    then(&mut g, "nm", name, 0);
+    let parent = add(&mut g, Op::ParentOf, "");
+    link(&mut g, made, 0, parent, 0);
+    let pname = add(&mut g, Op::NameOf, "");
+    link(&mut g, parent, 0, pname, 0);
+    then(&mut g, "pn", pname, 0);
+    let at = add(&mut g, Op::PositionOf, "");
+    link(&mut g, made, 0, at, 0);
+    let parts = add(&mut g, Op::PositionParts, "");
+    link(&mut g, at, 0, parts, 0);
+    for (name, pin) in [("x", 0), ("z", 2)] {
+        let r = add(&mut g, Op::RoundToInt, "");
+        link(&mut g, parts, pin, r, 0);
+        then(&mut g, name, r, 0);
+    }
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(&mut g, Op::TextWithValues, "{n} {nm} {pn} {x} {z}");
+    link(&mut g, text, 0, show, 1);
+    link(&mut g, last, 0, show, 0);
+    let graph = Behaviour {
+        name: "Copier".into(),
+        graph: g,
+        fields: vec![
+            Field::new("copied", PinKind::YesNo),
+            Field::new("made", PinKind::Thing),
+            Field::new("n", PinKind::Int),
+            Field::new("nm", PinKind::Text),
+            Field::new("pn", PinKind::Text),
+            Field::new("x", PinKind::Int),
+            Field::new("z", PinKind::Int),
+        ],
+        ..Behaviour::default()
+    };
+    assert!(
+        tf_logic::check(&graph).is_empty(),
+        "{:?}",
+        tf_logic::check(&graph)
+    );
+    let source = csharp::text(&graph);
+    let script = Behaviour::script("Copier", source.clone());
+    // The copy sat 10 m along X from the door; the door turned a quarter
+    // turn to the left, so the copy went round to 10 m along -Z.
+    let want = "2 door copy 1 door 10 0";
+    let (graph_game, _) = play(&on_door(graph), 12);
+    assert_eq!(graph_game.shown_text(), Some(want), "{source}");
+    if !have_dotnet() {
+        return;
+    }
+    let (script_game, _) = play(&on_door(script), 12);
+    assert_eq!(script_game.shown_text(), Some(want), "{source}");
+}

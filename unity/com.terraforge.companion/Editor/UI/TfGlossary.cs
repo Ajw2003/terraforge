@@ -93,6 +93,7 @@ namespace TerraForge.EditorTools
             T("Outline", "A drawn line around the edges of shapes, part of a look."),
             T("Package", "An add-on for a Unity project, added with the Package Manager (Window > Package Manager).", true),
             T("Paint layer", "A ground material painted on the terrain. A splat map stores where each layer is."),
+            T("Parent", "The thing another thing is attached to. The attached thing goes where its parent goes and turns as it turns. Unity's transform.parent."),
             T("Particle", "One of the tiny pieces, such as sparks or drops, that make up an effect."),
             T("Performance budget", "The most triangles, draw calls, texture memory and plants a device should have to handle, so the game runs smoothly on it."),
             T("Physics", "Making things fall, roll, bounce and bump into each other as they would in real life."),

@@ -30,6 +30,15 @@ pub struct ScriptThing {
     pub kind: String,
 }
 
+/// A copy made while playing that the scripts should know: by the boxes,
+/// or by a script (then they learn its final name).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScriptMade {
+    pub thing: ScriptThing,
+    /// The thing it was copied from, whose C# behaviours it gets.
+    pub original: u64,
+}
+
 /// Everything the scripts start from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScriptStart {
@@ -67,6 +76,10 @@ pub struct ScriptStep {
     pub buttons: Vec<String>,
     /// Values a screen's slider or toggle set, to copy into `Vars`.
     pub values: Vec<(String, f32)>,
+    /// Copies made since the last step.
+    pub made: Vec<ScriptMade>,
+    /// Every attached thing and what carries it.
+    pub attached: Vec<(u64, u64)>,
 }
 
 /// What the scripts did in a step.
@@ -77,6 +90,15 @@ pub enum ScriptCommand {
     Turn(u64, [f32; 4]),
     /// Make it this many times its model's size.
     Size(u64, f32),
+    /// Make a copy with this id of a thing, at a place, facing this way.
+    Copy {
+        id: u64,
+        original: u64,
+        position: Vec3,
+        rotation: [f32; 4],
+    },
+    /// Attach a thing to another, or let go of it (None).
+    Attach(u64, Option<u64>),
     Push(u64, Vec3),
     Text(String),
     Message(String),

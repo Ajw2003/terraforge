@@ -74,7 +74,11 @@ Things turn and grow as the Things and turning boxes say: `Rotation` (Unity's `Q
 `Rotation.Euler`, `Rotation.LookRotation`, `Rotation.Identity`, `.EulerAngles`, `*` to combine or
 turn a `Position`, and Unity's `==`), `RotationOf(thing)`, `SetRotation`, `Turn(thing, x, y, z)`,
 `LookAt(thing, position)`, `SetSize`, `SizeOf`, `ForwardOf`, `RightOf`, `UpOf`, `NameOf`,
-`FindAll("Coin")` (a `List<Thing>`) and `Find("Coin 12")`.
+`FindAll("Coin")` (a `List<Thing>`) and `Find("Coin 12")`. `Instantiate(thing, position, rotation)`
+(or `Instantiate(thing)` where it is) makes a copy and gives it back: the copy's behaviours start
+with their fields as the original's are now (lists and arrays copied, not shared), and its
+`WhenPlayStarts` runs at the start of the next step. `AttachTo(thing, parent)` (Unity's
+`SetParent`), `Detach(thing)` and `ParentOf(thing)` attach things to each other or to the player.
 `Console.WriteLine` and `Debug.Log` show their last line in the strip above the view while playing. A behaviour's public `int`, `float`, `double`
 and `bool` fields show in screens' fill-ins and bars by name (case, spaces and punctuation
 ignored), and a screen's slider or toggle sets the public fields of that name. `Vars["name"]`
@@ -121,9 +125,15 @@ scripts did:
 - `{"start": {"player": id, "things": [[id, x, y, z, qx, qy, qz, qw, size, name, kind]], "behaviours": [{"class", "me", "tweaks"}]}}`,
   answered with `{"ok": true}` or an error.
 - `{"step": {"n", "first", "player": [x, y, z], "yaw", "moved": [[id, x, y, z, qx, qy, qz, qw, size]], "events": [{"kind":
-  "enters" | "leaves" | "touches", "me", "other"}], "keys": [["down" | "up", key]], "messages"}}`,
+  "enters" | "leaves" | "touches", "me", "other"}], "keys": [["down" | "up", key]], "messages",
+  "made": [[id, original, x, y, z, qx, qy, qz, qw, size, name, kind]], "attached": [[child, parent]]}}`,
   answered with `{"commands": [{"set": [id, x, y, z]}, {"turn": [id, qx, qy, qz, qw]}, {"size": [id, s]}, {"push": [id, x, y, z]}, {"text": "..."},
+  {"copy": [id, original, x, y, z, qx, qy, qz, qw]}, {"attach": [child, parent]}, {"attach": [child]},
   {"message": "..."}, {"stop": true}]}`.
+- `made` lists copies made since the last step: by the graphs (the scripts copy the original's
+  behaviours onto them) and by the scripts themselves (they learn the name TerraForge gave). A
+  script's copy has an id it picks, with bits 60 and 61 set, so it is the same id on both sides;
+  the graphs' copies have bit 61 only.
 - An error is `{"error": {"class", "message", "file", "line"}}`; `{"quit": true}` ends it.
 - `--describe` prints each class's tweaks and `[Action]` methods.
 
