@@ -9,8 +9,14 @@ the `guide/` folder next to it. The design is
 
 - **Help > Guides** lists every guide in closed sections, one open at a
   time, grouped by what you make: Build a world; Models, textures and
-  materials; Characters and animation; Play and game rules; Looks, effects,
-  sound and pictures; Files and game engines.
+  materials; Characters and animation; Make a game; Looks, effects, sound
+  and pictures; Save, check and build your game; and last, Take it to
+  another engine.
+- **Terra Forge is the engine.** Every guide shows how to do its job inside
+  Terra Forge and ends there: saved, played, or built into a game anyone
+  can run. Sending work to Unity, Godot, Unreal or USD has guides of its
+  own in Take it to another engine, the last group, closed until you open
+  it. A test checks that no other guide or path names another engine.
 - **Help > What do you want to make?** offers five paths. The first time
   TerraForge opens on a computer (no saved settings yet), it shows by itself.
   A path runs short guides one after another; when one finishes, the next
@@ -66,22 +72,46 @@ the `guide/` folder next to it. The design is
 | | Make a material | |
 | Characters and animation | Rig and animate a character | |
 | | Make a short shot | Hills |
-| Play and game rules | Walk around your world | Hills |
+| Make a game | Walk around your world | Hills |
 | | Make things fall and roll | Hills |
-| | Make a coin that adds to a score | Hills |
-| | Write a rule in C# | Hills |
+| | Choose your player | Hills |
+| | Make a coin | Hills |
+| | Make the coin count | Hills, a coin and a Coin sound |
 | | Make a main menu and a HUD | Hills |
+| | Win and lose | Coin hunt so far |
+| | Place more coins | Coin hunt so far |
+| | Write a rule in C# | Hills |
 | Looks, effects, sound and pictures | Give the scene a painted look | Hills |
 | | Make an effect | |
 | | Add sound to a scene | Hills |
 | | Make a sound | |
 | | Render icons and store pictures | |
-| Files and game engines | Save, open and get work back | |
-| | Send your scene to a game engine | Hills |
+| Save, check and build your game | Save, open and get work back | |
 | | Check your scene fits a phone | |
+| | Play-test and save your game | |
+| | Build your game | |
+| Take it to another engine | Send your scene to a game engine | Hills |
+| | Send terrain to Unity | Hills |
+| | Send a model to Unity | A cube |
+| | Send textures and materials to Unity | |
+| | Send a look and an effect to Unity | Hills |
+| | Send a character and a shot to Unity | Hills |
+| | Send menus and HUD to Godot and Unity | Hills |
 
 The paths (`guide/paths.rs`): A world to walk around, A small game, Models
-for a game, A character that moves, Pictures and video.
+for a game, A character that moves, Pictures and video. A path has 2 to 10
+guides.
+
+**A small game** makes Coin hunt, ten guides in one scene: Make a new
+terrain, Choose your player, Make a coin, Make a sound, Make the coin count,
+Make a main menu and a HUD, Win and lose, Place more coins, Play-test and
+save your game, Build your game. Each coin's rules notice the player, play
+the Coin sound, send the message Coin and destroy the coin; the whole
+scene's one set of rules starts the score at 0 and a 60 second clock when
+Play is pressed, adds 1 for each Coin message, shows You win at 5 and Time's
+up when the clock ends. The score lives on the scene's rules, not the coin's,
+so every coin adds to one score. `sample_game.rs` builds the same game by
+code for the release checks.
 
 ## Writing a guide
 
@@ -130,7 +160,10 @@ A guide is a `GuideDef` in `guide/list.rs`, added to `ALL`.
   those and checks the step ticked. A renamed button or a sign that no
   longer fires fails with the step, what is on screen and what the bottom
   bar said. It also checks Help > Guides starts a guide and a path goes on
-  to its next guide. Run one guide with
+  to its next guide, and does **all of A small game in one scene**, from
+  the first guide to the last with no practice scenes, then plays the game
+  it made: five coins must win and standing still must run out of time
+  (`GUIDE=small_game` runs only that). Run one guide with
   `GUIDE=lake_and_river cargo test -p terraforge every_guide_runs_through`.
   A new guide needs a run-through (tested).
 
@@ -143,7 +176,9 @@ check their sign: testing ripples (the water's outline is made by the 3D
 view), painting on a model, changing a texture box's setting, lifting a
 model with Move, editing a C# script and playing it, changing a look's
 sliders, changing an emitter, adding a sound file (for a placed sound and
-for a Sound track) and rendering a movie.
+for a Sound track), rendering a movie, moving the character with Move, and
+building and playing a built game (the Build your game tests and the release
+checks do those).
 
 ### Show me how walks
 

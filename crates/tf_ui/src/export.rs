@@ -103,7 +103,7 @@ mod tests {
             doc.add_screen(ready::by_name(n).unwrap());
         }
         let w = write_all(&doc, &dir).unwrap();
-        assert_eq!(w.screens, 4);
+        assert_eq!(w.screens, ready::NAMES.len());
         for f in [
             "screens.json",
             "README.txt",

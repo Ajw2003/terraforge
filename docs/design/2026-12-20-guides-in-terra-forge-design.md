@@ -110,17 +110,21 @@ a main menu, a score, a pickup sound, a win screen and a lose screen.
 4. **Make a pickup sound** (Make a sound, changed): Pick the Pickup preset; Change two sliders;
    Vary it; Save it to the Library as Coin.
 5. **Make the coin count** (rewritten from Make a coin that adds to a score): Give the coin rules;
-   Notice the player (When something enters, If, Is the player, linked); Add 1 to Score (Change
-   variable); Play the Coin sound; Destroy the coin; Try it.
-6. **Show the score and a main menu** (changed): Add the Main menu and HUD screens; Name your game;
-   Look at it on other screens; Start the score at 0 when Play is pressed (The whole scene: When a
-   button is pressed, Play, then Set variable Score to 0, linked); Play it from the menu.
-7. **Win and lose** (new): Make the You win and Time's up screens (Add a blank screen, a text
-   each); Win at 5 coins (on the coin: If Score is at least 5, Show screen You win); Start a 60
-   second clock (after the score reset: Start timer Clock); Lose when the clock ends (When a timer
-   ends, Show screen Time's up); Try both.
-8. **Place more coins** (new): Pick the coin; Copy it; Paste four more around the world (copies
-   keep their look, physics and rules); Check all five count.
+   Notice the player (When something enters, If, Is the player, linked); Play the Coin sound;
+   Tell the scene, then go (Send message Coin, then Destroy); Count coins in the scene (The whole
+   scene: When a message arrives Coin, then Change variable Score by 1); Try it. As built: the
+   score lives on the whole scene's one set of rules, so every coin adds to one score; a Score
+   field on the coin would give each coin a score of its own.
+6. **Make a main menu and a HUD** (changed): Add the Main menu and HUD screens; Name your game;
+   Look at it on other screens; Start the score at 0 (in the scene's same rules: When a button is
+   pressed, Play, then Set variable Score to 0, linked); Play it from the menu.
+7. **Win and lose** (new): Make the win and lose screens (a new ready-made Message screen, added
+   twice and named You win and Time's up); Win at 5 coins (in the scene's rules, after Change
+   variable: If, Score Is at least 5, Show screen You win); Start a 60 second clock (after Set
+   variable on the Play button: Start timer Clock, 60); Lose when the clock ends (When a timer
+   ends Clock, Show screen Time's up); Try both.
+8. **Place more coins** (new): Pick the coin; Duplicate it (copies keep their look, physics and
+   rules); Spread them out until there are five; Check all five count.
 9. **Play-test and save your game** (new): Check Logic's Things to fix is empty; Play it start to
    end; Check it runs smoothly (Performance); Save the scene.
 10. **Build your game** (new, from choice 2b): Open File > Build your game; Name it and pick an

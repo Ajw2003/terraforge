@@ -61,35 +61,39 @@ fn coin_rules(sound: bool) -> Behaviour {
     g.behaviour("Coin")
 }
 
-/// The whole scene's rules: score from 0 and a 60 second clock when Play is
-/// pressed, a coin adds 1, five wins, and the clock running out loses.
-fn scene_rules() -> Behaviour {
+/// The whole scene's rules: score from 0 when Play is pressed and a coin
+/// adds 1. With `win_and_lose`, also a 60 second clock, five wins, and the
+/// clock running out loses.
+fn scene_rules(win_and_lose: bool) -> Behaviour {
     let mut g = G(Graph::new());
     let play = g.add(Op::ButtonPressed, "Play");
     let zero = g.add(Op::SetVariable, "Score");
     g.set(zero, 1, Value::Number(0.0));
-    let clock = g.add(Op::StartTimer, "Clock");
-    g.set(clock, 1, Value::Number(60.0));
     g.link(play, 0, zero, 0);
-    g.link(zero, 0, clock, 0);
 
     let coin = g.add(Op::MessageArrives, "Coin");
     let add = g.add(Op::ChangeVariable, "Score");
     g.set(add, 1, Value::Number(1.0));
-    let score = g.add(Op::GetVariable, "Score");
-    let at_least = g.add(Op::AtLeast, "");
-    g.set(at_least, 1, Value::Number(5.0));
-    let iff = g.add(Op::If, "");
-    let win = g.add(Op::ShowScreen, "You win");
     g.link(coin, 0, add, 0);
-    g.link(add, 0, iff, 0);
-    g.link(score, 0, at_least, 0);
-    g.link(at_least, 0, iff, 1);
-    g.link(iff, 0, win, 0);
+    if win_and_lose {
+        let clock = g.add(Op::StartTimer, "Clock");
+        g.set(clock, 1, Value::Number(60.0));
+        g.link(zero, 0, clock, 0);
 
-    let ends = g.add(Op::TimerEnds, "Clock");
-    let lose = g.add(Op::ShowScreen, "Time's up");
-    g.link(ends, 0, lose, 0);
+        let score = g.add(Op::GetVariable, "Score");
+        let at_least = g.add(Op::AtLeast, "");
+        g.set(at_least, 1, Value::Number(5.0));
+        let iff = g.add(Op::If, "");
+        let win = g.add(Op::ShowScreen, "You win");
+        g.link(add, 0, iff, 0);
+        g.link(score, 0, at_least, 0);
+        g.link(at_least, 0, iff, 1);
+        g.link(iff, 0, win, 0);
+
+        let ends = g.add(Op::TimerEnds, "Clock");
+        let lose = g.add(Op::ShowScreen, "Time's up");
+        g.link(ends, 0, lose, 0);
+    }
     let mut b = g.behaviour("Coin hunt");
     for f in &mut b.fields {
         f.public = true;
@@ -97,27 +101,69 @@ fn scene_rules() -> Behaviour {
     b
 }
 
-/// A screen with one line of big text in the middle, that pauses the game.
-fn message_screen(name: &str, text: &str) -> tf_ui::Screen {
-    let line = tf_ui::Element::new(
-        "Message",
-        tf_ui::Kind::Text(tf_ui::TextEl {
-            text: text.into(),
-            style: tf_ui::TextStyle {
-                size: 96.0,
-                shadow: true,
-                ..Default::default()
-            },
-        }),
-        tf_ui::Place::at([0.5, 0.5], [0.0, 0.0], [1200.0, 160.0]),
+/// One coin with its rules and sound, scene rules that keep the score, a
+/// main menu and a HUD: Coin hunt as it stands after Make a main menu and
+/// a HUD, for the practice scenes of the guides after it.
+pub fn one_coin_game(a: &mut EditorApp) {
+    a.mode = crate::layout::Mode::Model;
+    let spot = a.new_model_spot();
+    let id = add_coin(a, spot);
+    crate::guide::add_coin_sound(a);
+    a.logic
+        .behaviours
+        .insert(crate::physics_ui::model_key(id), vec![coin_rules(true)]);
+    a.logic
+        .behaviours
+        .insert(SCENE.into(), vec![scene_rules(false)]);
+    a.game_ui.add_ready("Main menu");
+    a.game_ui.add_ready("HUD");
+    a.game_ui.after_load();
+    a.play.kind = tf_play::PlayerKind::ThirdPerson;
+    a.flush_logic_edits();
+    a.flush_game_ui_edits();
+    a.flush_model_edits();
+}
+
+/// Gold, the colour Make a coin picks.
+pub const GOLD: [f32; 4] = [1.0, 0.72, 0.1, 1.0];
+
+/// A coin as Make a coin makes one: a flat gold cylinder called Coin that
+/// the player passes through, standing just above the ground at `at`.
+/// Returns its id.
+pub fn add_coin(a: &mut EditorApp, at: Vec3) -> u64 {
+    a.add_shape(
+        "Coin",
+        tf_model::Primitive::Cylinder {
+            radius: 0.5,
+            height: 0.12,
+            sides: 24,
+        },
     );
-    tf_ui::Screen {
-        name: name.into(),
-        pauses_game: true,
-        dim_behind: true,
-        elements: vec![line],
-        ..Default::default()
+    let id = a.models.doc.active.expect("the coin");
+    let ground = a.terrain.sample(at.x, at.z);
+    if let Some(m) = a.models.doc.list.models.iter_mut().find(|m| m.id == id) {
+        m.name = "Coin".into();
+        m.transform.translation = Vec3::new(at.x, ground + 0.8, at.z);
+        for slot in &mut m.mesh.materials {
+            slot.color = GOLD;
+        }
+        if m.mesh.materials.is_empty() {
+            m.mesh.materials.push(tf_model::MaterialSlot {
+                name: "Gold".into(),
+                color: GOLD,
+                node_material: None,
+            });
+        }
     }
+    a.physics.by_key.insert(
+        crate::physics_ui::model_key(id),
+        tf_physics::Settings {
+            trigger_zone: true,
+            ..Default::default()
+        },
+    );
+    a.models.generation += 1;
+    id
 }
 
 /// Make Coin hunt in `a` (a fresh scene). With `sound`, the coins play the
@@ -129,43 +175,25 @@ pub fn coin_hunt(a: &mut EditorApp, sound: bool) {
     let step = back.normalize_or_zero() * -3.0;
     let mut rules = vec![];
     for i in 0..5 {
-        a.add_shape(
-            "Coin",
-            tf_model::Primitive::Cylinder {
-                radius: 0.5,
-                height: 0.12,
-                sides: 24,
-            },
-        );
-        let id = a.models.doc.active.expect("the coin");
-        let at = ahead - step * (i as f32 + 1.0);
-        let ground = a.terrain.sample(at.x, at.z);
-        if let Some(m) = a.models.doc.list.models.iter_mut().find(|m| m.id == id) {
-            m.transform.translation = Vec3::new(at.x, ground + 0.8, at.z);
-        }
-        let key = crate::physics_ui::model_key(id);
-        a.physics.by_key.insert(
-            key.clone(),
-            tf_physics::Settings {
-                trigger_zone: true,
-                ..Default::default()
-            },
-        );
-        rules.push((key, vec![coin_rules(sound)]));
+        let id = add_coin(a, ahead - step * (i as f32 + 1.0));
+        rules.push((crate::physics_ui::model_key(id), vec![coin_rules(sound)]));
     }
     a.models.generation += 1;
     for (key, r) in rules {
         a.logic.behaviours.insert(key, r);
     }
-    a.logic.behaviours.insert(SCENE.into(), vec![scene_rules()]);
+    a.logic
+        .behaviours
+        .insert(SCENE.into(), vec![scene_rules(true)]);
     a.game_ui.add_ready("Main menu");
     a.game_ui.add_ready("HUD");
+    // The ready-made Message screen, as Win and lose has you add it twice.
     a.game_ui
         .doc
-        .add_screen(message_screen("You win", "You found every coin!"));
+        .add_screen(tf_ui::ready::message("You win", "You found every coin!"));
     a.game_ui
         .doc
-        .add_screen(message_screen("Time's up", "Time's up!"));
+        .add_screen(tf_ui::ready::message("Time's up", "Time's up!"));
     a.game_ui.after_load();
     // The main menu's title says the game's name, as the guide has you type.
     fn title(e: &mut tf_ui::Element) {
@@ -176,7 +204,13 @@ pub fn coin_hunt(a: &mut EditorApp, sound: bool) {
         }
         e.children.iter_mut().for_each(title);
     }
-    for s in &mut a.game_ui.doc.screens {
+    for s in a
+        .game_ui
+        .doc
+        .screens
+        .iter_mut()
+        .filter(|s| s.name == "Main menu")
+    {
         s.elements.iter_mut().for_each(title);
     }
     a.build.settings.name = "Coin hunt".into();
@@ -224,6 +258,85 @@ pub fn build_sample(folder: &std::path::Path) -> i32 {
     }
 }
 
+/// Play Coin hunt as a player would: Play on the main menu, then each coin
+/// in turn, which should win; then again standing still, which should run
+/// out of time. Returns what went wrong. Used by the A small game path's
+/// test too, so the game the guides make is checked the same way.
+#[cfg(test)]
+pub fn play_coin_hunt(a: &mut EditorApp) -> Vec<String> {
+    let mut problems = Vec::new();
+    let coins: Vec<u64> = a
+        .models
+        .doc
+        .list
+        .models
+        .iter()
+        .filter(|m| m.name.starts_with("Coin"))
+        .map(|m| crate::play::MODEL_BIT | m.id)
+        .collect();
+    if coins.len() != 5 {
+        problems.push(format!("{} coins, not 5", coins.len()));
+    }
+    a.start_play();
+    let Some(s) = a.play.session.as_mut() else {
+        return vec![format!("Play didn't start: {}", a.message)];
+    };
+    s.game.press_buttons(&["Play".to_string()]);
+    for _ in 0..2 {
+        s.game.frame(1.0 / 60.0, &tf_play::Actions::default(), &[]);
+    }
+    // Each coin in turn comes to the player, as if they walked to it.
+    for c in &coins {
+        if s.game.world.pose(*c).is_none() {
+            problems.push("a coin isn't in play".into());
+        }
+        let at = s.game.world.player_position();
+        s.game.world.set_position(*c, at);
+        for _ in 0..10 {
+            s.game.frame(1.0 / 60.0, &tf_play::Actions::default(), &[]);
+        }
+    }
+    if let Some(e) = s.game.error() {
+        problems.push(format!("the rules stopped: {e:?}"));
+    }
+    if s.game.ui_value("Score") != Some(5.0) {
+        problems.push(format!(
+            "the score is {:?}, not 5",
+            s.game.ui_value("Score")
+        ));
+    }
+    if coins.iter().any(|c| s.game.world.pose(*c).is_some()) {
+        problems.push("a coin wasn't destroyed".into());
+    }
+    let shown: Vec<_> = s
+        .game
+        .take_screen_changes()
+        .into_iter()
+        .filter_map(|c| match c {
+            tf_logic::ScreenChange::Show(n) => Some(n),
+            _ => None,
+        })
+        .collect();
+    if shown != vec!["You win".to_string()] {
+        problems.push(format!("screens shown on the fifth coin: {shown:?}"));
+    }
+    a.stop_play(None);
+
+    // Again, standing still: the clock runs out.
+    a.start_play();
+    let s = a.play.session.as_mut().unwrap();
+    s.game.press_buttons(&["Play".to_string()]);
+    for _ in 0..(61 * 60) {
+        s.game.frame(1.0 / 60.0, &tf_play::Actions::default(), &[]);
+    }
+    let shown: Vec<_> = s.game.take_screen_changes();
+    if !shown.contains(&tf_logic::ScreenChange::Show("Time's up".into())) {
+        problems.push(format!("Time's up didn't show after 60 seconds: {shown:?}"));
+    }
+    a.stop_play(None);
+    problems
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,54 +366,7 @@ mod tests {
             "{:?}",
             a.before_build()
         );
-        a.start_play();
-        assert!(a.playing());
-        let s = a.play.session.as_mut().unwrap();
-        s.game.press_buttons(&["Play".to_string()]);
-        let coins: Vec<u64> = (0..5)
-            .map(|i| crate::play::MODEL_BIT | a.models.doc.list.models[i].id)
-            .collect();
-        let s = a.play.session.as_mut().unwrap();
-        for _ in 0..2 {
-            s.game.frame(1.0 / 60.0, &tf_play::Actions::default(), &[]);
-        }
-        // Each coin in turn comes to the player, as if they walked to it.
-        for c in &coins {
-            assert!(s.game.world.pose(*c).is_some(), "coin in play");
-            let at = s.game.world.player_position();
-            s.game.world.set_position(*c, at);
-            for _ in 0..10 {
-                s.game.frame(1.0 / 60.0, &tf_play::Actions::default(), &[]);
-            }
-        }
-        assert!(s.game.error().is_none(), "{:?}", s.game.error());
-        assert_eq!(s.game.ui_value("Score"), Some(5.0));
-        for c in &coins {
-            assert!(s.game.world.pose(*c).is_none(), "coin destroyed");
-        }
-        let shown: Vec<_> = s
-            .game
-            .take_screen_changes()
-            .into_iter()
-            .filter_map(|c| match c {
-                tf_logic::ScreenChange::Show(n) => Some(n),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(shown, vec!["You win".to_string()]);
-        a.stop_play(None);
-
-        // Again, standing still: the clock runs out.
-        a.start_play();
-        let s = a.play.session.as_mut().unwrap();
-        s.game.press_buttons(&["Play".to_string()]);
-        for _ in 0..(61 * 60) {
-            s.game.frame(1.0 / 60.0, &tf_play::Actions::default(), &[]);
-        }
-        let shown: Vec<_> = s.game.take_screen_changes();
-        assert!(
-            shown.contains(&tf_logic::ScreenChange::Show("Time's up".into())),
-            "{shown:?}"
-        );
+        let problems = play_coin_hunt(&mut a);
+        assert!(problems.is_empty(), "{problems:?}");
     }
 }

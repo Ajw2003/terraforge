@@ -38,9 +38,44 @@ pub struct LogicState {
     pub copied: Option<Copied<LogicNode, ()>>,
     /// What is typed in the Add a box list's search box.
     pub search: String,
+    /// Fields that naming a box added by itself, by owner and behaviour.
+    /// Renaming the box takes them away again once nothing uses them.
+    pub auto_fields:
+        std::collections::BTreeMap<(String, usize), std::collections::BTreeSet<String>>,
 }
 
 impl LogicState {
+    /// After a box's variable name changed: declare the fields its name
+    /// needs, and take away fields that naming boxes added by themselves
+    /// and nothing uses now. Returns the fields added.
+    pub fn declare_and_tidy(&mut self) -> Vec<String> {
+        let key = (self.owner.clone().unwrap_or_default(), self.open);
+        let mut auto = self.auto_fields.remove(&key).unwrap_or_default();
+        let Some(b) = self.current_mut() else {
+            return Vec::new();
+        };
+        let added = b.declare_missing();
+        auto.extend(added.iter().cloned());
+        let gone = b.drop_unused_fields(&auto);
+        auto.retain(|f| !gone.contains(f));
+        if !auto.is_empty() {
+            self.auto_fields.insert(key, auto);
+        }
+        added
+    }
+
+    /// Remember fields that adding or naming a box added by itself.
+    fn note_auto_fields(&mut self, added: &[String]) {
+        if added.is_empty() {
+            return;
+        }
+        let key = (self.owner.clone().unwrap_or_default(), self.open);
+        self.auto_fields
+            .entry(key)
+            .or_default()
+            .extend(added.iter().cloned());
+    }
+
     /// The sound names every Play a sound box and every C# `PlaySound("...")`
     /// asks for, so the scene keeps those sound files.
     pub fn sounds_played(&self) -> Vec<String> {
@@ -555,6 +590,7 @@ impl EditorApp {
         let id = b.graph.add(node, at);
         let added = b.declare_missing();
         b.sync_boxes();
+        self.logic.note_auto_fields(&added);
         self.logic.view.selected = [id].into();
         self.logic.label(format!("Added {}", op.word().title));
         if let Some(name) = added.first() {
@@ -965,13 +1001,10 @@ impl EditorApp {
             n.kind = k;
             let title = n.kind.op.word().title;
             b.sync_boxes();
-            if renamed_variable {
-                let added = b.declare_missing();
-                if let Some(name) = added.first() {
-                    self.message = format!(
-                        "Added the field {name} (public float). Change it under Fields in the Inspector."
-                    );
-                }
+            if renamed_variable && let Some(name) = self.logic.declare_and_tidy().first() {
+                self.message = format!(
+                    "Added the field {name} (public float). Change it under Fields in the Inspector."
+                );
             }
             self.logic.label(format!("Changed {title}"));
         }
@@ -1406,6 +1439,57 @@ mod tests {
             LayoutState::default(),
             None,
         )
+    }
+
+    /// Typing Score over a new box's "score", a letter at a time, leaves
+    /// one field: Score. Two fields that differ only in capitals read as
+    /// one variable to a HUD, so the second one hid the score.
+    #[test]
+    fn renaming_a_box_leaves_no_fields_behind() {
+        let mut a = editor();
+        a.add_behaviour(SCENE);
+        a.add_box(Op::ChangeVariable);
+        let id = a.logic.current().unwrap().graph.nodes()[1].id;
+        for typed in ["", "S", "Sc", "Sco", "Scor", "Score"] {
+            let b = a.logic.current_mut().unwrap();
+            b.graph.node_mut(id).unwrap().kind.name = typed.into();
+            a.logic.declare_and_tidy();
+        }
+        let names: Vec<_> = a
+            .logic
+            .current()
+            .unwrap()
+            .fields
+            .iter()
+            .map(|f| f.name.clone())
+            .collect();
+        assert_eq!(names, ["Score"]);
+    }
+
+    /// A field you made yourself stays, even when no box uses it.
+    #[test]
+    fn your_own_fields_stay_when_a_box_is_renamed() {
+        let mut a = editor();
+        a.add_behaviour(SCENE);
+        a.logic
+            .current_mut()
+            .unwrap()
+            .fields
+            .push(tf_logic::Field::new("lives", PinKind::Number));
+        a.add_box(Op::SetVariable);
+        let id = a.logic.current().unwrap().graph.nodes()[1].id;
+        let b = a.logic.current_mut().unwrap();
+        b.graph.node_mut(id).unwrap().kind.name = "Score".into();
+        a.logic.declare_and_tidy();
+        let names: Vec<_> = a
+            .logic
+            .current()
+            .unwrap()
+            .fields
+            .iter()
+            .map(|f| f.name.clone())
+            .collect();
+        assert_eq!(names, ["lives", "Score"]);
     }
 
     #[test]

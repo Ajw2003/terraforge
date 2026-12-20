@@ -8,7 +8,7 @@ use crate::model::{
 };
 
 /// The ready-made screens by name, in the order the editor lists them.
-pub const NAMES: [&str; 4] = ["Main menu", "Pause", "Settings", "HUD"];
+pub const NAMES: [&str; 5] = ["Main menu", "Pause", "Settings", "HUD", "Message"];
 
 /// A ready-made screen by its name in [`NAMES`].
 pub fn by_name(name: &str) -> Option<Screen> {
@@ -17,6 +17,7 @@ pub fn by_name(name: &str) -> Option<Screen> {
         "Pause" => Some(pause()),
         "Settings" => Some(settings()),
         "HUD" => Some(hud()),
+        "Message" => Some(message("Message", "You win!")),
         _ => None,
     }
 }
@@ -32,6 +33,9 @@ pub fn about(name: &str) -> &'static str {
         }
         "Settings" => "A Menu and text size slider for players, and Back.",
         "HUD" => "The score in the top left and a health bar in the top right, over the game.",
+        "Message" => {
+            "Big words in the middle and Quit, over the darkened, waiting game: for You win or Time's up. Show it with a Show screen box."
+        }
         _ => "",
     }
 }
@@ -122,6 +126,21 @@ pub fn main_menu() -> Screen {
                 ],
             ),
         ],
+    }
+}
+
+/// Big words in the middle of the screen, such as "You win!", and Quit,
+/// over the waiting game. Named `name`.
+pub fn message(name: &str, text: &str) -> Screen {
+    Screen {
+        name: name.into(),
+        shown_at_start: false,
+        pauses_game: true,
+        dim_behind: true,
+        elements: vec![column(
+            "Menu",
+            vec![title(text, 88.0), button("Quit", vec![Action::StopPlay])],
+        )],
     }
 }
 

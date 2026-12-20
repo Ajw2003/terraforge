@@ -180,7 +180,9 @@ fn paths_are_short_and_name_real_guides() {
     let mut ids = HashSet::new();
     for p in PATHS {
         assert!(ids.insert(p.id));
-        assert!((2..=6).contains(&p.guides.len()), "{}", p.title);
+        // A path is one goal; A small game takes ten short guides to a game
+        // anyone can play.
+        assert!((2..=10).contains(&p.guides.len()), "{}", p.title);
         for g in p.guides {
             assert!(
                 find(g.id).is_some(),
@@ -191,4 +193,47 @@ fn paths_are_short_and_name_real_guides() {
         }
         assert!(paths::find(p.id).is_some());
     }
+}
+
+/// Terra Forge is the engine: every guide but those in Take it to another
+/// engine shows how to do the job inside it, so none of them names another
+/// engine or a file meant for one.
+#[test]
+fn only_the_engine_guides_name_other_engines() {
+    const OTHERS: [&str; 5] = ["Unity", "Godot", "Unreal", "Blender", "USD"];
+    for g in ALL.into_iter().filter(|g| g.group != Group::Engines) {
+        let mut words = vec![g.title, g.result];
+        for s in g.steps {
+            words.push(s.name);
+            words.push(s.how);
+        }
+        for w in words {
+            for e in OTHERS {
+                assert!(!w.contains(e), "{}: \"{w}\" names {e}", g.title);
+            }
+        }
+    }
+    for p in PATHS {
+        for e in OTHERS {
+            assert!(!p.summary.contains(e), "{}: names {e}", p.title);
+        }
+        assert!(
+            p.guides.iter().all(|g| g.group != Group::Engines),
+            "{} sends work to another engine; paths make things in Terra Forge",
+            p.title
+        );
+    }
+}
+
+/// The engine guides come last in Help > Guides, so they are found when
+/// wanted and never mistaken for how to make a game.
+#[test]
+fn the_engine_guides_are_listed_last() {
+    assert_eq!(Group::ALL.last(), Some(&Group::Engines));
+    let first_engine = ALL.iter().position(|g| g.group == Group::Engines).unwrap();
+    assert!(
+        ALL[first_engine..]
+            .iter()
+            .all(|g| g.group == Group::Engines)
+    );
 }

@@ -156,12 +156,7 @@ impl EditorApp {
     pub fn before_build(&self) -> Vec<Check> {
         let mut out = Vec::new();
         let behaviours = &self.logic.behaviours;
-        let issues: usize = behaviours
-            .values()
-            .flatten()
-            .filter(|b| b.script.is_none())
-            .map(|b| tf_logic::check(b).len())
-            .sum();
+        let issues = rules_to_fix(self);
         out.push(if issues == 0 {
             Check {
                 text: "Game rules: nothing to fix".into(),
@@ -574,6 +569,18 @@ impl EditorApp {
 }
 
 const UNSIGNED_NOTE: &str = "The game isn't signed with a developer certificate yet, so the first time a player opens it Windows says \"Windows protected your PC\" (More info, then Run anyway) and a Mac asks them to right-click it and pick Open.";
+
+/// How many things Logic's Things to fix lists, over every set of rules
+/// made of boxes.
+pub fn rules_to_fix(a: &EditorApp) -> usize {
+    a.logic
+        .behaviours
+        .values()
+        .flatten()
+        .filter(|b| b.script.is_none())
+        .map(|b| tf_logic::check(b).len())
+        .sum()
+}
 
 fn computer_name() -> &'static str {
     if cfg!(target_os = "windows") {

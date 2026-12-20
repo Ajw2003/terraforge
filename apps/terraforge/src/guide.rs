@@ -29,6 +29,7 @@ pub mod spot;
 mod tests;
 
 pub use list::*;
+pub use practice::add_coin_sound;
 pub use run::GuideState;
 pub use spot::{Point, Spot, Spotted};
 
@@ -45,16 +46,19 @@ pub enum Group {
     Game,
     Pictures,
     Files,
+    /// Sending work to Unity, Godot and other engines. Listed last, closed.
+    Engines,
 }
 
 impl Group {
-    pub const ALL: [Group; 6] = [
+    pub const ALL: [Group; 7] = [
         Self::World,
         Self::Models,
         Self::Characters,
         Self::Game,
         Self::Pictures,
         Self::Files,
+        Self::Engines,
     ];
 
     pub fn title(self) -> &'static str {
@@ -62,9 +66,10 @@ impl Group {
             Self::World => "Build a world",
             Self::Models => "Models, textures and materials",
             Self::Characters => "Characters and animation",
-            Self::Game => "Play and game rules",
+            Self::Game => "Make a game",
             Self::Pictures => "Looks, effects, sound and pictures",
-            Self::Files => "Files and game engines",
+            Self::Files => "Save, check and build your game",
+            Self::Engines => "Take it to another engine",
         }
     }
 
@@ -77,7 +82,7 @@ impl Group {
             Self::Characters => Kind::Motion,
             Self::Game => Kind::Play,
             Self::Pictures => Kind::Look,
-            Self::Files => Kind::Files,
+            Self::Files | Self::Engines => Kind::Files,
         }
     }
 }
@@ -111,6 +116,8 @@ pub enum Part {
     Screens,
     /// The performance budgets (Help > Performance).
     Budgets,
+    /// The Build your game settings (name, icon, full screen).
+    Build,
 }
 
 impl Part {
@@ -141,6 +148,7 @@ impl Part {
             Self::Clipboard => c.clipboard,
             Self::Screens => c.ui,
             Self::Budgets => c.budgets,
+            Self::Build => c.build,
         }
     }
 
@@ -171,6 +179,7 @@ impl Part {
             Self::Clipboard => "what Copy holds",
             Self::Screens => "the game's screens",
             Self::Budgets => "the performance budgets",
+            Self::Build => "the build settings",
         }
     }
 }

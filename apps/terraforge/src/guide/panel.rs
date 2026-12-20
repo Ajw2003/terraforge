@@ -100,6 +100,15 @@ impl EditorApp {
         for group in Group::ALL {
             let guides: Vec<_> = ALL.into_iter().filter(|g| g.group == group).collect();
             let summary = format!("{} guides", guides.len());
+            if group == Group::Engines {
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(
+                        "Terra Forge makes and plays your game itself. These guides send your work to Unity, Godot and other engines, if you use one too.",
+                    )
+                    .weak(),
+                );
+            }
             sections.show(
                 ui,
                 group.title(),
