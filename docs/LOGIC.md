@@ -42,7 +42,7 @@ and boxes that nothing starts, each with **Show me**.
 | When | When play starts, Every step, When a key is pressed, When a key is let go, When something enters, When something leaves, When something touches this, When a timer ends, When a message arrives, When a button is pressed |
 | Do | Move, Set position, Push, Show text, Send message, Show screen, Hide screen, Start timer, Stop play, Write to the log (`Debug.Log`) |
 | Decide and wait | If (a No that goes straight to another If is `else if`), Repeat (with its counter `i`), While, For each (with its `Item`), Break, Continue, Wait |
-| Variables | Variable, Set variable, Change variable (`+=`), Take from variable (`-=`), Count up (`++`), Count down (`--`), Local variable |
+| Variables | Variable, Set variable, Change variable (`+=`), Take from variable (`-=`), Count up (`++`), Count down (`--`), Local variable, Field of (`thing.Get<Enemy>().health`), Set field of |
 | Values | int, float, double, bool, string, char, Position, X, Y and Z of, Vector2, x and y of, Color, r, g, b and a of, This thing, The player, Nobody (`null`), Position of, Distance, Is the player, Random number, Seconds played |
 | Things and turning | Set rotation, Turn (`transform.Rotate`), Look at, Set size, Rotation of, Forward, right and up of, Size of, Name of, Every copy of (`FindAll`), Find by name (`Find`), Rotation from angles (`Rotation.Euler`), Angles of (`.EulerAngles`), Turn a position (`rotation * position`), Combine rotations (`a * b`), Rotation facing (`Rotation.LookRotation`), Make a copy (`Instantiate`), Attach to (`SetParent`), Let go (`SetParent(null)`), Parent of (`transform.parent`) |
 | Math | Add, Take away, Times, Divide, Remainder (`%`), Negative, Scale a position, Length of (`.Length`, `.magnitude`), Direction of (`.Normalized`, `.normalized`), Dot, Cross |
@@ -81,8 +81,9 @@ There are three kinds of variable, as in C# (picture: docs/design/logic-types/3-
 - **Fields** belong to the behaviour, one set for each thing it runs on, and last while playing.
   They are listed under **Fields** in the Inspector and at the top of **Variables** in Add a box,
   with **Get** and **Set** buttons. Each has a name, a type, a starting value, **Public** (other
-  rules and screens can read it; otherwise it is private, as C# advises) and **Constant** (it
-  never changes). A Thing field starts as null; set it in When play starts.
+  rules and screens can read it; otherwise it is private, as C# advises), **Constant** (it
+  never changes) and **Shared** (one value for every thing the rules are on, C#'s `static`). A
+  Thing field starts as null; set it in When play starts.
 - **Local variables** are made by a **Local variable** box in a chain. A chain is a C# method, so
   the variable exists from that box to the end of its block (the chain, an If's Yes or No, a
   Repeat's Each time) and is gone when the chain ends. Boxes after it can read and set it; using
@@ -167,6 +168,27 @@ docs/design/unity-csharp/app-copies-and-attaching.png):
   something attached to it, and more than 10,000 copies in play at once (make copies when
   something happens, like a key or a timer, rather than every step).
 - Destroying a copy comes with the guides work's Destroy box.
+
+## Other things' fields
+
+Unity's `other.GetComponent<Enemy>().health`, with Terra Forge's `Get` (picture:
+docs/design/unity-csharp/app-other-things-fields.png):
+
+- **Field of** reads a public field of another behaviour on a thing, and **Set field of** sets
+  it. Pick the **Behaviour** (by its C# class name, as `Get<Enemy>()`) and the **Field** in the
+  Inspector; the box's value pin takes the field's type. The box reads as
+  `Field of: Enemy.health`, and Show as C# writes `bullet.Get<Enemy>().health -= 10;` style lines.
+- Only **Public** fields can be reached, as in C#; a private one, a missing behaviour or field,
+  setting a constant, and a field of one of the behaviour's own enum or struct types are Things
+  to fix. Two behaviours with the same class name must agree on the field, as C# needs each class
+  to have its own name.
+- A **Shared** field (C#'s `static`) has one value for every thing its rules are on: each thing
+  sees a change at once, a copy shares it, and a shared list is the one list. Field of reads it
+  without a Thing, as `Enemy.alive`. A constant is shared too, as C# makes every `const` static.
+- While playing, a thing without that behaviour pauses play, naming the thing ("Rock has no Enemy
+  rules"), and so does a null Thing, C#'s `NullReferenceException`.
+- These boxes reach graph behaviours. A C# script reaches any behaviour with
+  `thing.Get<Enemy>()`; a graph can't reach into a C# script yet.
 
 ## Lists and arrays
 
@@ -291,7 +313,10 @@ Things and turning: `crates/tf_logic/tests/things.rs` (Turn from Every step spin
 a second, two Turns in one chain both count, Look at points the front at the target, Set size
 grows a thing that physics pushes, Every copy of and Find by name, Rotation fields and maths
 against Unity's numbers, and turning nobody, turning the player and a size below 0 pausing play),
-`crates/tf_logic/tests/copies.rs` (a copy is placed, named, found, starts its own rules with the
+`crates/tf_logic/tests/others.rs` (Field of and Set field of change one enemy's health and
+leave the others', a shared field counts three enemies and a copy, a constant reads through the
+class, and each mistake before and during play), a graph reaching another behaviour giving the
+same text as its C# (`crates/tf_csharp/tests/run.rs`), `crates/tf_logic/tests/copies.rs` (a copy is placed, named, found, starts its own rules with the
 fields the original had; Attach to carries a crate on a turning cart and Let go drops it where it
 was; copying a horse copies its rider onto it; copying the player, a ring and 10,000 copies pause
 play; Copy outside its block is a Thing to fix), a graph copying, attaching and reading where the

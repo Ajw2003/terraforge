@@ -229,3 +229,11 @@ Slice 2 comes as two PRs, so each is small enough to check properly.
   drawing in Play and the C# host all need more work than 2a's boxes.
 - Destroy, Hide, Show and Play a sound are being added by the guides work, so they are not in
   either part.
+
+## 10 How slice 3 is split
+- **3a, other things' fields:** Field of and Set field of (`thing.Get<Enemy>().health`), and
+  Shared fields (`static`). Reaching another behaviour's field means a box has to know about the
+  whole scene, not only its own graph, so this part builds that (`link_scene`, `scene_issues`).
+- **3b, calling and messages:** Call on (`thing.Get<Enemy>().TakeDamage(10)`), with Public
+  methods, and Send message to one thing with a value. Calling into another thing's rules runs
+  its method on its own fields, which needs the runner to switch whose fields a chain uses.

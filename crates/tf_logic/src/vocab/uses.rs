@@ -344,6 +344,12 @@ impl Op {
             Op::LookRotation => {
                 "A facing along a direction you have, like the way something is moving, for Set rotation."
             }
+            Op::FieldOf => {
+                "A health bar or a check on another thing: is the door's locked true, how much health has the enemy the player touched got left."
+            }
+            Op::SetFieldOf => {
+                "Damage, pickups and switches: take 10 from the health of the thing a bullet touched, or set a door's locked to false from a lever."
+            }
             Op::MakeCopy => {
                 "Shooting: a copy of a bullet at the gun's position, then Push the Copy forward. Spawning enemies or coins when a timer ends."
             }

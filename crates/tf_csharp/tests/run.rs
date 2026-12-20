@@ -948,3 +948,116 @@ fn copies_and_attaching_run_the_same_in_csharp() {
     let (script_game, _) = play(&on_door(script), 12);
     assert_eq!(script_game.shown_text(), Some(want), "{source}");
 }
+
+#[test]
+fn reaching_another_behaviours_fields_runs_the_same_in_csharp() {
+    use tf_logic::{Field, PinKind, SCENE};
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    let set_pin = |g: &mut Graph<LogicNode>, n, pin: usize, v: Value| {
+        g.node_mut(n).unwrap().kind.values[pin] = Some(v);
+    };
+    let reach = |g: &mut Graph<LogicNode>, op: Op, field: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = "Enemy".into();
+        n.member = field.into();
+        g.add(n, [0.0, 0.0])
+    };
+    // On the door: public int health = 10; public static int alive = 0;
+    // void WhenPlayStarts() { alive += 1; }
+    let mut g: Graph<LogicNode> = Graph::new();
+    let start = add(&mut g, Op::PlayStarts, "");
+    let up = add(&mut g, Op::ChangeVariable, "alive");
+    set_pin(&mut g, up, 1, Value::Int(1));
+    link(&mut g, start, 0, up, 0);
+    let mut health = Field::new("health", PinKind::Int);
+    health.start = Value::Int(10);
+    health.public = true;
+    let mut alive = Field::new("alive", PinKind::Int);
+    alive.public = true;
+    alive.shared = true;
+    let enemy = Behaviour {
+        name: "Enemy".into(),
+        graph: g,
+        fields: vec![health, alive],
+        ..Behaviour::default()
+    };
+    // The scene: await Wait(0.1f);
+    // Find("door").Get<Enemy>().health = Find("door").Get<Enemy>().health - 3;
+    // ShowText($"{Find("door").Get<Enemy>().health} {Enemy.alive}");
+    let mut g: Graph<LogicNode> = Graph::new();
+    let start = add(&mut g, Op::PlayStarts, "");
+    let wait = add(&mut g, Op::Wait, "");
+    set_pin(&mut g, wait, 1, Value::Number(0.1));
+    link(&mut g, start, 0, wait, 0);
+    let door = add(&mut g, Op::FindByName, "door");
+    let read = reach(&mut g, Op::FieldOf, "health");
+    link(&mut g, door, 0, read, 0);
+    let less = add(&mut g, Op::Subtract, "");
+    set_pin(&mut g, less, 1, Value::Int(3));
+    link(&mut g, read, 0, less, 0);
+    let set = reach(&mut g, Op::SetFieldOf, "health");
+    link(&mut g, wait, 0, set, 0);
+    link(&mut g, door, 0, set, 1);
+    link(&mut g, less, 0, set, 2);
+    let mut last = set;
+    for (field, from) in [("seen", "health"), ("count", "alive")] {
+        let r = reach(&mut g, Op::FieldOf, from);
+        if from == "health" {
+            link(&mut g, door, 0, r, 0);
+        }
+        let keep = add(&mut g, Op::SetVariable, field);
+        link(&mut g, last, 0, keep, 0);
+        link(&mut g, r, 0, keep, 1);
+        last = keep;
+    }
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(&mut g, Op::TextWithValues, "{seen} {count}");
+    link(&mut g, text, 0, show, 1);
+    link(&mut g, last, 0, show, 0);
+    let hitter = Behaviour {
+        name: "Hitter".into(),
+        graph: g,
+        fields: vec![
+            Field::new("seen", PinKind::Int),
+            Field::new("count", PinKind::Int),
+        ],
+        ..Behaviour::default()
+    };
+    let mut graphs = Behaviours::from([
+        (DOOR.to_string(), vec![enemy]),
+        (SCENE.to_string(), vec![hitter]),
+    ]);
+    tf_logic::link_scene(&mut graphs);
+    for b in graphs.values().flatten() {
+        assert!(tf_logic::check(b).is_empty(), "{:?}", tf_logic::check(b));
+        assert!(tf_logic::scene_issues(&graphs, b).is_empty());
+    }
+    let want = "7 1";
+    let (graph_game, _) = play(&graphs, 12);
+    assert_eq!(graph_game.shown_text(), Some(want));
+    if !have_dotnet() {
+        return;
+    }
+    let scripts: Behaviours = graphs
+        .iter()
+        .map(|(k, l)| {
+            (
+                k.clone(),
+                l.iter()
+                    .map(|b| Behaviour::script(&b.name, csharp::text(b)))
+                    .collect(),
+            )
+        })
+        .collect();
+    let (script_game, _) = play(&scripts, 12);
+    let sources: Vec<String> = graphs.values().flatten().map(csharp::text).collect();
+    assert_eq!(script_game.shown_text(), Some(want), "{sources:#?}");
+}

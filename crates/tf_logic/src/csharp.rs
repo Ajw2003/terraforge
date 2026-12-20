@@ -355,6 +355,11 @@ impl<'a> Writer<'a> {
                 }
                 self.chain(event, then);
             }
+            Op::SetFieldOf => {
+                let s = format!("{} = {};", reach(k, || arg(self, 1)), arg(self, 2));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
             Op::AttachTo => {
                 let s = format!("AttachTo({}, {});", arg(self, 1), arg(self, 2));
                 self.line(Some(id), s);
@@ -777,6 +782,7 @@ impl<'a> Writer<'a> {
             Op::ThePlayer => "Player".into(),
             Op::Nobody => "null".into(),
             Op::PositionOf => format!("PositionOf({})", a(0)),
+            Op::FieldOf => reach(k, || a(0)),
             Op::RotationOf | Op::SizeOf | Op::NameOf | Op::ParentOf => {
                 format!("{}({})", k.op.word().csharp, a(0))
             }
@@ -857,15 +863,37 @@ fn template(t: &str) -> String {
     }
 }
 
+/// Where Field of and Set field of reach: `enemy.Get<Enemy>().health`, or
+/// `Enemy.count` for a shared (static) field, which needs no thing.
+fn reach(k: &LogicNode, thing: impl FnOnce() -> String) -> String {
+    let class = k.name.trim();
+    let field = k.member.trim();
+    if class.is_empty() || field.is_empty() {
+        return "default /* pick a behaviour and a field */".into();
+    }
+    if k.shared {
+        format!("{class}.{field}")
+    } else {
+        format!("{}.Get<{class}>().{field}", thing())
+    }
+}
+
 /// A field as one C# line: `public float score = 0f;`.
 pub fn field_line(b: &Behaviour, f: &Field) -> String {
     let access = if f.public { "public" } else { "private" };
-    let konst = if f.constant { "const " } else { "" };
+    // A const is already static in C#, so a shared constant is just const.
+    let konst = if f.constant {
+        "const "
+    } else if f.shared {
+        "static "
+    } else {
+        ""
+    };
     let name = f.name.trim();
     let ty = b.type_name(f.kind);
     if f.kind == PinKind::Thing {
         // C# can't start a field with Me or Player: set it in WhenPlayStarts.
-        return format!("{access} {ty} {name};");
+        return format!("{access} {konst}{ty} {name};");
     }
     format!(
         "{access} {konst}{ty} {name} = {};",
@@ -925,6 +953,12 @@ pub fn example(op: Op) -> String {
     }
     if matches!(op, Op::Method | Op::Call | Op::Return) {
         node.name = "Bonus".into();
+    }
+    // Another behaviour's field: an enemy's health.
+    if crate::others::reaches_out(op) {
+        node.name = "Enemy".into();
+        node.member = "health".into();
+        node.ty = Some(PinKind::Int);
     }
     let w = op.word();
     if op == Op::Method {

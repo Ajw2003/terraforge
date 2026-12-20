@@ -627,6 +627,8 @@ pub enum Op {
     AttachTo,
     Detach,
     ParentOf,
+    FieldOf,
+    SetFieldOf,
     Directions,
     SetRotation,
     Turn,
@@ -661,7 +663,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 165] = [
+    pub const ALL: [Op; 167] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::KeyPressed,
@@ -827,6 +829,8 @@ impl Op {
         Op::TurnPosition,
         Op::CombineRotations,
         Op::LookRotation,
+        Op::FieldOf,
+        Op::SetFieldOf,
     ];
 
     pub fn word(self) -> Word {
@@ -2390,6 +2394,24 @@ impl Op {
                 G::Things,
                 "Takes the thing off what it is attached to. It stays where it is, and physics moves it again.",
                 const { &[GO, pin("Thing", Thing)] },
+                THEN,
+                None,
+            ),
+            Op::FieldOf => w(
+                "Field of",
+                "thing.Get<Class>().field",
+                G::Variables,
+                "Reads a public field of another behaviour on a thing: an enemy's health, a door's locked. Pick the behaviour and the field in the Inspector. A shared (static) field needs no thing.",
+                const { &[pin("Thing", Thing)] },
+                const { &[pin("Value", Same)] },
+                None,
+            ),
+            Op::SetFieldOf => w(
+                "Set field of",
+                "thing.Get<Class>().field =",
+                G::Variables,
+                "Sets a public field of another behaviour on a thing, then goes on along Then: take 10 from an enemy's health. Pick the behaviour and the field in the Inspector.",
+                const { &[GO, pin("Thing", Thing), pin("Value", Same)] },
                 THEN,
                 None,
             ),

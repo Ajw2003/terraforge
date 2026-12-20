@@ -449,6 +449,11 @@ pub const GLOSSARY: &[Term] = &[
         &["shader"],
     ),
     t(
+        "Shared field",
+        "A field with one value for every thing its rules are on, not one each, like a count of enemies. Written static in C#.",
+        &["shared field", "shared fields", "static"],
+    ),
+    t(
         "Skeleton",
         "The set of linked bones inside a character.",
         &["skeleton"],

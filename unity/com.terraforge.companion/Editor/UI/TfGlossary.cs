@@ -116,6 +116,7 @@ namespace TerraForge.EditorTools
             T("Scene view", "Unity's window where you look around the scene and work on it with the mouse.", true),
             T("Seam", "An edge where an unwrap cuts the surface open so it can lie flat."),
             T("Shader", "The small program the graphics card runs to draw a surface."),
+            T("Shared field", "A field with one value for every thing its rules are on, not one each, like a count of enemies. Written static in C#."),
             T("Skeleton", "The set of linked bones inside a character."),
             T("Skinning", "Joining a model to its skeleton so the surface bends with the bones."),
             T("Smooth shading", "Light makes a surface look rounded. A hard edge is where that rounding stops."),

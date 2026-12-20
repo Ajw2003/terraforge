@@ -324,6 +324,13 @@ namespace TerraForge
         /// <summary>Where the thing is now.</summary>
         public Position Position => Host.PositionOf(Id);
 
+        /// <summary>
+        /// The behaviour of this class on the thing, to read or set its public fields and call its public
+        /// methods: <c>other.Get&lt;Enemy&gt;().health -= 10;</c>. Null when the thing has none, as Unity's
+        /// GetComponent.
+        /// </summary>
+        public T Get<T>() where T : Behaviour => Host.Get<T>(Id);
+
         public bool Equals(Thing o) => o is not null && o.Id == Id;
         public override bool Equals(object obj) => obj is Thing t && Equals(t);
         public override int GetHashCode() => Id.GetHashCode();

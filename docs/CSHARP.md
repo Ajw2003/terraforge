@@ -79,6 +79,9 @@ turn a `Position`, and Unity's `==`), `RotationOf(thing)`, `SetRotation`, `Turn(
 with their fields as the original's are now (lists and arrays copied, not shared), and its
 `WhenPlayStarts` runs at the start of the next step. `AttachTo(thing, parent)` (Unity's
 `SetParent`), `Detach(thing)` and `ParentOf(thing)` attach things to each other or to the player.
+`thing.Get<Enemy>()` gives the thing's `Enemy` behaviour, or null, as Unity's `GetComponent`: read
+and set its public fields and call its public methods. A `static` field is shared by every thing
+its class is on, as in Unity.
 `Console.WriteLine` and `Debug.Log` show their last line in the strip above the view while playing. A behaviour's public `int`, `float`, `double`
 and `bool` fields show in screens' fill-ins and bars by name (case, spaces and punctuation
 ignored), and a screen's slider or toggle sets the public fields of that name. `Vars["name"]`

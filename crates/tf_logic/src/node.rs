@@ -379,8 +379,13 @@ pub struct LogicNode {
     pub returns: Option<PinKind>,
     /// A Switch's cases.
     pub cases: Vec<Value>,
-    /// The struct field a Set field box sets.
+    /// The struct field a Set field box sets, or the field a Field of or
+    /// Set field of box reaches (with the behaviour's class in `name`).
     pub member: String,
+    /// Field of and Set field of: the field is shared (static), so it is
+    /// read from the class (`Enemy.count`), not from a thing. Kept in step
+    /// by [`crate::link_scene`].
+    pub shared: bool,
 }
 
 impl Default for LogicNode {
@@ -495,6 +500,7 @@ impl LogicNode {
                 Vec::new()
             },
             member: String::new(),
+            shared: false,
         }
     }
 
@@ -652,6 +658,9 @@ pub struct Field {
     pub public: bool,
     /// It never changes (C# `const`).
     pub constant: bool,
+    /// One value for every thing these rules are on, not one each (C#
+    /// `static`): a count of enemies, a best score.
+    pub shared: bool,
 }
 
 impl Default for Field {
@@ -673,6 +682,7 @@ impl Field {
             start,
             public: false,
             constant: false,
+            shared: false,
         }
     }
 

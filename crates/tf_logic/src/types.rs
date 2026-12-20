@@ -213,6 +213,8 @@ fn box_kind(
                         .map(|from| out_kind(b, refs, from, memo))
                 };
                 match k.op {
+                    // Until it is linked to a field: see link_scene.
+                    Op::FieldOf | Op::SetFieldOf => PinKind::Number,
                     Op::NewList => PinKind::List(crate::vocab::Elem::Float),
                     Op::NewArray => PinKind::Array(crate::vocab::Elem::Float),
                     op if container_pin(op).is_some() => {

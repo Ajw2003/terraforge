@@ -209,6 +209,10 @@ namespace TerraForge
 
         internal static ulong? ParentOf(ulong id) => parents.TryGetValue(id, out var p) ? p : null;
 
+        /// <summary>The thing's behaviour of this class, made at the start or since: Unity's GetComponent.</summary>
+        internal static T Get<T>(ulong id) where T : Behaviour =>
+            running.Concat(fresh).OfType<T>().FirstOrDefault(b => b.me == id);
+
         /// <summary>A thing's place, facing and size, from a line's [id, x, y, z, qx, qy, qz, qw, size, ...].</summary>
         static void ReadThing(JsonElement t)
         {

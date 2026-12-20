@@ -113,6 +113,8 @@ struct Instance {
     key: String,
     behaviour: usize,
     name: String,
+    /// Its behaviour's C# class name, for Field of and Set field of.
+    class: String,
     /// The thing it belongs to; none for the scene's own behaviours.
     me: Option<u64>,
     /// The behaviour's fields on this thing, in [`crate::Behaviour::fields`] order.
@@ -268,6 +270,9 @@ pub struct Game {
     /// copy) that the C# scripts hear about next step, with what each was
     /// copied from.
     made_for_scripts: Vec<(u64, u64)>,
+    /// Shared (static) fields, by class and field name: one value for every
+    /// thing a behaviour is on, kept here and in each instance's fields.
+    statics: BTreeMap<(String, String), Value>,
 }
 
 impl Game {
@@ -285,6 +290,7 @@ impl Game {
                 }
             }
         }
+        crate::others::link_scene(&mut behaviours);
         let behaviours = &behaviours;
         let typings: Typings = behaviours
             .iter()
@@ -335,7 +341,9 @@ impl Game {
             fast: true,
             typings: Arc::new(typings),
             made_for_scripts: Vec::new(),
+            statics: BTreeMap::new(),
         }
+        .with_shared_fields()
     }
 
     /// Like [`Game::new`], with the C# behaviours run by `scripts`. A script
@@ -582,6 +590,7 @@ impl Game {
                 && (slot.kind().is_number() || slot.kind() == PinKind::YesNo)
             {
                 *slot = Value::Number(v).cast(slot.kind());
+                self.share_field(n, at);
             }
         }
         self.values.insert(names::key(name), v);
@@ -1100,6 +1109,29 @@ impl Game {
                         }
                         Op::SetRotation | Op::Turn | Op::LookAt | Op::SetSize => {
                             self.thing_action(graph, task, id, op, runs)?;
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SetFieldOf => {
+                            let thing = if node.kind.shared {
+                                ThingRef::Nobody
+                            } else {
+                                self.input(graph, task, id, 1, runs)?.thing()
+                            };
+                            let v = self.input(graph, task, id, 2, runs)?;
+                            let (class, name) = (node.kind.name.trim(), node.kind.member.trim());
+                            match self.reach(thing, class, name, node.kind.shared) {
+                                Ok(Some((i, at))) => {
+                                    if let Some(slot) = self.instances[i].fields.get_mut(at) {
+                                        *slot = v.cast(slot.kind());
+                                    }
+                                    self.share_field(i, at);
+                                }
+                                Ok(None) => {
+                                    let kind = node.kind.ty.unwrap_or(PinKind::Number);
+                                    self.set_shared(class, name, v.cast(kind));
+                                }
+                                Err(m) => return Err(self.error_at(graph, task, id, m)),
+                            }
                             go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::MakeCopy | Op::AttachTo | Op::Detach => {
@@ -1633,6 +1665,7 @@ impl Game {
                 if let Some(slot) = self.instances[task.instance].fields.get_mut(at) {
                     *slot = new;
                 }
+                self.share_field(task.instance, at);
             }
             VarRef::Local(d) => {
                 task.locals.insert(d, new);
@@ -1686,6 +1719,9 @@ impl Game {
         };
         if let Some(slot) = slot {
             fast::store(slot, new);
+        }
+        if let VarRef::Field(at) = r {
+            self.share_field(task.instance, at);
         }
         Ok(())
     }
@@ -1789,6 +1825,35 @@ impl Game {
                     .map(|i| Value::Thing(ThingRef::Id(i)))
                     .collect();
                 Value::List(Items::new(Elem::Thing, things))
+            }
+            Op::FieldOf => {
+                let shared = k.shared;
+                let thing = if shared {
+                    ThingRef::Nobody
+                } else {
+                    self.input(graph, task, node, 0, runs)?.thing()
+                };
+                let (class, name) = (k.name.trim(), k.member.trim());
+                match self.reach(thing, class, name, shared) {
+                    Ok(Some((i, at))) => self.instances[i]
+                        .fields
+                        .get(at)
+                        .cloned()
+                        .unwrap_or(Value::Number(0.0)),
+                    // A shared field of a class on nothing: its kept value,
+                    // or its starting value.
+                    Ok(None) => self
+                        .statics
+                        .get(&(class.to_owned(), name.to_owned()))
+                        .cloned()
+                        .or_else(|| {
+                            crate::others::field(&self.behaviours, class, name)
+                                .ok()
+                                .map(|f| f.start.cast(f.kind))
+                        })
+                        .unwrap_or(Value::Number(0.0)),
+                    Err(m) => return Err(self.error_at(graph, task, node, m)),
+                }
             }
             Op::ParentOf => {
                 let thing = self.input(graph, task, node, 0, runs)?.thing();
@@ -2339,6 +2404,65 @@ impl Game {
         })
     }
 
+    /// The instance and field place that `thing`'s `class.name` is: a shared
+    /// field is on any instance of the class, or on none (Ok(None)) when no
+    /// thing has it.
+    fn reach(
+        &self,
+        thing: ThingRef,
+        class: &str,
+        name: &str,
+        shared: bool,
+    ) -> Result<Option<(usize, usize)>, String> {
+        if let Err(m) = crate::others::field(&self.behaviours, class, name) {
+            // Mistakes read on from the box's name: "Field of: there is...".
+            let mut c = m.chars();
+            return Err(c
+                .next()
+                .map(|f| f.to_lowercase().chain(c).collect())
+                .unwrap_or(m));
+        }
+        let at_in = |i: &Instance| {
+            self.behaviours
+                .get(&i.key)
+                .and_then(|l| l.get(i.behaviour))
+                .and_then(|b| b.field(name))
+        };
+        if shared {
+            return Ok(self
+                .instances
+                .iter()
+                .enumerate()
+                .filter(|(_, i)| i.class == class)
+                .find_map(|(n, i)| at_in(i).map(|at| (n, at))));
+        }
+        let id = match thing {
+            ThingRef::Id(id) => id,
+            ThingRef::Player => {
+                return Err(format!(
+                    "the player has no {class} rules, so it has no {name}."
+                ));
+            }
+            _ => {
+                return Err(format!(
+                    "there is no thing to reach {name} on: the Thing is null. In C# this is a NullReferenceException."
+                ));
+            }
+        };
+        self.instances
+            .iter()
+            .enumerate()
+            .filter(|(_, i)| i.me == Some(id) && i.class == class)
+            .find_map(|(n, i)| at_in(i).map(|at| (n, at)))
+            .map(Some)
+            .ok_or_else(|| {
+                let who = self.world.name_of(id).unwrap_or("That thing").to_owned();
+                format!(
+                    "{who} has no {class} rules, so it has no {name}. In C# Get<{class}>() gives null there."
+                )
+            })
+    }
+
     /// Start the box behaviours on copies the world just made.
     fn add_copies(&mut self, made: &[(u64, u64)]) {
         let behaviours = Arc::clone(&self.behaviours);
@@ -2354,8 +2478,94 @@ impl Game {
                 Some(copy),
                 Some((&self.instances, from)),
             );
+            let first = self.instances.len();
             self.instances.extend(new);
+            for i in first..self.instances.len() {
+                self.take_shared(i);
+            }
         }
+    }
+
+    /// Give every instance the shared fields' one value: at the start, each
+    /// shared field starts as its starting value, the same list for all.
+    fn with_shared_fields(mut self) -> Self {
+        for i in 0..self.instances.len() {
+            self.take_shared(i);
+        }
+        self
+    }
+
+    /// The shared fields of an instance, set to the value its class shares.
+    fn take_shared(&mut self, i: usize) {
+        let Some(b) = self
+            .behaviours
+            .get(&self.instances[i].key)
+            .and_then(|l| l.get(self.instances[i].behaviour))
+        else {
+            return;
+        };
+        let shared: Vec<(usize, String)> = b
+            .fields
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.shared && !f.constant)
+            .map(|(at, f)| (at, f.name.trim().to_owned()))
+            .collect();
+        for (at, name) in shared {
+            let key = (self.instances[i].class.clone(), name);
+            let v = match self.statics.get(&key) {
+                // Not fresh: a shared list is the one list.
+                Some(v) => v.clone(),
+                None => {
+                    let v = self.instances[i].fields.get(at).cloned();
+                    if let Some(v) = &v {
+                        self.statics.insert(key, v.clone());
+                    }
+                    continue;
+                }
+            };
+            if let Some(slot) = self.instances[i].fields.get_mut(at) {
+                *slot = v;
+            }
+        }
+    }
+
+    /// After a field of instance `i` changed: if it is shared, every thing
+    /// with the same class sees the new value.
+    fn share_field(&mut self, i: usize, at: usize) {
+        let inst = &self.instances[i];
+        let Some(f) = self
+            .behaviours
+            .get(&inst.key)
+            .and_then(|l| l.get(inst.behaviour))
+            .and_then(|b| b.fields.get(at))
+        else {
+            return;
+        };
+        if !f.shared {
+            return;
+        }
+        let name = f.name.trim().to_owned();
+        let Some(v) = inst.fields.get(at).cloned() else {
+            return;
+        };
+        let class = inst.class.clone();
+        self.set_shared(&class, &name, v);
+    }
+
+    /// Set a shared field on every instance of `class`, and its kept value.
+    fn set_shared(&mut self, class: &str, name: &str, v: Value) {
+        let behaviours = Arc::clone(&self.behaviours);
+        for inst in self.instances.iter_mut().filter(|i| i.class == class) {
+            let at = behaviours
+                .get(&inst.key)
+                .and_then(|l| l.get(inst.behaviour))
+                .and_then(|b| b.field(name));
+            if let Some(slot) = at.and_then(|at| inst.fields.get_mut(at)) {
+                *slot = v.clone();
+            }
+        }
+        self.statics.insert((class.to_owned(), name.to_owned()), v);
     }
 
     fn position_of(&self, t: ThingRef) -> Option<Vec3> {
@@ -2425,6 +2635,7 @@ fn new_instances(
             key: key.to_owned(),
             behaviour: b,
             name: behaviour.name.clone(),
+            class: behaviour.class(),
             me,
             fields,
             typing: t.map(|t| t.0.clone()).unwrap_or_default(),

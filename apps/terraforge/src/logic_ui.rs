@@ -82,6 +82,7 @@ impl LogicState {
                 b.repair();
             }
         }
+        tf_logic::link_scene(&mut self.behaviours);
         self.behaviours.retain(|_, l| !l.is_empty());
         self.committed = self.behaviours.clone();
         self.owner = None;
@@ -224,6 +225,12 @@ impl GraphLook<LogicNode> for Look {
             Op::SetStructField if !kind.member.is_empty() => {
                 format!("Set field: {}.{}", kind.name.trim(), kind.member)
             }
+            Op::FieldOf | Op::SetFieldOf if !kind.member.trim().is_empty() => format!(
+                "{}: {}.{}",
+                kind.op.word().title,
+                kind.name.trim(),
+                kind.member.trim()
+            ),
             _ => kind.title(),
         }
     }
@@ -605,10 +612,14 @@ impl EditorApp {
             return;
         }
 
-        let issues = self
+        let issues: Vec<tf_logic::Issue> = self
             .logic
             .current()
-            .map(tf_logic::check)
+            .map(|b| {
+                let mut all = tf_logic::check(b);
+                all.extend(tf_logic::scene_issues(&self.logic.behaviours, b));
+                all
+            })
             .unwrap_or_default();
         if !issues.is_empty() {
             ui.add_space(6.0);
@@ -775,7 +786,12 @@ impl EditorApp {
                 }
             });
         }
-        if k.op.follows_links() {
+        let mut reached = false;
+        if tf_logic::others::reaches_out(k.op) {
+            reached = reach_settings(ui, id, &self.logic.behaviours, &mut k);
+            changed |= reached;
+        }
+        if k.op.follows_links() && !tf_logic::others::reaches_out(k.op) {
             let now = typing.box_kind(id);
             ui.horizontal(|ui| {
                 ui.label("Works in");
@@ -857,6 +873,9 @@ impl EditorApp {
             }
             self.logic.label(format!("Changed {title}"));
         }
+        if reached {
+            tf_logic::link_scene(&mut self.logic.behaviours);
+        }
     }
 
     /// Record finished edits in History. Runs every frame; waits while a
@@ -873,6 +892,9 @@ impl EditorApp {
         if l.behaviours == l.committed {
             return;
         }
+        // A field's type or sharing may have changed: the Field of boxes in
+        // other behaviours follow it.
+        tf_logic::link_scene(&mut l.behaviours);
         let label = l
             .edit_label
             .take()
@@ -881,6 +903,100 @@ impl EditorApp {
         self.history
             .push(label, crate::history::Snapshot::logic(before));
     }
+}
+
+/// Field of and Set field of: which behaviour (by its C# class) and which of
+/// its public fields. True when one changed.
+fn reach_settings(
+    ui: &mut egui::Ui,
+    id: NodeId,
+    all: &tf_logic::Behaviours,
+    k: &mut LogicNode,
+) -> bool {
+    let mut changed = false;
+    // Graph behaviours with public fields of built-in types, by class.
+    let mut classes: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    for b in all.values().flatten().filter(|b| b.script.is_none()) {
+        let class = b.class();
+        if classes.iter().any(|(c, _)| *c == class) {
+            continue;
+        }
+        let fields: Vec<(String, String)> = b
+            .fields
+            .iter()
+            .filter(|f| f.public && !matches!(f.kind, PinKind::Enum(_) | PinKind::Struct(_)))
+            .filter(|f| !(k.op == Op::SetFieldOf && f.constant))
+            .map(|f| (f.name.trim().to_owned(), tf_logic::csharp::field_line(b, f)))
+            .collect();
+        if !fields.is_empty() {
+            classes.push((class, fields));
+        }
+    }
+    if classes.is_empty() {
+        ui.label(
+            RichText::new("Tick Public on a field of another behaviour first: only public fields can be reached, as in C#.")
+                .weak(),
+        );
+        return false;
+    }
+    ui.horizontal(|ui| {
+        ui.label("Behaviour");
+        let now = if k.name.trim().is_empty() { "pick one".to_owned() } else { k.name.clone() };
+        egui::ComboBox::from_id_salt(("logic_reach_class", id))
+            .selected_text(RichText::new(now).monospace())
+            .show_ui(ui, |ui| {
+                for (class, _) in &classes {
+                    if ui
+                        .selectable_value(&mut k.name, class.clone(), RichText::new(class).monospace())
+                        .changed()
+                    {
+                        k.member.clear();
+                        changed = true;
+                    }
+                }
+            })
+            .response
+            .note("Behaviour\nWhose field: the behaviour's C# class name, as in Get<Enemy>(). The Thing must have this behaviour when it runs.");
+    });
+    let fields = classes
+        .iter()
+        .find(|(c, _)| *c == k.name.trim())
+        .map(|(_, f)| f.clone())
+        .unwrap_or_default();
+    if fields.is_empty() {
+        return changed;
+    }
+    ui.horizontal(|ui| {
+        ui.label("Field");
+        let now = if k.member.trim().is_empty() {
+            "pick one".to_owned()
+        } else {
+            k.member.clone()
+        };
+        egui::ComboBox::from_id_salt(("logic_reach_field", id))
+            .selected_text(RichText::new(now).monospace())
+            .show_ui(ui, |ui| {
+                for (name, line) in &fields {
+                    changed |= ui
+                        .selectable_value(
+                            &mut k.member,
+                            name.clone(),
+                            RichText::new(name).monospace(),
+                        )
+                        .note(line)
+                        .changed();
+                }
+            })
+            .response
+            .note("Field\nWhich of its public fields. A shared (static) field needs no Thing.");
+    });
+    if k.shared {
+        ui.label(
+            RichText::new("A shared field: one value for every thing, so no Thing is needed.")
+                .weak(),
+        );
+    }
+    changed
 }
 
 /// The settings boxes for your own types have: which enum or struct, which
