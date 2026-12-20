@@ -34,7 +34,9 @@ pub use items::Items;
 pub use node::PinInfo;
 pub use node::{Behaviour, Behaviours, Field, LogicNode, SCENE, ThingRef, Value, script_class};
 pub use others::{link_scene, scene_issues};
-pub use run::{Game, GameFrame, KeyChange, LogicError, MAX_RUNS_A_STEP, ScreenChange};
+pub use run::{
+    Game, GameFrame, KeyChange, LogicError, MAX_RUNS_A_STEP, ScreenChange, SoundPlay, find_sound,
+};
 pub use scripts::{
     ScriptAnswer, ScriptAsk, ScriptBody, ScriptCommand, ScriptError, ScriptEvent, ScriptInstance,
     ScriptMade, ScriptMessage, ScriptStart, ScriptStep, ScriptThing, Scripts,

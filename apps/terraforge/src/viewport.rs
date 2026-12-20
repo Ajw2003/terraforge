@@ -204,7 +204,12 @@ impl EditorApp {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }
         if playing {
-            self.play_strip(ui, rect);
+            // A built game has no play strip: its screens fill the window.
+            if self.game.is_none() {
+                self.play_strip(ui, rect);
+            } else {
+                self.game_ui_play_draw(ui, rect);
+            }
         } else {
             self.preview_strip(ui, rect);
         }

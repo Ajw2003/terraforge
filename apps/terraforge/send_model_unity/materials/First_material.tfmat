@@ -1,0 +1,50 @@
+(
+    name: "First material",
+    graph: (
+        nodes: [
+            (
+                id: (1),
+                kind: (
+                    op: Output,
+                    inputs: [
+                        (0.8, 0.8, 0.8),
+                        (0.0, 0.0, 0.0),
+                        (0.5, 0.5, 0.5),
+                        (0.0, 0.0, 0.0),
+                        (0.0, 0.0, 0.0),
+                        (1.0, 1.0, 1.0),
+                    ],
+                ),
+                pos: (0.0, 0.0),
+            ),
+            (
+                id: (2),
+                kind: (
+                    op: Colour(
+                        rgb: (0.6, 0.45, 0.3),
+                        unity_setting: Some("Colour"),
+                    ),
+                    inputs: [],
+                ),
+                pos: (-260.0, 0.0),
+            ),
+        ],
+        links: [
+            (
+                from: (
+                    node: (2),
+                    pin: 0,
+                ),
+                to: (
+                    node: (1),
+                    pin: 0,
+                ),
+            ),
+        ],
+        next_id: 3,
+    ),
+    surface: Solid,
+    two_sided: false,
+    cutout_level: 0.5,
+    lighting: Lit,
+)

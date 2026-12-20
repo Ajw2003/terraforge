@@ -495,6 +495,13 @@ pub enum Op {
     HideScreen,
     StartTimer,
     StopPlay,
+    /// Unity's `Destroy(gameObject)`.
+    Destroy,
+    /// Unity's `SetActive(false)`.
+    Hide,
+    /// Unity's `SetActive(true)`.
+    Show,
+    PlaySound,
     // ---- Flow ----
     If,
     Repeat,
@@ -703,7 +710,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 191] = [
+    pub const ALL: [Op; 195] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::KeyPressed,
@@ -723,6 +730,10 @@ impl Op {
         Op::HideScreen,
         Op::StartTimer,
         Op::StopPlay,
+        Op::Destroy,
+        Op::Hide,
+        Op::Show,
+        Op::PlaySound,
         Op::DebugLog,
         Op::If,
         Op::Switch,
@@ -1086,6 +1097,42 @@ impl Op {
                 const { &[GO] },
                 &[],
                 None,
+            ),
+            Op::Destroy => w(
+                "Destroy",
+                "Destroy",
+                G::Actions,
+                "Takes the thing out of the game for good: it isn't drawn, bumps nothing and its rules stop, and play frees what it kept for it. Stop brings it back. An empty Thing is the thing these rules are on.",
+                const { &[GO, pin("Thing", Thing)] },
+                THEN,
+                None,
+            ),
+            Op::Hide => w(
+                "Hide",
+                "SetActive",
+                G::Actions,
+                "Hides the thing until Show: it isn't drawn, bumps nothing, sets off no zone, and its rules wait. An empty Thing is the thing these rules are on.",
+                const { &[GO, pin("Thing", Thing)] },
+                THEN,
+                None,
+            ),
+            Op::Show => w(
+                "Show",
+                "SetActive",
+                G::Actions,
+                "Brings back a thing Hide hid, where it was. An empty Thing is the thing these rules are on.",
+                const { &[GO, pin("Thing", Thing)] },
+                THEN,
+                None,
+            ),
+            Op::PlaySound => w(
+                "Play a sound",
+                "PlaySound",
+                G::Actions,
+                "Plays the scene's sound with this name once, from where the thing is (or everywhere, for the whole scene's rules). Pick it in the box's settings.",
+                const { &[GO] },
+                THEN,
+                Some("Sound"),
             ),
             Op::If => w(
                 "If",

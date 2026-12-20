@@ -807,6 +807,34 @@ impl Behaviour {
     }
 }
 
+impl Behaviour {
+    /// Take away the fields named in `names` that no box uses now. For the
+    /// fields [`Behaviour::declare_missing`] added while a box's name was
+    /// being typed ("s", "sc", ...) or before it was changed ("score" to
+    /// "Score"), so a renamed box doesn't leave fields behind that read as
+    /// the same variable. Returns the fields taken away.
+    pub fn drop_unused_fields(
+        &mut self,
+        names: &std::collections::BTreeSet<String>,
+    ) -> Vec<String> {
+        let used: std::collections::BTreeSet<&str> = self
+            .graph
+            .nodes()
+            .iter()
+            .filter(|n| n.kind.op.uses_variable())
+            .map(|n| n.kind.name.trim())
+            .collect();
+        let gone: Vec<String> = self
+            .fields
+            .iter()
+            .filter(|f| names.contains(&f.name) && !used.contains(f.name.as_str()))
+            .map(|f| f.name.clone())
+            .collect();
+        self.fields.retain(|f| !gone.contains(&f.name));
+        gone
+    }
+}
+
 /// The first `class Name : Behaviour` in C# source.
 pub fn script_class(source: &str) -> Option<String> {
     // Words and colons, with // comments left out.

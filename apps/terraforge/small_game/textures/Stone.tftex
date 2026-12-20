@@ -1,0 +1,418 @@
+(
+    name: "Stone",
+    resolution: 1024,
+    graph: (
+        nodes: [
+            (
+                id: (1),
+                kind: (
+                    op: Output(
+                        bump_depth: 0.02,
+                    ),
+                    inputs: [
+                        (0.5, 0.5, 0.5),
+                        (0.0, 0.0, 0.0),
+                        (0.6, 0.6, 0.6),
+                        (0.0, 0.0, 0.0),
+                        (0.5, 0.5, 0.5),
+                        (0.0, 0.0, 0.0),
+                        (1.0, 1.0, 1.0),
+                    ],
+                ),
+                pos: (1320.0, 115.0),
+            ),
+            (
+                id: (2),
+                kind: (
+                    op: Cells(
+                        scale: (6, 6),
+                        jitter: 0.85,
+                        border: 0.4,
+                        seed: 4,
+                    ),
+                    inputs: [],
+                ),
+                pos: (0.0, 0.0),
+            ),
+            (
+                id: (3),
+                kind: (
+                    op: Invert,
+                    inputs: [
+                        (0.5, 0.5, 0.5),
+                    ],
+                ),
+                pos: (240.0, 0.0),
+            ),
+            (
+                id: (4),
+                kind: (
+                    op: Noise(
+                        kind: Clouds,
+                        scale: (4, 4),
+                        detail: 3,
+                        roughness: 0.5,
+                        seed: 2,
+                    ),
+                    inputs: [],
+                ),
+                pos: (0.0, 230.0),
+            ),
+            (
+                id: (5),
+                kind: (
+                    op: Warp(
+                        amount: 0.02,
+                    ),
+                    inputs: [
+                        (0.5, 0.5, 0.5),
+                        (0.5, 0.5, 0.5),
+                    ],
+                ),
+                pos: (480.0, 0.0),
+            ),
+            (
+                id: (6),
+                kind: (
+                    op: Noise(
+                        kind: Perlin,
+                        scale: (16, 16),
+                        detail: 5,
+                        roughness: 0.55,
+                        seed: 7,
+                    ),
+                    inputs: [],
+                ),
+                pos: (240.0, 230.0),
+            ),
+            (
+                id: (7),
+                kind: (
+                    op: Blend(
+                        mode: Overlay,
+                        opacity: 0.35,
+                    ),
+                    inputs: [
+                        (1.0, 1.0, 1.0),
+                        (0.0, 0.0, 0.0),
+                        (1.0, 1.0, 1.0),
+                    ],
+                ),
+                pos: (720.0, 0.0),
+            ),
+            (
+                id: (8),
+                kind: (
+                    op: GradientMap(
+                        stops: [
+                            (
+                                at: 0.0,
+                                rgb: (0.1, 0.1, 0.1),
+                            ),
+                            (
+                                at: 0.5,
+                                rgb: (0.27, 0.25, 0.23),
+                            ),
+                            (
+                                at: 1.0,
+                                rgb: (0.42, 0.41, 0.4),
+                            ),
+                        ],
+                    ),
+                    inputs: [
+                        (0.5, 0.5, 0.5),
+                    ],
+                ),
+                pos: (480.0, 230.0),
+            ),
+            (
+                id: (9),
+                kind: (
+                    op: Warp(
+                        amount: 0.02,
+                    ),
+                    inputs: [
+                        (0.5, 0.5, 0.5),
+                        (0.5, 0.5, 0.5),
+                    ],
+                ),
+                pos: (240.0, 460.0),
+            ),
+            (
+                id: (10),
+                kind: (
+                    op: GradientMap(
+                        stops: [
+                            (
+                                at: 0.0,
+                                rgb: (0.06, 0.05, 0.04),
+                            ),
+                            (
+                                at: 1.0,
+                                rgb: (0.12, 0.1, 0.08),
+                            ),
+                        ],
+                    ),
+                    inputs: [
+                        (0.5, 0.5, 0.5),
+                    ],
+                ),
+                pos: (480.0, 460.0),
+            ),
+            (
+                id: (11),
+                kind: (
+                    op: Blend(
+                        mode: Normal,
+                        opacity: 1.0,
+                    ),
+                    inputs: [
+                        (1.0, 1.0, 1.0),
+                        (0.0, 0.0, 0.0),
+                        (1.0, 1.0, 1.0),
+                    ],
+                ),
+                pos: (960.0, 230.0),
+            ),
+            (
+                id: (12),
+                kind: (
+                    op: Levels(
+                        in_low: 0.08,
+                        in_high: 0.3,
+                        gamma: 1.0,
+                        out_low: 0.0,
+                        out_high: 1.0,
+                    ),
+                    inputs: [
+                        (0.5, 0.5, 0.5),
+                    ],
+                ),
+                pos: (720.0, 460.0),
+            ),
+            (
+                id: (13),
+                kind: (
+                    op: AoFromHeight(
+                        radius: 0.03,
+                        depth: 0.03,
+                        strength: 1.0,
+                    ),
+                    inputs: [
+                        (0.5, 0.5, 0.5),
+                    ],
+                ),
+                pos: (960.0, 0.0),
+            ),
+            (
+                id: (14),
+                kind: (
+                    op: Levels(
+                        in_low: 0.0,
+                        in_high: 1.0,
+                        gamma: 1.0,
+                        out_low: 0.95,
+                        out_high: 0.7,
+                    ),
+                    inputs: [
+                        (0.5, 0.5, 0.5),
+                    ],
+                ),
+                pos: (960.0, 460.0),
+            ),
+        ],
+        links: [
+            (
+                from: (
+                    node: (2),
+                    pin: 1,
+                ),
+                to: (
+                    node: (3),
+                    pin: 0,
+                ),
+            ),
+            (
+                from: (
+                    node: (3),
+                    pin: 0,
+                ),
+                to: (
+                    node: (5),
+                    pin: 0,
+                ),
+            ),
+            (
+                from: (
+                    node: (4),
+                    pin: 0,
+                ),
+                to: (
+                    node: (5),
+                    pin: 1,
+                ),
+            ),
+            (
+                from: (
+                    node: (6),
+                    pin: 0,
+                ),
+                to: (
+                    node: (7),
+                    pin: 0,
+                ),
+            ),
+            (
+                from: (
+                    node: (5),
+                    pin: 0,
+                ),
+                to: (
+                    node: (7),
+                    pin: 1,
+                ),
+            ),
+            (
+                from: (
+                    node: (2),
+                    pin: 2,
+                ),
+                to: (
+                    node: (9),
+                    pin: 0,
+                ),
+            ),
+            (
+                from: (
+                    node: (4),
+                    pin: 0,
+                ),
+                to: (
+                    node: (9),
+                    pin: 1,
+                ),
+            ),
+            (
+                from: (
+                    node: (9),
+                    pin: 0,
+                ),
+                to: (
+                    node: (8),
+                    pin: 0,
+                ),
+            ),
+            (
+                from: (
+                    node: (6),
+                    pin: 0,
+                ),
+                to: (
+                    node: (10),
+                    pin: 0,
+                ),
+            ),
+            (
+                from: (
+                    node: (8),
+                    pin: 0,
+                ),
+                to: (
+                    node: (11),
+                    pin: 0,
+                ),
+            ),
+            (
+                from: (
+                    node: (10),
+                    pin: 0,
+                ),
+                to: (
+                    node: (11),
+                    pin: 1,
+                ),
+            ),
+            (
+                from: (
+                    node: (7),
+                    pin: 0,
+                ),
+                to: (
+                    node: (12),
+                    pin: 0,
+                ),
+            ),
+            (
+                from: (
+                    node: (12),
+                    pin: 0,
+                ),
+                to: (
+                    node: (11),
+                    pin: 2,
+                ),
+            ),
+            (
+                from: (
+                    node: (7),
+                    pin: 0,
+                ),
+                to: (
+                    node: (13),
+                    pin: 0,
+                ),
+            ),
+            (
+                from: (
+                    node: (7),
+                    pin: 0,
+                ),
+                to: (
+                    node: (14),
+                    pin: 0,
+                ),
+            ),
+            (
+                from: (
+                    node: (11),
+                    pin: 0,
+                ),
+                to: (
+                    node: (1),
+                    pin: 0,
+                ),
+            ),
+            (
+                from: (
+                    node: (14),
+                    pin: 0,
+                ),
+                to: (
+                    node: (1),
+                    pin: 2,
+                ),
+            ),
+            (
+                from: (
+                    node: (7),
+                    pin: 0,
+                ),
+                to: (
+                    node: (1),
+                    pin: 4,
+                ),
+            ),
+            (
+                from: (
+                    node: (13),
+                    pin: 0,
+                ),
+                to: (
+                    node: (1),
+                    pin: 6,
+                ),
+            ),
+        ],
+        next_id: 15,
+    ),
+)

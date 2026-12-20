@@ -540,3 +540,150 @@ fn a_screen_value_reaches_the_graphs_variables() {
     run(&mut game, 1, &Actions::default());
     assert_eq!(game.ui_value("Seen"), Some(0.8));
 }
+
+/// Five coins in a row the player walks through: each plays its sound,
+/// tells the scene, and destroys itself; the scene counts them.
+#[test]
+fn coins_play_a_sound_tell_the_scene_and_destroy_themselves() {
+    let mut coin = G::new();
+    let enters = coin.add(Op::SomethingEnters);
+    let is_player = coin.add(Op::IsPlayer);
+    let iff = coin.add(Op::If);
+    let sound = coin.named(Op::PlaySound, "Coin");
+    let send = coin.named(Op::SendMessage, "Coin");
+    let destroy = coin.add(Op::Destroy);
+    coin.link(enters, 1, is_player, 0);
+    coin.link(enters, 0, iff, 0);
+    coin.link(is_player, 0, iff, 1);
+    coin.link(iff, 0, sound, 0);
+    coin.link(sound, 0, send, 0);
+    coin.link(send, 0, destroy, 0);
+    let mut count = G::new();
+    let got = count.named(Op::MessageArrives, "Coin");
+    let add = count.named(Op::ChangeVariable, "Score");
+    count.set(add, 1, Value::Number(1.0));
+    count.link(got, 0, add, 0);
+
+    let zone = Settings {
+        trigger_zone: true,
+        shape: Shape::Box,
+        ..Settings::default()
+    };
+    let things: Vec<SceneThing> = (0..5)
+        .map(|i| {
+            thing(
+                10 + i,
+                "test:coin",
+                zone,
+                Vec3::new(32.0, 0.0, 36.0 - 3.0 * i as f32),
+                1.0,
+            )
+        })
+        .collect();
+    let mut rules = scene_rules(count.behaviour("Count coins"));
+    rules.insert("test:coin".into(), vec![coin.behaviour("Coin")]);
+    let mut game = Game::new(world(things, PlayerKind::FirstPerson), &rules);
+    assert_eq!(game.running(), 6);
+    let walk = |y: f32| Actions {
+        moving: Vec2::new(0.0, y),
+        ..Default::default()
+    };
+    run(&mut game, 30, &Actions::default());
+    run(&mut game, 420, &walk(1.0));
+    assert!(game.error().is_none(), "{:?}", game.error());
+    assert_eq!(game.ui_value("Score"), Some(5.0));
+    for id in 10..15 {
+        assert!(game.world.pose(id).is_none(), "coin {id} destroyed");
+        assert!(game.world.gone().any(|g| g == id));
+    }
+    let sounds = game.take_sounds();
+    assert_eq!(sounds.len(), 5);
+    assert!(sounds.iter().all(|s| s.name == "Coin"));
+    let z: Vec<f32> = sounds
+        .iter()
+        .map(|s| s.at.expect("from the coin").z)
+        .collect();
+    assert_eq!(
+        z,
+        vec![36.0, 33.0, 30.0, 27.0, 24.0],
+        "each from its own coin"
+    );
+    // Walking back over where they were adds nothing.
+    run(&mut game, 420, &walk(-1.0));
+    assert_eq!(game.ui_value("Score"), Some(5.0));
+    assert!(game.take_sounds().is_empty());
+}
+
+#[test]
+fn hide_and_show_and_a_hidden_things_rules_wait() {
+    // The lamp counts its own steps; the scene hides it at once and shows
+    // it again half a second later.
+    let mut lamp = G::new();
+    let every = lamp.add(Op::EveryStep);
+    let tick = lamp.named(Op::ChangeVariable, "Ticks");
+    lamp.set(tick, 1, Value::Number(1.0));
+    lamp.link(every, 0, tick, 0);
+    let mut scene = G::new();
+    let start = scene.add(Op::PlayStarts);
+    let hide = scene.add(Op::Hide);
+    let wait = scene.add(Op::Wait);
+    scene.set(wait, 1, Value::Number(0.5));
+    let show = scene.add(Op::Show);
+    // A Thing value names the lamp by its id.
+    scene.set(hide, 1, Value::Thing(ThingRef::Id(3)));
+    scene.set(show, 1, Value::Thing(ThingRef::Id(3)));
+    scene.link(start, 0, hide, 0);
+    scene.link(hide, 0, wait, 0);
+    scene.link(wait, 0, show, 0);
+    let still = Settings {
+        shape: Shape::Box,
+        ..Settings::default()
+    };
+    let mut rules = scene_rules(scene.behaviour("Blink"));
+    rules.insert("test:lamp".into(), vec![lamp.behaviour("Lamp")]);
+    let mut game = Game::new(
+        world(
+            vec![thing(
+                3,
+                "test:lamp",
+                still,
+                Vec3::new(20.0, 0.0, 20.0),
+                1.0,
+            )],
+            PlayerKind::FreeCamera,
+        ),
+        &rules,
+    );
+    run(&mut game, 10, &Actions::default());
+    assert!(game.error().is_none(), "{:?}", game.error());
+    assert!(!game.world.is_active(3));
+    let ticks = |g: &Game| g.field_value("test:lamp", 0, "Ticks").map(|v| v.number());
+    let held = ticks(&game);
+    run(&mut game, 10, &Actions::default());
+    assert_eq!(ticks(&game), held, "its rules wait while it is hidden");
+    run(&mut game, 30, &Actions::default());
+    assert!(game.world.is_active(3), "Show brought it back");
+    let back = ticks(&game).unwrap_or(0.0);
+    run(&mut game, 10, &Actions::default());
+    assert!(
+        ticks(&game).unwrap_or(0.0) >= back + 9.0,
+        "and its rules run again"
+    );
+}
+
+#[test]
+fn the_player_cant_be_destroyed() {
+    let mut g = G::new();
+    let start = g.add(Op::PlayStarts);
+    let player = g.add(Op::ThePlayer);
+    let destroy = g.add(Op::Destroy);
+    g.link(start, 0, destroy, 0);
+    g.link(player, 0, destroy, 1);
+    let mut game = Game::new(
+        world(vec![], PlayerKind::FirstPerson),
+        &scene_rules(g.behaviour("Oops")),
+    );
+    run(&mut game, 2, &Actions::default());
+    let e = game.error().expect("an error");
+    assert!(e.message.contains("can't be destroyed"), "{}", e.message);
+}

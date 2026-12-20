@@ -1586,3 +1586,157 @@ fn physics_boxes_run_the_same_in_csharp() {
         .unwrap_or_else(|e| panic!("{}", e.line()));
     assert_eq!(run(game).as_deref(), Some(want), "{cs}");
 }
+
+/// Coins that play a sound, tell the scene and destroy themselves: the
+/// graphs and the same rules in C# play alike.
+#[test]
+fn destroy_and_play_a_sound_run_the_same_in_csharp() {
+    use tf_core::glam::Vec2;
+    use tf_logic::SCENE;
+    if !have_dotnet() {
+        return;
+    }
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, o, b, i| {
+        g.connect(OutPin { node: a, pin: o }, InPin { node: b, pin: i })
+            .unwrap();
+    };
+    let mut coin: Graph<LogicNode> = Graph::new();
+    let enters = add(&mut coin, Op::SomethingEnters, "");
+    let is_player = add(&mut coin, Op::IsPlayer, "");
+    let iff = add(&mut coin, Op::If, "");
+    let sound = add(&mut coin, Op::PlaySound, "Coin");
+    let send = add(&mut coin, Op::SendMessage, "Coin");
+    let destroy = add(&mut coin, Op::Destroy, "");
+    link(&mut coin, enters, 1, is_player, 0);
+    link(&mut coin, enters, 0, iff, 0);
+    link(&mut coin, is_player, 0, iff, 1);
+    link(&mut coin, iff, 0, sound, 0);
+    link(&mut coin, sound, 0, send, 0);
+    link(&mut coin, send, 0, destroy, 0);
+    let mut scene: Graph<LogicNode> = Graph::new();
+    let got = add(&mut scene, Op::MessageArrives, "Coin");
+    let count = add(&mut scene, Op::ChangeVariable, "Score");
+    scene.node_mut(count).unwrap().kind.values[1] = Some(Value::Number(1.0));
+    link(&mut scene, got, 0, count, 0);
+    let mut coin = Behaviour {
+        name: "Coin".into(),
+        graph: coin,
+        ..Behaviour::default()
+    };
+    let mut scene = Behaviour {
+        name: "CountCoins".into(),
+        graph: scene,
+        ..Behaviour::default()
+    };
+    coin.declare_missing();
+    scene.declare_missing();
+    for f in &mut scene.fields {
+        f.public = true;
+    }
+
+    let zone = Settings {
+        trigger_zone: true,
+        ..Settings::default()
+    };
+    let world = || {
+        let things = (0..3)
+            .map(|i| SceneThing {
+                id: 20 + i,
+                name: format!("coin {i}"),
+                key: "test:coin".into(),
+                shape: resolve(&zone, &cube(), &[]).ok(),
+                settings: zone,
+                pose: Pose {
+                    position: Vec3::new(32.0, 0.0, 36.0 - 3.0 * i as f32),
+                    rotation: Quat::IDENTITY,
+                },
+                scale: 1.0,
+            })
+            .collect();
+        PlayWorld::new(
+            &PlayScene {
+                ground: Ground::flat(65, 65, 1.0, 0.0),
+                things,
+                start: Vec3::new(32.0, 1.7, 40.0),
+                yaw: 0.0,
+                pitch: 0.0,
+                character: None,
+            },
+            PlayerKind::FirstPerson,
+            PlayerSettings::default(),
+        )
+    };
+    let rules = |c: Behaviour, s: Behaviour| {
+        Behaviours::from([
+            ("test:coin".to_string(), vec![c]),
+            (SCENE.to_string(), vec![s]),
+        ])
+    };
+    let as_script = |b: &Behaviour| Behaviour::script(&b.name, csharp::text(b));
+    let graphs = rules(coin.clone(), scene.clone());
+    let scripts = rules(as_script(&coin), as_script(&scene));
+    let walk = Actions {
+        moving: Vec2::Y,
+        ..Default::default()
+    };
+    let mut results = Vec::new();
+    for b in [&graphs, &scripts] {
+        let mut game = if b.values().flatten().any(|x| x.script.is_some()) {
+            let ready = prepare(b, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+            let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+            Game::with_scripts(world(), b, Box::new(host))
+                .unwrap_or_else(|e| panic!("{}", e.line()))
+        } else {
+            Game::new(world(), b)
+        };
+        for _ in 0..300 {
+            game.step_once(&walk);
+        }
+        assert!(
+            game.error().is_none(),
+            "{:?}",
+            game.error().map(|e| e.line())
+        );
+        let sounds: Vec<String> = game.take_sounds().into_iter().map(|s| s.name).collect();
+        let gone: Vec<u64> = (20..23)
+            .filter(|id| game.world.pose(*id).is_none())
+            .collect();
+        results.push((game.ui_value("Score"), sounds, gone));
+    }
+    assert_eq!(results[0].0, Some(3.0));
+    assert_eq!(results[0], results[1], "graph and C# play alike");
+}
+
+/// A built game's scripts: built into a program with .NET inside, which
+/// runs the same as Play's scripts with no `dotnet` command.
+#[test]
+fn published_scripts_run_without_the_dotnet_command() {
+    if !have_dotnet() {
+        return;
+    }
+    let script = Behaviour::script("Lift", csharp::text(&lift_graph()));
+    let behaviours = on_door(script);
+    let out = work().join("published");
+    let _ = std::fs::remove_dir_all(&out);
+    let program = tf_csharp::publish(&behaviours, &work(), &out)
+        .unwrap_or_else(|e| panic!("{}", e.message()));
+    assert!(program.is_file());
+    let host = ScriptHost::start_program(&program).unwrap();
+    let mut game = Game::with_scripts(world(), &behaviours, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    for _ in 0..90 {
+        game.step_once(&Actions::default());
+    }
+    assert!(
+        game.error().is_none(),
+        "{:?}",
+        game.error().map(|e| e.line())
+    );
+    assert!((game.world.pose(7).unwrap().position.y - 3.0).abs() < 0.2);
+    assert_eq!(game.shown_text(), Some("Up"));
+}

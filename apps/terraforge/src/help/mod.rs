@@ -72,6 +72,8 @@ pub enum HelpTab {
     WhatsNew,
     /// Performance budgets and the profiler (performance_ui.rs).
     Performance,
+    /// Build your game (build_game.rs).
+    Build,
 }
 
 /// Help and Focus mode state. Lasts for the session only.
@@ -81,6 +83,7 @@ pub struct HelpState {
     pub keys_open: bool,
     pub whats_new_open: bool,
     pub performance_open: bool,
+    pub build_open: bool,
     /// When TerraForge was updated since it last ran: the version it ran
     /// before. What's new marks every version after it as new.
     pub updated_from: Option<String>,
@@ -335,6 +338,7 @@ impl EditorApp {
                 "Performance",
                 self.help.performance_open,
             ),
+            (HelpTab::Build, "Build", self.help.build_open),
         ]
         .into_iter()
         .filter(|t| t.2)
@@ -355,6 +359,9 @@ impl EditorApp {
                             HelpTab::WhatsNew => "What changed in each version of TerraForge.",
                             HelpTab::Performance => {
                                 "Whether this view fits your target devices, and where this computer spends each frame. Ctrl+Shift+P"
+                            }
+                            HelpTab::Build => {
+                                "Build your game: a folder anyone can run, with no Terra Forge needed."
                             }
                         })
                         .clicked()

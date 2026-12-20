@@ -31,6 +31,9 @@ enum Act {
     /// The step needs the graphics card, the .NET SDK or a file you pick;
     /// the run-through presses Next step and doesn't check its sign.
     CantRunHere,
+    /// Press the first of these that is on screen, for a button whose name
+    /// says what it will do, such as Save over the Library sound.
+    Any(&'static [&'static str]),
     /// Let frames pass until this is true, for work done in the
     /// background (a texture bake), for at most a minute.
     Until(fn(&EditorApp) -> bool),
@@ -120,61 +123,159 @@ fn click_paste(a: &mut EditorApp) {
     a.place_paste(c + Vec2::new(30.0, 30.0));
 }
 
-/// Link the coin's boxes: enters -> If <- Is the player.
-fn link_coin(a: &mut EditorApp) {
+/// The newest box on the open rules with this title, as the canvas shows it.
+fn box_id(a: &mut EditorApp, title: &str) -> Option<tf_graph::NodeId> {
+    let b = a.logic.current_mut()?;
+    b.graph
+        .nodes()
+        .iter()
+        .rev()
+        .find(|n| n.kind.op.word().title == title)
+        .map(|n| n.id)
+}
+
+/// Drag from `from`'s right dot number `out` to `to`'s left dot number
+/// `inp`, as on the Logic canvas.
+fn wire(a: &mut EditorApp, from: &str, out: usize, to: &str, inp: usize) {
     use tf_graph::{InPin, OutPin};
-    let Some(b) = a.logic.current_mut() else {
+    let (Some(f), Some(t)) = (box_id(a, from), box_id(a, to)) else {
+        eprintln!("  (no {from} or {to} box to link)");
         return;
     };
-    let find = |title: &str| {
-        b.graph
-            .nodes()
-            .iter()
-            .find(|n| n.kind.title() == title)
-            .map(|n| n.id)
-    };
-    if let (Some(enters), Some(when_if), Some(player)) = (
-        find("When something enters"),
-        find("If"),
-        find("Is the player"),
-    ) {
-        b.graph
-            .connect(
-                OutPin {
-                    node: enters,
-                    pin: 0,
-                },
-                InPin {
-                    node: when_if,
-                    pin: 0,
-                },
-            )
-            .expect("the coin's boxes link");
-        b.graph
-            .connect(
-                OutPin {
-                    node: enters,
-                    pin: 1,
-                },
-                InPin {
-                    node: player,
-                    pin: 0,
-                },
-            )
-            .expect("the coin's boxes link");
-        b.graph
-            .connect(
-                OutPin {
-                    node: player,
-                    pin: 0,
-                },
-                InPin {
-                    node: when_if,
-                    pin: 1,
-                },
-            )
-            .expect("the coin's boxes link");
+    let b = a.logic.current_mut().unwrap();
+    if let Err(e) = b
+        .graph
+        .connect(OutPin { node: f, pin: out }, InPin { node: t, pin: inp })
+    {
+        eprintln!("  ({from} doesn't link to {to}: {e:?})");
     }
+}
+
+/// Type a name into the picked box's name, as in the Inspector.
+fn name_box(a: &mut EditorApp, title: &str, name: &str) {
+    let Some(id) = box_id(a, title) else {
+        eprintln!("  (no {title} box to name)");
+        return;
+    };
+    let b = a.logic.current_mut().unwrap();
+    b.graph.node_mut(id).unwrap().kind.name = name.into();
+    a.logic.declare_and_tidy();
+}
+
+/// Type a number into a box's input `pin`, as in the Inspector.
+fn number_box(a: &mut EditorApp, title: &str, pin: usize, v: f32) {
+    let Some(id) = box_id(a, title) else {
+        eprintln!("  (no {title} box to type in)");
+        return;
+    };
+    let b = a.logic.current_mut().unwrap();
+    b.graph.node_mut(id).unwrap().kind.values[pin] = Some(tf_logic::Value::Number(v));
+}
+
+/// Notice the player: enters -> If <- Is the player.
+fn link_player(a: &mut EditorApp) {
+    wire(a, "When something enters", 0, "If", 0);
+    wire(a, "When something enters", 1, "Is the player", 0);
+    wire(a, "Is the player", 0, "If", 1);
+}
+
+fn link_sound(a: &mut EditorApp) {
+    wire(a, "If", 0, "Play a sound", 0);
+    name_box(a, "Play a sound", "Coin");
+    // The sound picker's "From the Library" choice, when Make a sound
+    // saved Coin to the Library and the scene doesn't have it yet.
+    if a.sound.store.bytes("Coin.wav").is_none() {
+        let _ = a.library_sound_to_scene("Coin.wav");
+    }
+}
+
+/// Pick The whole scene under Game rules on and open its rules, or add
+/// them when it has none, as Make a main menu and a HUD says.
+fn open_scene_rules(a: &mut EditorApp) {
+    let scene = tf_logic::SCENE.to_string();
+    if a.logic
+        .behaviours
+        .get(&scene)
+        .is_some_and(|l| !l.is_empty())
+    {
+        a.logic.owner = Some(scene);
+        a.logic.open = 0;
+    } else {
+        a.add_behaviour(&scene);
+    }
+}
+
+fn link_send_and_destroy(a: &mut EditorApp) {
+    name_box(a, "Send message", "Coin");
+    wire(a, "Play a sound", 0, "Send message", 0);
+    wire(a, "Send message", 0, "Destroy", 0);
+}
+
+fn link_count(a: &mut EditorApp) {
+    name_box(a, "When a message arrives", "Coin");
+    name_box(a, "Change variable", "Score");
+    number_box(a, "Change variable", 1, 1.0);
+    wire(a, "When a message arrives", 0, "Change variable", 0);
+}
+
+fn link_start(a: &mut EditorApp) {
+    name_box(a, "When a button is pressed", "Play");
+    name_box(a, "Set variable", "Score");
+    number_box(a, "Set variable", 1, 0.0);
+    wire(a, "When a button is pressed", 0, "Set variable", 0);
+}
+
+fn link_win(a: &mut EditorApp) {
+    name_box(a, "Variable", "Score");
+    number_box(a, "Is at least", 1, 5.0);
+    name_box(a, "Show screen", "You win");
+    wire(a, "Change variable", 0, "If", 0);
+    wire(a, "Variable", 0, "Is at least", 0);
+    wire(a, "Is at least", 0, "If", 1);
+    wire(a, "If", 0, "Show screen", 0);
+}
+
+fn link_clock(a: &mut EditorApp) {
+    name_box(a, "Start timer", "Clock");
+    number_box(a, "Start timer", 1, 60.0);
+    wire(a, "Set variable", 0, "Start timer", 0);
+}
+
+fn link_lose(a: &mut EditorApp) {
+    name_box(a, "When a timer ends", "Clock");
+    name_box(a, "Show screen", "Time's up");
+    wire(a, "When a timer ends", 0, "Show screen", 0);
+}
+
+/// Rename the open screen, as in the Inspector.
+fn name_screen(a: &mut EditorApp, name: &str) {
+    let i = a.game_ui.screen;
+    a.game_ui.doc.screens[i].name = name.into();
+    a.game_ui.label(format!("Changed the {name} screen"));
+}
+
+/// Change the picked model, as the Inspector does.
+fn the_model(a: &mut EditorApp, f: impl FnOnce(&mut tf_model::Model)) {
+    match a
+        .models
+        .doc
+        .active
+        .and_then(|id| a.models.doc.list.get_mut(id))
+    {
+        Some(m) => f(m),
+        None => eprintln!("  (no model is picked)"),
+    }
+}
+
+/// Duplicate the coin three more times, moving each copy along.
+fn spread_coins(a: &mut EditorApp) {
+    for i in 0..3 {
+        a.duplicate_models();
+        the_model(a, |m| m.transform.translation.x += 3.0 * (i + 2) as f32);
+        a.flush_model_edits();
+    }
+    the_model(a, |m| m.transform.translation.x += 3.0);
+    a.flush_model_edits();
 }
 
 /// Drag a number in Change the budgets: raise the picked target's
@@ -192,6 +293,7 @@ const MODE_TERRAIN: Act = P(r#"click Button "Terrain""#);
 const APPLY: Act = P("key enter");
 const NEXT: Act = P(r#"click Button "Next step""#);
 const FINISH: Act = P(r#"click Button "Finish""#);
+const PLAY: Act = P(r#"click Button "Play""#);
 
 static RUNS: &[Run] = &[
     Run {
@@ -202,8 +304,8 @@ static RUNS: &[Run] = &[
             &[P(r#"click Button "New hilly terrain""#), APPLY],
             &[P(r#"click Button "Sculpt ground""#), Do(stroke)],
             &[
-                P(r#"click DisclosureTriangle "Heightmap files""#),
-                P(r#"click Button "Export terrain for Unity""#),
+                P(r#"click Button "File""#),
+                P(r#"click Button "Save scene  (Ctrl+S)""#),
             ],
         ],
     },
@@ -246,7 +348,7 @@ static RUNS: &[Run] = &[
                 APPLY,
             ],
             &[NEXT],
-            &[P(r#"click Button "Export terrain for Unity""#)],
+            &[PLAY],
         ],
     },
     Run {
@@ -353,8 +455,8 @@ static RUNS: &[Run] = &[
             ],
             &[
                 P(r#"click Button "Whole models""#),
-                P(r#"click DisclosureTriangle "Export""#),
-                P(r#"click Button "Export for Unity (.fbx)""#),
+                P(r#"click DisclosureTriangle "Check for problems""#),
+                P(r#"click Button "Check this model""#),
             ],
         ],
     },
@@ -374,7 +476,12 @@ static RUNS: &[Run] = &[
                 P("wait 30"),
                 NEXT,
             ],
-            &[FINISH],
+            &[
+                P(r#"click Button "Paint""#),
+                P(r#"click Button "Scatter objects""#),
+                P(r#"click Button "Boulder""#),
+                Do(|a| scatter(a, false)),
+            ],
         ],
     },
     Run {
@@ -385,7 +492,10 @@ static RUNS: &[Run] = &[
             &[P(r#"click Button "Start painting Cube""#)],
             &[CantRunHere],
             &[P(r#"click Button "Add smart material""#)],
-            &[FINISH],
+            &[
+                P(r#"click Button "File""#),
+                P(r#"click Button "Save scene  (Ctrl+S)""#),
+            ],
         ],
     },
     Run {
@@ -418,7 +528,6 @@ static RUNS: &[Run] = &[
                 P(r#"click DisclosureTriangle "Use this material on""#),
                 P(r#"click CheckBox "Boulder""#),
             ],
-            &[FINISH],
         ],
     },
     Run {
@@ -457,10 +566,6 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "Key camera from this view""#),
             ],
             &[CantRunHere],
-            &[
-                P(r#"click DisclosureTriangle "Unity""#),
-                P(r#"click Button "Export timeline for Unity""#),
-            ],
         ],
     },
     Run {
@@ -486,18 +591,81 @@ static RUNS: &[Run] = &[
         ],
     },
     Run {
-        guide: &COIN_AND_SCORE,
+        guide: &CHOOSE_PLAYER,
+        practice: true,
+        steps: &[
+            &[
+                P(
+                    r#"click ComboBox "How you play: First-person walks on the ground at a person's height; Third-person walks as the scene's character with the camera behind it; Free camera flies through everything.""#,
+                ),
+                P(r#"click Button "Third-person""#),
+            ],
+            &[
+                P(r#"click Button "Characters""#),
+                P(r#"click Button "Practice person""#),
+            ],
+            &[
+                NEXT,
+                P(r#"click Button "Place joint markers""#),
+                P(r#"click Button "Place these markers""#),
+                NEXT,
+                P(r#"click Button "Make skeleton and skin""#),
+                P(r#"click Button "Make this skeleton""#),
+            ],
+            &[CantRunHere],
+            &[PLAY],
+            &[P("key escape")],
+        ],
+    },
+    Run {
+        guide: &MAKE_A_COIN,
         practice: true,
         steps: &[
             &[
                 P(r#"click Button "Model""#),
                 P(r#"click Button "Look around""#),
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Cylinder""#),
                 P(r#"click Button "Add""#),
+            ],
+            &[
+                P(r#"click Button "Resize""#),
+                Do(|a| the_model(a, |m| m.transform.scale.y = 0.15)),
+                P("wait 3"),
+            ],
+            &[
+                P(r#"click DisclosureTriangle "Materials""#),
+                Do(|a| {
+                    the_model(a, |m| {
+                        for slot in &mut m.mesh.materials {
+                            slot.color = crate::sample_game::GOLD;
+                        }
+                    })
+                }),
+                P("wait 3"),
+            ],
+            &[
+                Do(|a| the_model(a, |m| m.name = "Coin".into())),
+                P("wait 3"),
+            ],
+            &[
                 P(r#"click DisclosureTriangle "Physics""#),
                 P(r#"click CheckBox "Trigger zone""#),
             ],
+        ],
+    },
+    Run {
+        guide: &COIN_AND_SCORE,
+        practice: true,
+        steps: &[
             &[
                 P(r#"click Button "Logic""#),
+                P(
+                    r#"click ComboBox "Rules on a Library object run on every copy of it. Rules on the whole scene run once.""#,
+                ),
+                P(r#"click Button "Model: Coin""#),
+                // A click through the screen reader leaves the list open.
+                P("key escape"),
                 P(r#"click Button "Add a behaviour""#),
             ],
             &[
@@ -506,15 +674,34 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "If""#),
                 P(r#"click DisclosureTriangle "Values""#),
                 P(r#"click Button "Is the player""#),
-                Do(link_coin),
+                Do(link_player),
                 P("wait 3"),
             ],
             &[
-                P(r#"click DisclosureTriangle "Variables""#),
-                P(r#"click Button "Change variable""#),
+                P(r#"click DisclosureTriangle "Do""#),
+                P(r#"click Button "Play a sound""#),
+                Do(link_sound),
                 P("wait 3"),
             ],
-            &[P(r#"click Button "Play""#)],
+            &[
+                P(r#"click Button "Send message""#),
+                P(r#"click Button "Destroy""#),
+                Do(link_send_and_destroy),
+                P("wait 3"),
+            ],
+            &[
+                P(
+                    r#"click ComboBox "Rules on a Library object run on every copy of it. Rules on the whole scene run once.""#,
+                ),
+                P(r#"click Button "The whole scene""#),
+                P(r#"click Button "Add a behaviour""#),
+                P(r#"click Button "When a message arrives""#),
+                P(r#"click DisclosureTriangle "Variables""#),
+                P(r#"click Button "Change variable""#),
+                Do(link_count),
+                P("wait 3"),
+            ],
+            &[PLAY],
         ],
     },
     Run {
@@ -541,17 +728,69 @@ static RUNS: &[Run] = &[
             &[NEXT],
             &[
                 P(r#"click Button "Logic""#),
-                P(r#"click Button "Add a behaviour""#),
+                Do(open_scene_rules),
+                P(r#"click Button "When a button is pressed""#),
                 P(r#"click DisclosureTriangle "Variables""#),
                 P(r#"click Button "Set variable""#),
+                Do(link_start),
                 P("wait 3"),
             ],
-            &[P(r#"click Button "Play""#)],
+            &[PLAY],
+        ],
+    },
+    Run {
+        guide: &WIN_AND_LOSE,
+        practice: true,
+        steps: &[
             &[
                 P(r#"click Button "Menus""#),
-                P(r#"click Button "File""#),
-                P(r#"click Button "Export game UI for Godot and Unity""#),
+                P(r#"click Button "Add a ready-made screen""#),
+                P(r#"click Button "Message""#),
+                Do(|a| name_screen(a, "You win")),
+                P(r#"click Button "Add a ready-made screen""#),
+                P(r#"click Button "Message""#),
+                Do(|a| name_screen(a, "Time's up")),
             ],
+            &[
+                P(r#"click Button "Logic""#),
+                Do(open_scene_rules),
+                P(r#"click DisclosureTriangle "Decide and wait""#),
+                P(r#"click Button "If""#),
+                P(r#"click DisclosureTriangle "Variables""#),
+                P(r#"click Button "Variable""#),
+                P(r#"click DisclosureTriangle "Compare and logic""#),
+                P(r#"click Button "Is at least""#),
+                P(r#"click DisclosureTriangle "Do""#),
+                P(r#"click Button "Show screen""#),
+                Do(link_win),
+                P("wait 3"),
+            ],
+            &[
+                P(r#"click Button "Start timer""#),
+                Do(link_clock),
+                P("wait 3"),
+            ],
+            &[
+                P(r#"click Button "When a timer ends""#),
+                P(r#"click Button "Show screen""#),
+                Do(link_lose),
+                P("wait 3"),
+            ],
+            &[PLAY],
+        ],
+    },
+    Run {
+        guide: &PLACE_COINS,
+        practice: true,
+        steps: &[
+            &[
+                P(r#"click Button "Model""#),
+                P(r#"click Button "Look around""#),
+                P(r#"click Button "Coin""#),
+            ],
+            &[P(r#"click Button "Duplicate""#)],
+            &[Do(spread_coins)],
+            &[PLAY],
         ],
     },
     Run {
@@ -562,7 +801,7 @@ static RUNS: &[Run] = &[
             &[P(r#"click Button "Ink on paper""#)],
             &[NEXT],
             &[CantRunHere],
-            &[FINISH],
+            &[PLAY],
         ],
     },
     Run {
@@ -590,10 +829,16 @@ static RUNS: &[Run] = &[
         guide: &MAKE_A_SOUND,
         practice: false,
         steps: &[
-            &[P(r#"click Button "Sound""#), P(r#"click Button "Jump""#)],
+            &[P(r#"click Button "Sound""#), P(r#"click Button "Pickup""#)],
             &[P(r#"click Button "Vary""#)],
             &[P(r#"click Button "Randomise""#)],
-            &[P(r#"click Button "Save to Library""#)],
+            &[
+                Do(|a| a.sound.doc.maker_name = "Coin".into()),
+                Any(&[
+                    r#"click Button "Save to Library""#,
+                    r#"click Button "Save over the Library sound""#,
+                ]),
+            ],
             &[FINISH],
         ],
     },
@@ -665,6 +910,121 @@ static RUNS: &[Run] = &[
             &[Do(change_budget)],
         ],
     },
+    Run {
+        guide: &PLAYTEST,
+        practice: false,
+        steps: &[
+            &[P(r#"click Button "Logic""#)],
+            &[PLAY],
+            &[
+                P(r#"click Button "Help""#),
+                P(r#"click Button "Performance   Ctrl+Shift+P""#),
+            ],
+            &[
+                P(r#"click Button "File""#),
+                P(r#"click Button "Save scene  (Ctrl+S)""#),
+            ],
+        ],
+    },
+    Run {
+        guide: &BUILD_GAME,
+        practice: false,
+        steps: &[
+            &[
+                P(r#"click Button "File""#),
+                P(r#"click Button "Build your game...""#),
+            ],
+            &[
+                Do(|a| a.build.settings.name = "Coin hunt".into()),
+                P("wait 3"),
+            ],
+            &[P(r#"click Button "Guide""#), NEXT],
+            &[CantRunHere],
+            &[CantRunHere],
+        ],
+    },
+    Run {
+        guide: &SEND_TERRAIN_UNITY,
+        practice: true,
+        steps: &[
+            &[MODE_TERRAIN],
+            &[
+                P(r#"click DisclosureTriangle "Heightmap files""#),
+                P(r#"click Button "Export terrain for Unity""#),
+            ],
+            &[FINISH],
+        ],
+    },
+    Run {
+        guide: &SEND_MODEL_UNITY,
+        practice: true,
+        steps: &[
+            &[
+                P(r#"click Button "Model""#),
+                P(r#"click Button "Look around""#),
+                P(r#"click Button "Cube""#),
+            ],
+            &[
+                P(r#"click DisclosureTriangle "Export""#),
+                P(r#"click Button "Export for Unity (.fbx)""#),
+            ],
+            &[
+                P(r#"click Button "Scene""#),
+                P(r#"click Button "Prepare models""#),
+            ],
+            &[FINISH],
+        ],
+    },
+    Run {
+        guide: &SEND_LOOKS_UNITY,
+        practice: false,
+        steps: &[
+            &[P(r#"click Button "Materials""#)],
+            &[P(r#"click Button "New material""#), P("wait 5")],
+            &[NEXT],
+            &[P(r#"click Button "Textures""#)],
+        ],
+    },
+    Run {
+        guide: &SEND_LOOK_AND_EFFECT_UNITY,
+        practice: true,
+        steps: &[
+            &[P(r#"click Button "Scene""#), P(r#"click Button "Look""#)],
+            &[P(r#"click Button "Ink on paper""#)],
+            &[NEXT],
+            &[P(r#"click Button "Effects""#)],
+            &[FINISH],
+        ],
+    },
+    Run {
+        guide: &SEND_SHOT_UNITY,
+        practice: true,
+        steps: &[
+            &[P(r#"click Button "Animate""#)],
+            &[P(r#"click Button "Slow push in""#)],
+            &[
+                P(r#"click DisclosureTriangle "Unity""#),
+                P(r#"click Button "Export timeline for Unity""#),
+            ],
+            &[FINISH],
+        ],
+    },
+    Run {
+        guide: &SEND_SCREENS,
+        practice: true,
+        steps: &[
+            &[
+                P(r#"click Button "Menus""#),
+                P(r#"click Button "Add a ready-made screen""#),
+                P(r#"click Button "Main menu""#),
+            ],
+            &[
+                P(r#"click Button "File""#),
+                P(r#"click Button "Export game UI for Godot and Unity""#),
+            ],
+            &[FINISH],
+        ],
+    },
 ];
 
 /// Short names for what is on screen, to show beside a control not found.
@@ -719,6 +1079,19 @@ fn run_one(run: &Run, dir: &Path) -> Vec<String> {
             let _ = std::fs::copy(&sample, dialogs.join("sample-heightmap.png"));
         }
     }
+    problems.extend(run_steps(&mut h, run));
+    if h.app.guide.as_ref().is_some_and(|g| g.id == def.id) {
+        problems.push(format!("{}: still running after its last step", def.title));
+    }
+    crate::file_dialog::answer_from(None);
+    problems
+}
+
+/// Do a guide's steps in `h`, where the guide is running. Returns what
+/// went wrong.
+fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
+    let def = run.guide;
+    let mut problems = Vec::new();
     for (i, acts) in run.steps.iter().enumerate() {
         let step = &def.steps[i];
         let gone_past = |a: &EditorApp| {
@@ -757,7 +1130,23 @@ fn run_one(run: &Run, dir: &Path) -> Vec<String> {
                             def.title,
                             i + 1,
                             step.name,
-                            on_screen(&h)
+                            on_screen(h)
+                        ));
+                        break;
+                    }
+                }
+                Any(lines) => {
+                    let pressed = lines.iter().any(|line| {
+                        let press: Press = line.parse().unwrap();
+                        h.step(&press)
+                    });
+                    if !pressed {
+                        problems.push(format!(
+                            "{} / step {} \"{}\": can't find any of {lines:?}. On screen: {}",
+                            def.title,
+                            i + 1,
+                            step.name,
+                            on_screen(h)
                         ));
                         break;
                     }
@@ -813,10 +1202,6 @@ fn run_one(run: &Run, dir: &Path) -> Vec<String> {
             h.step(&Press::Wait(2));
         }
     }
-    if h.app.guide.as_ref().is_some_and(|g| g.id == def.id) {
-        problems.push(format!("{}: still running after its last step", def.title));
-    }
-    crate::file_dialog::answer_from(None);
     problems
 }
 
@@ -827,7 +1212,7 @@ fn run_menus(dir: &Path) -> Vec<String> {
     for line in [
         r#"click Button "Help""#,
         r#"click Button "Guides""#,
-        r#"click DisclosureTriangle "Files and game engines""#,
+        r#"click DisclosureTriangle "Save, check and build your game""#,
         r#"click Button "Save, open and get work back""#,
     ] {
         if !h.step(&line.parse().unwrap()) {
@@ -862,6 +1247,55 @@ fn run_menus(dir: &Path) -> Vec<String> {
             PAINT_GROUND.title
         )),
     }
+    problems
+}
+
+/// A small game, every guide in turn in one scene, from What do you want
+/// to make? as a new user does it, with no practice scenes; then Coin hunt
+/// is played to check the guides make a game that can be won and lost.
+fn run_small_game(dir: &Path) -> Vec<String> {
+    let work = dir.join("small_game");
+    let dialogs = work.join("dialogs");
+    std::fs::create_dir_all(&dialogs).unwrap();
+    crate::file_dialog::answer_from(Some(dialogs));
+    let mut h = Harness::<EditorApp>::new(&work);
+    h.app.start_path(&paths::SMALL_GAME);
+    h.step(&Press::Wait(2));
+    let mut problems = Vec::new();
+    for def in paths::SMALL_GAME.guides {
+        let on = h.app.guide.as_ref().map(|g| g.id.clone());
+        if on.as_deref() != Some(def.id) {
+            problems.push(format!(
+                "A small game: expected {} next, but the guide running is {on:?}",
+                def.title
+            ));
+            break;
+        }
+        let run = RUNS.iter().find(|r| r.guide.id == def.id).unwrap();
+        problems.extend(
+            run_steps(&mut h, run)
+                .into_iter()
+                .map(|p| format!("A small game: {p}")),
+        );
+    }
+    if h.app.guide.is_some() {
+        problems.push(format!("A small game: still running {:?}", h.app.guide));
+    }
+    let played = crate::sample_game::play_coin_hunt(&mut h.app);
+    if !played.is_empty() {
+        eprintln!("  (Notices: {:?})", h.app.notices);
+        for (key, list) in &h.app.logic.behaviours {
+            for b in list {
+                eprintln!("  ({key}:\n{})", tf_logic::csharp::text(b));
+            }
+        }
+    }
+    problems.extend(
+        played
+            .into_iter()
+            .map(|p| format!("A small game, played: {p}")),
+    );
+    crate::file_dialog::answer_from(None);
     problems
 }
 
@@ -907,6 +1341,9 @@ fn child() {
     }
     if only.is_none() {
         problems.extend(run_menus(&dir));
+    }
+    if only.as_deref().is_none_or(|o| o == paths::SMALL_GAME.id) {
+        problems.extend(run_small_game(&dir));
     }
     for p in &problems {
         eprintln!("- {p}");

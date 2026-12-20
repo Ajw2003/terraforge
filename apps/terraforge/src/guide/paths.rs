@@ -29,28 +29,26 @@ pub const WORLD: PathDef = PathDef {
 pub const SMALL_GAME: PathDef = PathDef {
     id: "small_game",
     title: "A small game",
-    summary: "Ground, things that fall, a coin and a score, a menu, then send it to a game engine.",
+    summary: "Coin hunt: ground, a player, coins with a sound and a score, a menu, winning and losing, then a game anyone can play.",
     guides: &[
         &NEW_TERRAIN,
-        &FALL_AND_ROLL,
+        &CHOOSE_PLAYER,
+        &MAKE_A_COIN,
+        &MAKE_A_SOUND,
         &COIN_AND_SCORE,
         &GAME_UI,
-        &WALK_AROUND,
-        &SEND_TO_ENGINE,
+        &WIN_AND_LOSE,
+        &PLACE_COINS,
+        &PLAYTEST,
+        &BUILD_GAME,
     ],
 };
 
 pub const MODELS: PathDef = PathDef {
     id: "models",
     title: "Models for a game",
-    summary: "A prop, a painted texture, a material, game-ready, then export.",
-    guides: &[
-        &GAME_PROP,
-        &PAINT_A_TEXTURE,
-        &MAKE_A_MATERIAL,
-        &GAME_READY,
-        &SEND_TO_ENGINE,
-    ],
+    summary: "A prop, a painted texture, a material, then game-ready and placed in your world.",
+    guides: &[&GAME_PROP, &PAINT_A_TEXTURE, &MAKE_A_MATERIAL, &GAME_READY],
 };
 
 pub const CHARACTER: PathDef = PathDef {

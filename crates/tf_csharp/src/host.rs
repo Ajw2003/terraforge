@@ -107,9 +107,20 @@ fn pos(p: Vec3) -> Json {
 impl ScriptHost {
     /// Start the built scripts in `dll`.
     pub fn start(dotnet: &Dotnet, dll: &Path) -> Result<Self, String> {
-        let mut child = command(&dotnet.path)
-            .arg(dll)
-            .current_dir(dll.parent().unwrap_or(Path::new(".")))
+        let mut c = command(&dotnet.path);
+        c.arg(dll);
+        Self::spawn(c, dll)
+    }
+
+    /// Run the scripts program a built game carries (see
+    /// [`crate::publish`]), which needs no .NET on this computer.
+    pub fn start_program(program: &Path) -> Result<Self, String> {
+        Self::spawn(command(program), program)
+    }
+
+    fn spawn(mut c: std::process::Command, file: &Path) -> Result<Self, String> {
+        let mut child = c
+            .current_dir(file.parent().unwrap_or(Path::new(".")))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -333,6 +344,7 @@ impl Scripts for ScriptHost {
             "player": pos(step.player),
             "yaw": step.yaw,
             "moved": moved,
+            "gone": step.gone,
             "events": events,
             "keys": keys,
             // [[name, [keys], [negative keys]]], when they changed.
@@ -500,6 +512,19 @@ pub fn commands(reply: &Json) -> Vec<ScriptCommand> {
             out.push(ScriptCommand::Message(m.to_owned()));
         } else if c.get("stop").is_some() {
             out.push(ScriptCommand::Stop);
+        } else if let Some(id) = c.get("destroy").and_then(Json::as_u64) {
+            out.push(ScriptCommand::Destroy(id));
+        } else if let Some(a) = c.get("active")
+            && let (Some(id), Some(on)) = (id(a), a.get(1).and_then(Json::as_bool))
+        {
+            out.push(ScriptCommand::SetActive(id, on));
+        } else if let Some(a) = c.get("sound")
+            && let Some(name) = a.get(0).and_then(Json::as_str)
+        {
+            out.push(ScriptCommand::PlaySound(
+                name.to_owned(),
+                a.get(1).and_then(Json::as_u64),
+            ));
         } else if let Some(n) = c.get("show_screen").and_then(Json::as_str) {
             out.push(ScriptCommand::ShowScreen(n.to_owned()));
         } else if let Some(n) = c.get("hide_screen").and_then(Json::as_str) {

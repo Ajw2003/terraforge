@@ -371,6 +371,89 @@ pub fn build(dotnet: &Dotnet, dir: &Path) -> Result<PathBuf, PrepareError> {
     Err(PrepareError::Build(errors))
 }
 
+/// The .NET name of the computer this TerraForge runs on, for a program
+/// that runs on it without .NET installed.
+pub fn this_computer_rid() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "win-x64"
+    } else if cfg!(target_os = "macos") {
+        if cfg!(target_arch = "aarch64") {
+            "osx-arm64"
+        } else {
+            "osx-x64"
+        }
+    } else if cfg!(target_arch = "aarch64") {
+        "linux-arm64"
+    } else {
+        "linux-x64"
+    }
+}
+
+/// The scripts program's file name in a built game's `scripts` folder.
+pub fn program_name() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "TerraForgeScripts.exe"
+    } else {
+        "TerraForgeScripts"
+    }
+}
+
+/// Build the scene's C# scripts into a program of their own in `out`, with
+/// .NET inside it, so a built game runs them on a computer with no .NET.
+/// Returns the program. Needs the .NET SDK here, as Play does.
+pub fn publish(
+    behaviours: &Behaviours,
+    work_root: &Path,
+    out: &Path,
+) -> Result<PathBuf, PrepareError> {
+    let files = scripts_in(behaviours).map_err(PrepareError::Scripts)?;
+    let dotnet = crate::find_dotnet().map_err(PrepareError::NoDotnet)?;
+    let dir = work_root.join(format!("publish-{:016x}", fingerprint(&dotnet, &files)));
+    write_project(&dir, &files).map_err(|e| {
+        PrepareError::Failed(format!(
+            "Couldn't write the C# project in {}: {e}",
+            dir.display()
+        ))
+    })?;
+    let result = command(&dotnet.path)
+        .arg("publish")
+        .arg(dir.join("TerraForgeScripts.csproj"))
+        .args(["-c", "Release", "-r", this_computer_rid()])
+        .args([
+            "--self-contained",
+            "true",
+            "-nologo",
+            "-v",
+            "q",
+            "-clp:NoSummary",
+        ])
+        .arg("-o")
+        .arg(out)
+        .current_dir(&dir)
+        .output()
+        .map_err(|e| {
+            PrepareError::Failed(format!("Couldn't start .NET to build the C# scripts: {e}"))
+        })?;
+    let program = out.join(program_name());
+    if result.status.success() && program.is_file() {
+        return Ok(program);
+    }
+    let text = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let errors = parse_errors(&text);
+    if errors.is_empty() {
+        let tail: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+        let tail = tail[tail.len().saturating_sub(4)..].join(" ");
+        return Err(PrepareError::Failed(format!(
+            ".NET couldn't build the C# scripts for the game. It said: {tail}"
+        )));
+    }
+    Err(PrepareError::Build(errors))
+}
+
 /// Keep the newest few builds in `root`, so the work folder doesn't grow.
 fn tidy(root: &Path, keep: usize) {
     let Ok(read) = fs::read_dir(root) else {

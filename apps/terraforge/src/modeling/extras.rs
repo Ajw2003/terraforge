@@ -302,6 +302,7 @@ mod tests {
             sound: _,
             terrain_graph: _,
             budgets: _,
+            build: _,
         } = Snapshot::default();
     }
 }

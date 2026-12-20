@@ -43,9 +43,65 @@ pub struct LogicState {
     pub copied: Option<Copied<LogicNode, ()>>,
     /// What is typed in the Add a box list's search box.
     pub search: String,
+    /// Fields that naming a box added by itself, by owner and behaviour.
+    /// Renaming the box takes them away again once nothing uses them.
+    pub auto_fields:
+        std::collections::BTreeMap<(String, usize), std::collections::BTreeSet<String>>,
 }
 
 impl LogicState {
+    /// After a box's variable name changed: declare the fields its name
+    /// needs, and take away fields that naming boxes added by themselves
+    /// and nothing uses now. Returns the fields added.
+    pub fn declare_and_tidy(&mut self) -> Vec<String> {
+        let key = (self.owner.clone().unwrap_or_default(), self.open);
+        let mut auto = self.auto_fields.remove(&key).unwrap_or_default();
+        let Some(b) = self.current_mut() else {
+            return Vec::new();
+        };
+        let added = b.declare_missing();
+        auto.extend(added.iter().cloned());
+        let gone = b.drop_unused_fields(&auto);
+        auto.retain(|f| !gone.contains(f));
+        if !auto.is_empty() {
+            self.auto_fields.insert(key, auto);
+        }
+        added
+    }
+
+    /// Remember fields that adding or naming a box added by itself.
+    fn note_auto_fields(&mut self, added: &[String]) {
+        if added.is_empty() {
+            return;
+        }
+        let key = (self.owner.clone().unwrap_or_default(), self.open);
+        self.auto_fields
+            .entry(key)
+            .or_default()
+            .extend(added.iter().cloned());
+    }
+
+    /// The sound names every Play a sound box and every C# `PlaySound("...")`
+    /// asks for, so the scene keeps those sound files.
+    pub fn sounds_played(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for b in self.behaviours.values().flatten() {
+            for n in b.graph.nodes() {
+                if n.kind.op == Op::PlaySound && !n.kind.name.trim().is_empty() {
+                    out.push(n.kind.name.trim().to_owned());
+                }
+            }
+            if let Some(script) = &b.script {
+                for part in script.split("PlaySound(\"").skip(1) {
+                    if let Some(end) = part.find('"') {
+                        out.push(part[..end].to_owned());
+                    }
+                }
+            }
+        }
+        out
+    }
+
     pub fn label(&mut self, label: impl Into<String>) {
         self.edit_label = Some(label.into());
     }
@@ -285,6 +341,91 @@ pub struct Owner {
 }
 
 impl EditorApp {
+    /// The sound file names in the scene, and the Library's that aren't in
+    /// it yet, for Play a sound's settings.
+    fn sound_choices(&self) -> (Vec<String>, Vec<String>) {
+        let scene: Vec<String> = self.sound.store.names().map(str::to_owned).collect();
+        let library = self
+            .sound
+            .library
+            .iter()
+            .map(|l| l.file.clone())
+            .filter(|f| {
+                tf_logic::find_sound(&sound_stem(f), scene.iter().map(String::as_str)).is_none()
+            })
+            .collect();
+        (scene, library)
+    }
+
+    /// Play a sound's settings: which of the scene's sounds it plays. A
+    /// Library sound picked here goes in `bring`, to be copied into the
+    /// scene, so the scene file and a built game have it.
+    fn sound_picker(
+        ui: &mut egui::Ui,
+        id: NodeId,
+        name: &mut String,
+        (scene, library): &(Vec<String>, Vec<String>),
+        bring: &mut Option<String>,
+    ) -> bool {
+        let mut changed = false;
+        ui.horizontal(|ui| {
+            ui.label("Sound");
+            let now = if name.trim().is_empty() { "pick one".to_owned() } else { name.clone() };
+            egui::ComboBox::from_id_salt(("logic_box_sound", id))
+                .selected_text(now)
+                .show_ui(ui, |ui| {
+                    for f in scene {
+                        let n = sound_stem(f);
+                        if ui.selectable_label(name.as_str() == n, &n).note(format!("{n}\nIn this scene: {f}.")).clicked() {
+                            *name = n;
+                            changed = true;
+                        }
+                    }
+                    if !library.is_empty() {
+                        ui.separator();
+                        ui.label(RichText::new("From the Library").weak());
+                        for f in library {
+                            let n = sound_stem(f);
+                            if ui.selectable_label(false, &n).note(format!("{n}\nCopies {f} from the Library into this scene.")).clicked() {
+                                *bring = Some(f.clone());
+                            }
+                        }
+                    }
+                    if scene.is_empty() && library.is_empty() {
+                        ui.label(RichText::new("No sounds yet. Make one in Sound mode and save it to the Library.").weak());
+                    }
+                })
+                .response
+                .spot(Spot::Named("logic.box_sound"))
+                .note("Sound\nWhich of the scene's sounds this box plays. Make one in Sound mode, or bring a file into the Library.");
+        });
+        if bring.is_none()
+            && !name.trim().is_empty()
+            && tf_logic::find_sound(name, scene.iter().map(String::as_str)).is_none()
+        {
+            ui.label(
+                RichText::new(format!(
+                    "There is no sound called {} in this scene yet. Pick one above.",
+                    name.trim()
+                ))
+                .color(ui.visuals().warn_fg_color),
+            );
+        }
+        changed
+    }
+}
+
+/// "big_coin.wav" to "Big coin", as a Play a sound box names it.
+fn sound_stem(file: &str) -> String {
+    crate::sound::nice_name(
+        std::path::Path::new(file)
+            .file_stem()
+            .and_then(|x| x.to_str())
+            .unwrap_or(file),
+    )
+}
+
+impl EditorApp {
     /// What can have rules: the scene, every Library object placed in it,
     /// every model, and anything that still has rules from before.
     pub fn logic_owners(&self) -> Vec<Owner> {
@@ -467,6 +608,7 @@ impl EditorApp {
         let id = b.graph.add(node, at);
         let added = b.declare_missing();
         b.sync_boxes();
+        self.logic.note_auto_fields(&added);
         self.logic.view.selected = [id].into();
         self.logic.label(format!("Added {}", op.word().title));
         if let Some(name) = added.first() {
@@ -719,6 +861,8 @@ impl EditorApp {
     }
 
     fn logic_box_settings(&mut self, ui: &mut egui::Ui, id: NodeId) {
+        let sounds = self.sound_choices();
+        let mut bring: Option<String> = None;
         let Some(b) = self.logic.current() else {
             return;
         };
@@ -761,6 +905,8 @@ impl EditorApp {
                     RichText::new("Add a method under Methods in the Inspector first.").weak(),
                 );
             }
+        } else if w.named == Some("Sound") {
+            changed |= Self::sound_picker(ui, id, &mut k.name, &sounds, &mut bring);
         } else if let Some(what) = w.named {
             ui.horizontal(|ui| {
                 ui.label(what);
@@ -894,6 +1040,15 @@ impl EditorApp {
                 }
             }
         }
+        if let Some(f) = bring {
+            match self.library_sound_to_scene(&f) {
+                Ok(file) => {
+                    k.name = sound_stem(&file);
+                    changed = true;
+                }
+                Err(e) => self.notices.push(format!("Couldn't use that sound: {e}")),
+            }
+        }
         if changed
             && let Some(b) = self.logic.current_mut()
             && let Some(n) = b.graph.node_mut(id)
@@ -901,13 +1056,10 @@ impl EditorApp {
             n.kind = k;
             let title = n.kind.op.word().title;
             b.sync_boxes();
-            if renamed_variable {
-                let added = b.declare_missing();
-                if let Some(name) = added.first() {
-                    self.message = format!(
-                        "Added the field {name} (public float). Change it under Fields in the Inspector."
-                    );
-                }
+            if renamed_variable && let Some(name) = self.logic.declare_and_tidy().first() {
+                self.message = format!(
+                    "Added the field {name} (public float). Change it under Fields in the Inspector."
+                );
             }
             self.logic.label(format!("Changed {title}"));
         }
@@ -1488,6 +1640,57 @@ mod tests {
             LayoutState::default(),
             None,
         )
+    }
+
+    /// Typing Score over a new box's "score", a letter at a time, leaves
+    /// one field: Score. Two fields that differ only in capitals read as
+    /// one variable to a HUD, so the second one hid the score.
+    #[test]
+    fn renaming_a_box_leaves_no_fields_behind() {
+        let mut a = editor();
+        a.add_behaviour(SCENE);
+        a.add_box(Op::ChangeVariable);
+        let id = a.logic.current().unwrap().graph.nodes()[1].id;
+        for typed in ["", "S", "Sc", "Sco", "Scor", "Score"] {
+            let b = a.logic.current_mut().unwrap();
+            b.graph.node_mut(id).unwrap().kind.name = typed.into();
+            a.logic.declare_and_tidy();
+        }
+        let names: Vec<_> = a
+            .logic
+            .current()
+            .unwrap()
+            .fields
+            .iter()
+            .map(|f| f.name.clone())
+            .collect();
+        assert_eq!(names, ["Score"]);
+    }
+
+    /// A field you made yourself stays, even when no box uses it.
+    #[test]
+    fn your_own_fields_stay_when_a_box_is_renamed() {
+        let mut a = editor();
+        a.add_behaviour(SCENE);
+        a.logic
+            .current_mut()
+            .unwrap()
+            .fields
+            .push(tf_logic::Field::new("lives", PinKind::Number));
+        a.add_box(Op::SetVariable);
+        let id = a.logic.current().unwrap().graph.nodes()[1].id;
+        let b = a.logic.current_mut().unwrap();
+        b.graph.node_mut(id).unwrap().kind.name = "Score".into();
+        a.logic.declare_and_tidy();
+        let names: Vec<_> = a
+            .logic
+            .current()
+            .unwrap()
+            .fields
+            .iter()
+            .map(|f| f.name.clone())
+            .collect();
+        assert_eq!(names, ["lives", "Score"]);
     }
 
     #[test]

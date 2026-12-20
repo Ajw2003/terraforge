@@ -230,7 +230,7 @@ pub struct Stroke {
 
 pub struct EditorApp {
     pub settings: Settings,
-    applied_settings: Option<Settings>,
+    pub applied_settings: Option<Settings>,
     /// The theme file (`theme.json`), read again whenever it is saved.
     pub theme_watch: theme::ThemeWatch,
     pub camera: FlyCamera,
@@ -263,6 +263,10 @@ pub struct EditorApp {
     pub look: LookSettings,
     /// Performance budgets (saved with the scene) and the profiler.
     pub perf: crate::performance_ui::PerformanceState,
+    /// Build your game: the Build tab's settings and a build under way.
+    pub build: crate::build_game::BuildState,
+    /// Set when this program runs a built game instead of the editor.
+    pub game: Option<crate::game_mode::GameMode>,
     /// Look as last recorded in the history, to spot new changes.
     look_committed: LookSettings,
     /// A ready-made look under the mouse, shown in the view before it is used.
@@ -453,6 +457,8 @@ impl EditorApp {
             weather_clock: 0.0,
             look: LookSettings::default(),
             perf: Default::default(),
+            build: Default::default(),
+            game: None,
             look_committed: LookSettings::default(),
             look_hover: None,
             look_before: false,
@@ -604,6 +610,7 @@ impl EditorApp {
             weather: &mut self.weather,
             look: &mut self.look,
             budgets: &mut self.perf.budgets,
+            build: &mut self.build.settings,
             plants: &mut self.foliage,
             plant_tiles: &mut self.foliage_cache,
             materials: &mut self.materials.library,
@@ -699,6 +706,9 @@ impl EditorApp {
         self.look_committed = self.look.clone();
         if changed.budgets {
             self.perf.after_undo();
+        }
+        if changed.build {
+            self.build.after_undo();
         }
         if changed.look {
             self.look_before = false;
@@ -1278,6 +1288,11 @@ impl eframe::App for EditorApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if self.game.is_some() {
+            // A built game: only the game, never the editor.
+            self.game_frame(ui, frame);
+            return;
+        }
         match self.theme_watch.poll() {
             Some(Ok(())) => self.applied_settings = None,
             Some(Err(problem)) => self.notices.push(problem),
@@ -1318,6 +1333,8 @@ impl eframe::App for EditorApp {
         self.commit_model_edits(ui.ctx());
         self.commit_paint_edits(ui.ctx());
         self.commit_sound_change(ui.ctx());
+        self.commit_build_change(ui.ctx());
+        self.poll_build(ui.ctx());
         self.maker_live_preview(ui.ctx());
         self.sound_frame();
         self.guide_tick();
@@ -1326,6 +1343,10 @@ impl eframe::App for EditorApp {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        if self.game.is_some() {
+            // A game keeps nothing of the editor's.
+            return;
+        }
         eframe::set_value(storage, eframe::APP_KEY, &self.settings);
         eframe::set_value(storage, LEFT_OFF_KEY, &self.left_off_now());
         eframe::set_value(storage, LAYOUT_KEY, &self.layout_state);
@@ -1335,6 +1356,9 @@ impl eframe::App for EditorApp {
     /// Closing keeps unsaved changes in the autosave, and "Where you left
     /// off" offers to open them next time.
     fn on_exit(&mut self) {
+        if self.game.is_some() {
+            return;
+        }
         self.flush_material_edits();
         self.flush_texture_edits();
         self.flush_paint_edits();

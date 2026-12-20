@@ -23,9 +23,48 @@ pub static CUBE: Practice = Practice {
     build: |a| {
         a.set_mode(crate::layout::Mode::Model);
         a.add_shape("Cube", tf_model::Primitive::Cube { size: 2.0 });
+        a.tool = crate::app::Tool::Look;
         a.history = Default::default();
     },
 };
+
+/// Hills with a gold coin the player can walk through, and a Coin pickup
+/// sound in the scene: what Make a coin and Make a sound leave you with.
+pub static COIN: Practice = Practice {
+    what: "Hills, a gold coin the player can walk through, and a pickup sound called Coin.",
+    build: |a| {
+        a.set_mode(crate::layout::Mode::Model);
+        let spot = a.new_model_spot();
+        crate::sample_game::add_coin(a, spot);
+        add_coin_sound(a);
+        nothing_picked(a);
+    },
+};
+
+/// Look around picked, with nothing picked, so a guide's first step is
+/// picking the coin.
+fn nothing_picked(a: &mut EditorApp) {
+    a.tool = crate::app::Tool::Look;
+    a.pick_thing(None, false, false);
+    a.flush_model_edits();
+    a.history = Default::default();
+}
+
+/// Coin hunt so far: a coin that counts, with a main menu and a HUD.
+pub static COIN_GAME: Practice = Practice {
+    what: "Hills, a coin with rules that count it, a main menu and a HUD: Coin hunt so far.",
+    build: |a| {
+        crate::sample_game::one_coin_game(a);
+        nothing_picked(a);
+    },
+};
+
+/// The Pickup preset, in the scene's sounds as Coin.wav.
+pub fn add_coin_sound(a: &mut EditorApp) {
+    let made = tf_sound::maker::make(&tf_sound::Preset::Pickup.settings());
+    let bytes = tf_sound::wav_bytes(&made.frames, tf_sound::Channels::Mono);
+    a.sound.store.insert("Coin.wav", bytes);
+}
 
 /// A heightmap picture beside TerraForge's other folders, to bring in.
 pub static HEIGHTMAP: Practice = Practice {

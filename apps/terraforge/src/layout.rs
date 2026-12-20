@@ -491,6 +491,15 @@ impl EditorApp {
                 }
                 ui.separator();
                 if ui
+                    .button("Build your game...")
+                    .spot(Spot::Named("file.build"))
+                    .note("Makes a folder with your game in it that anyone can run, with no Terra Forge needed. Opens the Build tab at the top of the right column.")
+                    .clicked()
+                {
+                    self.open_build();
+                }
+                ui.separator();
+                if ui
                     .button("Open a model...")
                     .note("Bring in a character or object: .glb, .gltf, .fbx or .obj.")
                     .clicked()
@@ -1074,6 +1083,7 @@ impl EditorApp {
                 HelpTab::Keys => self.keys_panel(ui),
                 HelpTab::WhatsNew => self.whats_new_panel(ui),
                 HelpTab::Performance => self.performance_panel(ui),
+                HelpTab::Build => self.build_panel(ui),
             });
     }
 

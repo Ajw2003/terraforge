@@ -105,6 +105,28 @@ pub const SECTIONS: &[Section] = &[
         },
     },
     Section {
+        key: "build",
+        what: "the Build tab's settings",
+        save: |app, out| {
+            out.json("settings.json", &app.build.settings)?;
+            if let Some(icon) = &app.build.settings.icon {
+                out.put("icon.png", icon.clone());
+            }
+            Ok(())
+        },
+        load: |app, i| {
+            let mut s: crate::build_game::BuildSettings = i.json("settings.json")?;
+            s.icon = i.get("icon.png").map(<[u8]>::to_vec);
+            app.build.settings = s;
+            app.build.after_undo();
+            Ok(())
+        },
+        reset: |app| {
+            app.build.settings = Default::default();
+            app.build.after_undo();
+        },
+    },
+    Section {
         key: "water",
         what: "lakes and rivers",
         save: |app, out| out.json("water.json", &app.water.doc),

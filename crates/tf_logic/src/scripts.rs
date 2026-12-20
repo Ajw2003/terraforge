@@ -88,6 +88,8 @@ pub struct ScriptStep {
     /// Things that may have moved or turned: where they are, which way they
     /// face and their size.
     pub moved: Vec<(u64, Vec3, [f32; 4], f32)>,
+    /// Things hidden or destroyed now: behaviours on them wait or stop.
+    pub gone: Vec<u64>,
     pub events: Vec<ScriptEvent>,
     pub keys: Vec<KeyChange>,
     pub messages: Vec<ScriptMessage>,
@@ -137,6 +139,12 @@ pub enum ScriptCommand {
     Recentre(usize),
     ShowScreen(String),
     HideScreen(String),
+    /// `Destroy(thing)`.
+    Destroy(u64),
+    /// `SetActive(thing, on)`.
+    SetActive(u64, bool),
+    /// `PlaySound("Coin")`, from where the thing is when there is one.
+    PlaySound(String, Option<u64>),
     /// A `Vars` entry changed, so screens can show it.
     Value(String, f32),
     /// `rigidbody.linearVelocity = v`.

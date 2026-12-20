@@ -1,0 +1,19 @@
+{
+  "tone": "Beep",
+  "pitch": 1567.3263,
+  "pitch_slide": 2.050994,
+  "wobble": 0.09299412,
+  "wobble_speed": 5.5291758,
+  "start": 0.04658091,
+  "hold": 0.093845546,
+  "fade": 0.0,
+  "punch": 0.36135194,
+  "brightness": 1.0,
+  "thinness": 0.0,
+  "crunch": 0.0019233227,
+  "repeat_speed": 0.0,
+  "jump": 2.6479635,
+  "jump_at": 0.02533799,
+  "volume": 0.7,
+  "seed": 9029826836715881309
+}
