@@ -111,7 +111,7 @@ fn data(id: ThingId) -> u128 {
     id.0 as u128 + 1
 }
 
-fn thing_of(user_data: u128) -> Option<ThingId> {
+pub(crate) fn thing_of(user_data: u128) -> Option<ThingId> {
     (user_data != GROUND).then(|| ThingId((user_data - 1) as u64))
 }
 
@@ -134,7 +134,11 @@ pub struct World {
     ground: Option<ColliderHandle>,
     collisions: Receiver<CollisionEvent>,
     collector: ChannelEventCollector,
-    events: Vec<Event>,
+    pub(crate) events: Vec<Event>,
+    /// Walkers' colliders. Rapier's own touches with them are dropped:
+    /// walkers report their own (`Walker::step`), because a character
+    /// controller keeps a gap and never makes a contact with still things.
+    pub(crate) walkers: Vec<ColliderHandle>,
 }
 
 impl Default for World {
@@ -158,6 +162,7 @@ impl World {
             collisions,
             collector: ChannelEventCollector::new(collision_send, force_send, tear_send),
             events: Vec::new(),
+            walkers: Vec::new(),
         }
     }
 
@@ -182,12 +187,22 @@ impl World {
         }
         let size_x = (width - 1) as f32 * spacing;
         let size_z = (depth - 1) as f32 * spacing;
-        let field = ColliderBuilder::heightfield(
+        // Without FIX_INTERNAL_EDGES a box sliding across the ground caught
+        // on the edge between each pair of triangles, so Grip 0 still
+        // stopped within a few metres and a flat landing lost its bounce.
+        let field = ColliderBuilder::heightfield_with_flags(
             rapier3d::parry::utils::Array2::new(depth, width, zx),
             rapier3d::math::Vector::new(size_x, 1.0, size_z),
+            rapier3d::parry::shape::HeightFieldFlags::FIX_INTERNAL_EDGES,
         )
         .translation(rapier3d::math::Vector::new(size_x * 0.5, 0.0, size_z * 0.5))
-        .friction(0.7)
+        // The ground lets each thing's own Bounce and Grip decide: it has
+        // full grip and no bounce, and things take the slipperier grip and
+        // the bouncier bounce of the two (below).
+        .friction(1.0)
+        .friction_combine_rule(CoefficientCombineRule::Average)
+        .restitution(0.0)
+        .restitution_combine_rule(CoefficientCombineRule::Average)
         .user_data(GROUND)
         .active_events(ActiveEvents::COLLISION_EVENTS);
         self.ground = Some(self.inner.colliders.insert(field));
@@ -226,6 +241,12 @@ impl World {
             .user_data(data(id))
             .friction(settings.grip.clamp(0.0, 1.0))
             .restitution(settings.bounce.clamp(0.0, 1.0))
+            // Rapier averages by default, so Bounce 1 on the ground's 0 came
+            // back a quarter as high and Grip 0 on the ground's 0.7 gripped.
+            // The slipperier grip and the bouncier bounce win instead: ice
+            // slides on anything and a rubber ball bounces off anything.
+            .friction_combine_rule(CoefficientCombineRule::Min)
+            .restitution_combine_rule(CoefficientCombineRule::Max)
             .active_events(ActiveEvents::COLLISION_EVENTS);
         if settings.trigger_zone {
             collider = collider.sensor(true).active_collision_types(
@@ -276,7 +297,7 @@ impl World {
                         Event::Left { zone, other }
                     });
                 }
-            } else if started {
+            } else if started && !self.walkers.contains(&a) && !self.walkers.contains(&b) {
                 self.events.push(Event::Touched { a: ta, b: tb });
             }
         }

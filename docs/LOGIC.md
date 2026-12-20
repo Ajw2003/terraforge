@@ -60,7 +60,8 @@ its C# line. A group's hover note says how many boxes it holds. The list, with p
 open; the rest start folded.
 
 - **When something enters / leaves** work on things set to **Trigger zone** in their Physics
-  settings. **When something touches this** works on solid things.
+  settings. **When something touches this** works on solid things, and fires when the player walks
+  into the thing or steps onto it.
 - **Move** and **Set position** work on any thing; set it to **Moved by logic** for smooth bumps.
   **Push** works on things set to **Pushed by physics**.
 - **Wait** waits, then carries on; other chains keep running meanwhile.

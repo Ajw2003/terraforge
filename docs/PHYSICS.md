@@ -22,8 +22,8 @@ shares its settings. A change is one step in History.
 | **Shape** | Automatic, Box, Ball, Capsule or Exact (see below). | yes |
 | **Moves** | Stays still, Pushed by physics, or Moved by logic. | yes |
 | **Weight** | In kilograms, for things pushed by physics. | Full only |
-| **Bounce** | 0 is a dead stop, 1 bounces back as high. | Full only |
-| **Grip** | 0 is ice, 1 is rubber. | Full only |
+| **Bounce** | 0 is a dead stop, 1 bounces back as high. When two things meet, the bouncier one decides. | Full only |
+| **Grip** | 0 is ice, 1 is rubber. When two things meet, the slipperier one decides. The ground lets each thing's own Bounce and Grip decide. | Full only |
 | **Can skip on water** | For stage 2's water: a flat stone skips. | Full only |
 
 Good guesses when nothing is set: trees have a solid trunk (a capsule), small plants are walked
@@ -82,6 +82,7 @@ Unreal and USD exports have no physics yet.
 
 ## Checked so far
 
-Unit tests cover the settings file, shapes, stepping, rays, trigger zone events, the walker (slopes,
-steps, jumping), the History step, the scene file, the outlines and each export's text. The Unity
-part is compiled by the Unity check; nobody has opened the exports in Godot or Unity yet.
+Unit tests cover the settings file, shapes, stepping, rays, trigger zone events, Bounce and Grip
+against the ground and each other, the walker (slopes, sliding off slopes too steep to climb,
+steps, jumping, touching things), the History step, the scene file, the outlines and each export's
+text. The Unity part is compiled by the Unity check; nobody has opened the exports in Godot or Unity yet.

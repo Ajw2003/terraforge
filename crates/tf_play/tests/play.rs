@@ -432,3 +432,42 @@ fn destroy_frees_a_thing_for_good_and_hide_and_show_put_it_back() {
     run(&mut w, 0.5, &Actions::default());
     assert!(w.pose(5).unwrap().position.x > before.x + 1.0);
 }
+
+#[test]
+fn the_walker_slides_off_a_hill_too_steep_to_climb() {
+    // 60 degrees: steeper than the walker's 45. The start is on the hill.
+    let mut w = PlayWorld::new(
+        &scene(ground(60.0), vec![]),
+        PlayerKind::FirstPerson,
+        PlayerSettings::default(),
+    );
+    let start = w.feet().unwrap();
+    // Face uphill (-X), walk and press jump all the way.
+    w.frame(
+        0.0,
+        &Actions {
+            look: Vec2::new(-std::f32::consts::FRAC_PI_2, 0.0),
+            ..Default::default()
+        },
+    );
+    let climb = Actions {
+        moving: Vec2::Y,
+        jump: true,
+        ..Default::default()
+    };
+    // One jump from where play starts is allowed, as on any ground; after
+    // that it can't get any higher.
+    let mut highest = start.y;
+    for _ in 0..120 {
+        w.frame(1.0 / 60.0, &climb);
+        highest = highest.max(w.feet().unwrap().y);
+    }
+    let after = w.feet().unwrap();
+    assert!(highest < start.y + 1.3, "climbed to {highest} from {start}");
+    assert!(
+        start.y - after.y > 2.0,
+        "slid down: from {start} to {after}"
+    );
+    assert!(after.x > start.x, "went downhill: from {start} to {after}");
+    assert!(!w.on_ground(), "sliding isn't standing");
+}
