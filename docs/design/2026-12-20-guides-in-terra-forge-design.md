@@ -181,3 +181,19 @@ The options as they were put:
 
 Other work in flight: none touching guides. Logic's C# types (PRs 103, 104, 106, 108) merged
 into main before this plan; the guide words use main's box names.
+
+## 6. A picture on every step (Eden, 2026-12-20)
+
+![Step pictures in the guide panel](guides-in-terra-forge/5-step-pictures.png)
+
+Eden asked for visuals on every tutorial, like the custom joint marker pictures. Each guide step
+gets a picture under its words in the guide panel: a small map of the Terra Forge window with the
+place to look lit in blue, and a close-up of what to do there (the button with its name on screen,
+boxes to link, a stroke over the ground) with the mouse and the action in gold.
+
+The pictures are drawn by code from a short description on each step (where, which control, what
+to do, and a small scene sketch), not shipped as picture files. Why: the button names in a
+picture come from the same words as the step, so a renamed button changes both, and a test can
+check that every step has a picture and that the control it names is in the step's words. Screen
+shots would go out of date with every change to the layout and would be too small to read in the
+panel. docs/GUIDES.md gets the picture rules, and a test draws every step's picture.
