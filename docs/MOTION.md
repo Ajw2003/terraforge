@@ -23,7 +23,7 @@ section). Change this note with them.
 
 ## Joining phones
 
-1. Open **Logic** mode (or press Play): the Inspector has a **Phones** section.
+1. Open **Window > Phones** (or press **Phones** beside Stop while playing): Phones opens as a tab beside the Inspector.
 2. The first time, press **Drop Motion folder** and choose the folder Drop Motion is installed in.
 3. Press **Start phones**. Terra Forge starts Drop Motion (or uses it if it is already running).
    The hotspot can take a minute.

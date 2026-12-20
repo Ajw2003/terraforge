@@ -8,7 +8,7 @@ The layout itself is built in `apps/terraforge/src/layout.rs`.
 - Left edge: Tool shelf (tools for the current mode, icon + name).
 - Left column: Scene list (top), Library drawer of placeable objects (below), and the help panel at its foot (Guide, Glossary, Keyboard shortcuts and the other help tabs; one line when idle). Lists and help live on the left, like Unity's Hierarchy and Unreal's Outliner.
 - Centre: Viewport, with a one-row tool options strip on top.
-- Right column: the Inspector only, so what you change is never beside what you read. History opens as a tab beside it (Window > History, or the arrow beside Undo).
+- Right column: the Inspector only, so what you change is never beside what you read. History and Phones open as tabs beside it (Window > History, Edit > Undo history, Window > Phones).
 - Bottom: Timeline (Animate mode; can shrink to one row), then Status bar (selection, tool hint, Notices count).
 - Modes change what is inside the Tool shelf and Inspector, never panel positions.
 - Window menu shows or hides the Tool shelf, the left column and the Timeline. Layout menu has Default, Wide graph and view, Small screen, Save my layout, My layout and Reset layout.

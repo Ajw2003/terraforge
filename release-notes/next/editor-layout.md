@@ -11,8 +11,9 @@
 - Good to know: The Guide, Glossary, Keyboard shortcuts, What's new and Performance now sit at the
   foot of the left column. The right column is only the Inspector. A guide's buttons stay in view
   while its steps scroll.
-- New: History opens from the arrow beside Undo or Window > History, where clicking a change goes
-  back to it. Phones moved next to Play.
+- New: History opens from Edit > Undo history or Window > History, as a tab beside the Inspector
+  where clicking a change goes back to it. Phones moved to Window > Phones, and beside Stop while
+  playing.
 - New: Window menu shows or hides the Tool shelf, the left column and the Timeline. Layout menu
   has ready-made layouts, Save my layout and Reset layout.
 - Better: In Scene mode the Scene list holds everything in the scene, with a search box, and

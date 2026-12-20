@@ -31,7 +31,9 @@ changed letter by letter. Aj edited the wrong field several times.
 5. Typed names commit on Enter or click away, Esc cancels; Lock keeps the Inspector on a box.
 6. The help slot (Guide and friends) sits at the foot of the left column in every mode; its
    buttons stay put and the current step scrolls into view.
-7. History: arrow beside Undo and a History tab. Phones: beside Play.
+7. History: Edit > Undo history and a History tab beside the Inspector. Phones: a tab beside the
+   Inspector (Window > Phones), with a Phones button beside Stop while playing. (An arrow beside
+   Undo and a Phones menu by Play were tried first, but crowded the top bar.)
 8. Same pattern in every mode: Scene list holds everything with a search; Material slot on
    objects and the character; Materials, Terrain graph and Menus and HUD use the same header.
 9. Window menu (show or hide regions) and Layout menu (presets, Save my layout, Reset).

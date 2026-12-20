@@ -220,6 +220,10 @@ pub struct LayoutState {
     pub saved: Option<LayoutSizes>,
     /// Which tab the right column shows.
     pub right_tab: RightTab,
+    /// The History tab is open beside the Inspector.
+    pub history_tab: bool,
+    /// The Phones tab is open beside the Inspector.
+    pub phones_tab: bool,
     /// The sizes of the regions as drawn last frame, for Save my layout.
     #[serde(skip)]
     pub drawn: LayoutSizes,
@@ -284,12 +288,14 @@ impl LayoutSizes {
     }
 }
 
-/// The tabs of the right column: the Inspector, and History once opened.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// The tabs of the right column: the Inspector, and History and Phones
+/// once opened from the Window menu.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum RightTab {
     #[default]
     Inspector,
     History,
+    Phones,
 }
 
 const TOP_BAR_HEIGHT: f32 = 40.0;
@@ -454,14 +460,14 @@ impl EditorApp {
             }
             ui.separator();
             self.play_buttons(ui);
-            // Phones sit with Play: they test the game on a phone.
-            if self.playing() || self.mode == Mode::Logic {
-                ui.menu_button("Phones", |ui| {
-                    ui.set_min_width(320.0);
-                    self.phones_section(ui);
-                })
-                .response
-                .note("Phones\nPlay on a phone and use its tilt and touch in Logic. Opens the phone settings.");
+            // Phones sit with Play while playing: they test the game on a phone.
+            if self.playing()
+                && ui
+                    .button("Phones")
+                    .note("Phones\nPlay with phones' tilt and touch. Opens the Phones tab beside the Inspector.")
+                    .clicked()
+            {
+                self.open_right_tab(RightTab::Phones);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
@@ -490,10 +496,9 @@ impl EditorApp {
                 {
                     self.redo();
                 }
-                self.undo_list_button(ui);
                 if ui
                     .add_enabled(self.history.can_undo(), egui::Button::new("Undo"))
-                    .note("Take back the last change. Ctrl+Z. The arrow beside it lists the last changes.")
+                    .note("Take back the last change. Ctrl+Z. Edit > Undo history lists the last changes.")
                     .clicked()
                 {
                     self.undo();
@@ -852,6 +857,8 @@ impl EditorApp {
                 {
                     self.redo();
                 }
+                ui.separator();
+                self.undo_list_menu(ui);
             });
             ui.menu_button("View", |ui| {
                 let mut focus = self.help.focus.is_some();
@@ -972,7 +979,15 @@ impl EditorApp {
             .note("Every change you can undo, as a tab beside the Inspector.")
             .clicked()
         {
-            self.layout_state.right_tab = RightTab::History;
+            self.open_right_tab(RightTab::History);
+            ui.close();
+        }
+        if ui
+            .button("Phones")
+            .note("Join phones with Drop Motion and watch their tilt and touch, as a tab beside the Inspector. For Logic's Phones boxes.")
+            .clicked()
+        {
+            self.open_right_tab(RightTab::Phones);
             ui.close();
         }
         if ui
@@ -1310,39 +1325,69 @@ impl EditorApp {
     // ---- Right column: Guide and Inspector ----------------------------------
 
     fn right_column(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        // Tabs only when History is open beside the Inspector.
-        let history_open = self.layout_state.right_tab == RightTab::History;
-        if history_open {
-            ui.horizontal(|ui| {
-                if ui
-                    .add(egui::Button::selectable(false, "Inspector"))
-                    .note("Inspector\nThe settings of what you picked.")
-                    .clicked()
-                {
-                    self.layout_state.right_tab = RightTab::Inspector;
-                }
-                ui.add(egui::Button::selectable(true, "History"))
-                    .note("History\nEvery change you can undo, newest first.");
-                if ui
-                    .small_button("x")
-                    .note("Close\nCloses History and shows the Inspector. Window > History opens it again.")
-                    .clicked()
-                {
-                    self.layout_state.right_tab = RightTab::Inspector;
+        // Tabs only when History or Phones is open beside the Inspector.
+        let ls = &self.layout_state;
+        let mut tab = ls.right_tab;
+        if (tab == RightTab::History && !ls.history_tab)
+            || (tab == RightTab::Phones && !ls.phones_tab)
+        {
+            tab = RightTab::Inspector;
+        }
+        if ls.history_tab || ls.phones_tab {
+            let tabs = [
+                (RightTab::Inspector, "Inspector", true),
+                (RightTab::History, "History", ls.history_tab),
+                (RightTab::Phones, "Phones", ls.phones_tab),
+            ];
+            let mut pick = tab;
+            let mut close = None;
+            ui.horizontal_wrapped(|ui| {
+                for (t, word, open) in tabs {
+                    if !open {
+                        continue;
+                    }
+                    if ui
+                        .add(egui::Button::selectable(tab == t, word))
+                        .note(match t {
+                            RightTab::Inspector => "Inspector\nThe settings of what you picked.",
+                            RightTab::History => "History\nEvery change you can undo, newest first.",
+                            RightTab::Phones => "Phones\nJoin phones with Drop Motion and watch their tilt and touch.",
+                        })
+                        .clicked()
+                    {
+                        pick = t;
+                    }
+                    if t != RightTab::Inspector
+                        && ui
+                            .small_button("x")
+                            .note(format!("Close {word}\nWindow > {word} opens it again."))
+                            .clicked()
+                    {
+                        close = Some(t);
+                    }
                 }
             });
             ui.separator();
+            let ls = &mut self.layout_state;
+            ls.right_tab = pick;
+            match close {
+                Some(RightTab::History) => ls.history_tab = false,
+                Some(RightTab::Phones) => ls.phones_tab = false,
+                _ => {}
+            }
+            if close == Some(pick) {
+                ls.right_tab = RightTab::Inspector;
+            }
+            tab = ls.right_tab;
         }
         let r = egui::CentralPanel::default_margins().show(ui, |ui| {
             egui::ScrollArea::vertical()
-                .id_salt(("right_column", history_open))
+                .id_salt(("right_column", tab))
                 .auto_shrink(false)
-                .show(ui, |ui| {
-                    if history_open {
-                        self.history_list(ui);
-                    } else {
-                        self.inspector(ui, frame);
-                    }
+                .show(ui, |ui| match tab {
+                    RightTab::History => self.history_list(ui),
+                    RightTab::Phones => self.phones_section(ui),
+                    RightTab::Inspector => self.inspector(ui, frame),
                 });
         });
         self.help.drawn(Some(Region::Inspector), r.response.rect);
@@ -1479,40 +1524,56 @@ impl EditorApp {
         }
     }
 
-    /// The arrow beside Undo: the last changes, to undo several at once.
-    fn undo_list_button(&mut self, ui: &mut egui::Ui) {
+    /// Edit > Undo history: the last changes, to undo several at once.
+    fn undo_list_menu(&mut self, ui: &mut egui::Ui) {
         let recent: Vec<String> = self.history.recent().take(10).map(String::from).collect();
         let mut undo = None;
         let mut open_all = false;
-        ui.add_enabled_ui(!recent.is_empty(), |ui| {
-            ui.menu_button("v", |ui| {
-                for (i, label) in recent.iter().enumerate() {
-                    if ui
-                        .button(label)
-                        .note(format!("Undoes {} change{}, back to before this one.", i + 1, if i == 0 { "" } else { "s" }))
-                        .clicked()
-                    {
-                        undo = Some(i + 1);
-                        ui.close();
-                    }
-                }
-                ui.separator();
-                if ui.button("Show the whole history").clicked() {
-                    open_all = true;
+        ui.menu_button("Undo history", |ui| {
+            if recent.is_empty() {
+                ui.label(RichText::new("No changes yet.").weak());
+            }
+            for (i, label) in recent.iter().enumerate() {
+                if ui
+                    .button(label)
+                    .note(format!(
+                        "Undoes {} change{}, back to before this one.",
+                        i + 1,
+                        if i == 0 { "" } else { "s" }
+                    ))
+                    .clicked()
+                {
+                    undo = Some(i + 1);
                     ui.close();
                 }
-            })
-            .response
-            .note("History\nThe last changes, to undo several at once. Window > History shows them all.");
-        });
+            }
+            ui.separator();
+            if ui.button("Show the whole history").clicked() {
+                open_all = true;
+                ui.close();
+            }
+        })
+        .response
+        .note("Undo history\nThe last changes, to undo several at once. Window > History shows them all.");
         if let Some(n) = undo {
             for _ in 0..n {
                 self.undo();
             }
         }
         if open_all {
-            self.layout_state.right_tab = RightTab::History;
+            self.open_right_tab(RightTab::History);
         }
+    }
+
+    /// Open History or Phones as a tab beside the Inspector, and show it.
+    pub fn open_right_tab(&mut self, tab: RightTab) {
+        let ls = &mut self.layout_state;
+        match tab {
+            RightTab::History => ls.history_tab = true,
+            RightTab::Phones => ls.phones_tab = true,
+            RightTab::Inspector => {}
+        }
+        ls.right_tab = tab;
     }
 
     // ---- Timeline -----------------------------------------------------------
