@@ -6,7 +6,9 @@ use eframe::egui::{self, RichText};
 use tf_graph::NodeId;
 use tf_logic::{Group, LogicNode, Op, Typing, search};
 
+use super::SET_VARIABLE_SPOT;
 use crate::app::EditorApp;
+use crate::guide::{Spotted, spot};
 use crate::help::Note;
 use crate::ui_kit::{self, Kind};
 
@@ -46,6 +48,10 @@ impl EditorApp {
                 RichText::new("Click a box to add it, then drag from a pin to link it. Hover a box for what it does.")
                     .weak(),
             );
+            // A guide pointing at Set variable opens its group once.
+            let wanted_group = (spot::wants(ui.ctx(), SET_VARIABLE_SPOT)
+                && spot::scroll_pending(ui.ctx()))
+            .then(|| Op::SetVariable.word().group);
             for group in Group::ALL {
                 let ops: Vec<Op> = Op::ALL
                     .iter()
@@ -57,6 +63,7 @@ impl EditorApp {
                 egui::CollapsingHeader::new(group.word())
                     .id_salt(("logic_group", group.word()))
                     .default_open(matches!(group, Group::Events | Group::Actions))
+                    .open((wanted_group == Some(group)).then_some(true))
                     .show(ui, |ui| {
                         ui.label(RichText::new(group.help()).weak());
                         if group == Group::Variables {
@@ -104,11 +111,15 @@ impl EditorApp {
             {
                 title = title.strong();
             }
-            if ui
+            let b = ui
                 .add(egui::Button::new(title).min_size(egui::vec2(ui.available_width(), 24.0)))
-                .note(box_note(*op))
-                .clicked()
-            {
+                .note(box_note(*op));
+            let b = if *op == Op::SetVariable {
+                b.spot(SET_VARIABLE_SPOT)
+            } else {
+                b
+            };
+            if b.clicked() {
                 self.add_box(*op);
             }
         }

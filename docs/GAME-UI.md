@@ -25,7 +25,12 @@ model, layout, scaling, checks, the running UI and the writers) and `apps/terraf
 - **Try it** (above the canvas) makes buttons, sliders and toggles work on the canvas and
   writes what each press did. Game rules don't run until Play.
 - **Inspector:** the picked element's name and its sections, or the screen's settings and
-  **Screen size** when nothing is picked, then **Checks**.
+  **Screen size** when nothing is picked, then **Things to check** as a section of its own.
+- **On this screen** lists the elements; a hidden one says "hidden" after its name. The picked
+  one has its actions right under it: Hide or Show, Up, Down, Duplicate and Delete, and Put inside
+  or Take out when they can work.
+- **Add** is in three rows: Show (Text, Bar, Panel), Press (Button, Slider, Toggle) and Line up
+  (Row, Column, Grid).
 
 Every change is one undo step, and screens save in the scene file (`ui/screens.json`).
 
@@ -35,9 +40,12 @@ Each direction, across and down, either **Sticks to** a point of its parent (lef
 right; top, middle or bottom) with a distance from it and a size, or **Stretches** between two
 points with a gap at each end. The numbers always mean what they say: a score stuck to the top
 left 40 px in stays 40 px in on every screen, and its right-hand twin is measured from the right
-edge. The 16 presets (nine points, then across the top, middle and bottom, down the left,
-middle and right, and fill it all) keep the element where it is on the screen you are looking
-at.
+edge. In the Inspector, **Where it sits** asks this once: a small picture of the screen with nine
+squares (click one to stick there), and **Stretch across** and **Stretch down**. Together they
+reach the 16 presets (nine points, across the top, middle and bottom, down the left, middle and
+right, and fill it all), and each keeps the element where it is on the screen you are looking
+at. The numbers under them say what they measure: From the left, From the right, From the
+top and so on.
 
 Inside a **Row**, **Column** or **Grid** (a layout group), the group places its children: each
 one keeps its size and may **Fill the space** across or down, sharing what is left over. A group
@@ -97,7 +105,14 @@ preview screen, contrast under 4.5 to 1 (3 to 1 at 24 px and up) with the panel 
 the game with no outline, shadow or panel, buttons smaller than 44 px, elements going off the
 edge, buttons that do nothing and that nothing listens for, two buttons of one name on one
 screen, actions naming screens that don't exist, fill-ins and bars naming no variable, and no
-screen shown at start. **Show me** picks the element. The ready-made screens pass every check once the variables they show exist (the HUD shows Score and Health).
+screen shown at start. Each check leads with a short title ("Score has no variable yet"), then
+the full sentence, then **Show me how**, which starts a short walk in the Guide panel: it goes
+to each place in turn and outlines what to press (docs/GUIDES.md). For a fill-in with no
+variable, that is Logic: Add a behaviour, a Set variable box, its name, a link to When play
+starts, and Take me back. The ready-made screens pass every check once the variables they show exist (the HUD shows Score and Health).
+
+![Things to check, opened, with Show me how under each check](game-ui-things-to-check.png)
+
 
 ## Exports
 

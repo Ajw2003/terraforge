@@ -1,3 +1,0 @@
-- New: Performance budgets. A light next to Notices shows whether what you see would run on a phone, a Steam Deck or a PC, and the Performance tab (Ctrl+Shift+P) says what to change when it wouldn't. You can change the budgets and add your own devices; they are saved with the scene.
-- New: Where the time goes, in the Performance tab, shows which part of TerraForge is making a frame slow on your computer, with the slowest moment of the last ten seconds and a report you can copy.
-- New: Guide: Check your scene fits a phone.

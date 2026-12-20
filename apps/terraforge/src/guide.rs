@@ -9,9 +9,14 @@
 //! - [`practice`]: scenes made ready for a guide.
 //! - [`run`]: noticing steps, Show me where, starting and finishing.
 //! - [`panel`]: the Guide tab: a running guide, the list and the picker.
+//! - [`spot`]: the outline on the next thing to press.
+//! - [`fixes`]: Show me how: a short walk from a check to its fix.
 //!
 //! How to write a guide: docs/GUIDES.md.
 
+#[cfg(test)]
+mod fix_tests;
+pub mod fixes;
 mod list;
 mod panel;
 pub mod paths;
@@ -19,11 +24,13 @@ mod practice;
 mod run;
 #[cfg(test)]
 mod runthrough;
+pub mod spot;
 #[cfg(test)]
 mod tests;
 
 pub use list::*;
 pub use run::GuideState;
+pub use spot::{Point, Spot, Spotted};
 
 use crate::app::{EditorApp, Tool};
 use crate::layout::Mode;
@@ -206,16 +213,23 @@ impl Sign {
     }
 }
 
-/// Where a step happens, for Show me where.
+/// Where a step happens, for Show me where and the outline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place {
     pub mode: Mode,
     pub tool: Option<Tool>,
+    /// The control to outline once the mode (and tool) are right. Without
+    /// one, a mode step outlines the mode's tab and a tool step the tool.
+    pub point: Option<Point>,
 }
 
 /// A step in a mode, with no tool to pick.
 pub const fn at(mode: Mode) -> Option<Place> {
-    Some(Place { mode, tool: None })
+    Some(Place {
+        mode,
+        tool: None,
+        point: None,
+    })
 }
 
 /// A step that uses a tool of a mode.
@@ -223,6 +237,16 @@ pub const fn with(mode: Mode, tool: Tool) -> Option<Place> {
     Some(Place {
         mode,
         tool: Some(tool),
+        point: None,
+    })
+}
+
+/// A step in a mode that outlines one control, with these words in its tag.
+pub const fn pointing(mode: Mode, spot: Spot, tag: &'static str) -> Option<Place> {
+    Some(Place {
+        mode,
+        tool: None,
+        point: Some(Point { spot, tag }),
     })
 }
 
@@ -253,8 +277,9 @@ pub struct GuideDef {
     pub steps: &'static [Step],
 }
 
+/// A built-in guide, or a Show me how walk, by its id.
 pub fn find(id: &str) -> Option<&'static GuideDef> {
-    ALL.into_iter().find(|g| g.id == id)
+    ALL.into_iter().chain(fixes::FIXES).find(|g| g.id == id)
 }
 
 /// Where a step stands relative to the current one.
@@ -307,6 +332,14 @@ pub struct RunningGuide {
     /// doesn't tick again straight away.
     #[serde(skip)]
     pub held: bool,
+    /// A Show me how walk's names, such as ("name", "Score"), filled into
+    /// its words wherever `{name}` appears.
+    #[serde(default)]
+    pub words: Vec<(String, String)>,
+    /// The check a Show me how walk fixes, and where to go back to. Not
+    /// saved: a walk is about the scene open now.
+    #[serde(skip)]
+    pub fix: Option<fixes::FixTarget>,
 }
 
 impl RunningGuide {
@@ -318,6 +351,8 @@ impl RunningGuide {
             seen: Vec::new(),
             since: Since::default(),
             held: false,
+            words: Vec::new(),
+            fix: None,
         }
     }
 
