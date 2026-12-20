@@ -126,6 +126,8 @@ impl EditorApp {
         }
         self.biomes_follow(&mut before);
         self.history.push(&p.label, before);
+        // Removing a layer can take away the one the brush had chosen.
+        self.keep_paint_layer_in_range();
         self.terrain_changed_shape();
         if resized {
             crate::app::frame_camera(&mut self.camera, &self.terrain);
