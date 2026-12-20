@@ -1,4 +1,0 @@
-- New: An eye on every model, object, sound and group in the In the scene list hides it in the 3D view while you work. Hidden things still play and still export.
-- New: H hides what is picked, and Alt+H shows everything again.
-- Fixed: Ctrl+click in the In the scene list and the 3D view now adds a thing to what is picked, or takes it out, instead of picking only that one. Shift+click in the list picks every row from the last one you clicked.
-- Good to know: Hidden models now take part in Play. Before, a hidden model was left out.
