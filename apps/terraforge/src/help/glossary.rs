@@ -173,6 +173,11 @@ pub const GLOSSARY: &[Term] = &[
         &["gltf", "glb"],
     ),
     t(
+        "Group",
+        "A set of things kept together under one name. In Model mode's In the scene list it is a folder of models, objects and sounds that is picked as one; nothing moves with the folder itself. In Menus and HUD it is an element that holds others.",
+        &["group", "groups"],
+    ),
+    t(
         "Handles",
         "The arrows, rings and dot shown on what is picked; drag one to move, turn or resize it.",
         &["handle"],
@@ -615,8 +620,8 @@ mod tests {
                 assert_eq!(words(s).join(" "), *s, "{s} should be plain words");
             }
         }
-        // A short list stays quick to read; 0.8.5 has 94 words.
-        assert!((40..=110).contains(&GLOSSARY.len()));
+        // A short list stays quick to read.
+        assert!((40..=120).contains(&GLOSSARY.len()));
     }
 
     #[test]

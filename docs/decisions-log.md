@@ -2,6 +2,16 @@
 
 Choices made while building Terra Forge and while writing its specs, newest first. Each entry says who decided and why, so later work can follow or undo it on purpose. Entries marked "Documentation agent proposal - needs the user's approval" are not approved yet.
 
+## 2026-12-20 - Groups in the In the scene list
+
+- Mode: approved design, built by Claude
+- Decided by: the owner asked for "a way to organize the scene hierarchy and group together objects", approved the design, and chose "click in 3d view selects just one, shift click selects the group". Design: docs/design/2026-12-20-scene-groups-design.md. Choices made by Claude:
+  - A group is a folder that picks together, not a parent that things move with. Physics, Play, the Logic graph, the Timeline, painting and the handles all read world places, and a ball pushed by physics would fight a moving parent in Play; a folder changes none of that and old scenes open unchanged. Moving, turning and resizing together come from the handles that already move several picked things.
+  - Groups hold models, placed objects and placed sounds, not the character (one per scene, with its bones under it) or the ground.
+  - Groups live in ModelDoc, so every change is one History line and undo brings membership back with deleted things. Opening and shutting a group is kept apart (saved, not a History line).
+  - Exports keep groups as parent nodes (model .fbx and .glb; whole-scene .glb inside Objects), placed at the middle of their models in model exports and at the origin in the whole-scene file, so every object keeps its world place. Godot, Unreal and USD stay flat for now.
+- Why: tidy a scene with many objects and move sets of them together, without changing how anything moves.
+
 ## 2026-12-19 - Guided tutorials for everything built so far (issue #67)
 
 - Mode: approved design, built by Claude

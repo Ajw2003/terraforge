@@ -29,6 +29,48 @@ pub struct ExportObject<'a> {
     pub transform: Transform,
 }
 
+/// An empty node that holds other nodes: a group from the scene list.
+/// Unity shows it as a parent in the Hierarchy.
+pub struct ExportParent<'a> {
+    pub name: &'a str,
+    /// Where the node is in the world: the middle of what it holds. It has
+    /// no turn or size, so what it holds keeps its own.
+    pub position: Vec3,
+    /// The parent it is inside, by place in [`Hierarchy::parents`]; None at the top.
+    pub parent: Option<usize>,
+}
+
+/// Parent nodes to write, and which one each object sits under. The
+/// default has none, so every object is at the top of the file.
+#[derive(Default)]
+pub struct Hierarchy<'a> {
+    pub parents: Vec<ExportParent<'a>>,
+    /// One per object, in the same order: the parent it sits under.
+    /// Missing entries mean the top.
+    pub object_parent: Vec<Option<usize>>,
+}
+
+impl Hierarchy<'_> {
+    /// The parent of object `i`, if it names one that exists.
+    pub fn of_object(&self, i: usize) -> Option<usize> {
+        self.object_parent
+            .get(i)
+            .copied()
+            .flatten()
+            .filter(|p| *p < self.parents.len())
+    }
+
+    /// Parent `p`'s parent, if it names an earlier one (so there can be no loop).
+    pub fn of_parent(&self, p: usize) -> Option<usize> {
+        self.parents[p].parent.filter(|q| *q < p)
+    }
+
+    /// World position of a parent, or zero for the top.
+    pub fn position(&self, p: Option<usize>) -> Vec3 {
+        p.map_or(Vec3::ZERO, |p| self.parents[p].position)
+    }
+}
+
 /// Move the objects together so the middle of their base sits at 0, 0, 0:
 /// centred on x and z, resting on y = 0. Their places relative to each
 /// other stay the same. Returns how far they moved.
@@ -220,6 +262,16 @@ pub fn to_glb_textured(
     objects: &[ExportObject],
     textures: &[Option<&GlbTextures>],
 ) -> (Vec<u8>, ExportSummary) {
+    to_glb_grouped(objects, textures, &Hierarchy::default())
+}
+
+/// [`to_glb_textured`], with the objects under parent nodes. A parent
+/// only moves; each object keeps its world place, turn and size.
+pub fn to_glb_grouped(
+    objects: &[ExportObject],
+    textures: &[Option<&GlbTextures>],
+    hierarchy: &Hierarchy,
+) -> (Vec<u8>, ExportSummary) {
     let mut images: Vec<Value> = Vec::new();
     let mut gl_textures: Vec<Value> = Vec::new();
     let mut bin: Vec<u8> = Vec::new();
@@ -252,8 +304,9 @@ pub fn to_glb_textured(
         let painted = textures.get(oi).copied().flatten();
         let rm = render_mesh(obj.mesh);
         let mut prims = Vec::new();
+        let parent_at = hierarchy.position(hierarchy.of_object(oi));
         if rm.positions.is_empty() {
-            nodes.push(node_json(obj));
+            nodes.push(node_json(obj, parent_at));
             continue;
         }
         let f32s = |v: &[f32]| -> Vec<u8> { v.iter().flat_map(|x| x.to_le_bytes()).collect() };
@@ -345,7 +398,7 @@ pub fn to_glb_textured(
             }));
         }
         meshes.push(json!({"name": obj.name, "primitives": prims}));
-        let mut node = node_json(obj);
+        let mut node = node_json(obj, parent_at);
         node["mesh"] = json!(meshes.len() - 1);
         nodes.push(node);
     }
@@ -353,10 +406,41 @@ pub fn to_glb_textured(
         bin.push(0);
     }
     summary.materials = materials.len();
+    // Parent nodes come after the objects, each placed inside its own parent.
+    let first_parent = nodes.len();
+    let mut roots: Vec<usize> = Vec::new();
+    for i in 0..objects.len() {
+        if hierarchy.of_object(i).is_none() {
+            roots.push(i);
+        }
+    }
+    for (p, parent) in hierarchy.parents.iter().enumerate() {
+        let above = hierarchy.of_parent(p);
+        let local = parent.position - hierarchy.position(above);
+        let mut children: Vec<usize> = (0..objects.len())
+            .filter(|&i| hierarchy.of_object(i) == Some(p))
+            .collect();
+        children.extend(
+            (0..hierarchy.parents.len())
+                .filter(|&q| hierarchy.of_parent(q) == Some(p))
+                .map(|q| first_parent + q),
+        );
+        let mut node = json!({"name": parent.name, "extras": {"terraforge_group": true}});
+        if local != Vec3::ZERO {
+            node["translation"] = json!(local.to_array());
+        }
+        if !children.is_empty() {
+            node["children"] = json!(children);
+        }
+        nodes.push(node);
+        if above.is_none() {
+            roots.push(first_parent + p);
+        }
+    }
     let mut doc = json!({
         "asset": {"version": "2.0", "generator": "TerraForge modeling"},
         "scene": 0,
-        "scenes": [{"name": "TerraForge models", "nodes": (0..nodes.len()).collect::<Vec<_>>()}],
+        "scenes": [{"name": "TerraForge models", "nodes": roots}],
         "nodes": nodes,
         "meshes": meshes,
         "materials": materials,
@@ -394,11 +478,14 @@ pub fn to_glb_textured(
     (out, summary)
 }
 
-fn node_json(obj: &ExportObject) -> Value {
+/// An object's node. `parent_at` is where its parent node is in the world
+/// (zero at the top); parents only move, so only the place changes.
+fn node_json(obj: &ExportObject, parent_at: Vec3) -> Value {
     let t = obj.transform;
     let mut node = json!({"name": obj.name});
-    if t.translation != Vec3::ZERO {
-        node["translation"] = json!(t.translation.to_array());
+    let place = t.translation - parent_at;
+    if place != Vec3::ZERO {
+        node["translation"] = json!(place.to_array());
     }
     if t.rotation != glam::Quat::IDENTITY {
         node["rotation"] = json!(t.rotation.normalize().to_array());
@@ -484,6 +571,84 @@ pub fn to_obj(objects: &[ExportObject], mtl_name: &str) -> (String, String) {
 mod tests {
     use super::*;
     use crate::primitives::{cube, uv_sphere};
+
+    /// The JSON part of a .glb.
+    fn glb_json(bytes: &[u8]) -> Value {
+        let len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        serde_json::from_slice(&bytes[20..20 + len]).unwrap()
+    }
+
+    #[test]
+    fn groups_become_parent_nodes_and_objects_keep_their_world_place() {
+        let m = cube(1.0);
+        let at = |x: f32| Transform {
+            translation: Vec3::new(x, 1.0, 5.0),
+            ..Transform::default()
+        };
+        let objects = [
+            ExportObject {
+                name: "Ball",
+                mesh: &m,
+                transform: at(2.0),
+            },
+            ExportObject {
+                name: "Ball 2",
+                mesh: &m,
+                transform: at(4.0),
+            },
+            ExportObject {
+                name: "Tower",
+                mesh: &m,
+                transform: at(9.0),
+            },
+        ];
+        let hierarchy = Hierarchy {
+            parents: vec![
+                ExportParent {
+                    name: "Balls",
+                    position: Vec3::new(3.0, 1.0, 5.0),
+                    parent: None,
+                },
+                ExportParent {
+                    name: "Inner",
+                    position: Vec3::new(4.0, 1.0, 5.0),
+                    parent: Some(0),
+                },
+            ],
+            object_parent: vec![Some(0), Some(1), None],
+        };
+        let (bytes, _) = to_glb_grouped(&objects, &[], &hierarchy);
+        let doc = glb_json(&bytes);
+        let nodes = doc["nodes"].as_array().unwrap();
+        assert_eq!(nodes.len(), 5);
+        assert_eq!(
+            doc["scenes"][0]["nodes"],
+            json!([2, 3]),
+            "Tower and Balls at the top"
+        );
+        assert_eq!(nodes[3]["name"], "Balls");
+        assert_eq!(nodes[3]["children"], json!([0, 4]));
+        assert_eq!(nodes[4]["name"], "Inner");
+        assert_eq!(nodes[4]["children"], json!([1]));
+        // Each object's place inside its parents adds up to its world place.
+        let v = |n: &Value| {
+            n.get("translation")
+                .map(|t| {
+                    Vec3::new(
+                        t[0].as_f64().unwrap() as f32,
+                        t[1].as_f64().unwrap() as f32,
+                        t[2].as_f64().unwrap() as f32,
+                    )
+                })
+                .unwrap_or(Vec3::ZERO)
+        };
+        assert!((v(&nodes[3]) + v(&nodes[0]) - at(2.0).translation).length() < 1e-5);
+        assert!((v(&nodes[3]) + v(&nodes[4]) + v(&nodes[1]) - at(4.0).translation).length() < 1e-5);
+        assert!((v(&nodes[2]) - at(9.0).translation).length() < 1e-5);
+        // With no groups the file is as before: every object at the top.
+        let (plain, _) = to_glb(&objects);
+        assert_eq!(glb_json(&plain)["scenes"][0]["nodes"], json!([0, 1, 2]));
+    }
 
     #[test]
     fn move_to_origin_puts_the_base_centre_at_zero() {

@@ -76,8 +76,10 @@ Pick the root, a hand or a foot to move it."
 
 - **Model mode** is where you set up the scene. Click a model, a placed
   object or the character to pick it; Shift+click adds. The list on the left
-  is called **In the scene**: Models, Objects, Character (with its bones
-  under it once it is picked) and Ground. While a clip is being edited in
+  is called **In the scene**: Groups, Models, Objects, Character (with its
+  bones under it once it is picked), Sounds and Ground. Clicking a group's
+  row picks everything in it, and Shift+click on a thing in a group adds the
+  whole group, so the handles move it as one (docs/MODELING.md, "Groups"). While a clip is being edited in
   Characters mode, bone drags key that clip at the play head, as posing
   there does. See [MODELING.md](MODELING.md).
 - **Characters mode**, Pose tool: click a bone to pick it and show its
