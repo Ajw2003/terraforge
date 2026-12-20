@@ -480,4 +480,29 @@ mod tests {
         assert_eq!(m.bones[shoulder].side, Side::Left);
         assert_eq!(m.body, BodyType::TwoLegs);
     }
+
+    #[test]
+    fn adding_after_the_skeleton_is_made_makes_it_again() {
+        let mut a = editor("rigged");
+        let m = markers(&a).clone();
+        if let Some(ch) = a.chars.doc.character_mut() {
+            ch.rig(&m, tf_anim::weights::WeightOptions::default());
+        }
+        let bones = a.chars.doc.skeleton().unwrap().len();
+        let head = find(&a, "Head");
+        a.chars.selected_marker = Some(MarkerId {
+            bone: head,
+            tip: true,
+        });
+        let top = markers(&a).tips[head];
+        a.add_joint_at(top + Vec3::Z * 3.0, -Vec3::Z, Some(top + Vec3::Y * 0.1));
+        assert_eq!(a.chars.doc.skeleton().unwrap().len(), bones + 1);
+        assert!(
+            a.message.contains("made the skeleton again"),
+            "{}",
+            a.message
+        );
+        a.undo();
+        assert_eq!(a.chars.doc.skeleton().unwrap().len(), bones);
+    }
 }
