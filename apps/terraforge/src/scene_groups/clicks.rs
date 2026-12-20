@@ -1,0 +1,214 @@
+//! Clicks on the real In the scene list, with no window: frames are run
+//! through egui with mouse events, and rows are found by their words in
+//! egui's accessibility tree. These check what a person's clicks do, keys
+//! held included, not only the functions behind them.
+
+use crate::app::EditorApp;
+use crate::layout::{LayoutState, Mode};
+use crate::left_off::LeftOff;
+use crate::settings::Settings;
+use crate::things::Thing;
+use eframe::egui::{self, accesskit};
+use tf_model::Primitive;
+use tf_terrain::Heightmap;
+
+/// An editor and the egui frames it runs in.
+pub(crate) struct Screen {
+    pub app: EditorApp,
+    ctx: egui::Context,
+    frame: eframe::Frame,
+    time: f64,
+    /// Words and place of every widget in the last frame.
+    nodes: Vec<(String, egui::Rect)>,
+    _dir: std::path::PathBuf,
+}
+
+impl Screen {
+    /// Model mode with flat ground and models named `names`, none picked.
+    pub fn with_models(names: &[&str]) -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "tf_clicks_{}_{}",
+            std::process::id(),
+            names.join("_")
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut a = EditorApp::start(
+            dir.clone(),
+            Settings::default(),
+            LeftOff::default(),
+            LayoutState::default(),
+            None,
+        );
+        a.set_mode(Mode::Model);
+        a.terrain = Heightmap::flat(65, 65, 1.0);
+        let cube = Primitive::presets()[0].1;
+        for n in names {
+            a.add_shape(n, cube);
+        }
+        a.pick_nothing();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut s = Self {
+            app: a,
+            ctx,
+            frame: eframe::Frame::_new_kittest(),
+            time: 0.0,
+            nodes: Vec::new(),
+            _dir: dir,
+        };
+        for _ in 0..3 {
+            s.step(Vec::new(), egui::Modifiers::NONE);
+        }
+        s
+    }
+
+    pub fn model(&self, name: &str) -> u64 {
+        self.app
+            .models
+            .doc
+            .list
+            .models
+            .iter()
+            .find(|m| m.name == name)
+            .map(|m| m.id)
+            .unwrap()
+    }
+
+    /// One frame with these events and keys held.
+    pub fn step(&mut self, mut events: Vec<egui::Event>, modifiers: egui::Modifiers) {
+        self.time += 1.0 / 60.0;
+        events.insert(0, egui::Event::ModifiersChanged(modifiers));
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1600.0, 900.0),
+            )),
+            time: Some(self.time),
+            predicted_dt: 1.0 / 60.0,
+            focused: true,
+            events,
+            ..Default::default()
+        };
+        eframe::App::raw_input_hook(&mut self.app, &self.ctx, &mut input);
+        let mut out = self.ctx.run_ui(input, |ui| {
+            eframe::App::ui(&mut self.app, ui, &mut self.frame)
+        });
+        out.textures_delta.clear();
+        let ppp = out.pixels_per_point;
+        if let Some(update) = out.platform_output.accesskit_update {
+            self.nodes = update
+                .nodes
+                .iter()
+                .filter_map(|(_, n)| {
+                    let words = n
+                        .label()
+                        .map(str::to_string)
+                        .or_else(|| n.value().map(str::to_string))?;
+                    let b: accesskit::Rect = n.bounds()?;
+                    let r = egui::Rect::from_min_max(
+                        egui::pos2(b.x0 as f32 / ppp, b.y0 as f32 / ppp),
+                        egui::pos2(b.x1 as f32 / ppp, b.y1 as f32 / ppp),
+                    );
+                    Some((words, r))
+                })
+                .collect();
+        }
+    }
+
+    /// Where the widget whose words are exactly `words` is, the topmost
+    /// first (the left list comes before anything lower down).
+    pub fn find(&self, words: &str) -> Option<egui::Rect> {
+        self.nodes
+            .iter()
+            .filter(|(w, _)| w == words)
+            .map(|(_, r)| *r)
+            .min_by(|a, b| a.top().total_cmp(&b.top()))
+    }
+
+    /// Words of every widget, for a failing test to print.
+    pub fn words(&self) -> Vec<String> {
+        self.nodes.iter().map(|(w, _)| w.clone()).collect()
+    }
+
+    /// Click at `at` with `modifiers` held, over two frames as a hand does.
+    pub fn click_at(&mut self, at: egui::Pos2, modifiers: egui::Modifiers) {
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
+        self.step(vec![egui::Event::PointerMoved(at)], modifiers);
+        self.step(vec![button(true)], modifiers);
+        self.step(vec![button(false)], modifiers);
+        self.step(Vec::new(), egui::Modifiers::NONE);
+    }
+
+    /// Click the row whose words are `words`.
+    pub fn click(&mut self, words: &str, modifiers: egui::Modifiers) {
+        let r = self
+            .find(words)
+            .unwrap_or_else(|| panic!("no row {words:?} in {:?}", self.words()));
+        self.click_at(r.center(), modifiers);
+    }
+
+    pub fn picked_models(&self) -> Vec<u64> {
+        let mut v: Vec<u64> = self
+            .app
+            .picked_things()
+            .into_iter()
+            .filter_map(|t| match t {
+                Thing::Model(id) => Some(id),
+                _ => None,
+            })
+            .collect();
+        v.sort();
+        v
+    }
+}
+
+#[test]
+fn shift_click_in_the_list_adds_a_row() {
+    let mut s = Screen::with_models(&["Rock", "Tree", "Hut"]);
+    s.click("Rock", egui::Modifiers::NONE);
+    s.click("Tree", egui::Modifiers::SHIFT);
+    assert_eq!(s.picked_models(), vec![s.model("Rock"), s.model("Tree")]);
+}
+
+#[test]
+fn ctrl_click_in_the_list_adds_a_row() {
+    let mut s = Screen::with_models(&["Rock", "Tree", "Hut"]);
+    s.click("Rock", egui::Modifiers::NONE);
+    s.click("Hut", egui::Modifiers::COMMAND);
+    assert_eq!(s.picked_models(), vec![s.model("Rock"), s.model("Hut")]);
+}
+
+#[test]
+fn ctrl_click_again_takes_a_row_out() {
+    let mut s = Screen::with_models(&["Rock", "Tree", "Hut"]);
+    s.click("Rock", egui::Modifiers::NONE);
+    s.click("Hut", egui::Modifiers::COMMAND);
+    s.click("Rock", egui::Modifiers::COMMAND);
+    assert_eq!(s.picked_models(), vec![s.model("Hut")]);
+}
+
+#[test]
+fn shift_click_picks_every_row_between() {
+    let mut s = Screen::with_models(&["Rock", "Tree", "Hut", "Well"]);
+    s.click("Tree", egui::Modifiers::NONE);
+    s.click("Well", egui::Modifiers::SHIFT);
+    let want = vec![s.model("Tree"), s.model("Hut"), s.model("Well")];
+    assert_eq!(s.picked_models(), want);
+}
+
+#[test]
+fn the_eye_on_a_row_hides_and_shows_without_picking() {
+    let mut s = Screen::with_models(&["Rock", "Tree"]);
+    s.click("Hide Rock", egui::Modifiers::NONE);
+    let rock = s.model("Rock");
+    assert!(!s.app.thing_shown(Thing::Model(rock)));
+    assert!(s.picked_models().is_empty(), "the eye doesn't pick the row");
+    s.click("Show Rock", egui::Modifiers::NONE);
+    assert!(s.app.thing_shown(Thing::Model(rock)));
+}

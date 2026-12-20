@@ -76,7 +76,8 @@ Pick the root, a hand or a foot to move it."
 ## Where it works
 
 - **Model mode** is where you set up the scene. Click a model, a placed
-  object or the character to pick it; Shift+click adds. The list on the left
+  object or the character to pick it; Shift+click adds, Ctrl+click adds or
+  takes out just that one. The list on the left
   is called **In the scene**: Groups, Models, Objects, Character (with its
   bones under it once it is picked), Sounds and Ground. Clicking a group's
   row picks everything in it, and Shift+click on a thing in a group adds the

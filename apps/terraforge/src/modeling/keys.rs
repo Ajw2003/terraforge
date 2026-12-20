@@ -37,6 +37,10 @@ enum Action {
     Group,
     /// Ctrl+Shift+G: take the picked group's folder away.
     Ungroup,
+    /// H: hide the picked things in the 3D view while editing.
+    Hide,
+    /// Alt+H: show every hidden thing and group again.
+    ShowAll,
 }
 
 /// In Model mode Tab switches between whole models and editing the shape,
@@ -112,6 +116,7 @@ impl EditorApp {
             shortcut(Modifiers::COMMAND, Key::T, Action::Triangulate);
             shortcut(Modifiers::COMMAND, Key::E, Action::Op(OpKind::Extrude));
             shortcut(Modifiers::ALT, Key::A, Action::None);
+            shortcut(Modifiers::ALT, Key::H, Action::ShowAll);
             shortcut(Modifiers::SHIFT, Key::D, Action::Duplicate);
             shortcut(Modifiers::SHIFT, Key::N, Action::PointOutside);
             let plain = [
@@ -132,6 +137,7 @@ impl EditorApp {
                 (Key::I, Action::Op(OpKind::Inset)),
                 (Key::M, Action::Merge),
                 (Key::J, Action::Connect),
+                (Key::H, Action::Hide),
             ];
             for (k, a) in plain {
                 if i.consume_key(Modifiers::NONE, k) {
@@ -248,6 +254,12 @@ impl EditorApp {
                 self.message =
                     "Groups are for whole models. Press Tab to go back to Whole models first."
                         .into();
+            }
+            Action::Hide if !editing => self.hide_picked(),
+            Action::ShowAll if !editing => self.show_everything(),
+            Action::Hide | Action::ShowAll => {
+                self.message =
+                    "H hides whole models. Press Tab to go back to Whole models first.".into();
             }
         }
     }

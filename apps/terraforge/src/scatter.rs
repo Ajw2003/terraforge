@@ -71,8 +71,8 @@ pub struct Scatter {
     /// Objects the Timeline shows somewhere else (Animate mode and render
     /// out). Only the view uses these; the placements stay as they are.
     pub timeline_moves: Vec<Instance>,
-    /// Objects in a hidden group: left out of the 3D view (not of Play or
-    /// exports). Kept in step by `EditorApp::sync_group_hiding`.
+    /// Objects hidden with their eye or their group's: left out of the 3D
+    /// view while editing (not of Play or exports). Kept in step by `EditorApp::sync_group_hiding`.
     pub hidden_by_groups: std::collections::BTreeSet<u64>,
     /// While playing: where moving copies are now, by id. Not saved.
     pub play_poses: Option<HashMap<u64, (tf_play::Pose, f32)>>,

@@ -195,7 +195,7 @@ impl EditorApp {
             .iter()
             .map(|m| (m.id, m.name.clone()))
             .collect();
-        for (id, mesh) in self.models.world_meshes().to_vec() {
+        for (id, mesh) in self.models.play_meshes().to_vec() {
             let key = crate::physics_ui::model_key(id);
             let settings = self.physics.get(&key, None);
             if !settings.is_active() && !self.logic.behaviours.contains_key(&key) {
@@ -317,6 +317,10 @@ impl EditorApp {
             ui_laid: Vec::new(),
         });
         self.show_walking_character(0.0);
+        // Things hidden for editing are drawn while playing.
+        self.models.redraw();
+        self.scatter.play_poses = Some(Default::default());
+        self.scatter.objects_dirty = true;
         self.message = match scripts {
             0 => format!("Playing as {}. {STOP_HINT}", self.play.kind.word()),
             n => format!(
@@ -332,10 +336,10 @@ impl EditorApp {
             return;
         };
         self.camera = s.editor_camera;
-        if self.models.play_poses.take().is_some() || !self.models.play_copies.is_empty() {
-            self.models.play_copies.clear();
-            self.models.redraw();
-        }
+        // Things hidden for editing were drawn while playing: draw again.
+        self.models.play_poses = None;
+        self.models.play_copies.clear();
+        self.models.redraw();
         self.chars.play = None;
         self.scatter.play_poses = None;
         self.scatter.play_copies.clear();
@@ -635,7 +639,7 @@ impl EditorApp {
         if poses.is_empty() && copies.is_empty() && self.models.play_copies.is_empty() {
             return;
         }
-        let meshes = self.models.world_meshes();
+        let meshes = self.models.play_meshes();
         let matrix = |id: u64, pose: Pose, scale: f32| {
             let (_, mesh) = meshes.iter().find(|(m, _)| *m == id)?;
             let base = model_base(mesh);
@@ -1033,6 +1037,30 @@ mod tests {
         assert!(a.playing());
         a.toggle_play_mode(None);
         assert!(!a.playing());
+    }
+
+    #[test]
+    fn a_model_hidden_for_editing_still_plays() {
+        let mut a = editor();
+        a.add_shape("Crate", tf_model::Primitive::Cube { size: 1.0 });
+        let id = a.models.doc.active.unwrap();
+        a.physics.by_key.insert(
+            crate::physics_ui::model_key(id),
+            tf_physics::Settings {
+                moves: tf_physics::Moves::PushedByPhysics,
+                ..Default::default()
+            },
+        );
+        a.set_thing_shown(crate::things::Thing::Model(id), false);
+        assert!(a.models.world_meshes().is_empty(), "hidden in the 3D view");
+        a.start_play();
+        let s = a.play.session.as_ref().expect("playing");
+        assert!(s.game.world.pose(MODEL_BIT | id).is_some(), "but in Play");
+        a.stop_play(None);
+        assert!(
+            !a.thing_shown(crate::things::Thing::Model(id)),
+            "still hidden after"
+        );
     }
 
     #[test]

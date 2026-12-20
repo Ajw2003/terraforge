@@ -262,7 +262,22 @@ pub const SHORTCUTS: &[Shortcut] = &[
     ),
     k(
         "Shift + click",
-        "In the 3D view: add to what is picked; on a thing in a group, add its whole group",
+        "In the 3D view: add to what is picked; on a thing in a group, add its whole group. In the In the scene list: pick every row from the last one clicked",
+        Only(&[Model]),
+    ),
+    k(
+        "Ctrl + click",
+        "Add one thing to what is picked, or take it out, in the 3D view or the In the scene list (also inside a group)",
+        Only(&[Model]),
+    ),
+    k(
+        "H",
+        "Hide the picked things in the 3D view while you work (they still play and export)",
+        Only(&[Model]),
+    ),
+    k(
+        "Alt+H",
+        "Show every hidden thing and group again",
         Only(&[Model]),
     ),
     k(

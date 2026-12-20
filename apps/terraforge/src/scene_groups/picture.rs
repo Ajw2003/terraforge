@@ -232,6 +232,47 @@ fn picture() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut app = scene(&dir);
+    let path = std::env::var_os("TF_PICTURE").map_or_else(
+        || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/scene-groups.png"),
+        std::path::PathBuf::from,
+    );
+    draw(&mut app, &path);
+}
+
+/// The same scene with eyes shut and several rows picked by Ctrl+click:
+/// `target/scene-list-eyes.png` (or the path in `TF_PICTURE`).
+#[test]
+#[ignore = "writes a picture; run by hand"]
+fn picture_eyes() {
+    use super::{Click, Member};
+    let dir = std::env::temp_dir().join(format!("tf_eyes_picture_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut app = scene(&dir);
+    // Open the trees and show them, then hide one tree and one ball on their own.
+    let groups = app.models.doc.groups.clone();
+    let trees = *groups.top.last().unwrap();
+    app.models.groups_view.shut.remove(&trees);
+    app.set_group_shown(trees, true);
+    let tree = groups.get(trees).unwrap().members[1];
+    app.set_thing_shown(super::app::thing_of(tree).unwrap(), false);
+    let balls: Vec<u64> = app.models.doc.list.models.iter().map(|m| m.id).collect();
+    app.set_thing_shown(Thing::Model(balls[2]), false);
+    // Pick three balls with Ctrl+click.
+    app.pick_row(Member::Model(balls[0]), Click::Only);
+    app.pick_row(Member::Model(balls[3]), Click::Toggle);
+    app.pick_row(Member::Model(balls[5]), Click::Toggle);
+    let path = std::env::var_os("TF_PICTURE").map_or_else(
+        || {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../target/scene-list-eyes.png")
+        },
+        std::path::PathBuf::from,
+    );
+    draw(&mut app, &path);
+}
+
+fn draw(app: &mut EditorApp, path: &std::path::Path) {
     let ctx = egui::Context::default();
     let mut frame = eframe::Frame::_new_kittest();
     let screen = egui::vec2(1600.0, 900.0);
@@ -245,8 +286,8 @@ fn picture() {
             focused: true,
             ..Default::default()
         };
-        eframe::App::raw_input_hook(&mut app, &ctx, &mut input);
-        let mut out = ctx.run_ui(input, |ui| eframe::App::ui(&mut app, ui, &mut frame));
+        eframe::App::raw_input_hook(app, &ctx, &mut input);
+        let mut out = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame));
         tex.apply(&out.textures_delta);
         out.textures_delta.clear();
         last = Some(out);
@@ -262,10 +303,6 @@ fn picture() {
         let c = p.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
         img.put_pixel((i % size[0]) as u32, (i / size[0]) as u32, image::Rgb(c));
     }
-    let path = std::env::var_os("TF_PICTURE").map_or_else(
-        || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/scene-groups.png"),
-        std::path::PathBuf::from,
-    );
-    img.save(&path).unwrap();
+    img.save(path).unwrap();
     println!("wrote {}", path.display());
 }
