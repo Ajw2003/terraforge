@@ -26,14 +26,53 @@ them. Types, fields and local variables follow docs/design/2026-12-20-logic-type
    `int.Parse`), its note or its group; every word you type must match, as in the Library.
    Groups with a match open and the rest hide; empty the search (or press Esc) and the groups
    are folded as you left them.
-5. Click a box to change it in the Inspector: its name (a key, message, timer or variable), its
-   type where it has one, and the values of pins with nothing linked to them.
+5. Click a box to change it in the Inspector: what it names, its type where it has one, and
+   the values of pins with nothing linked to them. What a box names is picked from a list of
+   what exists (see [Picked from a list](#picked-from-a-list)), so a typo can't quietly break it.
 6. Press **Play** (F5) to try the rules. Stop puts everything back.
 
-**Things to fix** in the Inspector lists what C# would refuse: a link C# can't make by itself
+**Things to fix** in the Inspector lists boxes that point at nothing (no screen, button or
+object picked, or one that's gone) and what C# would refuse: a link C# can't make by itself
 (with the Convert box to add), a local variable used outside its block, a variable nothing
 declares, changing a constant, maths on a type that has none. It also lists boxes with no name
 and boxes that nothing starts, each with **Show me**.
+
+## Picked from a list
+
+Every box that names something picks it from a list in the Inspector, never from a typed
+name:
+
+| The box names | The list holds | Something new |
+|---|---|---|
+| A screen (Show screen, Hide screen) | The screens from Menus and HUD | Make it in Menus and HUD |
+| A button (When a button is pressed) | Every button on every screen, with its screen | Add it in Menus and HUD |
+| An object (Every copy of, Find by name) | The Library objects placed in the scene, and models | Find by name: **Another name...** for one thing, like Coin 12 |
+| A variable (Variable, Set variable, Change variable...) | These rules' fields and local variables | **New variable...** adds a field |
+| A message | Every message a box or a button sends or hears | **New message...** |
+| A timer | Every timer these rules start or hear | **New timer...** |
+| A key, axis, input button, phone button or force mode | The names Unity and your Controls know | Add a control under Controls |
+
+A name typed after **New ...** is kept when you press Enter or **Use**, so the box and the
+fields don't change while a name is half typed. Picking on one box changes that box only, also on
+a copy of another box. Renaming a variable for every box that uses it is done under **Fields**.
+Local variable boxes and Text with values still take typed words (Text with values has **Put
+in**, which adds a variable's `{name}`).
+
+Screens, buttons and objects are linked, not named: a box keeps the thing's fixed key
+(`LogicNode::link`: `screen:3`, `button:12`, `builtin:coin`, `model:2`) and its name follows the
+thing, so renaming the screen, button or object never breaks the box. Screens have fixed ids
+for this (`tf_ui::Screen::id`), and a button's Show screen and Hide screen actions follow them
+the same way (`UiDoc::follow_screen_ids`). The names are worked out from the links every frame
+(`EditorApp::follow_links`, `tf_logic::links`), on the scene and on what History last recorded,
+so following a rename is never an undo step of its own and Undo takes a rename back from the
+boxes too. Play mode, Show as C# and the exports still read the name, which is always the
+thing's name now. A box whose thing was deleted keeps the name and shows in **Things to fix**
+("there is no screen called ..."), and links again if a thing with that name comes back.
+
+Projects from 0.9.0 and before have names only: on opening, each screen gets an id, and each box and
+button action links to the screen, button or object with its name (case and spaces at the ends
+don't matter, as in Play mode), taking its spelling. A name that nothing has stays as it was and
+shows in Things to fix.
 
 ## The boxes
 

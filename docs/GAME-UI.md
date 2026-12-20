@@ -78,9 +78,13 @@ A button's name is what the rules hear: **When a button is pressed** boxes with 
 and C# behaviours get `WhenButtonPressed(string button)`. A button also has its own **When
 pressed** actions, which work with no rules at all: **Show screen**, **Hide screen** (empty: this
 screen), **Send message**, **Set a value** and **Stop play**. A press counts when the mouse button
-comes up over the same button.
+comes up over the same button. The screen for Show screen and Hide screen, the message and
+the variable are picked from lists; the screen is linked by its fixed id, so it follows a rename
+(docs/LOGIC.md, Picked from a list).
 
-Bars, sliders and toggles name a variable. They read the scene's behaviour's public field of
+Bars, sliders and toggles name a variable, picked from a list of the rules' public number and
+yes/no fields, the public fields and `Vars` of C# scripts, and UiScale (**Another name...** for
+one the list doesn't know yet). They read the scene's behaviour's public field of
 that name first, then any behaviour's, then a C# behaviour's public fields and `Vars`, then
 values the screens set themselves. Names match ignoring case, spaces and punctuation, so
 "high score" finds the field `highScore`. A slider or toggle writes back into the public fields

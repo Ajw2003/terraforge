@@ -395,12 +395,12 @@ impl UiRun {
                 for a in &b.actions {
                     out.said.push(a.sentence());
                     match a {
-                        Action::ShowScreen { screen } => {
+                        Action::ShowScreen { screen, .. } => {
                             if self.show(doc, screen) {
                                 out.changed = true;
                             }
                         }
-                        Action::HideScreen { screen } => {
+                        Action::HideScreen { screen, .. } => {
                             let done = if screen.trim().is_empty() {
                                 self.hide_index(si)
                             } else {

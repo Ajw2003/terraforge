@@ -90,12 +90,14 @@ fn column(name: &str, kids: Vec<Element>) -> Element {
 fn hide_this() -> Action {
     Action::HideScreen {
         screen: String::new(),
+        screen_id: 0,
     }
 }
 
 fn show(screen: &str) -> Action {
     Action::ShowScreen {
         screen: screen.into(),
+        screen_id: 0,
     }
 }
 
@@ -110,6 +112,7 @@ pub fn main_menu() -> Screen {
         Place::fill_parent(0.0),
     );
     Screen {
+        id: 0,
         name: "Main menu".into(),
         shown_at_start: true,
         pauses_game: true,
@@ -133,6 +136,7 @@ pub fn main_menu() -> Screen {
 /// over the waiting game. Named `name`.
 pub fn message(name: &str, text: &str) -> Screen {
     Screen {
+        id: 0,
         name: name.into(),
         shown_at_start: false,
         pauses_game: true,
@@ -146,6 +150,7 @@ pub fn message(name: &str, text: &str) -> Screen {
 
 pub fn pause() -> Screen {
     Screen {
+        id: 0,
         name: "Pause".into(),
         shown_at_start: false,
         pauses_game: true,
@@ -198,6 +203,7 @@ pub fn settings() -> Screen {
     )
     .with(vec![label, slider]);
     Screen {
+        id: 0,
         name: "Settings".into(),
         shown_at_start: false,
         pauses_game: true,
@@ -249,6 +255,7 @@ pub fn hud() -> Screen {
         },
     );
     Screen {
+        id: 0,
         name: "HUD".into(),
         shown_at_start: true,
         pauses_game: false,
