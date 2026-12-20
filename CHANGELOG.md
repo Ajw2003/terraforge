@@ -5,6 +5,10 @@ using TerraForge read in Help > What's new is in release-notes/, and each
 pull request adds its line there in a file of its own in release-notes/next/
 (release-notes/README.md).
 
+## 2026-12-20
+
+- Fixed: in Model mode, a pasted or duplicated model lost its Physics settings, its game rules and its texture painting, so a ball set to Solid and Pushed by physics pasted as one that stays still; these are kept by the model's id outside the model, and a copy gets a new id. Copy now takes them with the model and Paste and Duplicate put them on the new one, in one undo step; a test doesn't build until every part of the scene says whether it keeps anything per model, apps/terraforge/src/modeling/extras.rs, apps/terraforge/src/modeling/mod.rs, docs/MODELING.md
+
 ## 2026-12-19
 
 - Added: the Terrain graph (issue #48, slice 1): a Terrain graph tool in Terrain mode builds the ground from linked steps (Noise, Mountain, Bowl, Slope and Island shapes, Current terrain, Height range, Terrace, Blur, Erosion, Blend, Height and Slope masks) with a relief-map picture of every step that updates as you drag; Build preview works out the whole terrain at any size up to 4097 on a background thread with progress and Cancel and shows it as a blue preview, Enter applies it as one undo step; saved with the scene; Glossary gains Mask, Noise, Relief map, Terrace and Terrain graph, crates/tf_terrain_graph/, apps/terraforge/src/terrain_graph_ui.rs, docs/TERRAIN-GRAPH.md, docs/design/2026-12-19-terrain-graph-design.md
