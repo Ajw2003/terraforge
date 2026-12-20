@@ -300,6 +300,7 @@ mod tests {
             ui: _,
             biomes: _,
             sound: _,
+            terrain_graph: _,
         } = Snapshot::default();
     }
 }
