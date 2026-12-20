@@ -43,8 +43,34 @@ pub fn lines(b: &Behaviour) -> Vec<Line> {
     w.line(None, format!("public class {class} : Behaviour"));
     w.open();
     // Fields first, as C# style puts them: they last as long as the thing.
+    // Your own types, inside the class so two behaviours can each have one
+    // of the same name.
+    for e in &b.enums {
+        w.line(
+            None,
+            format!(
+                "public enum {} {{ {} }}",
+                e.name.trim(),
+                e.values.join(", ")
+            ),
+        );
+    }
+    for st in &b.structs {
+        w.line(None, format!("public struct {}", st.name.trim()));
+        w.open();
+        for f in &st.fields {
+            w.line(
+                None,
+                format!("public {} {};", b.type_name(f.kind), f.name.trim()),
+            );
+        }
+        w.close();
+    }
+    if !b.enums.is_empty() || !b.structs.is_empty() {
+        w.line(None, String::new());
+    }
     for f in &b.fields {
-        w.line(None, field_line(f));
+        w.line(None, field_line(b, f));
     }
     if !b.fields.is_empty() {
         w.line(None, String::new());
@@ -52,7 +78,7 @@ pub fn lines(b: &Behaviour) -> Vec<Line> {
     // One method for each kind of event, in the order of the word list.
     let mut by_op: BTreeMap<Op, Vec<NodeId>> = BTreeMap::new();
     for n in b.graph.nodes() {
-        if n.kind.op.is_event() {
+        if n.kind.op.is_event() && n.kind.op != Op::Method {
             by_op.entry(n.kind.op).or_default().push(n.id);
         }
     }
@@ -72,6 +98,7 @@ pub fn lines(b: &Behaviour) -> Vec<Line> {
             format!("{asyn}void {}({params})", op.word().csharp),
         );
         w.open();
+        w.calls.clear();
         for n in nodes {
             match filter {
                 Some(param) => {
@@ -87,6 +114,26 @@ pub fn lines(b: &Behaviour) -> Vec<Line> {
                 None => w.chain(n, OutPin { node: n, pin: 0 }),
             }
         }
+        w.close();
+    }
+    // Your own methods, each from its Method box.
+    for m in &b.methods {
+        let Some(n) = b
+            .graph
+            .nodes()
+            .iter()
+            .find(|n| n.kind.op == Op::Method && n.kind.name.trim() == m.name.trim())
+        else {
+            continue;
+        };
+        if !first {
+            w.line(None, String::new());
+        }
+        first = false;
+        w.line(Some(n.id), method_line(b, m));
+        w.open();
+        w.calls.clear();
+        w.chain(n.id, OutPin { node: n.id, pin: 0 });
         w.close();
     }
     w.close();
@@ -169,6 +216,9 @@ struct Writer<'a> {
     loop_vars: BTreeMap<NodeId, String>,
     /// For eaches being written, inside one another.
     eaches: usize,
+    /// The local each Call box keeps its Result in, in the method being
+    /// written: `bonusResult`.
+    calls: BTreeMap<NodeId, String>,
 }
 
 impl<'a> Writer<'a> {
@@ -182,6 +232,7 @@ impl<'a> Writer<'a> {
             loops: 0,
             loop_vars: BTreeMap::new(),
             eaches: 0,
+            calls: BTreeMap::new(),
         }
     }
 
@@ -234,7 +285,7 @@ impl<'a> Writer<'a> {
                 return false;
             };
             node.kind.op == Op::Wait
-                || (0..node.kind.op.word().outputs.len())
+                || (0..node.kind.outputs().len())
                     .any(|p| self.chain_waits(OutPin { node: n, pin: p }))
         })
     }
@@ -295,7 +346,7 @@ impl<'a> Writer<'a> {
             }
             Op::StopPlay => self.line(Some(id), "StopPlay();".into()),
             Op::LocalVariable => {
-                let ty = k.ty.unwrap_or(PinKind::Number).csharp();
+                let ty = self.b.type_name(k.ty.unwrap_or(PinKind::Number));
                 let s = format!("{ty} {} = {};", k.name.trim(), arg(self, 1));
                 self.line(Some(id), s);
                 self.chain(event, then);
@@ -327,7 +378,9 @@ impl<'a> Writer<'a> {
             }
             Op::ForEach => {
                 let list = arg(self, 1);
-                let ty = crate::types::item_of(self.typing.box_kind(id)).csharp();
+                let ty = self
+                    .b
+                    .type_name(crate::types::item_of(self.typing.box_kind(id)));
                 self.eaches += 1;
                 let v = if self.eaches == 1 {
                     "item".to_owned()
@@ -362,6 +415,73 @@ impl<'a> Writer<'a> {
             }
             Op::ListRemoveAt => {
                 let s = format!("{}.RemoveAt({});", arg(self, 1), arg(self, 2));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::Return => {
+                if k.returns.is_some() {
+                    let s = format!("return {};", arg(self, 1));
+                    self.line(Some(id), s);
+                } else {
+                    self.line(Some(id), "return;".into());
+                }
+            }
+            Op::Call => {
+                let args: Vec<String> = (1..k.inputs().len()).map(|p| arg(self, p)).collect();
+                let call = format!("{}({})", k.name.trim(), args.join(", "));
+                let used = self
+                    .graph
+                    .links()
+                    .iter()
+                    .any(|l| l.from == OutPin { node: id, pin: 1 });
+                match k.returns {
+                    Some(r) if used => {
+                        let base = format!("{}Result", crate::names::lower_first(k.name.trim()));
+                        let taken = self.calls.values().filter(|v| v.starts_with(&base)).count();
+                        let v = if taken == 0 {
+                            base
+                        } else {
+                            format!("{base}{}", taken + 1)
+                        };
+                        self.calls.insert(id, v.clone());
+                        let s = format!("{} {v} = {call};", self.b.type_name(r));
+                        self.line(Some(id), s);
+                    }
+                    _ => self.line(Some(id), format!("{call};")),
+                }
+                self.chain(event, then);
+            }
+            Op::Switch => {
+                let s = format!("switch ({})", arg(self, 1));
+                self.line(Some(id), s);
+                self.open();
+                for (i, c) in k.cases.iter().enumerate() {
+                    self.line(Some(id), format!("case {}:", literal_in(Some(self.b), c)));
+                    self.depth += 1;
+                    self.chain(event, OutPin { node: id, pin: i });
+                    self.line(Some(id), "break;".into());
+                    self.depth -= 1;
+                }
+                let default = OutPin {
+                    node: id,
+                    pin: k.cases.len(),
+                };
+                if !self.next(default).is_empty() {
+                    self.line(Some(id), "default:".into());
+                    self.depth += 1;
+                    self.chain(event, default);
+                    self.line(Some(id), "break;".into());
+                    self.depth -= 1;
+                }
+                self.close();
+            }
+            Op::SetStructField => {
+                let s = format!(
+                    "{}.{} = {};",
+                    self.var_name(id, &k.name),
+                    k.member.trim(),
+                    arg(self, 1)
+                );
                 self.line(Some(id), s);
                 self.chain(event, then);
             }
@@ -464,7 +584,7 @@ impl<'a> Writer<'a> {
                     .flatten()
                     .map(|v| v.cast(want))
                     .or_else(|| Value::default_for(want));
-                v.map_or_else(|| "default".into(), |v| literal(&v))
+                v.map_or_else(|| "default".into(), |v| literal_in(Some(self.b), &v))
             }
             Some(from) => self.value(event, from),
         }
@@ -480,6 +600,10 @@ impl<'a> Writer<'a> {
                 return "default /* only known in its own chain */".into();
             }
             return match k.op {
+                Op::Method => k
+                    .pins
+                    .get(from.pin.wrapping_sub(1))
+                    .map_or_else(|| "default".into(), |p| p.name.trim().to_owned()),
                 Op::EveryStep => "seconds".into(),
                 op if op.is_phone() => phones::event_value(op, from.pin),
                 _ => "other".into(),
@@ -491,14 +615,14 @@ impl<'a> Writer<'a> {
             op if op.has_constant() => k
                 .constant
                 .as_ref()
-                .map_or_else(|| "default".into(), literal),
+                .map_or_else(|| "default".into(), |c| literal_in(Some(self.b), c)),
             Op::Repeat | Op::ForEach => match self.loop_vars.get(&from.node) {
                 Some(v) if from.pin == 2 => v.clone(),
                 _ => "default /* only inside its loop */".into(),
             },
-            Op::NewList => format!("new {}()", kind.csharp()),
+            Op::NewList => format!("new {}()", self.b.type_name(kind)),
             Op::NewArray => {
-                let ty = crate::types::item_of(kind).csharp();
+                let ty = self.b.type_name(crate::types::item_of(kind));
                 format!("new {ty}[{}]", a(0))
             }
             Op::ListCount => format!("{}.Count", a(0)),
@@ -549,6 +673,40 @@ impl<'a> Writer<'a> {
             Op::Replace => format!("{}.Replace({}, {})", a(0), a(1), a(2)),
             Op::Substring => format!("{}.Substring({}, {})", a(0), a(1), a(2)),
             Op::TextWithValues => template(&k.name),
+            Op::Call => self
+                .calls
+                .get(&from.node)
+                .cloned()
+                .unwrap_or_else(|| "default /* only after its Call */".into()),
+            Op::EnumValue => k
+                .constant
+                .as_ref()
+                .map_or_else(|| "default".into(), |c| literal_in(Some(self.b), c)),
+            Op::NewStruct => {
+                let name = self.b.type_name(kind);
+                let parts: Vec<String> = k
+                    .pins
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| format!("{} = {}", p.name.trim(), a(i)))
+                    .collect();
+                if parts.is_empty() {
+                    format!("new {name}()")
+                } else {
+                    format!("new {name} {{ {} }}", parts.join(", "))
+                }
+            }
+            Op::StructFields => {
+                let field = k.pins.get(from.pin).map_or("field", |p| p.name.trim());
+                format!("{}.{field}", a(0))
+            }
+            // A struct of your own has no ==, so C# compares it with Equals.
+            Op::IsEqual if matches!(kind, PinKind::Struct(_)) => {
+                format!("{}.Equals({})", a(0), a(1))
+            }
+            Op::IsNotEqual if matches!(kind, PinKind::Struct(_)) => {
+                format!("!{}.Equals({})", a(0), a(1))
+            }
             Op::Me => "Me".into(),
             Op::ThePlayer => "Player".into(),
             Op::Nobody => "null".into(),
@@ -617,18 +775,18 @@ fn template(t: &str) -> String {
 }
 
 /// A field as one C# line: `public float score = 0f;`.
-pub fn field_line(f: &Field) -> String {
+pub fn field_line(b: &Behaviour, f: &Field) -> String {
     let access = if f.public { "public" } else { "private" };
     let konst = if f.constant { "const " } else { "" };
     let name = f.name.trim();
-    let ty = f.kind.csharp();
+    let ty = b.type_name(f.kind);
     if f.kind == PinKind::Thing {
         // C# can't start a field with Me or Player: set it in WhenPlayStarts.
         return format!("{access} {ty} {name};");
     }
     format!(
         "{access} {konst}{ty} {name} = {};",
-        literal(&f.start.cast(f.kind))
+        literal_in(Some(b), &f.start.cast(f.kind))
     )
 }
 
@@ -640,12 +798,66 @@ pub fn example(op: Op) -> String {
     let mut f = Field::new("score", PinKind::Number);
     f.public = true;
     b.fields.push(f);
+    // Your own method, enum and struct, for the boxes that use them.
+    b.methods.push(crate::defs::MethodDef {
+        name: "Bonus".into(),
+        params: vec![
+            crate::defs::Param {
+                name: "score".into(),
+                kind: PinKind::Int,
+            },
+            crate::defs::Param {
+                name: "times".into(),
+                kind: PinKind::Number,
+            },
+        ],
+        returns: Some(PinKind::Int),
+    });
+    b.enums.push(crate::defs::EnumDef {
+        name: "Weapon".into(),
+        values: vec!["Sword".into(), "Bow".into(), "Wand".into()],
+    });
+    b.structs.push(crate::defs::StructDef {
+        name: "Enemy".into(),
+        fields: vec![
+            crate::defs::Param {
+                name: "name".into(),
+                kind: PinKind::Text,
+            },
+            crate::defs::Param {
+                name: "health".into(),
+                kind: PinKind::Int,
+            },
+        ],
+    });
+    b.fields.push(Field::new("boss", PinKind::Struct(0)));
     let mut node = LogicNode::new(op);
     if op.uses_variable() && op != Op::LocalVariable {
-        node.name = "score".into();
+        node.name = if op == Op::SetStructField {
+            "boss"
+        } else {
+            "score"
+        }
+        .into();
+    }
+    if matches!(op, Op::Method | Op::Call | Op::Return) {
+        node.name = "Bonus".into();
     }
     let w = op.word();
+    if op == Op::Method {
+        return "int Bonus(int score, float times)".into();
+    }
     let id = b.graph.add(node, [0.0, 0.0]);
+    if op == Op::StructFields {
+        let mut get = LogicNode::new(Op::GetVariable);
+        get.name = "boss".into();
+        let get = b.graph.add(get, [0.0, 0.0]);
+        let _ = b.graph.connect(
+            OutPin { node: get, pin: 0 },
+            tf_graph::InPin { node: id, pin: 0 },
+        );
+    }
+    b.sync_boxes();
     // List boxes read better on a named list: `scores.Add(0);`.
     if let Some(pin) = crate::types::container_pin(op) {
         let elem = crate::vocab::Elem::Int;
@@ -676,7 +888,8 @@ pub fn example(op: Op) -> String {
             .map(|l| l.text.trim().to_owned())
             .unwrap_or_default();
     }
-    let parts: Vec<String> = (0..w.outputs.len())
+    let outs = b.graph.node(id).map_or(0, |n| n.kind.outputs().len());
+    let parts: Vec<String> = (0..outs)
         .map(|pin| writer.value(id, OutPin { node: id, pin }))
         .collect();
     parts.join(", ")
@@ -684,7 +897,58 @@ pub fn example(op: Op) -> String {
 
 /// A value as C# writes it: `2.5f`, `3`, `true`, `"Hi"`, `'A'`.
 pub fn literal(v: &Value) -> String {
+    literal_in(None, v)
+}
+
+/// A value as C# writes it, with your own enums' and structs' names from
+/// the behaviour: `Weapon.Bow`, `new Enemy { health = 50 }`.
+/// A method's first line, as C# writes it: `int Bonus(int score, float times)`.
+pub fn method_line(b: &Behaviour, m: &crate::MethodDef) -> String {
+    let ret = m
+        .returns
+        .map_or_else(|| "void".to_owned(), |k| b.type_name(k));
+    let params: Vec<String> = m
+        .params
+        .iter()
+        .map(|p| format!("{} {}", b.type_name(p.kind), p.name.trim()))
+        .collect();
+    format!("{ret} {}({})", m.name.trim(), params.join(", "))
+}
+
+pub fn literal_in(b: Option<&Behaviour>, v: &Value) -> String {
+    let ty = |k: PinKind| b.map_or_else(|| k.csharp().to_owned(), |b| b.type_name(k));
+    let lit = |x: &Value| literal_in(b, x);
     match v {
+        Value::Enum {
+            ty: t,
+            index,
+            label,
+        } => match b.and_then(|b| b.enums.get(usize::from(*t))) {
+            Some(d) => match usize::try_from(*index).ok().and_then(|i| d.values.get(i)) {
+                Some(name) => format!("{}.{name}", d.name),
+                None => format!("({}){index}", d.name),
+            },
+            None if !label.is_empty() => label.to_string(),
+            None => index.to_string(),
+        },
+        Value::Struct { ty: t, fields, .. } => match b.and_then(|b| b.structs.get(usize::from(*t)))
+        {
+            Some(d) => {
+                let parts: Vec<String> = d
+                    .fields
+                    .iter()
+                    .zip(fields)
+                    .filter(|(f, _)| f.kind != PinKind::Thing)
+                    .map(|(f, x)| format!("{} = {}", f.name, lit(x)))
+                    .collect();
+                if parts.is_empty() {
+                    format!("new {}()", d.name)
+                } else {
+                    format!("new {} {{ {} }}", d.name, parts.join(", "))
+                }
+            }
+            None => "default".into(),
+        },
         Value::Number(n) => number(*n),
         Value::Int(n) => n.to_string(),
         Value::Double(n) => format!("{}d", trim_double(*n)),
@@ -714,28 +978,20 @@ pub fn literal(v: &Value) -> String {
         Value::List(i) => {
             let items = i.to_vec();
             if items.is_empty() {
-                format!("new List<{}>()", i.elem.kind().csharp())
+                format!("new List<{}>()", ty(i.elem.kind()))
             } else {
-                let parts: Vec<String> = items.iter().map(literal).collect();
-                format!(
-                    "new List<{}> {{ {} }}",
-                    i.elem.kind().csharp(),
-                    parts.join(", ")
-                )
+                let parts: Vec<String> = items.iter().map(lit).collect();
+                format!("new List<{}> {{ {} }}", ty(i.elem.kind()), parts.join(", "))
             }
         }
         Value::Array(i) => {
             let items = i.to_vec();
             let blank = Value::array(i.elem, 1).as_items().and_then(|b| b.get(0));
             if items.iter().all(|v| Some(v) == blank.as_ref()) {
-                format!("new {}[{}]", i.elem.kind().csharp(), items.len())
+                format!("new {}[{}]", ty(i.elem.kind()), items.len())
             } else {
-                let parts: Vec<String> = items.iter().map(literal).collect();
-                format!(
-                    "new {}[] {{ {} }}",
-                    i.elem.kind().csharp(),
-                    parts.join(", ")
-                )
+                let parts: Vec<String> = items.iter().map(lit).collect();
+                format!("new {}[] {{ {} }}", ty(i.elem.kind()), parts.join(", "))
             }
         }
         Value::Thing(ThingRef::Me) => "Me".into(),

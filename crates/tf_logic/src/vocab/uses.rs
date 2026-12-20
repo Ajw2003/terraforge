@@ -279,6 +279,25 @@ impl Op {
             Op::ListReverse => {
                 "Turning a sorted list into biggest first, like high scores from the top."
             }
+            // ---- Your own methods, enums and structs ----
+            Op::Method => {
+                "Work you do in more than one place, like giving a bonus or resetting a level: write it once, then Call it."
+            }
+            Op::Call => "Running one of your methods from a When chain or another method.",
+            Op::Return => "Giving back the answer of a method, or leaving a chain early.",
+            Op::Switch => {
+                "Choosing between several ways by one value, like doing something different for each weapon."
+            }
+            Op::EnumValue => {
+                "Setting or checking a state by name, like Weapon.Bow or GameState.Paused."
+            }
+            Op::NewStruct => {
+                "Keeping values that go together as one, like an enemy's name, health and speed."
+            }
+            Op::StructFields => "Reading one part of a struct, like an enemy's health.",
+            Op::SetStructField => {
+                "Changing one part of a struct in a variable, like taking 10 off the boss's health."
+            }
         }
     }
 }
