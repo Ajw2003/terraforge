@@ -1,0 +1,7 @@
+- New: 28 step-by-step guides cover every part of TerraForge, from making terrain and planting a forest to a coin that adds to a score. Help > Guides lists them, grouped by what you make.
+- New: Guide steps tick by themselves when TerraForge sees you do them, whichever way you do them. Back always works, and Next step is there for anything it can't see.
+- New: Show me where, in the Guide panel, takes you to the mode and tool the step uses. It never does the step for you.
+- New: Most guides have a practice scene made ready for them, such as hills with a dry valley for the lake guide. The scene you had open goes to its autosave first.
+- New: The first time TerraForge opens, "What do you want to make?" offers five paths, such as A world to walk around, that run short guides one after another. Help > What do you want to make? brings it back.
+- Better: The bottom bar gives the right mouse and key hints in Logic and Sound modes, and for Sculpt ground in Model mode.
+- Fixed: The older guides named a few buttons that had moved, such as Key camera from this view and the Export section in Model mode.

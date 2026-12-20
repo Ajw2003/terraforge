@@ -2,6 +2,20 @@
 
 Choices made while building Terra Forge and while writing its specs, newest first. Each entry says who decided and why, so later work can follow or undo it on purpose. Entries marked "Documentation agent proposal - needs the user's approval" are not approved yet.
 
+## 2026-12-19 - Guided tutorials for everything built so far (issue #67)
+
+- Mode: approved design, built by Claude
+- Decided by: the owner asked for "everything made thus far covered with easy to use guided tutorials for doing common things one would do when making a video game or using the engine", approved the design ("Build it") with Claude's three picks: a step that ticks moves straight on, "What do you want to make?" shows on new installs only, and the per-part check is part of this work. Design: docs/design/2026-12-19-guided-tutorials-design.md. Choices made by Claude:
+  - One short guide per job (3 to 6 steps), built on the existing Guide panel rather than a new window, so nothing pops up over the work.
+  - Steps tick from a short list of signs: mode, tool, a History change of a part with words in its line, a bottom bar line, Play, or a check. History already records every change, so features need no new hooks; exports and saves are seen by their bottom bar line.
+  - Back holds the step until Next step, so a step whose sign still shows doesn't tick again at once.
+  - Practice scenes are made by code, not shipped files, and go through File > New scene's autosave first.
+  - The buttons each step presses live in the run-through test, not the guide, so the app carries no test data. The run-throughs run in a child test program in a temporary folder, as the app tester's sessions do, because exports go next to where TerraForge runs.
+  - A step a test can't do without a window is done through the function the 3D view calls; five functions became `pub(crate)` and `scatter_dab` was split out of `scatter_input` for this. Steps that need the graphics card, .NET or a picked file are pressed past and listed in docs/GUIDES.md.
+  - No Glossary words added: guide, path and practice scene are plain words, and each Glossary word must also go in the Unity companion's Glossary.
+  - The Unity scene hand-off points to the companion's own Start here page, because no TerraForge export writes the scene.json its Import a scene page reads (docs/design/2026-12-19-guided-tutorials-audit.md).
+  - The Menus and HUD guide (pull request 88) keeps the words its author wrote; it got signs, a run-through and a place in "A small game".
+- Why: let anyone make a whole game world in TerraForge from inside the app, without hunting for buttons or out-of-date tutorials.
 ## 2026-12-19 - Rider and RustRover set-up for the engine guide
 
 - Mode: built by Claude

@@ -431,7 +431,7 @@ fn show_value(s: Slider, v: f32) -> String {
 fn slider_row(ui: &mut egui::Ui, s: Slider, m: &mut MakerSettings) -> bool {
     let (a, b) = s.range();
     let mut v = s.get(m);
-    ui.label(s.label());
+    let label = ui.label(s.label());
     let r = if s.percent() {
         let mut p = v * 100.0;
         let r = ui.add(egui::Slider::new(&mut p, a * 100.0..=b * 100.0).suffix(" %"));
@@ -444,6 +444,7 @@ fn slider_row(ui: &mut egui::Ui, s: Slider, m: &mut MakerSettings) -> bool {
                 .suffix(format!(" {}", s.unit())),
         )
     }
+    .labelled_by(label.id)
     .note(s.help());
     if r.changed() {
         s.set(m, v);

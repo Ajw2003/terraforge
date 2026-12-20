@@ -1,0 +1,80 @@
+//! "What do you want to make?": short guides chained into one goal, so a
+//! new user makes one real thing from start to end, one guide at a time.
+
+use super::GuideDef;
+use super::list::*;
+
+pub struct PathDef {
+    pub id: &'static str,
+    pub title: &'static str,
+    /// What the guides cover, in a few words.
+    pub summary: &'static str,
+    pub guides: &'static [&'static GuideDef],
+}
+
+pub const WORLD: PathDef = PathDef {
+    id: "world",
+    title: "A world to walk around",
+    summary: "Terrain, ground paint, a lake, a forest and sky, then walk through it.",
+    guides: &[
+        &NEW_TERRAIN,
+        &PAINT_GROUND,
+        &LAKE_AND_RIVER,
+        &PLANT_A_FOREST,
+        &SKY_AND_WEATHER,
+        &WALK_AROUND,
+    ],
+};
+
+pub const SMALL_GAME: PathDef = PathDef {
+    id: "small_game",
+    title: "A small game",
+    summary: "Ground, things that fall, a coin and a score, a menu, then send it to a game engine.",
+    guides: &[
+        &NEW_TERRAIN,
+        &FALL_AND_ROLL,
+        &COIN_AND_SCORE,
+        &GAME_UI,
+        &WALK_AROUND,
+        &SEND_TO_ENGINE,
+    ],
+};
+
+pub const MODELS: PathDef = PathDef {
+    id: "models",
+    title: "Models for a game",
+    summary: "A prop, a painted texture, a material, game-ready, then export.",
+    guides: &[
+        &GAME_PROP,
+        &PAINT_A_TEXTURE,
+        &MAKE_A_MATERIAL,
+        &GAME_READY,
+        &SEND_TO_ENGINE,
+    ],
+};
+
+pub const CHARACTER: PathDef = PathDef {
+    id: "character",
+    title: "A character that moves",
+    summary: "Rig a character, animate a shot, render pictures.",
+    guides: &[&RIG_A_CHARACTER, &SHORT_SHOT, &RENDER_PICTURES],
+};
+
+pub const PICTURES: PathDef = PathDef {
+    id: "pictures",
+    title: "Pictures and video",
+    summary: "A painted look, an effect, a short shot, then render pictures.",
+    guides: &[
+        &PAINTED_LOOK,
+        &MAKE_AN_EFFECT,
+        &SHORT_SHOT,
+        &RENDER_PICTURES,
+    ],
+};
+
+/// Every path, in the order "What do you want to make?" lists them.
+pub const PATHS: [&PathDef; 5] = [&WORLD, &SMALL_GAME, &MODELS, &CHARACTER, &PICTURES];
+
+pub fn find(id: &str) -> Option<&'static PathDef> {
+    PATHS.into_iter().find(|p| p.id == id)
+}

@@ -738,6 +738,13 @@ impl EditorApp {
         let Some(hit) = self.hover_hit else { return };
         let center = Vec2::new(hit.x, hit.z);
         let erase = (self.tool == Tool::Erase) != ui.input(|i| i.modifiers.shift);
+        self.scatter_dab(center, erase);
+        ui.ctx().request_repaint();
+    }
+
+    /// One dab of a scatter or erase stroke at world (x, z) `center`; the
+    /// stroke starts with the first dab and ends at `finish_scatter_stroke`.
+    pub(crate) fn scatter_dab(&mut self, center: Vec2, erase: bool) {
         let s = &mut self.scatter;
         let choices = s.choices();
         let only = s.erase_only();
@@ -771,7 +778,6 @@ impl EditorApp {
                 s.objects_dirty = true;
             }
         }
-        ui.ctx().request_repaint();
     }
 
     fn update_scatter_preview(&mut self, ui: &egui::Ui) {
@@ -799,7 +805,7 @@ impl EditorApp {
         };
     }
 
-    fn finish_scatter_stroke(&mut self) {
+    pub(crate) fn finish_scatter_stroke(&mut self) {
         let Some(stroke) = self.scatter.stroke.take() else {
             return;
         };
@@ -1067,6 +1073,7 @@ fn plural(n: usize) -> &'static str {
 
 /// A setting name on its own line, then its slider, so long names never get cut off.
 fn labeled(ui: &mut egui::Ui, label: &str, slider: egui::Slider<'_>) -> egui::Response {
-    ui.label(label);
-    ui.add(slider)
+    let name = ui.label(label);
+    // Screen readers name the slider by the label above it.
+    ui.add(slider).labelled_by(name.id)
 }

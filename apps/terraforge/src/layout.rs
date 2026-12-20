@@ -17,7 +17,6 @@
 //! The rules behind this are in docs/UI-RULES.md.
 
 use crate::app::{EditorApp, SceneItem, Tool};
-use crate::guide::{self, StepState};
 use crate::help::{HelpTab, Note, Region};
 use crate::settings::{Detail, GuidePacing, HoverSpeed, Settings, Theme, WeatherView};
 use eframe::egui::{self, Align, Align2, Layout, RichText};
@@ -86,6 +85,15 @@ impl Mode {
             Self::Characters => "Characters",
             Self::GameUi => "Menus",
             other => other.label(),
+        }
+    }
+
+    /// The tab's name as the top bar shows it now: short in a narrow window.
+    pub fn shown_label(self, ctx: &egui::Context) -> &'static str {
+        if ctx.content_rect().width() < NARROW_TOP_BAR {
+            self.short_label()
+        } else {
+            self.label()
         }
     }
 
@@ -777,11 +785,19 @@ impl EditorApp {
                 }
             });
             ui.menu_button("Help", |ui| {
-                ui.label(RichText::new("Guides").strong());
-                for def in guide::ALL {
-                    if ui.button(def.title).note(def.result).clicked() {
-                        self.start_guide(def);
-                    }
+                if ui
+                    .button("What do you want to make?")
+                    .note("Pick something to make and follow short guides from start to end, at the top of the right column.")
+                    .clicked()
+                {
+                    self.open_guides(true);
+                }
+                if ui
+                    .button("Guides")
+                    .note("Every step-by-step guide, grouped by what you make, at the top of the right column.")
+                    .clicked()
+                {
+                    self.open_guides(false);
                 }
                 ui.separator();
                 ui.menu_button("What the section colours mean", crate::ui_kit::legend);
@@ -997,6 +1013,8 @@ impl EditorApp {
         // room for the steps while a guide, the Glossary or the Keyboard
         // shortcuts list is open.
         let guide_height = if self.guide.is_some()
+            || self.guides.picker_open
+            || self.guides.list_open
             || self.mode == Mode::Characters
             || self.help.glossary_open
             || self.help.keys_open
@@ -1036,83 +1054,20 @@ impl EditorApp {
             .id_salt(("help_slot", tab))
             .auto_shrink(false)
             .show(ui, |ui| match tab {
-                HelpTab::Guide if self.mode == Mode::Characters => self.character_guide(ui),
-                HelpTab::Guide => self.guide_panel(ui),
+                HelpTab::Guide
+                    if self.mode == Mode::Characters
+                        && !self.guides.picker_open
+                        && !self.guides.list_open =>
+                {
+                    self.guide_line(ui);
+                    self.character_guide(ui)
+                }
+                HelpTab::Guide => self.guide_tab(ui),
                 HelpTab::Glossary => self.glossary_panel(ui),
                 HelpTab::Keys => self.keys_panel(ui),
                 HelpTab::WhatsNew => self.whats_new_panel(ui),
                 HelpTab::Performance => self.performance_panel(ui),
             });
-    }
-
-    fn guide_panel(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Guide").strong());
-        let Some(running) = self.guide.clone() else {
-            ui.label(RichText::new("No guide running. Start one from Help > Guides.").weak());
-            return;
-        };
-        let Some(def) = running.def() else {
-            self.guide = None;
-            return;
-        };
-        ui.label(RichText::new(def.title).heading());
-        ui.label(RichText::new(def.result).weak());
-        ui.add_space(4.0);
-
-        let accent = ui.visuals().selection.bg_fill;
-        for (i, step) in def.steps.iter().enumerate() {
-            let state = running.state_of(i);
-            if state == StepState::Next && self.settings.guide_pacing == GuidePacing::OneAtATime {
-                continue;
-            }
-            let text = format!("{}. {}   ({})", i + 1, step.name, state.word());
-            let text = match state {
-                StepState::Done => RichText::new(text).weak(),
-                StepState::Current => RichText::new(text).strong().color(accent),
-                StepState::Next => RichText::new(text),
-            };
-            ui.label(text);
-            if state == StepState::Current {
-                ui.indent(("guide_how", i), |ui| ui.label(step.how));
-            }
-        }
-        if self.settings.guide_pacing == GuidePacing::OneAtATime {
-            let left = def.steps.len() - running.step - 1;
-            if left > 0 {
-                ui.label(RichText::new(format!("{left} more after this.")).weak());
-            }
-        }
-
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            if ui
-                .add_enabled(running.step > 0, egui::Button::new("Back"))
-                .clicked()
-                && let Some(g) = &mut self.guide
-            {
-                g.back();
-            }
-            let next_label = if running.is_last_step() {
-                "Finish"
-            } else {
-                "Next step"
-            };
-            if ui.button(next_label).clicked()
-                && let Some(g) = &mut self.guide
-                && !g.next()
-            {
-                self.message = format!("Finished the guide: {}.", def.title);
-                self.guide = None;
-            }
-            if ui
-                .button("Stop guide")
-                .note("Closes the guide. Nothing you made is changed.")
-                .clicked()
-            {
-                self.guide = None;
-                self.message = format!("Stopped the guide: {}.", def.title);
-            }
-        });
     }
 
     fn inspector(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
