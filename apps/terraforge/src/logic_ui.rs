@@ -16,6 +16,7 @@ use crate::help::Note;
 use crate::ui_kit::{self, Kind};
 
 mod box_list;
+mod defs;
 mod fields;
 /// The Set variable button in Add a box, for a guide's outline.
 const SET_VARIABLE_SPOT: Spot = Spot::Named("logic.add.set_variable");
@@ -105,14 +106,42 @@ pub fn pin_colour(ui: &egui::Ui, kind: PinKind) -> Color32 {
         PinKind::Color => Color32::from_rgb(235, 95, 95),
         // A list's pins wear its items' colour.
         PinKind::List(e) | PinKind::Array(e) => pin_colour(ui, e.kind()),
+        // Your own types: one colour each, enums warm and structs cool.
+        PinKind::Enum(i) => OWN_ENUMS[usize::from(i) % OWN_ENUMS.len()],
+        PinKind::Struct(i) => OWN_STRUCTS[usize::from(i) % OWN_STRUCTS.len()],
         PinKind::Same | PinKind::Item => ui.visuals().weak_text_color(),
     }
+}
+
+const OWN_ENUMS: [Color32; 4] = [
+    Color32::from_rgb(240, 180, 90),
+    Color32::from_rgb(215, 140, 120),
+    Color32::from_rgb(190, 200, 120),
+    Color32::from_rgb(245, 130, 160),
+];
+const OWN_STRUCTS: [Color32; 4] = [
+    Color32::from_rgb(110, 170, 200),
+    Color32::from_rgb(160, 140, 210),
+    Color32::from_rgb(110, 190, 160),
+    Color32::from_rgb(150, 170, 230),
+];
+
+/// Just the methods, enums and structs of a behaviour: enough to name its
+/// own types and fill in their values, cheap to copy each frame.
+fn defs_of(b: &Behaviour) -> Behaviour {
+    let mut d = Behaviour::new(b.name.clone());
+    d.methods = b.methods.clone();
+    d.enums = b.enums.clone();
+    d.structs = b.structs.clone();
+    d
 }
 
 struct Look {
     colours: std::collections::BTreeMap<PinKind, Color32>,
     /// Types and scope of the open graph, for the pins' types.
     typing: Typing,
+    /// The behaviour's own methods and types, for their names.
+    defs: Behaviour,
 }
 
 impl Look {
@@ -122,9 +151,16 @@ impl Look {
                 .into_iter()
                 .chain(PinKind::VALUES)
                 .chain(PinKind::collections())
+                .chain(b.own_types().into_iter().flat_map(|k| {
+                    let e = tf_logic::Elem::of(k);
+                    [Some(k), e.map(PinKind::List), e.map(PinKind::Array)]
+                        .into_iter()
+                        .flatten()
+                }))
                 .map(|k| (k, pin_colour(ui, k)))
                 .collect(),
             typing: Typing::of(b),
+            defs: defs_of(b),
         }
     }
 
@@ -132,7 +168,7 @@ impl Look {
         self.colours.get(&k).copied().unwrap_or(Color32::GRAY)
     }
 
-    fn pin(&self, p: Option<&tf_logic::Pin>, resolved: PinKind, flow_help: &str) -> PinLook {
+    fn pin(&self, p: Option<tf_logic::PinInfo>, resolved: PinKind, flow_help: &str) -> PinLook {
         match p {
             Some(p) => {
                 let kind = match p.kind {
@@ -140,14 +176,18 @@ impl Look {
                     PinKind::Item => tf_logic::types::item_of(resolved),
                     k => k,
                 };
+                let ty = match kind {
+                    PinKind::Flow | PinKind::Same | PinKind::Item => kind.word().to_owned(),
+                    k => self.defs.type_name(k),
+                };
                 PinLook {
-                    name: p.name.into(),
+                    name: p.name.into_owned(),
                     help: if kind == PinKind::Flow {
                         flow_help.into()
                     } else {
-                        format!("{}: {}", kind.csharp(), kind.plain())
+                        format!("{ty}: {}", kind.plain())
                     },
-                    kind_word: kind.word().into(),
+                    kind_word: ty,
                     colour: self.colour(kind),
                 }
             }
@@ -163,7 +203,28 @@ impl Look {
 
 impl GraphLook<LogicNode> for Look {
     fn title(&self, _id: NodeId, kind: &LogicNode) -> String {
-        kind.title()
+        match kind.op {
+            // A method's box reads as its C# line: int Bonus(int score).
+            Op::Method => match self.defs.method(&kind.name) {
+                Some(m) => tf_logic::csharp::method_line(&self.defs, m),
+                None => kind.title(),
+            },
+            Op::EnumValue => match &kind.constant {
+                Some(c) => format!(
+                    "Enum value: {}",
+                    tf_logic::csharp::literal_in(Some(&self.defs), c)
+                ),
+                None => kind.title(),
+            },
+            Op::NewStruct => match kind.ty {
+                Some(t) => format!("new {}", self.defs.type_name(t)),
+                None => kind.title(),
+            },
+            Op::SetStructField if !kind.member.is_empty() => {
+                format!("Set field: {}.{}", kind.name.trim(), kind.member)
+            }
+            _ => kind.title(),
+        }
     }
 
     fn help(&self, _id: NodeId, kind: &LogicNode) -> String {
@@ -172,7 +233,7 @@ impl GraphLook<LogicNode> for Look {
 
     fn input(&self, id: NodeId, kind: &LogicNode, pin: usize) -> PinLook {
         self.pin(
-            kind.op.word().inputs.get(pin),
+            kind.input(pin),
             self.typing.box_kind(id),
             "Link a Then here: this box runs when the chain gets to it.",
         )
@@ -180,7 +241,7 @@ impl GraphLook<LogicNode> for Look {
 
     fn output(&self, id: NodeId, kind: &LogicNode, pin: usize) -> PinLook {
         self.pin(
-            kind.op.word().outputs.get(pin),
+            kind.output(pin),
             self.typing.box_kind(id),
             "Link this to the Go of the box that runs next.",
         )
@@ -191,6 +252,10 @@ impl GraphLook<LogicNode> for Look {
     }
 
     fn badge(&self, _id: NodeId, kind: &LogicNode) -> Option<String> {
+        // A method's title is its whole C# line, which needs the room.
+        if kind.op == Op::Method {
+            return None;
+        }
         Some(kind.op.word().group.word().into())
     }
 }
@@ -375,8 +440,15 @@ impl EditorApp {
         let Some(b) = self.logic.current_mut() else {
             return;
         };
-        let id = b.graph.add(LogicNode::new(op), at);
+        let mut node = LogicNode::new(op);
+        if matches!(op, Op::Method | Op::Call | Op::Return)
+            && let Some(m) = b.methods.first()
+        {
+            node.name = m.name.clone();
+        }
+        let id = b.graph.add(node, at);
         let added = b.declare_missing();
+        b.sync_boxes();
         self.logic.view.selected = [id].into();
         self.logic.label(format!("Added {}", op.word().title));
         if let Some(name) = added.first() {
@@ -437,12 +509,21 @@ impl EditorApp {
             }
         }
         let mut actions = Vec::new();
+        let mut edited = false;
         for e in events {
             match e {
-                GraphEvent::Changed(label) => l.edit_label = Some(label),
+                GraphEvent::Changed(label) => {
+                    l.edit_label = Some(label);
+                    edited = true;
+                }
                 GraphEvent::Message(text) => self.message = text,
                 GraphEvent::Action { action, at } => actions.push((action, at)),
             }
+        }
+        if edited {
+            // A new link can change a box's pins: Fields of follows the
+            // struct linked in, and Switch has a Then for each case.
+            b.sync_boxes();
         }
         for (action, at) in actions {
             self.logic_node_action(ui.ctx(), action, Some(at));
@@ -556,6 +637,7 @@ impl EditorApp {
 
         ui.add_space(6.0);
         self.logic_fields(ui);
+        self.logic_defs(ui);
 
         ui.add_space(6.0);
         let picked: Vec<NodeId> = self.logic.view.selected.iter().copied().collect();
@@ -618,6 +700,7 @@ impl EditorApp {
         };
         let Some(node) = b.graph.node(id) else { return };
         let typing = Typing::of(b);
+        let defs = defs_of(b);
         let mut k = node.kind.clone();
         let linked: Vec<bool> = (0..k.values.len())
             .map(|p| {
@@ -632,7 +715,29 @@ impl EditorApp {
         ui.label(RichText::new(format!("Where to use it: {}", k.op.use_when())).weak());
         let mut changed = false;
         let mut renamed_variable = false;
-        if let Some(what) = w.named {
+        if w.named == Some("Method") {
+            ui.horizontal(|ui| {
+                ui.label("Method");
+                let now = if k.name.trim().is_empty() { "pick one".to_owned() } else { k.name.clone() };
+                egui::ComboBox::from_id_salt(("logic_box_method", id))
+                    .selected_text(RichText::new(now).monospace())
+                    .show_ui(ui, |ui| {
+                        for m in &defs.methods {
+                            changed |= ui
+                                .selectable_value(&mut k.name, m.name.clone(), RichText::new(&m.name).monospace())
+                                .note(tf_logic::csharp::method_line(&defs, m))
+                                .changed();
+                        }
+                    })
+                    .response
+                    .note("Method\nWhich of your methods this box is for. Add and change them under Methods in the Inspector.");
+            });
+            if defs.methods.is_empty() {
+                ui.label(
+                    RichText::new("Add a method under Methods in the Inspector first.").weak(),
+                );
+            }
+        } else if let Some(what) = w.named {
             ui.horizontal(|ui| {
                 ui.label(what);
                 let r = ui.text_edit_singleline(&mut k.name);
@@ -663,7 +768,7 @@ impl EditorApp {
             ui.horizontal(|ui| {
                 ui.label("Type");
                 let mut t = k.ty.unwrap_or(PinKind::Number);
-                if fields::type_picker(ui, ("logic_local_type", id), &mut t) {
+                if fields::type_picker(ui, ("logic_local_type", id), &mut t, &defs) {
                     k.ty = Some(t);
                     changed = true;
                 }
@@ -674,8 +779,8 @@ impl EditorApp {
             ui.horizontal(|ui| {
                 ui.label("Works in");
                 let text = match k.ty {
-                    None => format!("{} (follows its links)", now.csharp()),
-                    Some(t) => t.csharp().to_owned(),
+                    None => format!("{} (follows its links)", defs.type_name(now)),
+                    Some(t) => defs.type_name(t),
                 };
                 egui::ComboBox::from_id_salt(("logic_box_type", id))
                     .selected_text(RichText::new(text).monospace())
@@ -697,12 +802,13 @@ impl EditorApp {
                                 })
                                 .collect()
                         } else {
-                            PinKind::VALUES.to_vec()
+                            PinKind::VALUES.into_iter().chain(defs.own_types()).collect()
                         };
                         for t in choices {
+                            let name = defs.type_name(t);
                             changed |= ui
-                                .selectable_value(&mut k.ty, Some(t), RichText::new(t.csharp()).monospace())
-                                .note(format!("{}\n{}", t.csharp(), t.plain()))
+                                .selectable_value(&mut k.ty, Some(t), RichText::new(&name).monospace())
+                                .note(format!("{name}\n{}", t.plain()))
                                 .changed();
                         }
                     })
@@ -710,10 +816,12 @@ impl EditorApp {
                     .note("Works in\nThe type this box works with, by its C# name. Usually it follows what is linked in.");
             });
         }
+        changed |= own_type_settings(ui, id, &defs, &typing, &mut k);
         if let Some(c) = &mut k.constant {
-            changed |= value_editor(ui, "Value", c);
+            changed |= value_editor(ui, "Value", c, &defs);
         }
-        for (pin, p) in w.inputs.iter().enumerate() {
+        let inputs = k.inputs();
+        for (pin, p) in inputs.iter().enumerate() {
             if p.kind == PinKind::Flow {
                 continue;
             }
@@ -725,7 +833,7 @@ impl EditorApp {
             if let Some(Some(v)) = k.values.get_mut(pin) {
                 // Shown and typed in the pin's type, as C# would write it.
                 let mut shown = v.cast(want);
-                if value_editor(ui, p.name, &mut shown) {
+                if value_editor(ui, &p.name, &mut shown, &defs) {
                     *v = shown;
                     changed = true;
                 }
@@ -737,6 +845,7 @@ impl EditorApp {
         {
             n.kind = k;
             let title = n.kind.op.word().title;
+            b.sync_boxes();
             if renamed_variable {
                 let added = b.declare_missing();
                 if let Some(name) = added.first() {
@@ -773,6 +882,162 @@ impl EditorApp {
     }
 }
 
+/// The settings boxes for your own types have: which enum or struct, which
+/// field to set, and a Switch's cases. True when one changed.
+fn own_type_settings(
+    ui: &mut egui::Ui,
+    id: NodeId,
+    defs: &Behaviour,
+    typing: &Typing,
+    k: &mut LogicNode,
+) -> bool {
+    let mut changed = false;
+    match k.op {
+        Op::EnumValue | Op::NewStruct => {
+            let enums = k.op == Op::EnumValue;
+            let (word, choices): (&str, Vec<PinKind>) = if enums {
+                (
+                    "Enum",
+                    defs.own_types()
+                        .into_iter()
+                        .filter(|t| matches!(t, PinKind::Enum(_)))
+                        .collect(),
+                )
+            } else {
+                (
+                    "Struct",
+                    defs.own_types()
+                        .into_iter()
+                        .filter(|t| matches!(t, PinKind::Struct(_)))
+                        .collect(),
+                )
+            };
+            if choices.is_empty() {
+                ui.label(
+                    RichText::new(format!("Add one under {word}s in the Inspector first.")).weak(),
+                );
+                return false;
+            }
+            ui.horizontal(|ui| {
+                ui.label(word);
+                let now = k.ty.map_or_else(|| "pick one".to_owned(), |t| defs.type_name(t));
+                egui::ComboBox::from_id_salt(("logic_box_own_type", id))
+                    .selected_text(RichText::new(now).monospace())
+                    .show_ui(ui, |ui| {
+                        for t in choices {
+                            if ui
+                                .selectable_value(&mut k.ty, Some(t), RichText::new(defs.type_name(t)).monospace())
+                                .changed()
+                            {
+                                changed = true;
+                                if let PinKind::Enum(ty) = t {
+                                    k.constant = Some(defs.label(tf_logic::Value::Enum {
+                                        ty,
+                                        index: 0,
+                                        label: Default::default(),
+                                    }));
+                                }
+                            }
+                        }
+                    })
+                    .response
+                    .note(if enums {
+                        "Enum\nWhich of your enums this value is from."
+                    } else {
+                        "Struct\nWhich of your structs this box makes. Its fields become the box's inputs."
+                    });
+            });
+        }
+        Op::SetStructField => {
+            let fields: Vec<String> = match typing.box_kind(id) {
+                PinKind::Struct(t) => defs
+                    .structs
+                    .get(usize::from(t))
+                    .map(|d| d.fields.iter().map(|f| f.name.clone()).collect())
+                    .unwrap_or_default(),
+                _ => Vec::new(),
+            };
+            if fields.is_empty() {
+                ui.label(
+                    RichText::new("Name a variable that holds a struct, then pick its field here.")
+                        .weak(),
+                );
+                return false;
+            }
+            ui.horizontal(|ui| {
+                ui.label("Field");
+                egui::ComboBox::from_id_salt(("logic_box_member", id))
+                    .selected_text(RichText::new(&k.member).monospace())
+                    .show_ui(ui, |ui| {
+                        for f in fields {
+                            changed |= ui
+                                .selectable_value(
+                                    &mut k.member,
+                                    f.clone(),
+                                    RichText::new(&f).monospace(),
+                                )
+                                .changed();
+                        }
+                    })
+                    .response
+                    .note("Field\nWhich of the struct's fields to set, as in boss.health = 40;");
+            });
+        }
+        Op::Switch => {
+            let on = typing.box_kind(id);
+            if matches!(on, PinKind::Enum(_)) {
+                ui.label(
+                    RichText::new(format!(
+                        "One case for each value of {}, then default.",
+                        defs.type_name(on)
+                    ))
+                    .weak(),
+                );
+                return false;
+            }
+            ui.label(
+                RichText::new("Cases: each has its own Then. default runs when none match.").weak(),
+            );
+            let mut remove = None;
+            for (i, c) in k.cases.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.add_space(12.0);
+                    changed |= value_editor(ui, &format!("case {}", i + 1), c, defs);
+                    if ui
+                        .small_button("Remove")
+                        .note("Remove\nTakes this case and its Then off the box.")
+                        .clicked()
+                    {
+                        remove = Some(i);
+                    }
+                });
+            }
+            if let Some(i) = remove {
+                k.cases.remove(i);
+                changed = true;
+            }
+            if k.cases.len() < 20
+                && ui
+                    .small_button("Add a case")
+                    .note("Add a case\nOne more value to match, with its own Then.")
+                    .clicked()
+            {
+                let next = match on {
+                    PinKind::Text => tf_logic::Value::Text(format!("case{}", k.cases.len() + 1)),
+                    PinKind::Char => tf_logic::Value::Char('a'),
+                    _ => tf_logic::Value::Int(
+                        k.cases.iter().map(|c| c.double() as i32).max().unwrap_or(0) + 1,
+                    ),
+                };
+                k.cases.push(next);
+                changed = true;
+            }
+        }
+        _ => {}
+    }
+    changed
+}
+
 /// An editor for one value. True when it changed.
 /// The items of a list or an array, each in its own row. Edits make a
 /// new list, so a list shared with something else is never changed here.
@@ -782,6 +1047,7 @@ fn items_editor(
     old: Value,
     items: tf_logic::Items,
     v: &mut Value,
+    defs: &Behaviour,
 ) -> bool {
     const SHOWN: usize = 50;
     let array = matches!(old, Value::Array(_));
@@ -792,7 +1058,7 @@ fn items_editor(
     for (i, item) in list.iter_mut().enumerate().take(SHOWN) {
         ui.horizontal(|ui| {
             ui.add_space(12.0);
-            changed |= value_editor(ui, &format!("[{i}]"), item);
+            changed |= value_editor(ui, &format!("[{i}]"), item, defs);
             if !array
                 && ui
                     .small_button("Remove")
@@ -820,10 +1086,7 @@ fn items_editor(
                 .note("Length\nHow many slots the array has. It can't change while playing.")
                 .changed()
             {
-                let blank = Value::array(items.elem, 1)
-                    .as_items()
-                    .and_then(|b| b.get(0))
-                    .unwrap_or(Value::Number(0.0));
+                let blank = defs.default_value(items.elem.kind());
                 list.resize(len, blank);
                 changed = true;
             }
@@ -833,12 +1096,7 @@ fn items_editor(
                 .note("Add item\nPuts one more item on the end of the starting list.")
                 .clicked()
         {
-            list.push(
-                Value::array(items.elem, 1)
-                    .as_items()
-                    .and_then(|b| b.get(0))
-                    .unwrap_or(Value::Number(0.0)),
-            );
+            list.push(defs.default_value(items.elem.kind()));
             changed = true;
         }
     });
@@ -863,9 +1121,31 @@ fn items_word(array: bool, n: usize) -> String {
     }
 }
 
-fn value_editor(ui: &mut egui::Ui, label: &str, v: &mut Value) -> bool {
+fn value_editor(ui: &mut egui::Ui, label: &str, v: &mut Value, defs: &Behaviour) -> bool {
     if let Some(items) = v.as_items() {
-        return items_editor(ui, label, v.clone(), items.clone(), v);
+        return items_editor(ui, label, v.clone(), items.clone(), v, defs);
+    }
+    if let Value::Struct { ty, fields, .. } = v {
+        // A struct: each of its fields in a row of its own, by name.
+        let Some(d) = defs.structs.get(usize::from(*ty)) else {
+            ui.label(
+                RichText::new(format!("{label}: a struct this behaviour doesn't have")).weak(),
+            );
+            return false;
+        };
+        let names: Vec<String> = d.fields.iter().map(|f| f.name.clone()).collect();
+        ui.label(format!("{label}: {}", d.name));
+        let mut changed = false;
+        for (name, f) in names.iter().zip(fields.iter_mut()) {
+            ui.horizontal(|ui| {
+                ui.add_space(12.0);
+                changed |= value_editor(ui, name, f, defs);
+            });
+        }
+        if changed {
+            *v = defs.label(v.clone());
+        }
+        return changed;
     }
     let mut changed = false;
     ui.horizontal(|ui| {
@@ -909,7 +1189,40 @@ fn value_editor(ui: &mut egui::Ui, label: &str, v: &mut Value) -> bool {
                     changed |= ui.add(egui::DragValue::new(c).speed(0.1)).changed();
                 }
             }
-            Value::List(_) | Value::Array(_) => {}
+            Value::List(_) | Value::Array(_) | Value::Struct { .. } => {}
+            Value::Enum { ty, index, .. } => {
+                let names = defs
+                    .enums
+                    .get(usize::from(*ty))
+                    .map(|d| (d.name.clone(), d.values.clone()));
+                if let Some((enum_name, values)) = names {
+                    let now = usize::try_from(*index)
+                        .ok()
+                        .and_then(|i| values.get(i))
+                        .cloned()
+                        .unwrap_or_else(|| index.to_string());
+                    egui::ComboBox::from_id_salt(("enum_value", label))
+                        .selected_text(RichText::new(format!("{enum_name}.{now}")).monospace())
+                        .show_ui(ui, |ui| {
+                            for (i, name) in values.iter().enumerate() {
+                                changed |= ui
+                                    .selectable_value(
+                                        index,
+                                        i as i32,
+                                        RichText::new(format!("{enum_name}.{name}")).monospace(),
+                                    )
+                                    .changed();
+                            }
+                        })
+                        .response
+                        .note(format!(
+                            "{enum_name}\nOne of the values listed under Enums in the Inspector."
+                        ));
+                    if changed {
+                        *v = defs.label(v.clone());
+                    }
+                }
+            }
             Value::Vector2(p) => {
                 for (axis, c) in ["x", "y"].iter().zip(p.iter_mut()) {
                     ui.label(*axis);

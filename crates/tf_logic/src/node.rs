@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use tf_graph::{Graph, NodeKind};
 
+use crate::defs::{EnumDef, Label, MethodDef, Param, StructDef};
 use crate::items::Items;
 use crate::vocab::{Elem, Op, PinKind};
 
@@ -43,6 +44,20 @@ pub enum Value {
     Vector2([f32; 2]),
     /// Unity's `Color`: r, g, b, a.
     Color([f32; 4]),
+    /// One value of the behaviour's own enum `ty`: its number, and its name
+    /// (filled in from the behaviour, for text).
+    Enum {
+        ty: u8,
+        index: i32,
+        label: Label,
+    },
+    /// The behaviour's own struct `ty`, one value for each of its fields,
+    /// and C#'s name for the type (for text). Copied when set, as in C#.
+    Struct {
+        ty: u8,
+        fields: Vec<Value>,
+        label: Label,
+    },
 }
 
 impl Value {
@@ -64,6 +79,17 @@ impl Value {
             PinKind::Vector2 => Self::Vector2([0.0; 2]),
             // default(Color) in Unity is clear: 0, 0, 0, 0.
             PinKind::Color => Self::Color([0.0; 4]),
+            // The behaviour fills in names and fields: Behaviour::default_value.
+            PinKind::Enum(ty) => Self::Enum {
+                ty,
+                index: 0,
+                label: Label::default(),
+            },
+            PinKind::Struct(ty) => Self::Struct {
+                ty,
+                fields: Vec::new(),
+                label: Label::default(),
+            },
         })
     }
 
@@ -81,6 +107,8 @@ impl Value {
             Self::Array(i) => PinKind::Array(i.elem),
             Self::Vector2(_) => PinKind::Vector2,
             Self::Color(_) => PinKind::Color,
+            Self::Enum { ty, .. } => PinKind::Enum(*ty),
+            Self::Struct { ty, .. } => PinKind::Struct(*ty),
         }
     }
 
@@ -90,6 +118,11 @@ impl Value {
         match self {
             Self::List(i) => Self::List(i.fresh()),
             Self::Array(i) => Self::Array(i.fresh()),
+            Self::Struct { ty, fields, label } => Self::Struct {
+                ty: *ty,
+                fields: fields.iter().map(Value::fresh).collect(),
+                label: label.clone(),
+            },
             v => v.clone(),
         }
     }
@@ -126,6 +159,7 @@ impl Value {
             Self::Double(n) => *n,
             Self::Char(c) => f64::from(u32::from(*c)),
             Self::YesNo(b) => f64::from(u8::from(*b)),
+            Self::Enum { index, .. } => f64::from(*index),
             _ => 0.0,
         }
     }
@@ -150,7 +184,8 @@ impl Value {
             Self::Thing(t) => *t != ThingRef::Nobody,
             Self::Vector2(v) => v.iter().any(|x| *x != 0.0),
             Self::Color(c) => c.iter().any(|x| *x != 0.0),
-            Self::Position(_) | Self::List(_) | Self::Array(_) => true,
+            Self::Enum { index, .. } => *index != 0,
+            Self::Position(_) | Self::List(_) | Self::Array(_) | Self::Struct { .. } => true,
         }
     }
 
@@ -174,6 +209,9 @@ impl Value {
             // Unity's ToString for these.
             Self::Vector2([x, y]) => format!("({x:.2}, {y:.2})"),
             Self::Color([r, g, b, a]) => format!("RGBA({r:.3}, {g:.3}, {b:.3}, {a:.3})"),
+            // C# writes an enum's name, or its number when it has none.
+            Self::Enum { index, label, .. } if label.is_empty() => index.to_string(),
+            Self::Enum { label, .. } | Self::Struct { label, .. } => label.to_string(),
         }
     }
 
@@ -239,6 +277,12 @@ impl Value {
             (PinKind::Char, Self::Text(t)) => Self::Char(t.chars().next().unwrap_or('\0')),
             (PinKind::Text, v) => Self::Text(v.text()),
             (PinKind::YesNo, v) => Self::YesNo(v.yes()),
+            // `(Weapon)2`: the behaviour fills in the name later.
+            (PinKind::Enum(ty), v) if v.kind().is_number() => Self::Enum {
+                ty,
+                index: v.int(),
+                label: Label::default(),
+            },
             _ => Self::default_for(kind).unwrap_or(Self::Number(0.0)),
         }
     }
@@ -270,6 +314,31 @@ pub fn trim(n: f32) -> String {
     }
 }
 
+/// One pin of one box: its name on the box and its type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PinInfo {
+    pub name: std::borrow::Cow<'static, str>,
+    pub kind: PinKind,
+}
+
+impl From<&crate::vocab::Pin> for PinInfo {
+    fn from(p: &crate::vocab::Pin) -> Self {
+        Self {
+            name: p.name.into(),
+            kind: p.kind,
+        }
+    }
+}
+
+impl From<&Param> for PinInfo {
+    fn from(p: &Param) -> Self {
+        Self {
+            name: p.name.clone().into(),
+            kind: p.kind,
+        }
+    }
+}
+
 /// One box.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -286,6 +355,16 @@ pub struct LogicNode {
     /// as or other box with [`PinKind::Same`] pins is set to. None for a
     /// box that follows its links.
     pub ty: Option<PinKind>,
+    /// Pins of its own, for boxes whose pins come from your method, struct
+    /// or switch: a Method's parameters, a Call's arguments, a struct's
+    /// fields, a Switch's cases. Kept in step by `Behaviour::sync_boxes`.
+    pub pins: Vec<Param>,
+    /// What a Call or Return box's method gives back; None for void.
+    pub returns: Option<PinKind>,
+    /// A Switch's cases.
+    pub cases: Vec<Value>,
+    /// The struct field a Set field box sets.
+    pub member: String,
 }
 
 impl Default for LogicNode {
@@ -392,6 +471,14 @@ impl LogicNode {
             values,
             constant,
             ty: (op == Op::LocalVariable).then_some(PinKind::Number),
+            pins: Vec::new(),
+            returns: None,
+            cases: if op == Op::Switch {
+                vec![Value::Int(1), Value::Int(2)]
+            } else {
+                Vec::new()
+            },
+            member: String::new(),
         }
     }
 
@@ -400,9 +487,9 @@ impl LogicNode {
     /// turned into the right one where it can be (a Repeat's 3.0 times
     /// becomes the int 3), so old scenes run the same.
     pub fn repair(&mut self) {
-        let inputs = self.op.word().inputs;
+        let inputs = self.inputs();
         self.values.resize(inputs.len(), None);
-        for (v, p) in self.values.iter_mut().zip(inputs) {
+        for (v, p) in self.values.iter_mut().zip(&inputs) {
             *v = match (v.take(), p.kind) {
                 (_, PinKind::Flow) => None,
                 (Some(x), PinKind::Same) => Some(x),
@@ -411,7 +498,7 @@ impl LogicNode {
                 (None, k) => Value::default_for(k),
             };
         }
-        let want = self.op.word().outputs.first().map(|p| p.kind);
+        let want = self.output(0).map(|p| p.kind);
         self.constant = match (self.constant.take(), want) {
             _ if !self.op.has_constant() => None,
             (Some(c), Some(k)) => Some(c.cast(k)),
@@ -424,6 +511,65 @@ impl LogicNode {
         if self.op == Op::LocalVariable && self.ty.is_none() {
             self.ty = Some(PinKind::Number);
         }
+    }
+
+    /// The box's input pins. Today these are its word's; boxes for your own
+    /// methods will add pins of their own here.
+    pub fn inputs(&self) -> Vec<PinInfo> {
+        let mut out: Vec<PinInfo> = self.op.word().inputs.iter().map(PinInfo::from).collect();
+        match self.op {
+            Op::Call | Op::NewStruct | Op::SetStructField => {
+                out.extend(self.pins.iter().map(PinInfo::from));
+            }
+            Op::Return => {
+                if let Some(k) = self.returns {
+                    out.push(PinInfo {
+                        name: "Value".into(),
+                        kind: k,
+                    });
+                }
+            }
+            _ => {}
+        }
+        out
+    }
+
+    /// The box's output pins.
+    pub fn outputs(&self) -> Vec<PinInfo> {
+        let mut out: Vec<PinInfo> = self.op.word().outputs.iter().map(PinInfo::from).collect();
+        match self.op {
+            Op::Method | Op::StructFields => out.extend(self.pins.iter().map(PinInfo::from)),
+            Op::Call => {
+                if let Some(k) = self.returns {
+                    out.push(PinInfo {
+                        name: "Result".into(),
+                        kind: k,
+                    });
+                }
+            }
+            Op::Switch => {
+                for c in &self.cases {
+                    out.push(PinInfo {
+                        name: c.text().into(),
+                        kind: PinKind::Flow,
+                    });
+                }
+                out.push(PinInfo {
+                    name: "default".into(),
+                    kind: PinKind::Flow,
+                });
+            }
+            _ => {}
+        }
+        out
+    }
+
+    pub fn input(&self, pin: usize) -> Option<PinInfo> {
+        self.inputs().into_iter().nth(pin)
+    }
+
+    pub fn output(&self, pin: usize) -> Option<PinInfo> {
+        self.outputs().into_iter().nth(pin)
     }
 
     /// The box's title, with its name when it has one: "When a key is pressed: E".
@@ -439,11 +585,11 @@ impl LogicNode {
 
 impl NodeKind for LogicNode {
     fn input_count(&self) -> usize {
-        self.op.word().inputs.len()
+        self.inputs().len()
     }
 
     fn output_count(&self) -> usize {
-        self.op.word().outputs.len()
+        self.outputs().len()
     }
 
     fn takes_settings_of(&self, other: &Self) -> bool {
@@ -459,6 +605,12 @@ pub struct Behaviour {
     pub graph: Graph<LogicNode>,
     /// The C# source, for a behaviour written in C#. Its graph is then unused.
     pub script: Option<String>,
+    /// Your own methods. C#: methods of the class.
+    pub methods: Vec<MethodDef>,
+    /// Your own enums. C#: enums inside the class.
+    pub enums: Vec<EnumDef>,
+    /// Your own structs. C#: structs inside the class.
+    pub structs: Vec<StructDef>,
     /// `[Tweak]` values changed in the Inspector, by field name.
     pub tweaks: BTreeMap<String, f32>,
     /// The graph's fields: variables that belong to these rules, one set
@@ -517,7 +669,10 @@ impl Field {
     /// The starting value of the right type; a constant only where C#
     /// allows one.
     pub fn repair(&mut self) {
-        if !PinKind::VALUES.contains(&self.kind) && !self.kind.is_collection() {
+        if !PinKind::VALUES.contains(&self.kind)
+            && !self.kind.is_collection()
+            && !matches!(self.kind, PinKind::Enum(_) | PinKind::Struct(_))
+        {
             self.kind = PinKind::Number;
         }
         self.start = if self.kind == PinKind::Thing {
@@ -569,6 +724,7 @@ impl Behaviour {
         }
         if self.script.is_none() {
             self.declare_missing();
+            self.sync_boxes();
         }
     }
 

@@ -2,17 +2,19 @@
 //! starting value, and whether it is public or a constant.
 
 use eframe::egui::{self, RichText};
-use tf_logic::{Elem, Field, Op, PinKind, Typing, VarRef};
+use tf_logic::{Behaviour, Elem, Field, Op, PinKind, Typing, VarRef};
 
-use super::value_editor;
+use super::{defs_of, value_editor};
 use crate::app::EditorApp;
 use crate::help::Note;
 
-/// A type picker: one value, a List or an array, and of which C# type.
+/// A type picker: one value, a List or an array, and of which C# type,
+/// the behaviour's own enums and structs included.
 pub(super) fn type_picker(
     ui: &mut egui::Ui,
     salt: impl std::hash::Hash + std::fmt::Debug + Copy,
     kind: &mut PinKind,
+    defs: &Behaviour,
 ) -> bool {
     const SHAPES: [(&str, &str); 3] = [
         (
@@ -46,15 +48,22 @@ pub(super) fn type_picker(
         .response
         .note("Shape\nOne value, a List or an array. C# writes a List as List<int> and an array as int[].");
     egui::ComboBox::from_id_salt(salt)
-        .selected_text(RichText::new(base.csharp()).monospace())
+        .selected_text(RichText::new(defs.type_name(base)).monospace())
         .show_ui(ui, |ui| {
-            for k in PinKind::VALUES {
+            let own = defs.own_types();
+            for k in PinKind::VALUES.into_iter().chain(own.iter().copied()) {
                 if shape != 0 && Elem::of(k).is_none() {
                     continue;
                 }
+                let name = defs.type_name(k);
+                let note = match k {
+                    PinKind::Enum(_) => format!("{name}\nYour own enum, listed under Enums. {}", k.plain()),
+                    PinKind::Struct(_) => format!("{name}\nYour own struct, listed under Structs. {}", k.plain()),
+                    _ => format!("{name}\n{}", k.plain()),
+                };
                 changed |= ui
-                    .selectable_value(&mut base, k, RichText::new(k.csharp()).monospace())
-                    .note(format!("{}\n{}", k.csharp(), k.plain()))
+                    .selectable_value(&mut base, k, RichText::new(name).monospace())
+                    .note(note)
                     .changed();
             }
         })
@@ -68,7 +77,7 @@ pub(super) fn type_picker(
             _ => base,
         };
         if shape != 0 {
-            ui.label(RichText::new(kind.csharp()).monospace().weak());
+            ui.label(RichText::new(defs.type_name(*kind)).monospace().weak());
         }
     }
     changed
@@ -100,6 +109,7 @@ impl EditorApp {
         };
         let count = b.fields.len();
         let typing = Typing::of(b);
+        let defs = defs_of(b);
         egui::CollapsingHeader::new(format!("Fields ({count})"))
             .id_salt("logic_fields")
             .default_open(true)
@@ -138,8 +148,11 @@ impl EditorApp {
                     ui.horizontal(|ui| {
                         ui.label("Type");
                         let mut k = f.kind;
-                        if type_picker(ui, ("logic_field_type", i), &mut k) {
+                        if type_picker(ui, ("logic_field_type", i), &mut k, &defs) {
                             f.set_kind(k);
+                            if matches!(k, PinKind::Enum(_) | PinKind::Struct(_)) {
+                                f.start = defs.default_value(k);
+                            }
                             changed = true;
                         }
                     });
@@ -150,7 +163,7 @@ impl EditorApp {
                         );
                     } else {
                         let mut start = f.start.cast(f.kind);
-                        if value_editor(ui, "Starts as", &mut start) {
+                        if value_editor(ui, "Starts as", &mut start, &defs) {
                             f.start = start;
                             changed = true;
                         }
@@ -172,7 +185,7 @@ impl EditorApp {
                         .values()
                         .filter(|r| **r == VarRef::Field(i))
                         .count();
-                    let line = tf_logic::csharp::field_line(f);
+                    let line = tf_logic::csharp::field_line(&defs, f);
                     ui.label(RichText::new(line).monospace().weak())
                         .note(format!("In C#\n{users} box{} use{} it.", if users == 1 { "" } else { "es" }, if users == 1 { "s" } else { "" }));
                 }
@@ -209,6 +222,8 @@ impl EditorApp {
                     }
                 }
                 b.fields = fields;
+                // Boxes that set a struct's field follow the field's type.
+                b.sync_boxes();
                 self.logic.label(match renamed {
                     Some((_, old, new)) => format!("Renamed the field {old} to {new}"),
                     None => "Changed a field".to_owned(),

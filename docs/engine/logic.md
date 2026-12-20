@@ -227,6 +227,23 @@ Text with values template as C#'s `$"..."` reads it, and `types.rs` finds each `
 (`Typing::fills`). The C# side is in `scripting/TerraForge.Scripting/TerraForge.cs`: `Mathf`,
 `Vector2`, `Color` and `Debug` there are copies of Unity's, so a graph shown as C# runs the same.
 
+### Your own methods, enums and structs
+
+`crates/tf_logic/src/defs.rs` holds `MethodDef`, `EnumDef` and `StructDef` (on `Behaviour`) and
+`Behaviour::sync_boxes`, which gives each Method, Call, Return, Enum value, new, Fields of, Set
+field and Switch box the pins, names and cases its definition has now: call it after changing a
+definition or a link. A box's pins come from `LogicNode::inputs()` and `outputs()`, which add the
+box's own `pins` (and Result, Value and the Switch cases) to the word's fixed pins. Your own types
+are `PinKind::Enum(u8)` and `PinKind::Struct(u8)`, numbered by their place in the behaviour's
+lists; `Behaviour::type_name` gives their C# names and `Behaviour::remove_type` takes one out and
+moves the later numbers up. `Value::Enum` and `Value::Struct` carry a `Label` (their name, for
+text) that never counts when values are compared. In `run.rs` a Call pushes a `Frame` (the
+caller's locals and event values), runs the method's chain, and an `Item::CallEnd` puts the frame
+back and keeps the result; Return pops down to it. More than 200 frames deep stops play with
+`StackOverflowException`. `types.rs` checks every path of a method that gives something back ends
+in a Return (`def_issues` checks the definitions' names). The game keeps its behaviours in an
+`Arc`, so a step can read their types while it runs the rules.
+
 ### Give C# scripts something new to read
 
 Things a script reads (like `Position`) come in with each step. `ScriptStep` in
@@ -249,6 +266,10 @@ with For each giving the same answer. `crates/tf_logic/tests/lists.rs`: list and
 For each, While, Break, Continue, C#'s exceptions, shared lists and `else if`.
 `crates/tf_logic/tests/library.rs`: Mathf, Vector2, Color, vectors, string methods, Text with
 values, Sort, Reverse and Write to the log.
+`crates/tf_logic/tests/methods.rs`: methods with parameters and a result, a method calling itself,
+too many calls, a path with no Return, Switch on an enum and on an int, Break in a Switch, structs
+made, read, set and copied, a struct holding itself, taking out an unused enum, and saving.
+`crates/tf_csharp/tests/run.rs` also runs a method, an enum, a Switch and a struct as real C#.
 
 Source of truth: `crates/tf_logic`, `crates/tf_csharp`, `scripting/TerraForge.Scripting`,
-`apps/terraforge/src/logic_ui.rs` and `apps/terraforge/src/csharp_ui.rs`. Change this page with them.
+`apps/terraforge/src/logic_ui.rs`, `apps/terraforge/src/logic_ui/defs.rs` and `apps/terraforge/src/csharp_ui.rs`. Change this page with them.
