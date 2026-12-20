@@ -1,0 +1,556 @@
+//! Types and scope, worked out the way the C# compiler does: which
+//! variable each Variable or Set variable box means (a field, or a local
+//! variable in scope), what type a box with [`PinKind::Same`] pins works in
+//! (Add on two ints is int, on an int and a float is float), and the
+//! mistakes C# would refuse, in plain words.
+//!
+//! A chain is a C# method. A Local variable box declares its variable at
+//! that point; it can be used by the boxes after it in the same block, and
+//! in blocks inside that one (an If's Yes, a Repeat's Each time), and not
+//! after the block ends. docs/LOGIC.md, "Types and variables".
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use tf_graph::{Graph, InPin, NodeId, OutPin};
+
+use crate::check::Issue;
+use crate::names;
+use crate::node::{Behaviour, LogicNode};
+use crate::vocab::{Op, PinKind};
+
+/// The variable a box means.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VarRef {
+    /// The behaviour's field, by its place in [`Behaviour::fields`].
+    Field(usize),
+    /// The local variable made by this Local variable box.
+    Local(NodeId),
+}
+
+/// What [`Typing::of`] worked out for one behaviour.
+#[derive(Clone, Debug, Default)]
+pub struct Typing {
+    /// The variable each variable box reached by a chain means.
+    pub refs: BTreeMap<NodeId, VarRef>,
+    /// The type each box with [`PinKind::Same`] pins, and each variable
+    /// box, works in.
+    kinds: BTreeMap<NodeId, PinKind>,
+    /// Mistakes about types and scope.
+    pub issues: Vec<Issue>,
+    /// The Local variable boxes in scope just after each box a chain
+    /// reaches, outermost first: what the Variables list offers when that
+    /// box is picked.
+    pub scope: BTreeMap<NodeId, Vec<NodeId>>,
+}
+
+impl Typing {
+    /// Work out types and scope for a Logic graph behaviour.
+    pub fn of(b: &Behaviour) -> Self {
+        let mut w = Walk {
+            b,
+            g: &b.graph,
+            t: Typing::default(),
+            locals_anywhere: b
+                .graph
+                .nodes()
+                .iter()
+                .filter(|n| n.kind.op == Op::LocalVariable)
+                .map(|n| n.kind.name.trim().to_owned())
+                .collect(),
+            seen: BTreeSet::new(),
+        };
+        let events: Vec<NodeId> = b
+            .graph
+            .nodes()
+            .iter()
+            .filter(|n| n.kind.op.is_event())
+            .map(|n| n.id)
+            .collect();
+        for e in events {
+            let mut scopes = vec![Vec::new()];
+            let mut loops = Vec::new();
+            w.chain(e, OutPin { node: e, pin: 0 }, &mut scopes, &mut loops, 0);
+        }
+        let mut t = w.t;
+        // Types, now that every reached box knows its variable.
+        let mut memo = BTreeMap::new();
+        for n in b.graph.nodes() {
+            box_kind(b, &t.refs, n.id, &mut memo);
+        }
+        t.kinds = memo;
+        t.issues.extend(kind_issues(b, &t));
+        t.issues.extend(field_issues(b));
+        // One line per mistake, even when a box is reached twice.
+        let mut seen = BTreeSet::new();
+        t.issues
+            .retain(|i| seen.insert((i.node, i.message.clone())));
+        t
+    }
+
+    /// The type a box works in: its variable's type, or what its links
+    /// make it. Float for a box with neither.
+    pub fn box_kind(&self, node: NodeId) -> PinKind {
+        self.kinds.get(&node).copied().unwrap_or(PinKind::Number)
+    }
+
+    /// The type of input `pin` of `node`.
+    pub fn in_kind(&self, g: &Graph<LogicNode>, node: NodeId, pin: usize) -> PinKind {
+        let Some(n) = g.node(node) else {
+            return PinKind::Number;
+        };
+        match n.kind.op.word().inputs.get(pin).map(|p| p.kind) {
+            Some(PinKind::Same) => self.box_kind(node),
+            Some(k) => k,
+            None => PinKind::Number,
+        }
+    }
+
+    /// The type of output `pin` of `node`.
+    pub fn out_kind(&self, g: &Graph<LogicNode>, out: OutPin) -> PinKind {
+        let Some(n) = g.node(out.node) else {
+            return PinKind::Number;
+        };
+        match n.kind.op.word().outputs.get(out.pin).map(|p| p.kind) {
+            Some(PinKind::Same) => self.box_kind(out.node),
+            Some(k) => k,
+            None => PinKind::Number,
+        }
+    }
+
+    /// The type of a variable.
+    pub fn var_kind(&self, b: &Behaviour, r: VarRef) -> PinKind {
+        var_kind(b, r)
+    }
+}
+
+fn var_kind(b: &Behaviour, r: VarRef) -> PinKind {
+    match r {
+        VarRef::Field(i) => b.fields.get(i).map_or(PinKind::Number, |f| f.kind),
+        VarRef::Local(d) => b
+            .graph
+            .node(d)
+            .and_then(|n| n.kind.ty)
+            .unwrap_or(PinKind::Number),
+    }
+}
+
+/// The variable a box names when no chain reaches it: a field of that
+/// name, or else a Local variable box of that name.
+fn guess_ref(b: &Behaviour, name: &str) -> Option<VarRef> {
+    b.field(name).map(VarRef::Field).or_else(|| {
+        b.graph
+            .nodes()
+            .iter()
+            .find(|n| n.kind.op == Op::LocalVariable && n.kind.name.trim() == name.trim())
+            .map(|n| VarRef::Local(n.id))
+    })
+}
+
+fn box_kind(
+    b: &Behaviour,
+    refs: &BTreeMap<NodeId, VarRef>,
+    id: NodeId,
+    memo: &mut BTreeMap<NodeId, PinKind>,
+) -> PinKind {
+    if let Some(k) = memo.get(&id) {
+        return *k;
+    }
+    let Some(n) = b.graph.node(id) else {
+        return PinKind::Number;
+    };
+    let k = &n.kind;
+    let kind = if k.op == Op::LocalVariable {
+        k.ty.unwrap_or(PinKind::Number)
+    } else if k.op.uses_variable() {
+        refs.get(&id)
+            .copied()
+            .or_else(|| guess_ref(b, &k.name))
+            .map_or(PinKind::Number, |r| var_kind(b, r))
+    } else if k.op.follows_links() {
+        match k.ty {
+            Some(t) => t,
+            None => {
+                let mut linked = |pin: usize| {
+                    b.graph
+                        .source(InPin { node: id, pin })
+                        .map(|from| out_kind(b, refs, from, memo))
+                };
+                match k.op {
+                    Op::Join => linked(1).unwrap_or(PinKind::Text),
+                    Op::ToInt | Op::ToFloat | Op::ToDouble | Op::ToText | Op::Negate => {
+                        linked(0).unwrap_or(PinKind::Number)
+                    }
+                    Op::PickOne => {
+                        let (x, y) = (linked(1), linked(2));
+                        combine(k.op, x, y)
+                    }
+                    op => {
+                        let (x, y) = (linked(0), linked(1));
+                        combine(op, x, y)
+                    }
+                }
+            }
+        }
+    } else {
+        PinKind::Number
+    };
+    memo.insert(id, kind);
+    kind
+}
+
+fn out_kind(
+    b: &Behaviour,
+    refs: &BTreeMap<NodeId, VarRef>,
+    from: OutPin,
+    memo: &mut BTreeMap<NodeId, PinKind>,
+) -> PinKind {
+    let Some(n) = b.graph.node(from.node) else {
+        return PinKind::Number;
+    };
+    match n.kind.op.word().outputs.get(from.pin).map(|p| p.kind) {
+        Some(PinKind::Same) => box_kind(b, refs, from.node, memo),
+        Some(k) => k,
+        None => PinKind::Number,
+    }
+}
+
+/// The type C# gives a two-sided box: the same type, the wider number,
+/// or a string when Add has one.
+fn combine(op: Op, a: Option<PinKind>, b: Option<PinKind>) -> PinKind {
+    match (a, b) {
+        (None, None) => PinKind::Number,
+        (Some(x), None) | (None, Some(x)) => {
+            if x == PinKind::Char
+                && op != Op::PickOne
+                && !matches!(op, Op::IsEqual | Op::IsNotEqual)
+            {
+                PinKind::Int
+            } else {
+                x
+            }
+        }
+        (Some(x), Some(y)) if x == y => {
+            if x == PinKind::Char
+                && matches!(
+                    op,
+                    Op::Add | Op::Subtract | Op::Multiply | Op::Divide | Op::Remainder
+                )
+            {
+                PinKind::Int
+            } else {
+                x
+            }
+        }
+        (Some(x), Some(y)) => {
+            let num = |k: PinKind| k.is_number() || k == PinKind::Char;
+            if op == Op::Add && (x == PinKind::Text || y == PinKind::Text) {
+                PinKind::Text
+            } else if num(x) && num(y) {
+                PinKind::wider(x, y)
+            } else {
+                x
+            }
+        }
+    }
+}
+
+struct Walk<'a> {
+    b: &'a Behaviour,
+    g: &'a Graph<LogicNode>,
+    t: Typing,
+    locals_anywhere: BTreeSet<String>,
+    /// Boxes already walked from one event in one scope, so a box two
+    /// links lead to isn't walked over and over.
+    seen: BTreeSet<(NodeId, NodeId, usize)>,
+}
+
+/// Chains deeper than this are cut short; C# has no such limit, but a
+/// graph this deep is a mistake.
+const MAX_DEPTH: usize = 400;
+
+impl Walk<'_> {
+    fn issue(&mut self, node: NodeId, message: String) {
+        self.t.issues.push(Issue {
+            node: Some(node),
+            message,
+        });
+    }
+
+    fn next(&self, out: OutPin) -> Vec<NodeId> {
+        self.g
+            .links()
+            .iter()
+            .filter(|l| l.from == out && l.to.pin == 0)
+            .map(|l| l.to.node)
+            .filter(|n| self.g.node(*n).is_some_and(|n| n.kind.op.takes_flow()))
+            .collect()
+    }
+
+    fn chain(
+        &mut self,
+        event: NodeId,
+        out: OutPin,
+        scopes: &mut Vec<Vec<NodeId>>,
+        loops: &mut Vec<NodeId>,
+        depth: usize,
+    ) {
+        if depth > MAX_DEPTH {
+            return;
+        }
+        for n in self.next(out) {
+            self.statement(event, n, scopes, loops, depth + 1);
+        }
+    }
+
+    fn find_local(&self, scopes: &[Vec<NodeId>], name: &str) -> Option<NodeId> {
+        scopes.iter().flatten().rev().copied().find(|d| {
+            self.g
+                .node(*d)
+                .is_some_and(|n| n.kind.name.trim() == name.trim())
+        })
+    }
+
+    fn statement(
+        &mut self,
+        event: NodeId,
+        id: NodeId,
+        scopes: &mut Vec<Vec<NodeId>>,
+        loops: &mut Vec<NodeId>,
+        depth: usize,
+    ) {
+        let Some(node) = self.g.node(id) else { return };
+        let k = node.kind.clone();
+        let w = k.op.word();
+        // The right-hand side first, as C# reads `float x = ...;`.
+        for pin in 0..w.inputs.len() {
+            if let Some(from) = self.g.source(InPin { node: id, pin }) {
+                self.value(event, id, from, scopes, loops, depth);
+            }
+        }
+        let signature = scopes.iter().map(Vec::len).sum::<usize>() + 1000 * scopes.len();
+        if !self.seen.insert((event, id, signature)) {
+            return;
+        }
+        let then = |pin| OutPin { node: id, pin };
+        match k.op {
+            Op::LocalVariable => {
+                let name = k.name.trim().to_owned();
+                if let Some(p) = names::name_problem(&name) {
+                    self.issue(id, p);
+                } else if self.find_local(scopes, &name).is_some() {
+                    self.issue(id, format!(
+                        "There is already a local variable called {name} here. C# allows only one of a name in the same place: pick another name."
+                    ));
+                }
+                if let Some(s) = scopes.last_mut() {
+                    s.push(id);
+                }
+                self.record(id, scopes);
+                self.chain(event, then(0), scopes, loops, depth);
+            }
+            Op::If => {
+                self.record(id, scopes);
+                for pin in [0, 1] {
+                    scopes.push(Vec::new());
+                    self.chain(event, then(pin), scopes, loops, depth);
+                    scopes.pop();
+                }
+            }
+            Op::Repeat => {
+                self.record(id, scopes);
+                scopes.push(Vec::new());
+                loops.push(id);
+                self.chain(event, then(0), scopes, loops, depth);
+                loops.pop();
+                scopes.pop();
+                self.chain(event, then(1), scopes, loops, depth);
+            }
+            op => {
+                if op.changes_variable() {
+                    self.resolve(id, &k.name, scopes);
+                }
+                self.record(id, scopes);
+                for (pin, p) in w.outputs.iter().enumerate() {
+                    if p.kind == PinKind::Flow {
+                        self.chain(event, then(pin), scopes, loops, depth);
+                    }
+                }
+            }
+        }
+    }
+
+    fn record(&mut self, id: NodeId, scopes: &[Vec<NodeId>]) {
+        let list: Vec<NodeId> = scopes.iter().flatten().copied().collect();
+        // Reached from two places: keep what both have, as C# would.
+        match self.t.scope.get_mut(&id) {
+            Some(old) => old.retain(|d| list.contains(d)),
+            None => {
+                self.t.scope.insert(id, list);
+            }
+        }
+    }
+
+    /// Walk the value boxes feeding `user`.
+    fn value(
+        &mut self,
+        event: NodeId,
+        user: NodeId,
+        from: OutPin,
+        scopes: &[Vec<NodeId>],
+        loops: &[NodeId],
+        depth: usize,
+    ) {
+        if depth > MAX_DEPTH {
+            return;
+        }
+        let Some(src) = self.g.node(from.node) else {
+            return;
+        };
+        let k = src.kind.clone();
+        let w = k.op.word();
+        let pin_name = w.outputs.get(from.pin).map_or("value", |p| p.name);
+        if k.op.is_event() {
+            if from.node != event {
+                self.issue(user, format!(
+                    "{pin_name} from {} is only known in the chain that starts at that box. Keep it in a field to use it later.",
+                    w.title
+                ));
+            }
+            return;
+        }
+        if k.op == Op::Repeat {
+            if from.pin == 2 && !loops.contains(&from.node) {
+                self.issue(
+                    user,
+                    "i from Repeat only exists inside that Repeat's Each time, as a for loop's counter does in C#.".into(),
+                );
+            }
+            return;
+        }
+        if k.op.takes_flow() {
+            return;
+        }
+        if k.op == Op::GetVariable {
+            self.resolve(from.node, &k.name, scopes);
+        }
+        for pin in 0..w.inputs.len() {
+            if let Some(f2) = self.g.source(InPin {
+                node: from.node,
+                pin,
+            }) {
+                self.value(event, from.node, f2, scopes, loops, depth + 1);
+            }
+        }
+    }
+
+    fn resolve(&mut self, id: NodeId, name: &str, scopes: &[Vec<NodeId>]) {
+        let name = name.trim();
+        let found = self
+            .find_local(scopes, name)
+            .map(VarRef::Local)
+            .or_else(|| self.b.field(name).map(VarRef::Field));
+        match found {
+            Some(r) => match self.t.refs.get(&id) {
+                Some(old) if *old != r => self.issue(id, format!(
+                    "{name} means a different variable in each place this box is linked to. Use one Variable box for each place."
+                )),
+                _ => {
+                    self.t.refs.insert(id, r);
+                }
+            },
+            None if name.is_empty() => {}
+            None if self.locals_anywhere.contains(name) => self.issue(id, format!(
+                "{name} only exists inside the block of its Local variable box, so it can't be used here. Make it a field in the Variables list to share it."
+            )),
+            None => self.issue(id, format!(
+                "There is no variable called {name}. Add it as a field in the Variables list, or make it with a Local variable box first."
+            )),
+        }
+    }
+}
+
+/// Boxes asked to work in a type C# doesn't allow for them.
+fn kind_issues(b: &Behaviour, t: &Typing) -> Vec<Issue> {
+    let mut out = Vec::new();
+    for n in b.graph.nodes() {
+        let k = &n.kind;
+        let kind = t.box_kind(n.id);
+        let say = |m: String| Issue {
+            node: Some(n.id),
+            message: m,
+        };
+        let num = kind.is_number();
+        let ty = kind.csharp();
+        if k.op.changes_variable() {
+            let name = k.name.trim();
+            if let Some(VarRef::Field(i)) = t.refs.get(&n.id)
+                && b.fields.get(*i).is_some_and(|f| f.constant)
+            {
+                out.push(say(format!(
+                    "{name} is a constant, so it can't be changed. Untick Constant in the Variables list to change it while playing."
+                )));
+                continue;
+            }
+            let ok = match k.op {
+                Op::CountUp | Op::CountDown => num || kind == PinKind::Char,
+                Op::ChangeVariable => num || matches!(kind, PinKind::Text | PinKind::Position),
+                Op::TakeFromVariable => num || kind == PinKind::Position,
+                _ => true,
+            };
+            if !ok {
+                out.push(say(format!(
+                    "{} doesn't work on {name}, which is a {ty}. Use Set variable instead.",
+                    k.op.word().title
+                )));
+            }
+            continue;
+        }
+        let ok = match k.op {
+            Op::Add => num || matches!(kind, PinKind::Text | PinKind::Position),
+            Op::Subtract => num || kind == PinKind::Position,
+            Op::Multiply | Op::Divide | Op::Remainder | Op::Negate => num,
+            Op::IsMore | Op::IsLess | Op::AtLeast | Op::AtMost => num || kind == PinKind::Char,
+            Op::ToInt | Op::ToFloat | Op::ToDouble => num || kind == PinKind::Char,
+            _ => true,
+        };
+        if !ok {
+            let hint = match (k.op, kind) {
+                (Op::Multiply, PinKind::Position) => {
+                    " Use Scale a position to multiply a position by a float."
+                }
+                (Op::IsMore | Op::IsLess | Op::AtLeast | Op::AtMost, PinKind::Text) => {
+                    " Compare the text's length, or use Is the same as."
+                }
+                _ => "",
+            };
+            out.push(say(format!(
+                "{} doesn't work on a {ty} in C#.{hint}",
+                k.op.word().title
+            )));
+        }
+    }
+    out
+}
+
+/// Fields C# wouldn't accept.
+fn field_issues(b: &Behaviour) -> Vec<Issue> {
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    for f in &b.fields {
+        let name = f.name.trim();
+        if let Some(p) = names::name_problem(name) {
+            out.push(Issue {
+                node: None,
+                message: format!("Field: {p}"),
+            });
+        } else if !seen.insert(name.to_owned()) {
+            out.push(Issue {
+                node: None,
+                message: format!(
+                    "Two fields are called {name}. C# needs each field's name to be different."
+                ),
+            });
+        }
+    }
+    out
+}

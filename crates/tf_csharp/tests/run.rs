@@ -267,3 +267,83 @@ public class Chatty : Behaviour
     assert!(game.error().is_none(), "{:?}", game.error());
     assert!(path[19].y > 0.1, "{}", path[19]);
 }
+
+/// Fields, a local variable, int maths, Repeat's i and joined text: the
+/// graph and its Show as C# give the same answers.
+#[test]
+fn typed_fields_and_locals_run_the_same_in_csharp() {
+    use tf_logic::{Field, PinKind};
+    let mut g: Graph<LogicNode> = Graph::new();
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        if !name.is_empty() {
+            n.name = name.into();
+        }
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    // int step = 7 / 2;  for (int i = 0; i < 4; i++) { total += i * step; }
+    // label = "Total " + total; ShowText(label);
+    let start = add(&mut g, Op::PlayStarts, "");
+    let step = add(&mut g, Op::LocalVariable, "step");
+    g.node_mut(step).unwrap().kind.ty = Some(PinKind::Int);
+    let seven = add(&mut g, Op::Int, "");
+    g.node_mut(seven).unwrap().kind.constant = Some(Value::Int(7));
+    let two = add(&mut g, Op::Int, "");
+    g.node_mut(two).unwrap().kind.constant = Some(Value::Int(2));
+    let div = add(&mut g, Op::Divide, "");
+    let rep = add(&mut g, Op::Repeat, "");
+    g.node_mut(rep).unwrap().kind.values[1] = Some(Value::Int(4));
+    let get_step = add(&mut g, Op::GetVariable, "step");
+    let times = add(&mut g, Op::Multiply, "");
+    let change = add(&mut g, Op::ChangeVariable, "total");
+    let join = add(&mut g, Op::Join, "");
+    g.node_mut(join).unwrap().kind.values[0] = Some(Value::Text("Total ".into()));
+    let get_total = add(&mut g, Op::GetVariable, "total");
+    let set_label = add(&mut g, Op::SetVariable, "label");
+    let get_label = add(&mut g, Op::GetVariable, "label");
+    let show = add(&mut g, Op::ShowText, "");
+    link(&mut g, seven, 0, div, 0);
+    link(&mut g, two, 0, div, 1);
+    link(&mut g, div, 0, step, 1);
+    link(&mut g, start, 0, step, 0);
+    link(&mut g, step, 0, rep, 0);
+    link(&mut g, rep, 2, times, 0);
+    link(&mut g, get_step, 0, times, 1);
+    link(&mut g, times, 0, change, 1);
+    link(&mut g, rep, 0, change, 0);
+    link(&mut g, get_total, 0, join, 1);
+    link(&mut g, join, 0, set_label, 1);
+    link(&mut g, rep, 1, set_label, 0);
+    link(&mut g, get_label, 0, show, 1);
+    link(&mut g, set_label, 0, show, 0);
+    let mut total = Field::new("total", PinKind::Int);
+    total.public = true;
+    let graph = Behaviour {
+        name: "Counter".into(),
+        graph: g,
+        fields: vec![total, Field::new("label", PinKind::Text)],
+        ..Behaviour::default()
+    };
+    assert!(
+        tf_logic::check(&graph).is_empty(),
+        "{:?}",
+        tf_logic::check(&graph)
+    );
+    let source = csharp::text(&graph);
+    let script = Behaviour::script("Counter", source.clone());
+    let (graph_game, _) = play(&on_door(graph), 3);
+    // step is 3 (int division), so total is 3 * (0 + 1 + 2 + 3) = 18.
+    assert_eq!(graph_game.shown_text(), Some("Total 18"), "{source}");
+    // Screens read the public field.
+    assert_eq!(graph_game.ui_value("total"), Some(18.0));
+    if !have_dotnet() {
+        return;
+    }
+    let (script_game, _) = play(&on_door(script), 3);
+    assert_eq!(script_game.shown_text(), Some("Total 18"), "{source}");
+    assert_eq!(script_game.ui_value("Total"), Some(18.0), "{source}");
+}

@@ -59,7 +59,10 @@ namespace TerraForge
     [AttributeUsage(AttributeTargets.Method)]
     public sealed class ActionAttribute : Attribute { }
 
-    /// <summary>Named numbers that last while playing, like the Logic graph's variables. A new one is 0.</summary>
+    /// <summary>
+    /// Named numbers that last while playing. A new one is 0. Older rules use these; a field
+    /// (<c>public float score;</c>) is the C# way, and Menus and HUD screens read public fields too.
+    /// </summary>
     public sealed class Variables
     {
         readonly Dictionary<string, float> values = new Dictionary<string, float>();
@@ -105,6 +108,8 @@ namespace TerraForge
     {
         internal ulong? me;
         internal readonly Dictionary<string, ulong> timers = new Dictionary<string, ulong>();
+        /// <summary>Public field values last sent to the screens, so only changes are sent.</summary>
+        internal readonly Dictionary<string, float> shownFields = new Dictionary<string, float>();
 
         /// <summary>The thing this behaviour is on, or null for the whole scene's rules.</summary>
         public Thing Me => me.HasValue ? new Thing(me.Value) : null;

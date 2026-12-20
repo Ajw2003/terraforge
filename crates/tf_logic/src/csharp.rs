@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 
 use tf_graph::{Graph, InPin, NodeId, OutPin};
 
-use crate::node::{Behaviour, LogicNode, ThingRef, Value, trim};
+use crate::node::{Behaviour, Field, LogicNode, ThingRef, Value, trim, trim_double};
+use crate::types::{Typing, VarRef};
 use crate::vocab::{Op, PinKind};
 
 mod phones;
@@ -20,12 +21,7 @@ pub struct Line {
 
 /// The behaviour as C# lines.
 pub fn lines(b: &Behaviour) -> Vec<Line> {
-    let mut w = Writer {
-        graph: &b.graph,
-        out: Vec::new(),
-        depth: 0,
-        loops: 0,
-    };
+    let mut w = Writer::new(b);
     let class = class_name(&b.name);
     w.line(None, "using TerraForge;".into());
     w.line(None, String::new());
@@ -38,6 +34,13 @@ pub fn lines(b: &Behaviour) -> Vec<Line> {
     );
     w.line(None, format!("public class {class} : Behaviour"));
     w.open();
+    // Fields first, as C# style puts them: they last as long as the thing.
+    for f in &b.fields {
+        w.line(None, field_line(f));
+    }
+    if !b.fields.is_empty() {
+        w.line(None, String::new());
+    }
     // One method for each kind of event, in the order of the word list.
     let mut by_op: BTreeMap<Op, Vec<NodeId>> = BTreeMap::new();
     for n in b.graph.nodes() {
@@ -55,19 +58,7 @@ pub fn lines(b: &Behaviour) -> Vec<Line> {
             .iter()
             .any(|n| w.chain_waits(OutPin { node: *n, pin: 0 }));
         let asyn = if waits { "async " } else { "" };
-        let (params, filter) = match op {
-            Op::PlayStarts => ("", None),
-            Op::EveryStep => ("float seconds", None),
-            Op::KeyPressed | Op::KeyReleased => ("string key", Some("key")),
-            Op::SomethingEnters | Op::SomethingLeaves | Op::SomethingTouches => {
-                ("Thing other", None)
-            }
-            Op::TimerEnds => ("string timer", Some("timer")),
-            Op::MessageArrives => ("string message", Some("message")),
-            Op::ButtonPressed => ("string button", Some("button")),
-            op if op.is_phone() => phones::params(op),
-            _ => ("", None),
-        };
+        let (params, filter) = event_params(op);
         w.line(
             nodes.first().copied(),
             format!("{asyn}void {}({params})", op.word().csharp),
@@ -92,6 +83,22 @@ pub fn lines(b: &Behaviour) -> Vec<Line> {
     }
     w.close();
     w.out
+}
+
+/// An event method's parameters, and the one an `if` checks the box's
+/// name against.
+fn event_params(op: Op) -> (&'static str, Option<&'static str>) {
+    match op {
+        Op::PlayStarts => ("", None),
+        Op::EveryStep => ("float seconds", None),
+        Op::KeyPressed | Op::KeyReleased => ("string key", Some("key")),
+        Op::SomethingEnters | Op::SomethingLeaves | Op::SomethingTouches => ("Thing other", None),
+        Op::TimerEnds => ("string timer", Some("timer")),
+        Op::MessageArrives => ("string message", Some("message")),
+        Op::ButtonPressed => ("string button", Some("button")),
+        op if op.is_phone() => phones::params(op),
+        _ => ("", None),
+    }
 }
 
 /// The behaviour as one C# text.
@@ -144,12 +151,40 @@ fn number(n: f32) -> String {
 
 struct Writer<'a> {
     graph: &'a Graph<LogicNode>,
+    b: &'a Behaviour,
+    typing: Typing,
     out: Vec<Line>,
     depth: usize,
     loops: usize,
+    /// The counter's name for each Repeat being written: i, j, k.
+    loop_vars: BTreeMap<NodeId, String>,
 }
 
-impl Writer<'_> {
+impl<'a> Writer<'a> {
+    fn new(b: &'a Behaviour) -> Self {
+        Self {
+            graph: &b.graph,
+            b,
+            typing: Typing::of(b),
+            out: Vec::new(),
+            depth: 0,
+            loops: 0,
+            loop_vars: BTreeMap::new(),
+        }
+    }
+
+    /// The C# name of the variable a box means.
+    fn var_name(&self, id: NodeId, fallback: &str) -> String {
+        match self.typing.refs.get(&id) {
+            Some(VarRef::Field(i)) => self
+                .b
+                .fields
+                .get(*i)
+                .map_or_else(|| fallback.trim().to_owned(), |f| f.name.clone()),
+            _ => fallback.trim().to_owned(),
+        }
+    }
+
     fn line(&mut self, node: Option<NodeId>, text: String) {
         let pad = "    ".repeat(self.depth);
         let text = if text.is_empty() {
@@ -247,10 +282,26 @@ impl Writer<'_> {
                 self.chain(event, then);
             }
             Op::StopPlay => self.line(Some(id), "StopPlay();".into()),
-            Op::SetVariable | Op::ChangeVariable => {
-                let sign = if k.op == Op::SetVariable { "=" } else { "+=" };
-                let s = format!("Vars[{}] {sign} {};", string(k.name.trim()), arg(self, 1));
+            Op::LocalVariable => {
+                let ty = k.ty.unwrap_or(PinKind::Number).csharp();
+                let s = format!("{ty} {} = {};", k.name.trim(), arg(self, 1));
                 self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::SetVariable | Op::ChangeVariable | Op::TakeFromVariable => {
+                let sign = match k.op {
+                    Op::SetVariable => "=",
+                    Op::ChangeVariable => "+=",
+                    _ => "-=",
+                };
+                let name = self.var_name(id, &k.name);
+                let s = format!("{name} {sign} {};", arg(self, 1));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::CountUp | Op::CountDown => {
+                let name = self.var_name(id, &k.name);
+                self.line(Some(id), format!("{name}{};", k.op.word().csharp));
                 self.chain(event, then);
             }
             Op::If => {
@@ -275,9 +326,11 @@ impl Writer<'_> {
                     .map_or_else(|| format!("i{}", self.loops), |s| (*s).to_owned());
                 self.loops += 1;
                 self.line(Some(id), format!("for (int {v} = 0; {v} < {times}; {v}++)"));
+                self.loop_vars.insert(id, v);
                 self.open();
                 self.chain(event, OutPin { node: id, pin: 0 });
                 self.close();
+                self.loop_vars.remove(&id);
                 self.loops -= 1;
                 self.chain(event, OutPin { node: id, pin: 1 });
             }
@@ -312,19 +365,14 @@ impl Writer<'_> {
         };
         match self.graph.source(InPin { node: id, pin }) {
             None => {
-                let want = node
-                    .kind
-                    .op
-                    .word()
-                    .inputs
-                    .get(pin)
-                    .map_or(PinKind::Number, |p| p.kind);
+                let want = self.typing.in_kind(self.graph, id, pin);
                 let v = node
                     .kind
                     .values
                     .get(pin)
                     .cloned()
                     .flatten()
+                    .map(|v| v.cast(want))
                     .or_else(|| Value::default_for(want));
                 v.map_or_else(|| "default".into(), |v| literal(&v))
             }
@@ -348,41 +396,128 @@ impl Writer<'_> {
             };
         }
         let a = |p| self.expr(event, from.node, p);
+        let kind = self.typing.box_kind(from.node);
         match k.op {
-            Op::Number | Op::YesNo | Op::Text => k
+            op if op.has_constant() => k
                 .constant
                 .as_ref()
                 .map_or_else(|| "default".into(), literal),
+            Op::Repeat => match self.loop_vars.get(&from.node) {
+                Some(v) if from.pin == 2 => v.clone(),
+                _ => "default /* i only exists inside its Repeat */".into(),
+            },
             Op::MakePosition => format!("new Position({}, {}, {})", a(0), a(1), a(2)),
+            Op::PositionParts => {
+                let part = ["X", "Y", "Z"].get(from.pin).copied().unwrap_or("X");
+                format!("{}.{part}", a(0))
+            }
             Op::Me => "Me".into(),
             Op::ThePlayer => "Player".into(),
+            Op::Nobody => "null".into(),
             Op::PositionOf => format!("PositionOf({})", a(0)),
             Op::Distance => format!("Distance({}, {})", a(0), a(1)),
             Op::IsPlayer => format!("IsPlayer({})", a(0)),
+            // Position has Equals, not ==.
+            Op::IsEqual if kind == PinKind::Position => format!("{}.Equals({})", a(0), a(1)),
+            Op::IsNotEqual if kind == PinKind::Position => {
+                format!("!{}.Equals({})", a(0), a(1))
+            }
             Op::Add
             | Op::Subtract
             | Op::Multiply
             | Op::Divide
+            | Op::Remainder
+            | Op::Scale
             | Op::IsMore
             | Op::IsLess
             | Op::IsEqual
+            | Op::IsNotEqual
+            | Op::AtLeast
+            | Op::AtMost
             | Op::And
-            | Op::Or => {
+            | Op::Or
+            | Op::Join => {
                 format!("({} {} {})", a(0), k.op.word().csharp, a(1))
             }
+            Op::Negate => format!("(-{})", a(0)),
             Op::Not => format!("!{}", a(0)),
+            Op::PickOne => format!("({} ? {} : {})", a(0), a(1), a(2)),
+            Op::ToInt | Op::ToFloat | Op::ToDouble => {
+                format!("({}{})", k.op.word().csharp, a(0))
+            }
+            Op::ToText => format!("{}.ToString()", a(0)),
+            Op::ReadInt | Op::ReadFloat => format!("{}({})", k.op.word().csharp, a(0)),
             Op::Random => format!("Random({}, {})", a(0), a(1)),
             Op::SecondsPlayed => "SecondsPlayed".into(),
-            Op::GetVariable => format!("Vars[{}]", string(k.name.trim())),
+            Op::GetVariable => self.var_name(from.node, &k.name),
             op if op.is_phone() => phones::value(self, event, from),
             _ => "default".into(),
         }
     }
 }
 
-fn literal(v: &Value) -> String {
+/// A field as one C# line: `public float score = 0f;`.
+pub fn field_line(f: &Field) -> String {
+    let access = if f.public { "public" } else { "private" };
+    let konst = if f.constant { "const " } else { "" };
+    let name = f.name.trim();
+    let ty = f.kind.csharp();
+    if f.kind == PinKind::Thing {
+        // C# can't start a field with Me or Player: set it in WhenPlayStarts.
+        return format!("{access} {ty} {name};");
+    }
+    format!(
+        "{access} {konst}{ty} {name} = {};",
+        literal(&f.start.cast(f.kind))
+    )
+}
+
+/// The C# for one box on its own, for its hover note: an event's method,
+/// an action's statement, or a value's expression. Variables are called
+/// `score` and boxes use their starting values.
+pub fn example(op: Op) -> String {
+    let mut b = Behaviour::new("Example");
+    let mut f = Field::new("score", PinKind::Number);
+    f.public = true;
+    b.fields.push(f);
+    let mut node = LogicNode::new(op);
+    if op.uses_variable() && op != Op::LocalVariable {
+        node.name = "score".into();
+    }
+    let w = op.word();
+    let id = b.graph.add(node, [0.0, 0.0]);
+    if op.is_event() {
+        let (params, _) = event_params(op);
+        return format!("void {}({params})", w.csharp);
+    }
+    let mut writer = Writer::new(&b);
+    if op.takes_flow() {
+        writer.statement(id, id);
+        return writer
+            .out
+            .first()
+            .map(|l| l.text.trim().to_owned())
+            .unwrap_or_default();
+    }
+    let parts: Vec<String> = (0..w.outputs.len())
+        .map(|pin| writer.value(id, OutPin { node: id, pin }))
+        .collect();
+    parts.join(", ")
+}
+
+/// A value as C# writes it: `2.5f`, `3`, `true`, `"Hi"`, `'A'`.
+pub fn literal(v: &Value) -> String {
     match v {
         Value::Number(n) => number(*n),
+        Value::Int(n) => n.to_string(),
+        Value::Double(n) => format!("{}d", trim_double(*n)),
+        Value::Char(c) => match c {
+            '\'' => "'\\''".into(),
+            '\\' => "'\\\\'".into(),
+            '\0' => "'\\0'".into(),
+            '\n' => "'\\n'".into(),
+            c => format!("'{c}'"),
+        },
         Value::YesNo(b) => b.to_string(),
         Value::Text(t) => string(t),
         Value::Position([x, y, z]) => format!(

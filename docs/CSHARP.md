@@ -66,8 +66,10 @@ A behaviour can use `Me`, `Player`, `Position`, `PositionOf(thing)`, `Distance(a
 `IsPlayer(thing)`, `MoveBy`, `SetPosition`, `Push`, `ShowText`, `SendMessage`, `ShowScreen`,
 `HideScreen`, `StartTimer`, `StopPlay`, `Random(from, to)`, `SecondsPlayed`, `Vars["name"]` and `await Wait(seconds)` in an
 `async void` method. `Position` has `X`, `Y` and `Z` in metres. `Console.WriteLine` shows its last
-line in the strip above the view while playing. `Vars` set in a step show in screens' fill-ins
-and bars, and a screen's slider or toggle sets the `Vars` of that name.
+line in the strip above the view while playing. A behaviour's public `int`, `float`, `double`
+and `bool` fields show in screens' fill-ins and bars by name (case, spaces and punctuation
+ignored), and a screen's slider or toggle sets the public fields of that name. `Vars["name"]`
+still works the same way for older scripts; a field is the C# way.
 
 ## Phones
 

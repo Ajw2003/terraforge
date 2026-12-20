@@ -60,6 +60,48 @@ namespace TerraForge
         internal static void Message(string message) => commands.Add(w => w.WriteString("message", message));
         internal static void Stop() => commands.Add(w => w.WriteBoolean("stop", true));
         internal static void Screen(string what, string name) => commands.Add(w => w.WriteString(what, name));
+        /// <summary>A name with only its letters and digits, lower case, as screens match names.</summary>
+        static string NameKey(string name) =>
+            new string((name ?? "").Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+
+        static float? AsNumber(object v) => v switch
+        {
+            float f => f,
+            int i => i,
+            double d => (float)d,
+            bool b => b ? 1f : 0f,
+            _ => null,
+        };
+
+        /// <summary>A behaviour's public number and bool fields that changed, sent to the screens.</summary>
+        static void SendPublicFields(Behaviour b)
+        {
+            foreach (var f in b.GetType().GetFields(BindingFlags.Instance | BindingFlags.Public))
+            {
+                if (AsNumber(f.GetValue(b)) is not float v) continue;
+                if (b.shownFields.TryGetValue(f.Name, out var old) && old.Equals(v)) continue;
+                b.shownFields[f.Name] = v;
+                Value(f.Name, v);
+            }
+        }
+
+        /// <summary>A screen's slider or toggle sets the public fields of that name.</summary>
+        static void SetFieldsFromScreen(Behaviour b, string name, float value)
+        {
+            foreach (var f in b.GetType().GetFields(BindingFlags.Instance | BindingFlags.Public))
+            {
+                if (f.IsInitOnly || NameKey(f.Name) != NameKey(name)) continue;
+                object v = f.FieldType == typeof(float) ? value
+                    : f.FieldType == typeof(int) ? (int)value
+                    : f.FieldType == typeof(double) ? (double)value
+                    : f.FieldType == typeof(bool) ? value != 0f
+                    : null;
+                if (v == null) continue;
+                f.SetValue(b, v);
+                b.shownFields[f.Name] = value;
+            }
+        }
+
         static void Value(string name, float value) => commands.Add(w =>
         {
             w.WriteStartArray("value");
@@ -171,7 +213,11 @@ namespace TerraForge
                 if (step.TryGetProperty("values", out var values))
                 {
                     foreach (var v in values.EnumerateArray())
-                        foreach (var b in running) b.Vars.SetFromScreen(v[0].GetString(), v[1].GetSingle());
+                        foreach (var b in running)
+                        {
+                            b.Vars.SetFromScreen(v[0].GetString(), v[1].GetSingle());
+                            SetFieldsFromScreen(b, v[0].GetString(), v[1].GetSingle());
+                        }
                 }
                 bool first = step.TryGetProperty("first", out var f) && f.GetBoolean();
                 foreach (var b in running)
@@ -212,7 +258,10 @@ namespace TerraForge
                 RunPhoneEvents();
                 foreach (var b in running) Call(b, "EveryStep", StepSeconds);
                 foreach (var b in running)
+                {
                     foreach (var (name, value) in b.Vars.TakeChanged()) Value(name, value);
+                    SendPublicFields(b);
+                }
             }
             catch (ScriptFailed failed)
             {

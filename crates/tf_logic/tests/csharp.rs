@@ -85,17 +85,21 @@ fn values_ifs_and_repeats() {
     link(&mut g, iff, 0, rep, 0);
     link(&mut g, rep, 0, add, 0);
     link(&mut g, iff, 1, show, 0);
-    let text = csharp::text(&Behaviour {
+    let mut b = Behaviour {
         name: "3 coins".into(),
         graph: g,
         ..Default::default()
-    });
+    };
+    // As when a scene opens: the named variable becomes a public float field.
+    b.repair();
+    let text = csharp::text(&b);
     for want in [
         "public class Rules3Coins : Behaviour",
+        "public float coins = 0f;",
         "void WhenSomethingEnters(Thing other)",
         "if (IsPlayer(other))",
-        "for (int i = 0; i < 3f; i++)",
-        "Vars[\"coins\"] += 1f;",
+        "for (int i = 0; i < 3; i++)",
+        "coins += 1f;",
         "else",
         "ShowText(\"Say \\\"hi\\\"\");",
     ] {

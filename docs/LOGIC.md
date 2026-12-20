@@ -8,8 +8,9 @@ as C#** writes any behaviour as the matching C#, so the graph also teaches C#.
 This is build steps 1, 2 and 5 of the Logic graph design (docs/design/2026-12-19-logic-graph-design.md).
 C# scripts that run beside the graphs are in docs/CSHARP.md.
 
-Source of truth: `crates/tf_logic` (the words, checking, running and Show as C#) and
-`apps/terraforge/src/logic_ui.rs` (Logic mode). Change this note with them.
+Source of truth: `crates/tf_logic` (the words, types and scope, checking, running and Show as
+C#) and `apps/terraforge/src/logic_ui.rs` with `logic_ui/` (Logic mode). Change this note with
+them. Types, fields and local variables follow docs/design/2026-12-20-logic-types-design.md.
 
 ## Making rules
 
@@ -20,13 +21,19 @@ Source of truth: `crates/tf_logic` (the words, checking, running and Show as C#)
 3. Press **Add a behaviour**. It starts with a **When play starts** box.
 4. Click a box in **Add a box** to put it on the canvas, then drag from a pin to a pin to link
    them. Thick white pins are **What happens next**: link a box's **Then** to the next box's
-   **Go**. The other pins carry values, coloured and named by kind.
-5. Click a box to change it in the Inspector: its name (a key, message, timer or variable) and the
-   values of pins with nothing linked to them.
+   **Go**. The other pins carry values, coloured and named by their C# type (`int`, `float`,
+   `bool`...). Type in **Search boxes** to find a box by its name, its C# words (`+=`, `%`,
+   `int.Parse`), its note or its group; every word you type must match, as in the Library.
+   Groups with a match open and the rest hide; empty the search (or press Esc) and the groups
+   are folded as you left them.
+5. Click a box to change it in the Inspector: its name (a key, message, timer or variable), its
+   type where it has one, and the values of pins with nothing linked to them.
 6. Press **Play** (F5) to try the rules. Stop puts everything back.
 
-**Things to fix** in the Inspector lists links between pins of different kinds, boxes with no
-name, and boxes that nothing starts, each with **Show me**.
+**Things to fix** in the Inspector lists what C# would refuse: a link C# can't make by itself
+(with the Convert box to add), a local variable used outside its block, a variable nothing
+declares, changing a constant, maths on a type that has none. It also lists boxes with no name
+and boxes that nothing starts, each with **Show me**.
 
 ## The boxes
 
@@ -34,13 +41,19 @@ name, and boxes that nothing starts, each with **Show me**.
 |---|---|
 | When | When play starts, Every step, When a key is pressed, When a key is let go, When something enters, When something leaves, When something touches this, When a timer ends, When a message arrives, When a button is pressed |
 | Do | Move, Set position, Push, Show text, Send message, Show screen, Hide screen, Start timer, Stop play |
-| Decide and wait | If, Repeat, Wait |
-| Values | Number, Yes or no, Text, Position, This thing, The player, Position of, Distance, Is the player, Add, Take away, Times, Divide, Is more than, Is less than, Is the same as, Not, And, Or, Random number, Seconds played |
-| Variables | Variable, Set variable, Change variable |
+| Decide and wait | If, Repeat (with its counter `i`), Wait |
+| Variables | Variable, Set variable, Change variable (`+=`), Take from variable (`-=`), Count up (`++`), Count down (`--`), Local variable |
+| Values | int, float, double, bool, string, char, Position, X, Y and Z of, This thing, The player, Nobody (`null`), Position of, Distance, Is the player, Random number, Seconds played |
+| Math | Add, Take away, Times, Divide, Remainder (`%`), Negative, Scale a position |
+| Compare and logic | Is the same as (`==`), Is not the same as (`!=`), Is more than, Is less than, Is at least (`>=`), Is at most (`<=`), Not, And, Or, Pick one (`?:`) |
+| Text | Join text |
+| Convert | Round down to int (`(int)`), To float, To double, To text (`ToString()`), Read an int from text (`int.Parse`), Read a float from text (`float.Parse`) |
 | Phones | When a phone joins, leaves, is swung, is shaken, throws; When a phone button is pressed or let go; Buzz phone, Recentre phone; Phone tilt, twist, turn, pointer, swing speed, stick, button held; Is a phone joined, Phones joined. Phones join through Drop Motion: docs/MOTION.md |
 
-Every box's hover note says what it does and its C# name. The list, with pins, is
-`crates/tf_logic/src/vocab.rs`.
+Every box's hover note, in the list and on the canvas, says what it does, where to use it, and
+its C# line. A group's hover note says how many boxes it holds. The list, with pins, is
+`crates/tf_logic/src/vocab.rs`; where to use each box is `vocab/uses.rs`. When and Do start
+open; the rest start folded.
 
 - **When something enters / leaves** work on things set to **Trigger zone** in their Physics
   settings. **When something touches this** works on solid things.
@@ -51,7 +64,45 @@ Every box's hover note says what it does and its C# name. The list, with pins, i
 - **When a button is pressed** starts when the player presses the button with that name on a
   screen from Menus and HUD; **Show screen** and **Hide screen** show and hide screens by name.
   A screen's fill-ins, bars and sliders read and set variables by name. See docs/GAME-UI.md.
-- **Variables** are numbers, one set for each copy a behaviour runs on. A new one starts at 0.
+- See **Types and variables** below for fields, local variables and constants.
+
+## Types and variables
+
+Logic has C#'s types, shown by their C# names: `int` (whole numbers), `float` (numbers with a
+point, Unity's usual number), `double`, `bool` (true or false), `string` (text), `char` (one
+letter), and Terra Forge's `Position` and `Thing`. Hover a type for what it holds.
+
+There are three kinds of variable, as in C# (picture: docs/design/logic-types/3-fields-and-locals.png):
+
+- **Fields** belong to the behaviour, one set for each thing it runs on, and last while playing.
+  They are listed under **Fields** in the Inspector and at the top of **Variables** in Add a box,
+  with **Get** and **Set** buttons. Each has a name, a type, a starting value, **Public** (other
+  rules and screens can read it; otherwise it is private, as C# advises) and **Constant** (it
+  never changes). A Thing field starts as null; set it in When play starts.
+- **Local variables** are made by a **Local variable** box in a chain. A chain is a C# method, so
+  the variable exists from that box to the end of its block (the chain, an If's Yes or No, a
+  Repeat's Each time) and is gone when the chain ends. Boxes after it can read and set it; using
+  it anywhere else is a Thing to fix, as the C# compiler would refuse it. The Variables list
+  shows the locals the picked box can use.
+- **Parameters**: a When box's values, such as Every step's Seconds, and Repeat's `i`, which only
+  exists inside Each time.
+
+Naming a variable that doesn't exist on Variable, Set variable or Change variable adds a public
+`float` field of that name, so a quick score works at once and C# still has its declaration.
+
+Links follow C#'s conversions: an `int` goes into a `float` or `double` by itself, but a `float`
+into an `int`, or a number into a `string`, needs a Convert box (Things to fix names it). Math
+boxes work in the type of what is linked in, as C# does: `int` and `int` make `int`, `int` and
+`float` make `float`, Add with a `string` joins text. **Works in** in the Inspector can fix the
+type instead. Division is C#'s: two ints drop the fraction (7 / 2 is 3), a float divided by 0
+is Infinity, and an int divided by 0 pauses play with the error C# gives. Floats compare
+exactly. Show text writes a bool as True or False, as C# does.
+
+Old scenes carry over: each variable name a behaviour's boxes used becomes a public `float`
+field starting at 0, with a C# name made from it ("high score" becomes `highScore`), and a
+Repeat's times become an `int`. Screens match names ignoring case, spaces and punctuation, so a
+HUD showing "high score" still finds it. Scenes saved now need this version or later to open
+their Logic.
 
 ## While playing
 
@@ -69,7 +120,9 @@ Every box's hover note says what it does and its C# name. The list, with pins, i
 Open **Show as C#** in the Inspector. Each event becomes a method with the box's C# name
 (`WhenPlayStarts`, `EveryStep`, `WhenSomethingEnters(Thing other)`), named events become `if`
 checks on the name, If becomes `if`, Repeat becomes `for`, Wait becomes `await Wait(...)` in an
-`async` method, and variables are `Vars["name"]`. Lines from the picked box are bold. **Copy the
+`async` method, fields are written at the top of the class (`public float score = 0f;`), a Local
+variable box is a declaration in its method (`float distance = ...;`), and Change variable is
+`+=`. Lines from the picked box are bold. **Copy the
 C#** puts it on the clipboard, and **Turn into a C# script** replaces the boxes with the same
 rules in C# (docs/CSHARP.md); Ctrl+Z turns it back.
 
@@ -86,4 +139,8 @@ pauses play and names the box; timers, keys and Seconds played; an event's value
 chain; every box has a title, C# name and help; the same rules give the same game; Show as C# for
 a door and for values, ifs and repeats; adding rules is one undoable step; rules run in Play and
 leave the scene as it was; and behaviours come back from a saved scene. Not checked: the canvas
-on screen.
+on screen. Types and variables: `crates/tf_logic/tests/types.rs` (a local in its chain, a local
+used after its block, Repeat's `i`, C# division, a link that needs a cast, joining and
+converting text, a constant, an old scene carrying over, a note and C# line for every box), the
+search tests in `src/search.rs`, and a graph and its Show as C# giving the same answers in
+`crates/tf_csharp/tests/run.rs` (runs where .NET 10 is installed).
