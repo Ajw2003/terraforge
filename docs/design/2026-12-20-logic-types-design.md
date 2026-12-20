@@ -236,6 +236,37 @@ Each slice is its own PR with its own tests, built one after another.
 2. **Slice order.** Build slices 1 and 2 one after the other, each its own PR (suggested); or one PR
    with both.
 
+## 13 Slice 4 design: your own methods, enums and structs
+Picture: `logic-types/4-methods-enums-structs.png`. Proposed for the owner's go-ahead.
+
+**Methods.** A **Method** box starts its own chain, the way a When box does, and its title is the
+method's C# line, like `int Bonus(int score, float times)`. Its parameters come out as pins that
+live only in its chain, as an event's values do. A **Return** box ends the chain with the value
+(`return x;`); a `void` method needs none. A **Call** box runs a method: one input per parameter,
+Then, and a Result pin for a method that gives something back, which the boxes after it can use
+(C# writes `int bonus = Bonus(10, 1.5f);`). Methods are listed under **Methods** in the Inspector,
+like Fields: name, parameters with their types, and the type it gives back. A method calling
+itself works, and too deep a chain of calls stops play with C#'s StackOverflowException wording.
+Why a box that starts a chain: event methods already are chains, so one idea covers both, and
+nothing new is needed on the canvas.
+
+**Enums and Switch.** Enums are listed under **Enums** in the Inspector (`enum Weapon { Sword,
+Bow, Wand }`) and become a type for fields, locals, lists and pins. An enum value box gives
+`Weapon.Bow`. **Switch** (left from slice 3) has one Then for each case and a default, and works on
+`int`, `string`, `char` and enums, as C#'s `switch` does.
+
+**Structs.** Structs are listed under **Structs** in the Inspector: a name and fields with types.
+A **new** box makes one from its fields, a **Fields of** box reads them, and **Set field** changes
+one on a variable (`boss.health -= 10;`). A struct is copied when it is set, as in C#; setting a
+field of a list item is a Thing to fix, because C# refuses it too (CS1612).
+
+**What changes underneath.** Boxes get pins from their method, enum or struct, not only from the
+fixed word list, and types gain names the behaviour defines. Old scenes are untouched: nothing
+that exists changes its pins.
+
+**Choice for the owner.** Build all three in one PR (recommended: they share the change
+underneath), or methods first.
+
 ## 12 Slice 3 as built
 Built: Mathf (a group of its own), Vector2, Color, Length of, Direction of, Dot, Cross, string
 methods, Text with values, Sort, Reverse and Write to the log (`Debug.Log`). Differences from
