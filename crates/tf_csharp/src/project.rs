@@ -14,6 +14,8 @@ pub const TERRAFORGE_CS: &str =
     include_str!("../../../scripting/TerraForge.Scripting/TerraForge.cs");
 /// The program that runs the behaviours in Play mode.
 const HOST_CS: &str = include_str!("../../../scripting/TerraForge.Scripting/Host.cs");
+/// Phones as motion controllers: `Phone(1).Tilt...`, `WhenPhoneSwung`.
+pub const PHONES_CS: &str = include_str!("../../../scripting/TerraForge.Scripting/Phones.cs");
 
 const PROJECT: &str = r#"<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -255,6 +257,7 @@ fn fingerprint(dotnet: &Dotnet, files: &[ScriptFile]) -> u64 {
     eat(PROJECT);
     eat(TERRAFORGE_CS);
     eat(HOST_CS);
+    eat(PHONES_CS);
     for f in files {
         eat(&f.file);
         eat(&f.source);
@@ -268,6 +271,7 @@ pub fn write_project(dir: &Path, files: &[ScriptFile]) -> std::io::Result<()> {
     fs::write(dir.join("TerraForgeScripts.csproj"), PROJECT)?;
     fs::write(dir.join("TerraForge.cs"), TERRAFORGE_CS)?;
     fs::write(dir.join("Host.cs"), HOST_CS)?;
+    fs::write(dir.join("Phones.cs"), PHONES_CS)?;
     for f in files {
         fs::write(dir.join("Scripts").join(&f.file), &f.source)?;
     }

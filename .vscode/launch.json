@@ -91,6 +91,7 @@
                 "tf_look",
                 "tf_material",
                 "tf_model",
+                "tf_motion",
                 "tf_movie",
                 "tf_paint",
                 "tf_physics",
