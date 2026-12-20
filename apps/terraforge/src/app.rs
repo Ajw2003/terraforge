@@ -47,6 +47,8 @@ pub enum Tool {
     Biomes,
     /// Drag the joint markers before the skeleton is made.
     Markers,
+    /// Click the model to add joint markers, for any creature shape.
+    AddJoints,
     /// Click and drag bones to pose a character.
     Pose,
     /// Drag a box to pick things and ground, then copy and paste them.
@@ -84,6 +86,7 @@ impl Tool {
             Self::Sculpt => "Sculpt ground",
             Self::Paint => "Paint ground",
             Self::Markers => "Move joint markers",
+            Self::AddJoints => "Add joints",
             Self::Pose => "Pose bones",
             Self::Scatter => "Scatter objects",
             Self::Erase => "Erase objects",
@@ -113,6 +116,9 @@ impl Tool {
                 "Paint grass, dirt, rock or sand onto the terrain with the left mouse button."
             }
             Self::Markers => "Drag the dots that mark where the character's joints are.",
+            Self::AddJoints => {
+                "Click a dot to pick it, then click the model to add a joint joined to it. Delete removes the picked joint."
+            }
             Self::Pose => {
                 "Click a bone to pick it and show its handles. Drag a hand or foot to make it reach."
             }
@@ -163,7 +169,7 @@ impl Tool {
             Self::Look => "1",
             Self::Sculpt | Self::Markers | Self::Select => "2",
             Self::Paint | Self::Pose | Self::Lake | Self::Move | Self::Prepare => "3",
-            Self::Scatter | Self::River | Self::Turn | Self::RenderImages => "4",
+            Self::Scatter | Self::River | Self::Turn | Self::RenderImages | Self::AddJoints => "4",
             Self::Erase | Self::Ripple | Self::Resize => "5",
             Self::Plants | Self::Knife | Self::TerrainGraph => "6",
             Self::Transform => "T",

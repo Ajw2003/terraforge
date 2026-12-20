@@ -258,6 +258,16 @@ impl ViewMath {
         ))
     }
 
+    /// The line from the camera through the mouse: (start, direction).
+    fn ray(&self, pointer: Pos2) -> (Vec3, Vec3) {
+        let uv = Vec2::new(
+            (pointer.x - self.rect.min.x) / self.rect.width(),
+            (pointer.y - self.rect.min.y) / self.rect.height(),
+        );
+        let ray = self.camera.screen_ray(uv, self.aspect);
+        (ray.origin, ray.dir)
+    }
+
     /// Where the mouse points, on the flat plane that faces the camera and
     /// passes through `through`. Used to drag things in 3D with a 2D mouse.
     fn on_facing_plane(&self, pointer: Pos2, through: Vec3) -> Option<Vec3> {
@@ -391,7 +401,7 @@ impl EditorApp {
             Some(_) => false,
         };
         let active = self.mode == Mode::Characters && preview_ok;
-        if !active || !matches!(self.tool, Tool::Markers | Tool::Pose) {
+        if !active || !matches!(self.tool, Tool::Markers | Tool::AddJoints | Tool::Pose) {
             // A slider drag in the Inspector is not this view's to end.
             if self
                 .chars
@@ -407,13 +417,32 @@ impl EditorApp {
         let view = ViewMath::new(&self.camera, response.rect);
         let placement = self.character_placement();
         match self.tool {
-            Tool::Markers => self.marker_input(ui, response, &view, placement),
+            Tool::Markers | Tool::AddJoints => self.marker_input(ui, response, &view, placement),
             Tool::Pose => self.bone_input(ui, response, &view, placement),
             _ => {}
         }
         if response.drag_stopped_by(PointerButton::Primary) {
             self.finish_drag();
         }
+    }
+
+    /// The Add joints tool's click on the model (not on a dot or a handle).
+    fn add_joint_click(&mut self, view: &ViewMath, placement: Mat4, pointer: Pos2) {
+        let to_model = placement.inverse();
+        let (origin, dir) = view.ray(pointer);
+        let fallback = self
+            .chars
+            .selected_marker
+            .zip(self.chars.doc.markers.as_ref())
+            .and_then(|(id, m)| {
+                view.on_facing_plane(pointer, placement.transform_point3(m.get(m.resolve(id))))
+            })
+            .map(|p| to_model.transform_point3(p));
+        self.add_joint_at(
+            to_model.transform_point3(origin),
+            to_model.transform_vector3(dir),
+            fallback,
+        );
     }
 
     fn marker_input(
@@ -485,8 +514,21 @@ impl EditorApp {
             match (dot_under, on_gizmo) {
                 (Some((_, id, _)), _) => self.chars.selected_marker = Some(id),
                 (None, Some(_)) => {} // a click on a handle keeps the dot picked
+                (None, None) if self.tool == Tool::AddJoints && self.chars.preview.is_none() => {
+                    if let Some(pointer) = response.interact_pointer_pos() {
+                        self.add_joint_click(view, placement, pointer);
+                    }
+                }
                 (None, None) => self.chars.selected_marker = None,
             }
+        }
+        if self.chars.selected_marker.is_some()
+            && self.chars.drag.is_none()
+            && self.chars.preview.is_none()
+            && !ui.ctx().egui_wants_keyboard_input()
+            && ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace))
+        {
+            self.remove_picked_joint();
         }
 
         // egui drops a drag on Esc without saying it stopped, so look for
@@ -531,7 +573,7 @@ impl EditorApp {
     /// The handles on the picked joint marker: the marker, its place in the
     /// world and the handles' turn. None when they are not shown.
     pub(crate) fn marker_gizmo(&self) -> Option<(MarkerId, Vec3, Quat)> {
-        if self.mode != Mode::Characters || self.tool != Tool::Markers {
+        if self.mode != Mode::Characters || !matches!(self.tool, Tool::Markers | Tool::AddJoints) {
             return None;
         }
         let id = self.chars.selected_marker?;
@@ -1434,14 +1476,24 @@ impl EditorApp {
                 }
             }
             None | Some(Preview::Clip { .. }) => {
-                let editing_markers = self.tool == Tool::Markers
-                    || matches!(self.chars.doc.step, RigStep::Body | RigStep::Markers);
+                let marker_tool = matches!(self.tool, Tool::Markers | Tool::AddJoints);
+                let editing_markers =
+                    marker_tool || matches!(self.chars.doc.step, RigStep::Body | RigStep::Markers);
                 if let Some(m) = &self.chars.doc.markers
                     && editing_markers
-                    && !(ch.is_rigged() && self.tool != Tool::Markers)
+                    && !(ch.is_rigged() && !marker_tool)
                 {
                     for i in 0..m.bones.len() {
                         line(m.heads[i], m.tip_of(i), Stroke::new(1.5, weak));
+                        // A thin line to what a joint hangs from, when no
+                        // bone runs between them.
+                        if let Some(from) = m.joined_from(i) {
+                            line(
+                                from,
+                                m.heads[i],
+                                Stroke::new(0.75, weak.gamma_multiply(0.7)),
+                            );
+                        }
                     }
                     for (id, pos, _) in m.handles() {
                         let Some(p) = screen(pos) else { continue };

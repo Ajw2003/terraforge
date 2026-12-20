@@ -542,7 +542,7 @@ pub const RIG_A_CHARACTER: GuideDef = GuideDef {
         },
         Step {
             name: "Place the joint markers",
-            how: "Press Place joint markers, check them, then press Place these markers. Drag any that sit wrong with Move joint markers.",
+            how: "Press Place joint markers, check them, then press Place these markers. Drag any that sit wrong with Move joint markers. For extra heads, wings or legs, Add joints adds a joint where you click.",
             sign: Sign::Change(Part::Characters, "joint markers"),
             place: with(Mode::Characters, Tool::Markers),
         },

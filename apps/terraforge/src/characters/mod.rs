@@ -4,12 +4,14 @@
 //!
 //! - `panels.rs`: the Guide, the Inspector and the tool options strip.
 //! - `view.rs`: the character in the 3D view, markers, bones and dragging.
+//! - `joints.rs`: custom joint layouts: the Add joints tool and the Picked joint box.
 //! - `clip_edit.rs`: editing clips: keys, shapes, layers, loop, travel,
 //!   foot lock, mirroring and copying clips from another character.
 //! - `clip_sheet.rs`: the keys and curves of a clip in the bottom panel.
 
 mod clip_edit;
 mod clip_sheet;
+mod joints;
 #[cfg(test)]
 mod marker_tests;
 mod panels;
@@ -93,7 +95,7 @@ impl RigStep {
                 "Pick the kind of body in the Inspector, then press Place joint markers to see where the joints would go."
             }
             Self::Markers => {
-                "Each dot is a joint. Pick Move joint markers in the Tool shelf and drag any dot that is in the wrong place."
+                "Each dot is a joint. Pick Move joint markers in the Tool shelf and drag any dot that is in the wrong place. For more heads, wings or tails, pick Add joints and click the model."
             }
             Self::Skin => {
                 "Press Make skeleton and skin. It joins the bones to the model so the model bends with them."
@@ -304,6 +306,8 @@ pub struct CharacterState {
     pub show_labels: bool,
     pub show_weights: bool,
     pub selected_marker: Option<MarkerId>,
+    /// The picked joint's name while it is being typed.
+    pub name_edit: Option<joints::NameEdit>,
     pub selected_bone: Option<usize>,
     /// Name of the marker or bone under the mouse.
     pub hovered: Option<String>,
@@ -387,6 +391,7 @@ impl Default for CharacterState {
             show_labels: true,
             show_weights: false,
             selected_marker: None,
+            name_edit: None,
             selected_bone: None,
             hovered: None,
             clip: None,

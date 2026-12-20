@@ -22,10 +22,18 @@ pub enum BodyType {
     Chain,
     /// Something stiff that moves as one piece, like a box or a sword.
     OnePiece,
+    /// Any creature: joints the user adds, removes and joins by hand.
+    Custom,
 }
 
 impl BodyType {
-    pub const ALL: [BodyType; 4] = [Self::TwoLegs, Self::FourLegs, Self::Chain, Self::OnePiece];
+    pub const ALL: [BodyType; 5] = [
+        Self::TwoLegs,
+        Self::FourLegs,
+        Self::Chain,
+        Self::OnePiece,
+        Self::Custom,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -33,6 +41,7 @@ impl BodyType {
             Self::FourLegs => "Four legs (animal)",
             Self::Chain => "Bendy chain (snake, tail, plant)",
             Self::OnePiece => "One piece (stiff object)",
+            Self::Custom => "Custom (any creature, start from one bone)",
         }
     }
 
@@ -48,6 +57,9 @@ impl BodyType {
                 "A row of bones from one end of the model to the other, so it can bend and wiggle."
             }
             Self::OnePiece => "One bone, so the whole model moves and turns as one stiff piece.",
+            Self::Custom => {
+                "Starts with one bone in the middle. Add joints with the Add joints tool (key 4) for any shape: many heads, wings, tails or legs. Any other body type can be changed the same way after you place it."
+            }
         }
     }
 }
@@ -69,6 +81,26 @@ pub struct TemplateBone {
     pub side: Side,
     pub tip: TipFrom,
     pub unity: Option<String>,
+    /// Added by the user, not part of the body type's own layout.
+    #[serde(default)]
+    pub added: bool,
+    /// Where it starts. Branches added by hand start at a dot of their parent
+    /// (three necks from the end of one chest), so their start is not a dot
+    /// of its own.
+    #[serde(default)]
+    pub start: Start,
+}
+
+/// Where a bone starts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Start {
+    /// At its own dot.
+    #[default]
+    Own,
+    /// At its parent's start.
+    ParentStart,
+    /// At its parent's end.
+    ParentEnd,
 }
 
 /// One joint dot the user can move: the start of a bone, or the end of a bone
@@ -97,14 +129,16 @@ impl Markers {
     pub fn handles(&self) -> Vec<(MarkerId, Vec3, String)> {
         let mut out = Vec::new();
         for (i, b) in self.bones.iter().enumerate() {
-            out.push((
-                MarkerId {
-                    bone: i,
-                    tip: false,
-                },
-                self.heads[i],
-                format!("{} (start)", b.label),
-            ));
+            if b.start == Start::Own {
+                out.push((
+                    MarkerId {
+                        bone: i,
+                        tip: false,
+                    },
+                    self.heads[i],
+                    format!("{} (start)", b.label),
+                ));
+            }
             if b.tip == TipFrom::Own {
                 out.push((
                     MarkerId { bone: i, tip: true },
@@ -158,6 +192,7 @@ impl Markers {
         } else {
             self.heads[id.bone] = pos;
         }
+        self.sync_starts();
     }
 
     pub fn mirror_bone(&self, bone: usize) -> Option<usize> {
@@ -206,6 +241,7 @@ pub fn fit_markers(mesh: &Mesh, body: BodyType, options: FitOptions) -> Markers 
         BodyType::FourLegs => fit_four_legs(&shape),
         BodyType::Chain => fit_chain(&shape, options.chain_bones.clamp(2, 32)),
         BodyType::OnePiece => fit_one_piece(&shape),
+        BodyType::Custom => fit_custom(&shape),
     }
 }
 
@@ -254,6 +290,8 @@ impl TemplateBuilder {
             side,
             tip: TipFrom::Own,
             unity: unity.map(String::from),
+            added: false,
+            start: Start::Own,
         });
         self.0.len() - 1
     }
@@ -768,6 +806,20 @@ fn fit_one_piece(s: &Shape) -> Markers {
         bones: t.0,
         heads: vec![base],
         tips: vec![Vec3::new(s.center.x, s.max.y, s.center.z)],
+        center_x: s.center.x,
+    }
+}
+
+/// One bone up the middle of the model, to grow a custom layout from.
+fn fit_custom(s: &Shape) -> Markers {
+    let mut t = TemplateBuilder(Vec::new());
+    t.add("Body", "Body", None, Side::Middle, None);
+    let head = s.center;
+    Markers {
+        body: BodyType::Custom,
+        bones: t.0,
+        heads: vec![head],
+        tips: vec![head + Vec3::Y * (0.25 * s.size.y)],
         center_x: s.center.x,
     }
 }

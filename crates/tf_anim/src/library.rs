@@ -147,6 +147,8 @@ pub fn poses(body: BodyType) -> Vec<PoseRecipe> {
             help: "Lies the object on its side.",
             moves: vec![("Root", Move::Turn(0.0, 0.0, 90.0))],
         }],
+        // A custom creature has no fixed bone names to pose by.
+        BodyType::Custom => Vec::new(),
     }
 }
 
@@ -356,6 +358,15 @@ pub fn starter_clips(skeleton: &Skeleton, body: BodyType) -> Vec<Clip> {
                 Clip::from_poses("Spin slowly", skeleton, &spin, true),
             ]
         }
+        BodyType::Custom => {
+            let sway: Vec<(f32, Pose)> = (0..=8)
+                .map(|k| {
+                    let t = (k % 8) as f32 / 8.0;
+                    (k as f32 * 0.3, branch_sway(skeleton, &rest, t))
+                })
+                .collect();
+            vec![Clip::from_poses("Sway", skeleton, &sway, true)]
+        }
     }
 }
 
@@ -558,6 +569,31 @@ fn skeleton_height(skeleton: &Skeleton) -> f32 {
 /// Bend each chain segment by `angle(segment number)` degrees, around the
 /// axis that suits the chain: side to side for lying chains, sideways for
 /// standing ones.
+/// A gentle sway for any shape: every bone turns a little, side to side, and
+/// bones further from the first one move a little later, so heads, wings and
+/// tails ripple. `t` runs from 0 to 1 over one sway.
+fn branch_sway(skeleton: &Skeleton, base: &Pose, t: f32) -> Pose {
+    let mut depth = vec![0usize; skeleton.len()];
+    for i in 0..skeleton.len() {
+        depth[i] = skeleton.bones[i]
+            .parent
+            .map_or(0, |p| depth.get(p).copied().unwrap_or(0) + 1);
+    }
+    let mut pose = base.clone();
+    for (i, bone) in skeleton.bones.iter().enumerate() {
+        let d = depth[i] as f32;
+        let along = bone.tip.normalize_or(Vec3::Y);
+        let axis = if along.y.abs() > 0.7 {
+            Vec3::Z
+        } else {
+            Vec3::Y
+        };
+        let deg = if bone.parent.is_none() { 2.0 } else { 4.0 } * (t * TAU - 0.7 * d).sin();
+        pose.rotate_world(skeleton, i, Quat::from_axis_angle(axis, deg.to_radians()));
+    }
+    pose
+}
+
 fn chain_wave(skeleton: &Skeleton, base: &Pose, angle: impl Fn(usize) -> f32) -> Pose {
     let segs = Pose::rest(skeleton).bone_segments(skeleton);
     let dir = segs

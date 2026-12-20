@@ -125,6 +125,12 @@ impl EditorApp {
                 ui.selectable_value(&mut self.gizmo.space, Space::Local, Space::Local.label())
                     .note("Local turns the handles with the character.");
             }
+            Tool::AddJoints => {
+                ui.checkbox(&mut self.chars.mirror, "Mirror left and right")
+                    .note("Adding or removing a joint on one side does the other side too.");
+                ui.separator();
+                ui.label("Click a dot to pick it, then click the model to add a joint after it. Delete removes the picked joint.");
+            }
             Tool::Pose => {
                 ui.label("Drag a hand or foot and the arm or leg follows. Drag any other bone to point it. Click a bone for handles: rings turn it.");
                 ui.separator();
@@ -306,7 +312,7 @@ impl EditorApp {
             .selected_marker
             .and_then(|id| m.handles().into_iter().find(|(h, _, _)| *h == id))
             .map(|(_, _, label)| label);
-        ui.label(format!("{count} joint markers."));
+        ui.label(format!("{count} joint markers, {} bones.", m.bones.len()));
         ui.label(match picked {
             Some(label) => format!("Picked: {label}"),
             None => "Click a dot to pick it.".into(),
@@ -320,7 +326,7 @@ impl EditorApp {
             self.tool = Tool::Markers;
         }
         ui.checkbox(&mut self.chars.mirror, "Mirror left and right")
-            .note("Moving a dot on one side moves the matching dot on the other side too.");
+            .note("Moving, adding or removing a dot on one side does the other side too.");
         ui.checkbox(&mut self.chars.show_labels, "Show names under the mouse")
             .note("Shows the name of the joint or bone the mouse is over.");
         if is_chain
@@ -335,6 +341,7 @@ impl EditorApp {
                 }
             });
         }
+        self.picked_joint_box(ui);
         if self.chars.doc.is_rigged() {
             ui.label(RichText::new("The skeleton is already made. Moved markers change it only after you make it again in the next step.").weak());
         }

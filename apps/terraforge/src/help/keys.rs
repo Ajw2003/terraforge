@@ -418,6 +418,12 @@ pub const SHORTCUTS: &[Shortcut] = &[
     // ---- Characters ----
     k("2", "Move joint markers tool", Only(&[Characters])),
     k("3", "Pose bones tool", Only(&[Characters])),
+    k("4", "Add joints tool", Only(&[Characters])),
+    k(
+        "Delete",
+        "Move joint markers or Add joints: remove the picked joint",
+        Only(&[Characters]),
+    ),
     k(
         "Ctrl + drag",
         "Pose bones: go in steps while dragging a handle",
