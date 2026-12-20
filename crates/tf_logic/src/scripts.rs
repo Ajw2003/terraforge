@@ -101,6 +101,9 @@ pub struct ScriptStep {
     pub made: Vec<ScriptMade>,
     /// Every attached thing and what carries it.
     pub attached: Vec<(u64, u64)>,
+    /// The mouse this step, as the Keys and mouse boxes see it: where it is
+    /// (None while it looks around), how far it moved and the wheel.
+    pub mouse: (Option<[f32; 2]>, [f32; 2], f32),
 }
 
 /// What the scripts did in a step.

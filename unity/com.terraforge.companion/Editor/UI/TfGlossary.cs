@@ -65,6 +65,7 @@ namespace TerraForge.EditorTools
             T("Hatching", "Drawing shadows with fine lines, as in an ink sketch."),
             T("Heightmap", "A grid of numbers, one height for each point. The terrain is drawn from it."),
             T("Hierarchy", "Unity's window that lists every object in the open scene.", true),
+            T("Input axis", "A number from -1 to 1 that keys or the mouse move, like Horizontal for A and D or Mouse X for the mouse. Unity reads one with Input.GetAxis."),
             T("Inset", "Makes a smaller face inside a face."),
             T("HUD", "Heads-up display: the score, health and other things shown over the game while playing."),
             T("Inspector", "Unity's window that shows the settings of what you have selected. In TerraForge it is the panel on the right."),

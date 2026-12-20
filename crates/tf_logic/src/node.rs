@@ -408,6 +408,11 @@ impl LogicNode {
         };
         let name = match op {
             Op::KeyPressed | Op::KeyReleased => "E".into(),
+            Op::IsKeyHeld | Op::KeyWentDown | Op::KeyWentUp => "Space".into(),
+            Op::Axis | Op::AxisRaw => "Horizontal".into(),
+            Op::IsInputButtonHeld | Op::InputButtonWentDown | Op::InputButtonWentUp => {
+                "Jump".into()
+            }
             Op::LocalVariable => "temp".into(),
             Op::TextWithValues => "Score: {score}".into(),
             _ if op.is_phone() && w.named.is_some() => "A".into(),

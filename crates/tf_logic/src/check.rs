@@ -98,6 +98,21 @@ pub fn check_with(b: &Behaviour, t: &Typing) -> Vec<Issue> {
                 message: format!("{} needs a {} name.", w.title, what.to_lowercase()),
             });
         }
+        let named = !n.kind.name.trim().is_empty();
+        let axis = matches!(n.kind.op, Op::Axis | Op::AxisRaw);
+        let button = matches!(
+            n.kind.op,
+            Op::IsInputButtonHeld | Op::InputButtonWentDown | Op::InputButtonWentUp
+        );
+        if named
+            && (axis || button)
+            && let Some(m) = crate::input::name_issue(axis, &n.kind.name)
+        {
+            out.push(Issue {
+                node: Some(n.id),
+                message: m,
+            });
+        }
         if n.kind.op.takes_flow()
             && graph
                 .source(tf_graph::InPin { node: n.id, pin: 0 })

@@ -762,7 +762,9 @@ impl EditorApp {
                     r
                 };
                 let r = r.note(match what {
-                    "Key" => "The key's letter or name, such as E, Space or Up.",
+                    "Key" => "The key's letter or name, such as E, Space or Up. Mouse0, Mouse1 and Mouse2 are the mouse buttons. Unity's KeyCode names work too.",
+                    "Axis" => "One of Unity's axes: Horizontal, Vertical, Mouse X, Mouse Y or Mouse ScrollWheel.",
+                    "Input button" => "One of Unity's input buttons: Jump, Fire1, Fire2, Fire3, Submit or Cancel.",
                     "Message" => "Send message and When a message arrives with the same name go together.",
                     "Timer" => "Start timer and When a timer ends with the same name go together.",
                     "Variable" if k.op == Op::LocalVariable => {
@@ -776,6 +778,28 @@ impl EditorApp {
                 if r.changed() {
                     changed = true;
                     renamed_variable = k.op.uses_variable();
+                }
+                // Keys, axes and input buttons have names to pick from.
+                let names: &[&str] = match what {
+                    "Key" => &tf_logic::input::KEYS,
+                    "Axis" => &tf_logic::input::AXES,
+                    "Input button" => &BUTTON_NAMES,
+                    _ => &[],
+                };
+                if !names.is_empty() {
+                    egui::ComboBox::from_id_salt(("logic_pick_name", id))
+                        .selected_text("Pick")
+                        .width(60.0)
+                        .show_ui(ui, |ui| {
+                            for n in names {
+                                if ui.selectable_label(k.name.trim() == *n, *n).clicked() {
+                                    k.name = (*n).to_owned();
+                                    changed = true;
+                                }
+                            }
+                        })
+                        .response
+                        .note(format!("Pick a {}\nThe names this box knows.", what.to_lowercase()));
                 }
             });
         }
@@ -907,6 +931,12 @@ impl EditorApp {
             .push(label, crate::history::Snapshot::logic(before));
     }
 }
+
+/// Unity's default input buttons, for the picker.
+const BUTTON_NAMES: [&str; 6] = {
+    let b = tf_logic::input::BUTTONS;
+    [b[0].0, b[1].0, b[2].0, b[3].0, b[4].0, b[5].0]
+};
 
 /// Field of, Set field of and Call on: which behaviour (by its C# class) and
 /// which of its public fields or methods. True when one changed.

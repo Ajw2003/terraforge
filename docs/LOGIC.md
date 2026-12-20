@@ -211,6 +211,35 @@ Unity's `other.GetComponent<Enemy>().TakeDamage(10)` and `other.SendMessage("Hit
 - While playing, a thing without that behaviour, a null Thing (`NullReferenceException`) and calls
   more than 200 deep (`StackOverflowException`) pause play, naming the problem.
 
+## Keys and the mouse
+
+Unity's `Input` class, in the Keys and mouse group (picture:
+docs/design/unity-csharp/app-keys-and-mouse.png). These boxes give a value and are usually read
+in **Every step**, as a Unity script reads `Input` in `Update`:
+
+- **Is key held** (`Input.GetKey`), **Key went down** (`GetKeyDown`) and **Key came up**
+  (`GetKeyUp`) take a key's name: a letter, a digit, Space, Enter, Up, Shift, Control, Alt, F1 and
+  so on, picked from the list or typed. Unity's `KeyCode` names work too (Return, UpArrow,
+  Alpha1), and Show as C# writes `KeyCode.Space`. Mouse0, Mouse1 and Mouse2 are the mouse buttons,
+  as in Unity, so **When a key is pressed** works for them too. Left and right Shift are one key.
+- **Is mouse button held** (`Input.GetMouseButton(0)`): 0 is left, 1 right, 2 the middle.
+- **Mouse position** (`Input.mousePosition`) is in pixels from the bottom left of the game view.
+  It stays where it was while the mouse looks around; Tab frees the mouse. **Mouse movement**
+  (`Input.mousePositionDelta`) is this step's movement in pixels, up and right positive, and
+  **Mouse wheel** (`Input.mouseScrollDelta.y`) the wheel's notches.
+- **Axis** (`Input.GetAxis`) reads Unity's default axes: Horizontal (A and D, Left and Right) and
+  Vertical (W and S, Up and Down) ease toward -1, 0 or 1 at 3 a second and jump to 0 when turned
+  round, as Unity's Input Manager; Mouse X, Mouse Y and Mouse ScrollWheel are the mouse's
+  movement and wheel times 0.1. **Axis (raw)** (`GetAxisRaw`) has no easing. **Move input** is
+  Horizontal and Vertical as one Vector2, no longer than 1.
+- **Is input button held**, **Input button went down** and **Input button came up**
+  (`Input.GetButton("Jump")`) read Unity's default buttons: Jump (Space), Fire1 (left mouse or
+  Control), Fire2 (right mouse or Alt), Fire3 (middle mouse or Shift), Submit (Enter or Space)
+  and Cancel (Escape). Another axis or button name is a Thing to fix.
+- In the editor, Escape stops play and Tab frees the mouse, so the game doesn't see them. The
+  player still walks with WASD; your own controls read the same keys.
+- Gamepads and your own named controls come next (slice 4b).
+
 ## Lists and arrays
 
 A variable's type can be one value, a `List` or an array, picked beside its type in the

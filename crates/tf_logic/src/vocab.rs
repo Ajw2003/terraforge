@@ -364,11 +364,14 @@ pub enum Group {
     Phones,
     /// Things while playing: turning, size, finding them.
     Things,
+    /// Keys, the mouse, axes and buttons: Unity's Input class.
+    Input,
 }
 
 impl Group {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Events,
+        Self::Input,
         Self::Actions,
         Self::Flow,
         Self::Variables,
@@ -404,6 +407,7 @@ impl Group {
             Self::Types => "Enums and structs",
             Self::Phones => "Phones",
             Self::Things => "Things and turning",
+            Self::Input => "Keys and mouse",
         }
     }
 
@@ -452,6 +456,9 @@ impl Group {
             }
             Self::Things => {
                 "Things while playing: which way they point (Rotation, Unity's Quaternion), turning them, their size, and finding them by name. Unity's transform and Find."
+            }
+            Self::Input => {
+                "Reading the keys, the mouse, axes and buttons yourself, as Unity's Input class does: is a key held, where the mouse is, Horizontal and Vertical, Fire1 and Jump. Usually read in Every step."
             }
         }
     }
@@ -630,6 +637,20 @@ pub enum Op {
     FieldOf,
     SetFieldOf,
     CallOn,
+    // ---- Input ----
+    IsKeyHeld,
+    KeyWentDown,
+    KeyWentUp,
+    IsMouseButtonHeld,
+    MousePosition,
+    MouseMovement,
+    MouseWheel,
+    Axis,
+    AxisRaw,
+    MoveInput,
+    IsInputButtonHeld,
+    InputButtonWentDown,
+    InputButtonWentUp,
     SendMessageTo,
     Directions,
     SetRotation,
@@ -665,7 +686,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 169] = [
+    pub const ALL: [Op; 182] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::KeyPressed,
@@ -835,6 +856,19 @@ impl Op {
         Op::SetFieldOf,
         Op::CallOn,
         Op::SendMessageTo,
+        Op::IsKeyHeld,
+        Op::KeyWentDown,
+        Op::KeyWentUp,
+        Op::IsMouseButtonHeld,
+        Op::MousePosition,
+        Op::MouseMovement,
+        Op::MouseWheel,
+        Op::Axis,
+        Op::AxisRaw,
+        Op::MoveInput,
+        Op::IsInputButtonHeld,
+        Op::InputButtonWentDown,
+        Op::InputButtonWentUp,
     ];
 
     pub fn word(self) -> Word {
@@ -2436,6 +2470,123 @@ impl Op {
                 const { &[GO, pin("Thing", Thing)] },
                 THEN,
                 None,
+            ),
+            Op::IsKeyHeld => w(
+                "Is key held",
+                "Input.GetKey",
+                G::Input,
+                "True while this key is held down. Mouse0, Mouse1 and Mouse2 are the mouse buttons, as Unity's KeyCode.Mouse0.",
+                &[],
+                const { &[pin("Held", YesNo)] },
+                Some("Key"),
+            ),
+            Op::KeyWentDown => w(
+                "Key went down",
+                "Input.GetKeyDown",
+                G::Input,
+                "True on the one step this key went down. Use it in Every step; When a key is pressed starts a chain instead.",
+                &[],
+                const { &[pin("Down", YesNo)] },
+                Some("Key"),
+            ),
+            Op::KeyWentUp => w(
+                "Key came up",
+                "Input.GetKeyUp",
+                G::Input,
+                "True on the one step this key came back up.",
+                &[],
+                const { &[pin("Up", YesNo)] },
+                Some("Key"),
+            ),
+            Op::IsMouseButtonHeld => w(
+                "Is mouse button held",
+                "Input.GetMouseButton",
+                G::Input,
+                "True while this mouse button is held: 0 is left, 1 is right, 2 is the middle, as in Unity.",
+                const { &[pin("Button", Int)] },
+                const { &[pin("Held", YesNo)] },
+                None,
+            ),
+            Op::MousePosition => w(
+                "Mouse position",
+                "Input.mousePosition",
+                G::Input,
+                "Where the pointer is over the game view, in pixels from its bottom left corner, as Unity's. It stays put while the mouse looks around.",
+                &[],
+                const { &[pin("Position", Vector2)] },
+                None,
+            ),
+            Op::MouseMovement => w(
+                "Mouse movement",
+                "Input.mousePositionDelta",
+                G::Input,
+                "How far the mouse moved this step, in pixels, up and right positive, even while it looks around.",
+                &[],
+                const { &[pin("Moved", Vector2)] },
+                None,
+            ),
+            Op::MouseWheel => w(
+                "Mouse wheel",
+                "Input.mouseScrollDelta.y",
+                G::Input,
+                "How many notches the mouse wheel turned this step, away from you positive.",
+                &[],
+                const { &[pin("Notches", Number)] },
+                None,
+            ),
+            Op::Axis => w(
+                "Axis",
+                "Input.GetAxis",
+                G::Input,
+                "One of Unity's axes, from -1 to 1: Horizontal (A and D, Left and Right) and Vertical (W and S, Up and Down) ease in and out over a third of a second; Mouse X, Mouse Y and Mouse ScrollWheel follow the mouse.",
+                &[],
+                const { &[pin("Value", Number)] },
+                Some("Axis"),
+            ),
+            Op::AxisRaw => w(
+                "Axis (raw)",
+                "Input.GetAxisRaw",
+                G::Input,
+                "The same axis with no easing: Horizontal and Vertical are -1, 0 or 1 at once.",
+                &[],
+                const { &[pin("Value", Number)] },
+                Some("Axis"),
+            ),
+            Op::MoveInput => w(
+                "Move input",
+                "new Vector2(Input.GetAxisRaw(\"Horizontal\"), Input.GetAxisRaw(\"Vertical\")).normalized",
+                G::Input,
+                "WASD or the arrow keys as one direction: x is right, y is forward, no longer than 1 so diagonals aren't faster.",
+                &[],
+                const { &[pin("Move", Vector2)] },
+                None,
+            ),
+            Op::IsInputButtonHeld => w(
+                "Is input button held",
+                "Input.GetButton",
+                G::Input,
+                "True while any key of one of Unity's input buttons is held: Jump (Space), Fire1 (left mouse or Control), Fire2 (right mouse or Alt), Fire3 (middle mouse or Shift), Submit (Enter or Space) and Cancel (Escape).",
+                &[],
+                const { &[pin("Held", YesNo)] },
+                Some("Input button"),
+            ),
+            Op::InputButtonWentDown => w(
+                "Input button went down",
+                "Input.GetButtonDown",
+                G::Input,
+                "True on the one step one of the input button's keys went down.",
+                &[],
+                const { &[pin("Down", YesNo)] },
+                Some("Input button"),
+            ),
+            Op::InputButtonWentUp => w(
+                "Input button came up",
+                "Input.GetButtonUp",
+                G::Input,
+                "True on the one step the input button was let go, with none of its keys still held.",
+                &[],
+                const { &[pin("Up", YesNo)] },
+                Some("Input button"),
             ),
             Op::ParentOf => w(
                 "Parent of",

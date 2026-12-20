@@ -240,3 +240,12 @@ Slice 2 comes as two PRs, so each is small enough to check properly.
   Call on runs the target's Method box as a chain of its own, at once, on the target's fields;
   a method that waits keeps running in the target's own time. Send message to carries a number,
   which When a message arrives gives out as Value, in graphs and in C# alike.
+
+## 11 How slice 4 is split
+- **4a, keys and mouse:** Is key held, Key went down and Key came up (`Input.GetKey`), the mouse
+  buttons as Mouse0 to Mouse2, Mouse position, Mouse movement, Mouse wheel, Unity's default axes
+  (Horizontal and Vertical with Unity's easing, Mouse X, Mouse Y, Mouse ScrollWheel) and buttons
+  (Jump, Fire1 to Fire3, Submit, Cancel), and Move input. The same `Input` class in C#.
+- **4b, gamepads and your own controls:** gamepad buttons and sticks need a new library to read
+  them, and named controls of your own ("Shoot" on a key and a pad button) need a place to set them
+  up. Both are more than 4a's boxes, so they come as their own part.

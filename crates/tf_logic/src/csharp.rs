@@ -884,6 +884,23 @@ impl<'a> Writer<'a> {
             Op::ReadInt | Op::ReadFloat => format!("{}({})", k.op.word().csharp, a(0)),
             Op::Random => format!("Random({}, {})", a(0), a(1)),
             Op::SecondsPlayed => "SecondsPlayed".into(),
+            Op::IsKeyHeld | Op::KeyWentDown | Op::KeyWentUp => {
+                let key = crate::input::key_code(&k.name)
+                    .map_or_else(|| string(k.name.trim()), |c| format!("KeyCode.{c}"));
+                format!("{}({key})", k.op.word().csharp)
+            }
+            Op::IsMouseButtonHeld => format!("Input.GetMouseButton({})", a(0)),
+            Op::MousePosition | Op::MouseMovement => {
+                format!("((Vector2){})", k.op.word().csharp)
+            }
+            Op::MouseWheel | Op::MoveInput => k.op.word().csharp.into(),
+            Op::Axis
+            | Op::AxisRaw
+            | Op::IsInputButtonHeld
+            | Op::InputButtonWentDown
+            | Op::InputButtonWentUp => {
+                format!("{}({})", k.op.word().csharp, string(k.name.trim()))
+            }
             Op::GetVariable => self.var_name(from.node, &k.name),
             op if op.is_phone() => phones::value(self, event, from),
             _ => "default".into(),

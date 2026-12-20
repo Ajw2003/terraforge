@@ -222,6 +222,11 @@ pub const GLOSSARY: &[Term] = &[
         "Heads-up display: the score, health and other things shown over the game while playing.",
         &["hud"],
     ),
+    t(
+        "Input axis",
+        "A number from -1 to 1 that keys or the mouse move, like Horizontal for A and D or Mouse X for the mouse. Unity reads one with Input.GetAxis.",
+        &["input axis", "input axes"],
+    ),
     t("Inset", "Makes a smaller face inside a face.", &["inset"]),
     t(
         "Inspector",

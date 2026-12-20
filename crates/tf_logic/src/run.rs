@@ -240,6 +240,8 @@ pub struct Game {
     /// Sent this step, delivered next step.
     messages: Vec<ScriptMessage>,
     keys: Vec<KeyChange>,
+    /// Keys held, the mouse and the axes, for the Keys and mouse boxes.
+    controls: crate::input::InputState,
     /// Buttons pressed since the last step.
     buttons: Vec<String>,
     /// Values a screen set since the last step, for the scripts.
@@ -325,6 +327,7 @@ impl Game {
             waiting: Vec::new(),
             messages: Vec::new(),
             keys: Vec::new(),
+            controls: Default::default(),
             buttons: Vec::new(),
             ui_values: Vec::new(),
             values: BTreeMap::new(),
@@ -478,6 +481,17 @@ impl Game {
         }
         out.problems = self.world.take_problems();
         out
+    }
+
+    /// The mouse over the game view this frame, for the Keys and mouse boxes
+    /// and `Input` in C#. Call it before `frame`.
+    pub fn point(&mut self, p: crate::input::Pointer) {
+        self.controls.point(p);
+    }
+
+    /// Keys held, the mouse and the axes as the last step saw them.
+    pub fn controls(&self) -> &crate::input::InputState {
+        &self.controls
     }
 
     /// One step now, even while paused (the Step button).
@@ -707,11 +721,13 @@ impl Game {
         let first = !self.started;
         self.started = true;
         let phone_events = self.read_phones(first);
+        let keys = std::mem::take(&mut self.keys);
+        self.controls.begin_step(&keys, STEP);
         Inputs {
             first,
             events,
             fired,
-            keys: std::mem::take(&mut self.keys),
+            keys,
             messages: std::mem::take(&mut self.messages),
             buttons: std::mem::take(&mut self.buttons),
             values: std::mem::take(&mut self.ui_values),
@@ -775,6 +791,11 @@ impl Game {
                 })
                 .collect(),
             attached: self.world.attached().collect(),
+            mouse: (
+                Some(self.controls.position.to_array()),
+                self.controls.moved.to_array(),
+                self.controls.wheel,
+            ),
         };
         let Some(scripts) = self.scripts.as_mut() else {
             return Ok(());
@@ -2026,6 +2047,22 @@ impl Game {
                 Value::Number(a + (b - a) * t)
             }
             Op::SecondsPlayed => Value::Number(self.world.clock.seconds() as f32),
+            Op::IsKeyHeld => Value::YesNo(self.controls.held(&k.name)),
+            Op::KeyWentDown => Value::YesNo(self.controls.went_down(&k.name)),
+            Op::KeyWentUp => Value::YesNo(self.controls.went_up(&k.name)),
+            Op::IsMouseButtonHeld => {
+                let b = self.input(graph, task, node, 0, runs)?.int();
+                Value::YesNo(self.controls.mouse_held(b))
+            }
+            Op::MousePosition => Value::Vector2(self.controls.position.to_array()),
+            Op::MouseMovement => Value::Vector2(self.controls.moved.to_array()),
+            Op::MouseWheel => Value::Number(self.controls.wheel),
+            Op::Axis => Value::Number(self.controls.axis(&k.name)),
+            Op::AxisRaw => Value::Number(self.controls.axis_raw(&k.name)),
+            Op::MoveInput => Value::Vector2(self.controls.move_input().to_array()),
+            Op::IsInputButtonHeld => Value::YesNo(self.controls.button(&k.name)),
+            Op::InputButtonWentDown => Value::YesNo(self.controls.button_down(&k.name)),
+            Op::InputButtonWentUp => Value::YesNo(self.controls.button_up(&k.name)),
             Op::GetVariable => {
                 let inst = &self.instances[task.instance];
                 let kind = graph.plan.box_kind(node);

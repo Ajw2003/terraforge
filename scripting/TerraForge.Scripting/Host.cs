@@ -384,6 +384,25 @@ namespace TerraForge
             if (value != null) f.SetValue(b, value);
         }
 
+        // Keys and the mouse for Input: the keys that went down or up, and
+        // "mouse": [x, y, moved x, moved y, wheel] (x and y are null while the mouse looks around).
+        static void ReadInput(JsonElement step)
+        {
+            var changes = new List<(bool, string)>();
+            if (step.TryGetProperty("keys", out var keys))
+                foreach (var k in keys.EnumerateArray()) changes.Add((k[0].GetString() == "down", k[1].GetString()));
+            Vector2? at = null;
+            Vector2 moved = default;
+            float wheel = 0f;
+            if (step.TryGetProperty("mouse", out var m) && m.ValueKind == JsonValueKind.Array)
+            {
+                if (m[0].ValueKind == JsonValueKind.Number) at = new Vector2(m[0].GetSingle(), m[1].GetSingle());
+                moved = new Vector2(m[2].GetSingle(), m[3].GetSingle());
+                wheel = m[4].GetSingle();
+            }
+            Input.BeginStep(changes, at, moved, wheel);
+        }
+
         static string RunStep(JsonElement step)
         {
             Step = step.GetProperty("n").GetUInt64();
@@ -391,6 +410,7 @@ namespace TerraForge
             if (step.TryGetProperty("yaw", out var yaw)) playerYaw = yaw.GetSingle();
             foreach (var t in step.GetProperty("moved").EnumerateArray()) ReadThing(t);
             ReadPhones(step);
+            ReadInput(step);
             commands.Clear();
             // Copies made last step start now, before anything else runs.
             var starting = fresh.ToList();

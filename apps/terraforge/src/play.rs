@@ -61,6 +61,10 @@ pub struct Session {
     pub ui: tf_ui::UiRun,
     /// Where the shown screens were laid out this frame, for drawing.
     pub ui_laid: Vec<(usize, tf_ui::Laid)>,
+    /// Mouse buttons the game saw go down, so each gets its let go.
+    buttons_down: [bool; 3],
+    /// Shift, Control and Alt last frame.
+    mods: egui::Modifiers,
 }
 
 /// The character third-person play walks as.
@@ -302,6 +306,8 @@ impl EditorApp {
             logic_error: None,
             editor_camera: self.camera.clone(),
             mouse_held: false,
+            buttons_down: [false; 3],
+            mods: egui::Modifiers::NONE,
             note,
             told_slow: false,
             printed: None,
@@ -416,6 +422,7 @@ impl EditorApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(false));
         }
         let mut look = Vec2::ZERO;
+        let mut moved = Vec2::ZERO;
         if s.mouse_held {
             ctx.input(|i| {
                 for e in &i.raw.events {
@@ -424,10 +431,36 @@ impl EditorApp {
                     }
                 }
             });
-        } else if response.dragged_by(PointerButton::Secondary) {
-            let d = response.drag_delta();
-            look = Vec2::new(d.x, d.y);
+            moved = look;
+        } else if response.hovered() {
+            moved = ctx.input(|i| {
+                let d = i.pointer.delta();
+                Vec2::new(d.x, d.y)
+            });
+            if response.dragged_by(PointerButton::Secondary) {
+                let d = response.drag_delta();
+                look = Vec2::new(d.x, d.y);
+            }
         }
+        // The mouse for the game's Keys and mouse boxes and C#'s Input: in
+        // pixels from the view's bottom left, up positive, as Unity's.
+        let ppp = ctx.pixels_per_point();
+        let rect = response.rect;
+        s.game.point(tf_logic::input::Pointer {
+            position: if s.mouse_held {
+                None
+            } else {
+                response
+                    .hover_pos()
+                    .map(|p| tf_core::glam::Vec2::new(p.x - rect.left(), rect.bottom() - p.y) * ppp)
+            },
+            moved: tf_core::glam::Vec2::new(moved.x, -moved.y) * ppp,
+            wheel: if response.hovered() {
+                ctx.input(|i| i.smooth_scroll_delta.y) / 50.0
+            } else {
+                0.0
+            },
+        });
         look *= LOOK_RADIANS_PER_POINT * look_speed;
         if invert {
             look.y = -look.y;
@@ -452,6 +485,48 @@ impl EditorApp {
             });
         }
         let mut keys = Vec::new();
+        // Mouse buttons are keys Mouse0, Mouse1 and Mouse2, as Unity's
+        // KeyCode; a press counts over the view, a release anywhere.
+        let over = response.hovered() || s.mouse_held;
+        ctx.input(|i| {
+            for e in &i.events {
+                if let egui::Event::PointerButton {
+                    button, pressed, ..
+                } = e
+                {
+                    let n = match button {
+                        PointerButton::Primary => 0,
+                        PointerButton::Secondary => 1,
+                        PointerButton::Middle => 2,
+                        _ => continue,
+                    };
+                    let name = format!("Mouse{n}");
+                    if *pressed && over && !screens.used_mouse {
+                        s.buttons_down[n] = true;
+                        keys.push(tf_logic::KeyChange::Pressed(name));
+                    } else if !*pressed && s.buttons_down[n] {
+                        s.buttons_down[n] = false;
+                        keys.push(tf_logic::KeyChange::Released(name));
+                    }
+                }
+            }
+        });
+        // Shift, Control and Alt come as changes of the modifiers.
+        let mods = ctx.input(|i| i.modifiers);
+        for (name, now, before) in [
+            ("Shift", mods.shift, s.mods.shift),
+            ("Control", mods.ctrl, s.mods.ctrl),
+            ("Alt", mods.alt, s.mods.alt),
+        ] {
+            if now != before {
+                keys.push(if now {
+                    tf_logic::KeyChange::Pressed(name.into())
+                } else {
+                    tf_logic::KeyChange::Released(name.into())
+                });
+            }
+        }
+        s.mods = mods;
         if !ctx.egui_wants_keyboard_input() {
             ctx.input(|i| {
                 for e in &i.events {

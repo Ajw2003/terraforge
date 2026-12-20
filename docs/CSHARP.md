@@ -83,6 +83,10 @@ with their fields as the original's are now (lists and arrays copied, not shared
 and set its public fields and call its public methods. A `static` field is shared by every thing
 its class is on, as in Unity. `thing.SendMessage("Hit", 2.5f)` sends a message to that one thing's
 behaviours; `SendMessage("Hit")` still sends to everything.
+Unity's `Input` reads keys, the mouse, axes and buttons as the step saw them: `Input.GetKey(KeyCode.Space)`,
+`GetKeyDown`, `GetKeyUp`, `GetMouseButton(0)`, `mousePosition`, `mousePositionDelta`, `mouseScrollDelta`,
+`GetAxis("Horizontal")`, `GetAxisRaw` and `GetButton("Jump")`, with the same keys, axes and buttons as the
+Keys and mouse boxes (docs/LOGIC.md). `mousePosition` is a `Vector2` here, where Unity's is a `Vector3`.
 `Console.WriteLine` and `Debug.Log` show their last line in the strip above the view while playing. A behaviour's public `int`, `float`, `double`
 and `bool` fields show in screens' fill-ins and bars by name (case, spaces and punctuation
 ignored), and a screen's slider or toggle sets the public fields of that name. `Vars["name"]`
@@ -130,7 +134,8 @@ scripts did:
   answered with `{"ok": true}` or an error.
 - `{"step": {"n", "first", "player": [x, y, z], "yaw", "moved": [[id, x, y, z, qx, qy, qz, qw, size]], "events": [{"kind":
   "enters" | "leaves" | "touches", "me", "other"}], "keys": [["down" | "up", key]], "messages",
-  "made": [[id, original, x, y, z, qx, qy, qz, qw, size, name, kind]], "attached": [[child, parent]]}}`,
+  "made": [[id, original, x, y, z, qx, qy, qz, qw, size, name, kind]], "attached": [[child, parent]],
+  "mouse": [x, y, moved x, moved y, wheel]}}`,
   answered with `{"commands": [{"set": [id, x, y, z]}, {"turn": [id, qx, qy, qz, qw]}, {"size": [id, s]}, {"push": [id, x, y, z]}, {"text": "..."},
   {"copy": [id, original, x, y, z, qx, qy, qz, qw]}, {"attach": [child, parent]}, {"attach": [child]},
   {"message": "..."}, {"message_to": [id, "...", value]}, {"stop": true}]}`. `messages` is a list of

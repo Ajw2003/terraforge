@@ -316,6 +316,149 @@ namespace TerraForge
         public static void Log(object message) => Console.WriteLine(message?.ToString() ?? "Null");
     }
 
+    /// <summary>Unity's KeyCode: the keys Input.GetKey can name.</summary>
+    public enum KeyCode
+    {
+        None,
+        A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
+        Alpha0, Alpha1, Alpha2, Alpha3, Alpha4, Alpha5, Alpha6, Alpha7, Alpha8, Alpha9,
+        Space, Return, Escape, Tab, Backspace,
+        UpArrow, DownArrow, LeftArrow, RightArrow,
+        LeftShift, RightShift, LeftControl, RightControl, LeftAlt, RightAlt,
+        Mouse0, Mouse1, Mouse2,
+        F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15,
+    }
+
+    /// <summary>
+    /// Unity's Input: keys, the mouse, axes and buttons as this step saw them. Read it in EveryStep.
+    /// Shift, Control and Alt are one key each (LeftShift and RightShift are the same).
+    /// </summary>
+    public static class Input
+    {
+        static readonly HashSet<string> held = new HashSet<string>(), down = new HashSet<string>(), up = new HashSet<string>();
+        static float horizontal, vertical;
+        static float AxisSpeed = 3f, StepSeconds = 1f / 60f;
+        static Vector2 position, delta;
+        static float wheel;
+
+        static readonly (string button, string[] keys)[] Buttons =
+        {
+            ("Jump", new[] { "space" }),
+            ("Fire1", new[] { "mouse0", "control" }),
+            ("Fire2", new[] { "mouse1", "alt" }),
+            ("Fire3", new[] { "mouse2", "shift" }),
+            ("Submit", new[] { "enter", "space" }),
+            ("Cancel", new[] { "escape" }),
+        };
+
+        /// <summary>A key's name in one spelling, the same as the Logic graph's.</summary>
+        internal static string Key(string name)
+        {
+            string k = new string((name ?? "").Where(c => !char.IsWhiteSpace(c)).ToArray()).ToLowerInvariant();
+            if (k.StartsWith("keycode.")) k = k.Substring(8);
+            if (k.StartsWith("alpha") && k.Length == 6) return k.Substring(5);
+            switch (k)
+            {
+                case "return": case "keypadenter": return "enter";
+                case "uparrow": case "arrowup": return "up";
+                case "downarrow": case "arrowdown": return "down";
+                case "leftarrow": case "arrowleft": return "left";
+                case "rightarrow": case "arrowright": return "right";
+                case "leftshift": case "rightshift": return "shift";
+                case "leftcontrol": case "rightcontrol": case "ctrl": return "control";
+                case "leftalt": case "rightalt": return "alt";
+                case "esc": return "escape";
+                case "mouseleft": return "mouse0";
+                case "mouseright": return "mouse1";
+                case "mousemiddle": return "mouse2";
+                default: return k;
+            }
+        }
+
+        internal static void BeginStep(IEnumerable<(bool pressed, string key)> changes, Vector2? at, Vector2 moved, float notches)
+        {
+            down.Clear();
+            up.Clear();
+            foreach (var (pressed, name) in changes)
+            {
+                string k = Key(name);
+                if (pressed) { down.Add(k); held.Add(k); }
+                else { up.Add(k); held.Remove(k); }
+            }
+            if (at.HasValue) position = at.Value;
+            delta = moved;
+            wheel = notches;
+            horizontal = Ease(horizontal, GetAxisRaw("Horizontal"));
+            vertical = Ease(vertical, GetAxisRaw("Vertical"));
+        }
+
+        // Unity's Input Manager: 3 units a second toward the keys and back, and 0 at once when turned round.
+        static float Ease(float value, float target)
+        {
+            // Worked out in float at run time, as the Logic graph does, so both give the same digits.
+            float speed = AxisSpeed * StepSeconds;
+            if (target != 0f && value != 0f && Math.Sign(value) != Math.Sign(target)) value = 0f;
+            return Mathf.MoveTowards(value, target, speed);
+        }
+
+        public static bool GetKey(string name) => held.Contains(Key(name));
+        public static bool GetKey(KeyCode key) => GetKey(key.ToString());
+        public static bool GetKeyDown(string name) => down.Contains(Key(name));
+        public static bool GetKeyDown(KeyCode key) => GetKeyDown(key.ToString());
+        public static bool GetKeyUp(string name) => up.Contains(Key(name));
+        public static bool GetKeyUp(KeyCode key) => GetKeyUp(key.ToString());
+
+        /// <summary>0 is the left button, 1 the right, 2 the middle.</summary>
+        public static bool GetMouseButton(int button) => GetKey("mouse" + button);
+        public static bool GetMouseButtonDown(int button) => GetKeyDown("mouse" + button);
+        public static bool GetMouseButtonUp(int button) => GetKeyUp("mouse" + button);
+
+        /// <summary>Pixels from the bottom left of the game view.</summary>
+        public static Vector2 mousePosition => position;
+        /// <summary>Pixels the mouse moved this step, up and right positive.</summary>
+        public static Vector2 mousePositionDelta => delta;
+        public static Vector2 mouseScrollDelta => new Vector2(0f, wheel);
+
+        static string Axis(string name) => new string((name ?? "").Where(c => !char.IsWhiteSpace(c)).ToArray()).ToLowerInvariant();
+
+        static float Keys(string plusA, string plusB, string minusA, string minusB) =>
+            (held.Contains(plusA) || held.Contains(plusB) ? 1f : 0f) - (held.Contains(minusA) || held.Contains(minusB) ? 1f : 0f);
+
+        public static float GetAxisRaw(string name)
+        {
+            switch (Axis(name))
+            {
+                case "horizontal": return Keys("d", "right", "a", "left");
+                case "vertical": return Keys("w", "up", "s", "down");
+                case "mousex": return delta.x * 0.1f;
+                case "mousey": return delta.y * 0.1f;
+                case "mousescrollwheel": return wheel * 0.1f;
+                default: throw new ArgumentException($"Input Axis {name} is not setup.");
+            }
+        }
+
+        public static float GetAxis(string name)
+        {
+            switch (Axis(name))
+            {
+                case "horizontal": return horizontal;
+                case "vertical": return vertical;
+                default: return GetAxisRaw(name);
+            }
+        }
+
+        static string[] ButtonKeys(string name)
+        {
+            foreach (var (b, keys) in Buttons)
+                if (string.Equals(b, name?.Trim(), StringComparison.OrdinalIgnoreCase)) return keys;
+            throw new ArgumentException($"Input Button {name} is not setup.");
+        }
+
+        public static bool GetButton(string name) => ButtonKeys(name).Any(held.Contains);
+        public static bool GetButtonDown(string name) => ButtonKeys(name).Any(down.Contains);
+        public static bool GetButtonUp(string name) => !GetButton(name) && ButtonKeys(name).Any(up.Contains);
+    }
+
     public sealed class Thing : IEquatable<Thing>
     {
         public readonly ulong Id;

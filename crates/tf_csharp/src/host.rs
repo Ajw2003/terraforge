@@ -312,6 +312,14 @@ impl Scripts for ScriptHost {
             "moved": moved,
             "events": events,
             "keys": keys,
+            // [x, y, moved x, moved y, wheel]
+            "mouse": [
+                step.mouse.0.map(|p| p[0]),
+                step.mouse.0.map(|p| p[1]),
+                step.mouse.1[0],
+                step.mouse.1[1],
+                step.mouse.2,
+            ],
             // [name, the thing it is for or null, number]
             "messages": step
                 .messages

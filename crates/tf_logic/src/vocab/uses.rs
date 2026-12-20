@@ -347,6 +347,41 @@ impl Op {
             Op::SendMessageTo => {
                 "Telling one thing what happened, without knowing its rules: \"Hit\" with the damage to what a bullet touched, \"Open\" to the door a lever belongs to."
             }
+            Op::IsKeyHeld => {
+                "Your own controls in Every step: while Space is held, Push the jetpack up; while Mouse1 is held, aim."
+            }
+            Op::KeyWentDown => {
+                "Doing something once per press inside Every step, like Unity's Update: when R went down, reload."
+            }
+            Op::KeyWentUp => {
+                "Ending something when a key is let go: stop charging a jump, fire a held bow."
+            }
+            Op::IsMouseButtonHeld => {
+                "Holding to fire or to drag: while button 0 is held, shoot every few steps."
+            }
+            Op::MousePosition => {
+                "Pointing at things on screen with the mouse free: a cursor, picking a spot in a strategy game. Tab frees the mouse while playing."
+            }
+            Op::MouseMovement => {
+                "Turning something with the mouse yourself: a turret that follows the mouse, a camera of your own."
+            }
+            Op::MouseWheel => "Zooming or switching weapons with the wheel.",
+            Op::Axis => {
+                "Smooth movement and steering: Horizontal times speed for a car's turning, Vertical for its throttle, as most Unity tutorials do."
+            }
+            Op::AxisRaw => {
+                "Movement that starts and stops at once: grid steps, a 2D platformer that should feel snappy."
+            }
+            Op::MoveInput => {
+                "Moving your own character or a vehicle: Move input times speed, so walking diagonally isn't faster."
+            }
+            Op::IsInputButtonHeld => {
+                "Controls by meaning instead of by key: Fire1 works with the mouse and with Control, Jump with Space."
+            }
+            Op::InputButtonWentDown => {
+                "One shot per press of Fire1, one jump per press of Jump, inside Every step."
+            }
+            Op::InputButtonWentUp => "Letting go of a charged shot or a held jump.",
             Op::CallOn => {
                 "Letting the other thing decide: a bullet calls TakeDamage(10) on what it hits, and the enemy's own method takes the health, plays the hurt sound and checks for 0."
             }

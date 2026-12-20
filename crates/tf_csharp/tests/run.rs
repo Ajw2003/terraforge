@@ -1196,3 +1196,136 @@ fn calling_another_behaviours_method_and_messaging_one_thing_runs_the_same_in_cs
     let sources: Vec<String> = graphs.values().flatten().map(csharp::text).collect();
     assert_eq!(script_game.shown_text(), Some(want), "{sources:#?}");
 }
+
+#[test]
+fn keys_the_mouse_and_axes_read_the_same_in_csharp() {
+    use tf_logic::input::Pointer;
+    use tf_logic::{Field, KeyChange, PinKind, SCENE};
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    // void EveryStep(float seconds) {
+    //   h = Input.GetAxis("Horizontal"); held = Input.GetKey(KeyCode.D);
+    //   mx += Input.GetAxis("Mouse X"); presses += Input.GetKeyDown(KeyCode.Space) ? 1 : 0;
+    //   fire = Input.GetButton("Fire1"); at = (Vector2)Input.mousePosition;
+    //   ShowText($"{h} {easing} {held} {mx} {presses} {fire} {at}");
+    // }
+    let mut g: Graph<LogicNode> = Graph::new();
+    let every = add(&mut g, Op::EveryStep, "");
+    let mut last = every;
+    let mut then = |g: &mut Graph<LogicNode>, op: Op, field: &str, value: NodeId| {
+        let set = add(g, op, field);
+        link(g, last, 0, set, 0);
+        link(g, value, 0, set, 1);
+        last = set;
+    };
+    let h = add(&mut g, Op::Axis, "Horizontal");
+    then(&mut g, Op::SetVariable, "h", h);
+    // easing += h < 1 ? 1 : 0: how many steps Horizontal took to reach 1.
+    let less = add(&mut g, Op::IsLess, "");
+    g.node_mut(less).unwrap().kind.values[1] = Some(Value::Number(1.0));
+    link(&mut g, h, 0, less, 0);
+    let count = add(&mut g, Op::PickOne, "");
+    g.node_mut(count).unwrap().kind.ty = Some(PinKind::Int);
+    g.node_mut(count).unwrap().kind.values[1] = Some(Value::Int(1));
+    g.node_mut(count).unwrap().kind.values[2] = Some(Value::Int(0));
+    link(&mut g, less, 0, count, 0);
+    then(&mut g, Op::ChangeVariable, "easing", count);
+    let held = add(&mut g, Op::IsKeyHeld, "D");
+    then(&mut g, Op::SetVariable, "held", held);
+    let mx = add(&mut g, Op::Axis, "Mouse X");
+    then(&mut g, Op::ChangeVariable, "mx", mx);
+    let down = add(&mut g, Op::KeyWentDown, "Space");
+    let pick = add(&mut g, Op::PickOne, "");
+    g.node_mut(pick).unwrap().kind.ty = Some(PinKind::Int);
+    g.node_mut(pick).unwrap().kind.values[1] = Some(Value::Int(1));
+    g.node_mut(pick).unwrap().kind.values[2] = Some(Value::Int(0));
+    link(&mut g, down, 0, pick, 0);
+    then(&mut g, Op::ChangeVariable, "presses", pick);
+    let fire = add(&mut g, Op::IsInputButtonHeld, "Fire1");
+    then(&mut g, Op::SetVariable, "fire", fire);
+    let at = add(&mut g, Op::MousePosition, "");
+    then(&mut g, Op::SetVariable, "at", at);
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(
+        &mut g,
+        Op::TextWithValues,
+        "{h} {easing} {held} {mx} {presses} {fire} {at}",
+    );
+    link(&mut g, last, 0, show, 0);
+    link(&mut g, text, 0, show, 1);
+    let player = Behaviour {
+        name: "Controls".into(),
+        graph: g,
+        fields: vec![
+            Field::new("h", PinKind::Number),
+            Field::new("easing", PinKind::Int),
+            Field::new("held", PinKind::YesNo),
+            Field::new("mx", PinKind::Number),
+            Field::new("presses", PinKind::Int),
+            Field::new("fire", PinKind::YesNo),
+            Field::new("at", PinKind::Vector2),
+        ],
+        ..Behaviour::default()
+    };
+    assert!(
+        tf_logic::check(&player).is_empty(),
+        "{:?}",
+        tf_logic::check(&player)
+    );
+    let cs = csharp::text(&player);
+    for want in [
+        "Input.GetAxis(\"Horizontal\")",
+        "Input.GetKey(KeyCode.D)",
+        "Input.GetKeyDown(KeyCode.Space)",
+        "Input.GetButton(\"Fire1\")",
+        "((Vector2)Input.mousePosition)",
+    ] {
+        assert!(cs.contains(want), "missing {want} in\n{cs}");
+    }
+    // 24 steps: D, Space and the left mouse button go down on the first, with
+    // the mouse at (100, 50) moved 4 pixels right; Space comes up on the fifth.
+    let run = |mut game: Game| {
+        for n in 0..24 {
+            let keys: Vec<KeyChange> = match n {
+                0 => ["D", "Space", "Mouse0"]
+                    .map(|k| KeyChange::Pressed(k.into()))
+                    .to_vec(),
+                4 => vec![KeyChange::Released("Space".into())],
+                _ => Vec::new(),
+            };
+            if n == 0 {
+                game.point(Pointer {
+                    position: Some(tf_core::glam::Vec2::new(100.0, 50.0)),
+                    moved: tf_core::glam::Vec2::new(4.0, 0.0),
+                    wheel: 0.0,
+                });
+            }
+            game.frame(1.0 / 60.0, &Actions::default(), &keys);
+        }
+        assert!(game.error().is_none(), "{:?}", game.error());
+        game.shown_text().map(str::to_owned)
+    };
+    let graphs = Behaviours::from([(SCENE.to_string(), vec![player.clone()])]);
+    // Horizontal eases 0.05 a step, so it is below 1 for 19 steps.
+    let want = "1 19 True 0.4 1 True (100.00, 50.00)";
+    assert_eq!(run(Game::new(world(), &graphs)).as_deref(), Some(want));
+    if !have_dotnet() {
+        return;
+    }
+    let scripts = Behaviours::from([(
+        SCENE.to_string(),
+        vec![Behaviour::script(&player.name, cs.clone())],
+    )]);
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game).as_deref(), Some(want), "{cs}");
+}
