@@ -106,9 +106,20 @@ fn pos(p: Vec3) -> Json {
 impl ScriptHost {
     /// Start the built scripts in `dll`.
     pub fn start(dotnet: &Dotnet, dll: &Path) -> Result<Self, String> {
-        let mut child = command(&dotnet.path)
-            .arg(dll)
-            .current_dir(dll.parent().unwrap_or(Path::new(".")))
+        let mut c = command(&dotnet.path);
+        c.arg(dll);
+        Self::spawn(c, dll)
+    }
+
+    /// Run the scripts program a built game carries (see
+    /// [`crate::publish`]), which needs no .NET on this computer.
+    pub fn start_program(program: &Path) -> Result<Self, String> {
+        Self::spawn(command(program), program)
+    }
+
+    fn spawn(mut c: std::process::Command, file: &Path) -> Result<Self, String> {
+        let mut child = c
+            .current_dir(file.parent().unwrap_or(Path::new(".")))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

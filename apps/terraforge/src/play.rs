@@ -26,7 +26,7 @@ fn model_base(mesh: &tf_model::Mesh) -> Vec3 {
 const LOOK_RADIANS_PER_POINT: f32 = 0.0035;
 
 /// Model-mode models are told apart from placed objects by this bit.
-const MODEL_BIT: u64 = 1 << 62;
+pub(crate) const MODEL_BIT: u64 = 1 << 62;
 
 pub const STOP_HINT: &str = "F5 or Esc stops. Your scene is unchanged.";
 
@@ -264,6 +264,25 @@ impl EditorApp {
         if self.playing() || !self.can_play() {
             return;
         }
+        let host = match scripts {
+            None => None,
+            Some(ready) => match tf_csharp::ScriptHost::start(&ready.dotnet, &ready.dll) {
+                Ok(h) => Some(h),
+                Err(e) => {
+                    self.message = format!("{e}. Play didn't start.");
+                    return;
+                }
+            },
+        };
+        self.begin_play_with(host);
+    }
+
+    /// Start the running game, with C# scripts already running in `host`
+    /// (a built game's scripts program, or ones Play just built).
+    pub fn begin_play_with(&mut self, host: Option<tf_csharp::ScriptHost>) {
+        if self.playing() || !self.can_play() {
+            return;
+        }
         let scene = self.play_scene();
         self.flush_logic_edits();
         self.flush_game_ui_edits();
@@ -273,16 +292,9 @@ impl EditorApp {
             self.notices.push(p.message());
         }
         self.scripts.run_error = None;
-        let game = match scripts {
+        let game = match host {
             None => tf_logic::Game::new(world, &self.logic.behaviours),
-            Some(ready) => {
-                let host = match tf_csharp::ScriptHost::start(&ready.dotnet, &ready.dll) {
-                    Ok(h) => h,
-                    Err(e) => {
-                        self.message = format!("{e}. Play didn't start.");
-                        return;
-                    }
-                };
+            Some(host) => {
                 match tf_logic::Game::with_scripts(world, &self.logic.behaviours, Box::new(host)) {
                     Ok(g) => g,
                     Err(e) => {
@@ -391,7 +403,8 @@ impl EditorApp {
             self.message = "A Quit button stopped playing. Your scene is as it was.".into();
             return;
         }
-        let focused = ctx.input(|i| i.focused);
+        // A built game pauses under its own Paused box (game_mode.rs).
+        let focused = ctx.input(|i| i.focused) || self.game.is_some();
         let look_speed = self.settings.look_speed;
         let invert = self.settings.invert_y;
         let Some(s) = &mut self.play.session else {
@@ -841,7 +854,7 @@ impl EditorApp {
     }
 }
 
-fn free_mouse(ctx: &egui::Context) {
+pub fn free_mouse(ctx: &egui::Context) {
     ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(egui::CursorGrab::None));
     ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(true));
 }

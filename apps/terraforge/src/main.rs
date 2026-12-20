@@ -4,6 +4,7 @@
 
 mod app;
 mod biomes_ui;
+mod build_game;
 mod characters;
 #[cfg(test)]
 mod copy_paste_tests;
@@ -13,6 +14,7 @@ mod engine_exports;
 mod export_objects;
 mod export_scene;
 mod file_dialog;
+mod game_mode;
 mod game_ui;
 mod gizmo;
 mod graph_view;
@@ -40,6 +42,7 @@ mod play;
 mod project;
 mod release_notes;
 mod render_art;
+mod sample_game;
 mod scatter;
 mod scene_groups;
 mod select_tool;
@@ -66,6 +69,29 @@ fn main() -> eframe::Result {
     if std::env::args().nth(1).as_deref() == Some("--version") {
         println!("TerraForge {}", updater::CURRENT_VERSION);
         return Ok(());
+    }
+    // `terraforge --check-game <folder or game.tfgame>` plays a built game
+    // for ten seconds with no window and says how it went (release checks).
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if args.get(1).is_some_and(|a| a == "--check-game") {
+        let path = args
+            .get(2)
+            .map(std::path::PathBuf::from)
+            .unwrap_or_default();
+        std::process::exit(game_mode::check_game(&path));
+    }
+    // `terraforge --build-sample-game <folder>` builds Coin hunt with this
+    // program, for the release checks.
+    if args.get(1).is_some_and(|a| a == "--build-sample-game") {
+        let path = args
+            .get(2)
+            .map(std::path::PathBuf::from)
+            .unwrap_or_default();
+        std::process::exit(sample_game::build_sample(&path));
+    }
+    // A built game: a game file beside this program (docs/BUILD-GAME.md).
+    if let Some(game) = build_game::find_game() {
+        return game_mode::run_game(&game);
     }
     start_folder::use_documents_when_packaged();
     let options = eframe::NativeOptions {

@@ -21,5 +21,6 @@ pub use dotnet::{Dotnet, NoDotnet, find_dotnet};
 pub use host::{ClassInfo, ScriptHost, TweakInfo, describe};
 pub use project::{
     BuildError, PrepareError, Prepared, ScriptFile, TERRAFORGE_CS, build, parse_errors, prepare,
-    prepare_with, scripts_in, starter_script, write_project,
+    prepare_with, program_name, publish, scripts_in, starter_script, this_computer_rid,
+    write_project,
 };

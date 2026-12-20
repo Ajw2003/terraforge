@@ -50,6 +50,8 @@ pub struct Snapshot {
     pub look: Option<LookSettings>,
     /// Performance budgets: the targets and which one is picked.
     pub budgets: Option<tf_budget::Budgets>,
+    /// The Build tab's settings.
+    pub build: Option<crate::build_game::BuildSettings>,
     /// Painted plants: only the cells a stroke changed, with their old values.
     pub plants: Option<FoliageDiff>,
     /// The whole material library (materials are small).
@@ -155,6 +157,13 @@ impl Snapshot {
     pub fn budgets(b: tf_budget::Budgets) -> Self {
         Self {
             budgets: Some(b),
+            ..Default::default()
+        }
+    }
+
+    pub fn build(b: crate::build_game::BuildSettings) -> Self {
+        Self {
+            build: Some(b),
             ..Default::default()
         }
     }
@@ -312,6 +321,7 @@ impl Snapshot {
             weather: self.weather.is_some(),
             look: self.look.is_some(),
             budgets: self.budgets.is_some(),
+            build: self.build.is_some(),
             plants: self.plants.is_some(),
             materials: self.materials.is_some(),
             library: self.library.is_some(),
@@ -355,6 +365,7 @@ impl Snapshot {
             weather: self.weather.map(|w| std::mem::replace(scene.weather, w)),
             look: self.look.map(|l| std::mem::replace(scene.look, l)),
             budgets: self.budgets.map(|b| std::mem::replace(scene.budgets, b)),
+            build: self.build.map(|b| std::mem::replace(scene.build, b)),
             plants: self.plants.map(|diff| {
                 if let Some((lo, hi)) = diff.bounds() {
                     scene.plant_tiles.mark_rect(lo, hi);
@@ -416,6 +427,7 @@ pub struct SceneParts<'a> {
     pub weather: &'a mut WeatherSettings,
     pub look: &'a mut LookSettings,
     pub budgets: &'a mut tf_budget::Budgets,
+    pub build: &'a mut crate::build_game::BuildSettings,
     pub plants: &'a mut FoliageMap,
     /// Plants worked out from `plants`; undo marks the tiles it changed.
     pub plant_tiles: &'a mut FoliageCache,
@@ -458,6 +470,8 @@ pub struct Changed {
     pub look: bool,
     /// Performance budgets changed.
     pub budgets: bool,
+    /// The Build tab's settings changed.
+    pub build: bool,
     /// Painted plants changed (their tiles are already marked for rebuilding).
     pub plants: bool,
     /// The material library changed.
@@ -509,6 +523,7 @@ impl Changed {
             weather: true,
             look: true,
             budgets: true,
+            build: true,
             plants: true,
             materials: true,
             // Library folders and tags are not part of a scene.
@@ -693,6 +708,7 @@ mod tests {
         w: WeatherSettings,
         look: LookSettings,
         budgets: tf_budget::Budgets,
+        build: crate::build_game::BuildSettings,
         plants: FoliageMap,
         tiles: FoliageCache,
         m: Vec<MaterialEntry>,
@@ -726,6 +742,7 @@ mod tests {
                 w: WeatherSettings::default(),
                 look: LookSettings::default(),
                 budgets: tf_budget::Budgets::default(),
+                build: Default::default(),
                 plants: FoliageMap::default(),
                 tiles: FoliageCache::default(),
                 m: vec![MaterialEntry::new_in(std::path::Path::new("m"), "Bark")],
@@ -759,6 +776,7 @@ mod tests {
                 weather: &mut self.w,
                 look: &mut self.look,
                 budgets: &mut self.budgets,
+                build: &mut self.build,
                 plants: &mut self.plants,
                 plant_tiles: &mut self.tiles,
                 materials: &mut self.m,

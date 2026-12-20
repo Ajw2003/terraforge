@@ -822,3 +822,32 @@ fn destroy_and_play_a_sound_run_the_same_in_csharp() {
     assert_eq!(results[0].0, Some(3.0));
     assert_eq!(results[0], results[1], "graph and C# play alike");
 }
+
+/// A built game's scripts: built into a program with .NET inside, which
+/// runs the same as Play's scripts with no `dotnet` command.
+#[test]
+fn published_scripts_run_without_the_dotnet_command() {
+    if !have_dotnet() {
+        return;
+    }
+    let script = Behaviour::script("Lift", csharp::text(&lift_graph()));
+    let behaviours = on_door(script);
+    let out = work().join("published");
+    let _ = std::fs::remove_dir_all(&out);
+    let program = tf_csharp::publish(&behaviours, &work(), &out)
+        .unwrap_or_else(|e| panic!("{}", e.message()));
+    assert!(program.is_file());
+    let host = ScriptHost::start_program(&program).unwrap();
+    let mut game = Game::with_scripts(world(), &behaviours, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    for _ in 0..90 {
+        game.step_once(&Actions::default());
+    }
+    assert!(
+        game.error().is_none(),
+        "{:?}",
+        game.error().map(|e| e.line())
+    );
+    assert!((game.world.pose(7).unwrap().position.y - 3.0).abs() < 0.2);
+    assert_eq!(game.shown_text(), Some("Up"));
+}

@@ -6,7 +6,9 @@ and rivers, biome rules, the
 character, models and their painted textures, the effect, the timeline, the game rules, the game's screens from Menus and HUD
 (`ui/screens.json`), the sound (placed sounds,
 weather sound, the sound maker's sound and every sound file used), the materials and textures the
-scene uses, and the camera and mode you were in.
+scene uses, the Build tab's settings and icon (`build/settings.json`, `build/icon.png`;
+docs/BUILD-GAME.md), and the camera and mode you were in. A built game's `game.tfgame` is the
+same format with one more entry, `build/game.json`.
 
 - **File > Save scene** (Ctrl+S) saves to the scene's file. The first time it
   asks where. **Save scene as...** (Ctrl+Shift+S) picks a new file.

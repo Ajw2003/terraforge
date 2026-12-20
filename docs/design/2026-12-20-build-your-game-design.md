@@ -4,7 +4,7 @@ Ask (Eden, 2026-12-20): the "Build a small game" guides should end with a real g
 the guides plan (docs/design/2026-12-20-guides-in-terra-forge-design.md): design and build a
 standalone game player first, then the path ends with "Build your game".
 
-Status: design, waiting for Eden's okay. Nothing is built yet.
+Status: Eden (2026-12-20): "3a first b later. 4a first 4b later". Built as 3a and 4a; 3b (a separate smaller player) and 4b (building for all three computers) are later work, listed in section 9.
 
 ## 1. What exists today
 
@@ -133,3 +133,13 @@ pick an icon; Read Before you build; Press Build game; Play the built game. The 
 3. Copy and rename per computer, the icon, the Mac .app and ad hoc signing, the Linux AppImage.
 4. C# publish when the scene has scripts.
 5. `--check-game`, the release workflow check, the Build your game guide and the path.
+
+## 9. Later (Eden, 2026-12-20)
+
+- **3b: a separate, smaller player program**, once drawing, Play, Menus and HUD and sound live in
+  shared parts. `game.tfgame` stays the same, so games built now still open.
+- **4b: build for all three computers from any one**, downloading the other computers' programs
+  from the same GitHub release the first time, checked against it.
+- The program file's own icon (Windows .exe resources, the Mac .icns, the AppImage's icon). The
+  first version sets the window and taskbar icon only.
+- Players joining with a phone, and saving a player's progress.
