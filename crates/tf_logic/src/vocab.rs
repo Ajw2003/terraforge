@@ -40,6 +40,10 @@ pub enum PinKind {
     Vector2,
     /// Unity's `Color`: r, g, b and a, each 0 to 1.
     Color,
+    /// One of the behaviour's own enums, by its place in `Behaviour::enums`.
+    Enum(u8),
+    /// One of the behaviour's own structs, by its place in `Behaviour::structs`.
+    Struct(u8),
 }
 
 /// What a list or an array holds: one of the single types.
@@ -55,6 +59,10 @@ pub enum Elem {
     Thing,
     Vector2,
     Color,
+    /// One of the behaviour's own enums.
+    Enum(u8),
+    /// One of the behaviour's own structs.
+    Struct(u8),
 }
 
 impl Elem {
@@ -84,12 +92,18 @@ impl Elem {
             Self::Thing => PinKind::Thing,
             Self::Vector2 => PinKind::Vector2,
             Self::Color => PinKind::Color,
+            Self::Enum(i) => PinKind::Enum(i),
+            Self::Struct(i) => PinKind::Struct(i),
         }
     }
 
     /// The item type for a single type; None for flow, lists and the rest.
     pub fn of(kind: PinKind) -> Option<Self> {
-        Self::ALL.into_iter().find(|e| e.kind() == kind)
+        match kind {
+            PinKind::Enum(i) => Some(Self::Enum(i)),
+            PinKind::Struct(i) => Some(Self::Struct(i)),
+            k => Self::ALL.into_iter().find(|e| e.kind() == k),
+        }
     }
 
     /// The .NET name C#'s ToString uses for a list of these.
@@ -105,6 +119,8 @@ impl Elem {
             Self::Thing => "TerraForge.Thing",
             Self::Vector2 => "TerraForge.Vector2",
             Self::Color => "TerraForge.Color",
+            // Named by the behaviour; see Behaviour::type_name.
+            Self::Enum(_) | Self::Struct(_) => "",
         }
     }
 }
@@ -176,8 +192,13 @@ impl PinKind {
             Self::Item => "var",
             Self::Vector2 => "Vector2",
             Self::Color => "Color",
-            Self::List(e) => LIST_NAMES[e as usize],
-            Self::Array(e) => ARRAY_NAMES[e as usize],
+            // Your own types are named by the behaviour: Behaviour::type_name.
+            Self::Enum(_) => "enum",
+            Self::Struct(_) => "struct",
+            Self::List(Elem::Enum(_) | Elem::Struct(_)) => "List<T>",
+            Self::Array(Elem::Enum(_) | Elem::Struct(_)) => "T[]",
+            Self::List(e) => LIST_NAMES[Elem::ALL.iter().position(|x| *x == e).unwrap_or(0)],
+            Self::Array(e) => ARRAY_NAMES[Elem::ALL.iter().position(|x| *x == e).unwrap_or(0)],
         }
     }
 
@@ -205,6 +226,10 @@ impl PinKind {
             }
             Self::Same => "The same type as the box works with.",
             Self::Item => "One item of the list or array, of the type it holds.",
+            Self::Enum(_) => "One of a set of named values you list, like Weapon.Bow. C#'s enum.",
+            Self::Struct(_) => {
+                "Your own type made of fields, like an Enemy with a name and health. Copied when set, as C#'s struct is."
+            }
             Self::List(_) => {
                 "A list that grows and shrinks: Add puts an item on the end, and items are numbered from 0. C#'s List<T>."
             }
@@ -318,12 +343,16 @@ pub enum Group {
     Lists,
     /// T[].
     Arrays,
+    /// Your own methods.
+    Methods,
+    /// Your own enums and structs.
+    Types,
     /// Phones as motion controllers, through Drop Motion.
     Phones,
 }
 
 impl Group {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 15] = [
         Self::Events,
         Self::Actions,
         Self::Flow,
@@ -336,6 +365,8 @@ impl Group {
         Self::Convert,
         Self::Lists,
         Self::Arrays,
+        Self::Methods,
+        Self::Types,
         Self::Phones,
     ];
 
@@ -353,6 +384,8 @@ impl Group {
             Self::Convert => "Convert",
             Self::Lists => "Lists",
             Self::Arrays => "Arrays",
+            Self::Methods => "Methods",
+            Self::Types => "Enums and structs",
             Self::Phones => "Phones",
         }
     }
@@ -390,6 +423,12 @@ impl Group {
             }
             Self::Arrays => {
                 "Arrays, C#'s T[]: a set number of slots made once, each read or set by its number."
+            }
+            Self::Methods => {
+                "Your own methods: a chain you name once and run from anywhere with Call, with parameters and a value it gives back."
+            }
+            Self::Types => {
+                "Your own types: enums (a set of named values, like Weapon.Bow) and structs (fields that go together, like an Enemy)."
             }
             Self::Phones => {
                 "Phones as motion controllers, through Drop Motion: tilt, twist, turn, pointer, swing, shake and throw."
@@ -548,6 +587,15 @@ pub enum Op {
     TextWithValues,
     ListSort,
     ListReverse,
+    // ---- Your own methods, enums and structs (slice 4) ----
+    Method,
+    Return,
+    Call,
+    Switch,
+    EnumValue,
+    NewStruct,
+    StructFields,
+    SetStructField,
 }
 
 /// Everything about one word.
@@ -573,7 +621,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 138] = [
+    pub const ALL: [Op; 146] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::KeyPressed,
@@ -595,6 +643,7 @@ impl Op {
         Op::StopPlay,
         Op::DebugLog,
         Op::If,
+        Op::Switch,
         Op::Repeat,
         Op::While,
         Op::ForEach,
@@ -694,6 +743,13 @@ impl Op {
         Op::ListReverse,
         Op::NewArray,
         Op::ArrayLength,
+        Op::Method,
+        Op::Call,
+        Op::Return,
+        Op::EnumValue,
+        Op::NewStruct,
+        Op::StructFields,
+        Op::SetStructField,
         Op::PhoneJoins,
         Op::PhoneLeaves,
         Op::PhoneSwung,
@@ -2023,6 +2079,78 @@ impl Op {
                 THEN,
                 None,
             ),
+            Op::Method => w(
+                "Method",
+                "void Name()",
+                G::Methods,
+                "Starts one of your own methods: a chain that runs when a Call box calls it. Its parameters come out as pins. Set its name, parameters and what it gives back under Methods in the Inspector.",
+                &[],
+                THEN,
+                Some("Method"),
+            ),
+            Op::Call => w(
+                "Call",
+                "Name()",
+                G::Methods,
+                "Runs one of your methods with these values, then goes on along Then. Result is the value the method gives back.",
+                const { &[GO] },
+                THEN,
+                Some("Method"),
+            ),
+            Op::Return => w(
+                "Return",
+                "return",
+                G::Methods,
+                "Ends the method here and gives Value back to the Call that ran it. In a method that gives nothing back (void), or a When chain, it just ends the chain.",
+                const { &[GO] },
+                &[],
+                Some("Method"),
+            ),
+            Op::Switch => w(
+                "Switch",
+                "switch",
+                G::Flow,
+                "Goes along the case that matches Value, or default if none does: one way out for each case. Works on int, string, char and your enums.",
+                const { &[GO, pin("Value", Same)] },
+                &[],
+                None,
+            ),
+            Op::EnumValue => w(
+                "Enum value",
+                "Weapon.Bow",
+                G::Types,
+                "One value of one of your enums, like Weapon.Bow. Pick the enum and the value in the Inspector.",
+                &[],
+                const { &[pin("Value", Same)] },
+                None,
+            ),
+            Op::NewStruct => w(
+                "New struct",
+                "new",
+                G::Types,
+                "Makes one of your structs from a value for each of its fields. Pick the struct in the Inspector.",
+                &[],
+                const { &[pin("Struct", Same)] },
+                None,
+            ),
+            Op::StructFields => w(
+                "Fields of",
+                ".field",
+                G::Types,
+                "Each field of one of your structs, on a pin of its own.",
+                const { &[pin("Struct", Same)] },
+                &[],
+                None,
+            ),
+            Op::SetStructField => w(
+                "Set field",
+                "x.field =",
+                G::Types,
+                "Sets one field of a struct kept in a variable, like boss.health = 40. Pick the field in the Inspector.",
+                const { &[GO] },
+                THEN,
+                Some("Variable"),
+            ),
         }
     }
 
@@ -2045,6 +2173,7 @@ impl Op {
         matches!(
             self,
             Op::GetVariable
+                | Op::SetStructField
                 | Op::SetVariable
                 | Op::ChangeVariable
                 | Op::TakeFromVariable
