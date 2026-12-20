@@ -65,8 +65,12 @@ out:
 A behaviour can use `Me`, `Player`, `Position`, `PositionOf(thing)`, `Distance(a, b)`,
 `IsPlayer(thing)`, `MoveBy`, `SetPosition`, `Push`, `ShowText`, `SendMessage`, `ShowScreen`,
 `HideScreen`, `StartTimer`, `StopPlay`, `Random(from, to)`, `SecondsPlayed`, `Vars["name"]` and `await Wait(seconds)` in an
-`async void` method. `Position` has `X`, `Y` and `Z` in metres. `Console.WriteLine` shows its last
-line in the strip above the view while playing. A behaviour's public `int`, `float`, `double`
+`async void` method. `Position` has `X`, `Y` and `Z` in metres, `Length`, `Normalized`, and
+`Position.Dot`, `Position.Cross`, `Position.Lerp` and `Position.MoveTowards`. Unity's `Mathf`,
+`Vector2` (with `x`, `y`, `magnitude` and `normalized`), `Color` (with `r`, `g`, `b`, `a` and
+`Color.red` and friends) and `Debug.Log` are there with Unity's names and answers: `Mathf.Round`
+takes a half to the even number, and `==` on a `Vector2` or a `Color` is Unity's near match.
+`Console.WriteLine` and `Debug.Log` show their last line in the strip above the view while playing. A behaviour's public `int`, `float`, `double`
 and `bool` fields show in screens' fill-ins and bars by name (case, spaces and punctuation
 ignored), and a screen's slider or toggle sets the public fields of that name. `Vars["name"]`
 still works the same way for older scripts; a field is the C# way.

@@ -23,6 +23,38 @@ namespace TerraForge
         public Position WithZ(float z) => new Position(X, Y, z);
         public float Length => MathF.Sqrt(X * X + Y * Y + Z * Z);
 
+        /// <summary>The same direction with a length of 1, or zero, as Unity's Vector3.normalized.</summary>
+        public Position Normalized
+        {
+            get
+            {
+                float len = Length;
+                return len > 1E-05f ? new Position(X / len, Y / len, Z / len) : default;
+            }
+        }
+
+        public static float Dot(Position a, Position b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
+
+        public static Position Cross(Position a, Position b) =>
+            new Position(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X);
+
+        /// <summary>Part way from a to b, with t kept between 0 and 1, as Vector3.Lerp.</summary>
+        public static Position Lerp(Position a, Position b, float t)
+        {
+            t = Mathf.Clamp01(t);
+            return new Position(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t, a.Z + (b.Z - a.Z) * t);
+        }
+
+        /// <summary>From moved towards to by at most most, as Vector3.MoveTowards.</summary>
+        public static Position MoveTowards(Position from, Position to, float most)
+        {
+            float dx = to.X - from.X, dy = to.Y - from.Y, dz = to.Z - from.Z;
+            float sq = dx * dx + dy * dy + dz * dz;
+            if (sq == 0f || (most >= 0f && sq <= most * most)) return to;
+            float dist = (float)Math.Sqrt(sq);
+            return new Position(from.X + dx / dist * most, from.Y + dy / dist * most, from.Z + dz / dist * most);
+        }
+
         public static Position operator +(Position a, Position b) => new Position(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
         public static Position operator -(Position a, Position b) => new Position(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
         public static Position operator *(Position a, float s) => new Position(a.X * s, a.Y * s, a.Z * s);
@@ -35,6 +67,146 @@ namespace TerraForge
     }
 
     /// <summary>One thing in the running game: a placed object, a model or the player.</summary>
+    /// <summary>Unity's Vector2, with the same names and answers.</summary>
+    public struct Vector2 : IEquatable<Vector2>
+    {
+        public float x;
+        public float y;
+
+        public Vector2(float x, float y) { this.x = x; this.y = y; }
+
+        public float magnitude => (float)Math.Sqrt(x * x + y * y);
+        public float sqrMagnitude => x * x + y * y;
+        public Vector2 normalized
+        {
+            get
+            {
+                float len = magnitude;
+                return len > 1E-05f ? new Vector2(x / len, y / len) : default;
+            }
+        }
+
+        public static float Dot(Vector2 a, Vector2 b) => a.x * b.x + a.y * b.y;
+
+        public static Vector2 Lerp(Vector2 a, Vector2 b, float t)
+        {
+            t = Mathf.Clamp01(t);
+            return new Vector2(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+        }
+
+        public static Vector2 MoveTowards(Vector2 from, Vector2 to, float most)
+        {
+            float dx = to.x - from.x, dy = to.y - from.y;
+            float sq = dx * dx + dy * dy;
+            if (sq == 0f || (most >= 0f && sq <= most * most)) return to;
+            float dist = (float)Math.Sqrt(sq);
+            return new Vector2(from.x + dx / dist * most, from.y + dy / dist * most);
+        }
+
+        public static Vector2 operator +(Vector2 a, Vector2 b) => new Vector2(a.x + b.x, a.y + b.y);
+        public static Vector2 operator -(Vector2 a, Vector2 b) => new Vector2(a.x - b.x, a.y - b.y);
+        public static Vector2 operator *(Vector2 a, float s) => new Vector2(a.x * s, a.y * s);
+        public static Vector2 operator *(float s, Vector2 a) => a * s;
+        // Unity's == is a near match, closer than about 0.00001.
+        public static bool operator ==(Vector2 a, Vector2 b) => (a - b).sqrMagnitude < 9.99999944E-11f;
+        public static bool operator !=(Vector2 a, Vector2 b) => !(a == b);
+
+        public bool Equals(Vector2 o) => x == o.x && y == o.y;
+        public override bool Equals(object obj) => obj is Vector2 v && Equals(v);
+        public override int GetHashCode() => HashCode.Combine(x, y);
+        public override string ToString() =>
+            string.Format(System.Globalization.CultureInfo.InvariantCulture, "({0:F2}, {1:F2})", x, y);
+    }
+
+    /// <summary>Unity's Color: r, g, b and a, each from 0 to 1.</summary>
+    public struct Color : IEquatable<Color>
+    {
+        public float r;
+        public float g;
+        public float b;
+        public float a;
+
+        public Color(float r, float g, float b, float a) { this.r = r; this.g = g; this.b = b; this.a = a; }
+        public Color(float r, float g, float b) : this(r, g, b, 1f) { }
+
+        public static Color red => new Color(1f, 0f, 0f, 1f);
+        public static Color green => new Color(0f, 1f, 0f, 1f);
+        public static Color blue => new Color(0f, 0f, 1f, 1f);
+        public static Color white => new Color(1f, 1f, 1f, 1f);
+        public static Color black => new Color(0f, 0f, 0f, 1f);
+        public static Color clear => new Color(0f, 0f, 0f, 0f);
+
+        public static Color Lerp(Color x, Color y, float t)
+        {
+            t = Mathf.Clamp01(t);
+            return new Color(x.r + (y.r - x.r) * t, x.g + (y.g - x.g) * t, x.b + (y.b - x.b) * t, x.a + (y.a - x.a) * t);
+        }
+
+        public static Color operator +(Color x, Color y) => new Color(x.r + y.r, x.g + y.g, x.b + y.b, x.a + y.a);
+        public static Color operator -(Color x, Color y) => new Color(x.r - y.r, x.g - y.g, x.b - y.b, x.a - y.a);
+        public static Color operator *(Color x, float s) => new Color(x.r * s, x.g * s, x.b * s, x.a * s);
+        public static bool operator ==(Color x, Color y)
+        {
+            float dr = x.r - y.r, dg = x.g - y.g, db = x.b - y.b, da = x.a - y.a;
+            return dr * dr + dg * dg + db * db + da * da < 9.99999944E-11f;
+        }
+        public static bool operator !=(Color x, Color y) => !(x == y);
+
+        public bool Equals(Color o) => r == o.r && g == o.g && b == o.b && a == o.a;
+        public override bool Equals(object obj) => obj is Color c && Equals(c);
+        public override int GetHashCode() => HashCode.Combine(r, g, b, a);
+        public override string ToString() =>
+            string.Format(System.Globalization.CultureInfo.InvariantCulture, "RGBA({0:F3}, {1:F3}, {2:F3}, {3:F3})", r, g, b, a);
+    }
+
+    /// <summary>Unity's Mathf: the same names, worked out the same way.</summary>
+    public static class Mathf
+    {
+        public const float PI = (float)Math.PI;
+
+        public static float Abs(float f) => Math.Abs(f);
+        public static int Abs(int i) => Math.Abs(i);
+        public static float Min(float a, float b) => a < b ? a : b;
+        public static int Min(int a, int b) => a < b ? a : b;
+        public static float Max(float a, float b) => a > b ? a : b;
+        public static int Max(int a, int b) => a > b ? a : b;
+
+        public static float Clamp(float value, float min, float max)
+        {
+            if (value < min) value = min;
+            else if (value > max) value = max;
+            return value;
+        }
+
+        public static int Clamp(int value, int min, int max)
+        {
+            if (value < min) value = min;
+            else if (value > max) value = max;
+            return value;
+        }
+
+        public static float Clamp01(float value) => value < 0f ? 0f : value > 1f ? 1f : value;
+        public static float Round(float f) => (float)Math.Round(f);
+        public static float Floor(float f) => (float)Math.Floor(f);
+        public static float Ceil(float f) => (float)Math.Ceiling(f);
+        public static int RoundToInt(float f) => (int)Math.Round(f);
+        public static int FloorToInt(float f) => (int)Math.Floor(f);
+        public static float Sqrt(float f) => (float)Math.Sqrt(f);
+        public static float Pow(float f, float p) => (float)Math.Pow(f, p);
+        public static float Sin(float f) => (float)Math.Sin(f);
+        public static float Cos(float f) => (float)Math.Cos(f);
+        public static float Lerp(float a, float b, float t) => a + (b - a) * Clamp01(t);
+
+        public static float MoveTowards(float current, float target, float maxDelta) =>
+            Math.Abs(target - current) <= maxDelta ? target : current + (target - current >= 0f ? maxDelta : -maxDelta);
+    }
+
+    /// <summary>Unity's Debug.Log: a line in the log while playing.</summary>
+    public static class Debug
+    {
+        public static void Log(object message) => Console.WriteLine(message?.ToString() ?? "Null");
+    }
+
     public sealed class Thing : IEquatable<Thing>
     {
         public readonly ulong Id;

@@ -365,6 +365,16 @@ impl<'a> Writer<'a> {
                 self.line(Some(id), s);
                 self.chain(event, then);
             }
+            Op::DebugLog => {
+                let s = format!("Debug.Log({});", arg(self, 1));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::ListSort | Op::ListReverse => {
+                let s = format!("{}{}();", arg(self, 1), k.op.word().csharp);
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
             Op::ListClear => {
                 let s = format!("{}.Clear();", arg(self, 1));
                 self.line(Some(id), s);
@@ -502,6 +512,43 @@ impl<'a> Writer<'a> {
                 let part = ["X", "Y", "Z"].get(from.pin).copied().unwrap_or("X");
                 format!("{}.{part}", a(0))
             }
+            Op::MakeVector2 => format!("new Vector2({}, {})", a(0), a(1)),
+            Op::Vector2Parts => {
+                let part = ["x", "y"].get(from.pin).copied().unwrap_or("x");
+                format!("{}.{part}", a(0))
+            }
+            Op::MakeColor => format!("new Color({}, {}, {}, {})", a(0), a(1), a(2), a(3)),
+            Op::ColorParts => {
+                let part = ["r", "g", "b", "a"].get(from.pin).copied().unwrap_or("r");
+                format!("{}.{part}", a(0))
+            }
+            // Position is TerraForge's own type, with capitals like X and
+            // Length; Vector2 is Unity's, with x and magnitude.
+            Op::VectorLength if kind == PinKind::Vector2 => format!("{}.magnitude", a(0)),
+            Op::VectorLength => format!("{}.Length", a(0)),
+            Op::Normalize if kind == PinKind::Vector2 => format!("{}.normalized", a(0)),
+            Op::Normalize => format!("{}.Normalized", a(0)),
+            Op::Dot => format!("{}.Dot({}, {})", kind.csharp(), a(0), a(1)),
+            Op::Cross => format!("Position.Cross({}, {})", a(0), a(1)),
+            Op::Lerp | Op::MoveTowards => {
+                let ty = if kind.is_number() {
+                    "Mathf"
+                } else {
+                    kind.csharp()
+                };
+                format!("{ty}.{}({}, {}, {})", k.op.word().csharp, a(0), a(1), a(2))
+            }
+            Op::Pi => "Mathf.PI".into(),
+            op if op.word().group == crate::vocab::Group::Mathf => {
+                let args: Vec<String> = (0..op.word().inputs.len()).map(a).collect();
+                format!("{}({})", op.word().csharp, args.join(", "))
+            }
+            Op::TextLength => format!("{}.Length", a(0)),
+            Op::ToUpper | Op::ToLower => format!("{}{}", a(0), k.op.word().csharp),
+            Op::TextContains => format!("{}.Contains({})", a(0), a(1)),
+            Op::Replace => format!("{}.Replace({}, {})", a(0), a(1), a(2)),
+            Op::Substring => format!("{}.Substring({}, {})", a(0), a(1), a(2)),
+            Op::TextWithValues => template(&k.name),
             Op::Me => "Me".into(),
             Op::ThePlayer => "Player".into(),
             Op::Nobody => "null".into(),
@@ -544,6 +591,28 @@ impl<'a> Writer<'a> {
             op if op.is_phone() => phones::value(self, event, from),
             _ => "default".into(),
         }
+    }
+}
+
+/// A Text with values box as C#'s `$"Score: {score}"`.
+fn template(t: &str) -> String {
+    match crate::fill::parts(t) {
+        Ok(parts) => {
+            let mut body = String::new();
+            for p in parts {
+                match p {
+                    crate::fill::Part::Text(x) => body.push_str(&crate::fill::csharp_text(&x)),
+                    crate::fill::Part::Name(n) => {
+                        body.push('{');
+                        body.push_str(&n);
+                        body.push('}');
+                    }
+                }
+            }
+            format!("${}", string(&body))
+        }
+        // Things to fix names the mistake; write the text as it is.
+        Err(_) => string(t),
     }
 }
 
@@ -633,6 +702,14 @@ pub fn literal(v: &Value) -> String {
             number(*x),
             number(*y),
             number(*z)
+        ),
+        Value::Vector2([x, y]) => format!("new Vector2({}, {})", number(*x), number(*y)),
+        Value::Color([r, g, b, a]) => format!(
+            "new Color({}, {}, {}, {})",
+            number(*r),
+            number(*g),
+            number(*b),
+            number(*a)
         ),
         Value::List(i) => {
             let items = i.to_vec();

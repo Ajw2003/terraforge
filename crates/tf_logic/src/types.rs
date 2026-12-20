@@ -41,6 +41,8 @@ pub struct Typing {
     /// reaches, outermost first: what the Variables list offers when that
     /// box is picked.
     pub scope: BTreeMap<NodeId, Vec<NodeId>>,
+    /// The variable each `{name}` of a Text with values box means.
+    pub fills: BTreeMap<NodeId, Vec<(String, VarRef)>>,
 }
 
 impl Typing {
@@ -139,7 +141,9 @@ pub fn container_pin(op: Op) -> Option<usize> {
         | Op::ListRemoveAt
         | Op::ListClear
         | Op::SetItem
-        | Op::ForEach => 1,
+        | Op::ForEach
+        | Op::ListSort
+        | Op::ListReverse => 1,
         Op::ListCount | Op::ListContains | Op::ListIndexOf | Op::GetItem | Op::ArrayLength => 0,
         _ => return None,
     })
@@ -209,6 +213,11 @@ fn box_kind(
                         })
                     }
                     Op::Join => linked(1).unwrap_or(PinKind::Text),
+                    Op::DebugLog => linked(1).unwrap_or(PinKind::Text),
+                    Op::VectorLength | Op::Normalize | Op::Dot => {
+                        let (x, y) = (linked(0), linked(1));
+                        x.or(y).map_or(PinKind::Position, |_| combine(k.op, x, y))
+                    }
                     Op::ToInt | Op::ToFloat | Op::ToDouble | Op::ToText | Op::Negate => {
                         linked(0).unwrap_or(PinKind::Number)
                     }
@@ -479,12 +488,49 @@ impl Walk<'_> {
         if k.op == Op::GetVariable {
             self.resolve(from.node, &k.name, scopes);
         }
+        if k.op == Op::TextWithValues {
+            self.fill(from.node, &k.name, scopes);
+        }
         for pin in 0..w.inputs.len() {
             if let Some(f2) = self.g.source(InPin {
                 node: from.node,
                 pin,
             }) {
                 self.value(event, from.node, f2, scopes, loops, depth + 1);
+            }
+        }
+    }
+
+    /// The variables a Text with values box names, as `$"..."` finds them.
+    fn fill(&mut self, id: NodeId, template: &str, scopes: &[Vec<NodeId>]) {
+        let names = match crate::fill::parts(template) {
+            Ok(_) => crate::fill::names(template),
+            Err(m) => {
+                self.issue(id, format!("Text with values: {m}"));
+                return;
+            }
+        };
+        let mut found = Vec::new();
+        for name in names {
+            let r = self
+                .find_local(scopes, &name)
+                .map(VarRef::Local)
+                .or_else(|| self.b.field(&name).map(VarRef::Field));
+            match r {
+                Some(r) => found.push((name, r)),
+                None if self.locals_anywhere.contains(&name) => self.issue(id, format!(
+                    "{{{name}}} names a local variable that doesn't exist here. A local only lives inside its block; make it a field to use it anywhere."
+                )),
+                None => self.issue(id, format!(
+                    "{{{name}}} names no variable. Add a field called {name}, or fix the name: C# needs every name in $\"...\" to exist."
+                )),
+            }
+        }
+        // Reached from two places: keep what both find.
+        match self.t.fills.get(&id) {
+            Some(old) if *old != found => self.issue(id, "This Text with values means different variables in each place it is linked to. Use one for each place.".into()),
+            _ => {
+                self.t.fills.insert(id, found);
             }
         }
     }
@@ -555,9 +601,23 @@ fn kind_issues(b: &Behaviour, t: &Typing) -> Vec<Issue> {
             out.push(say(m));
             continue;
         }
+        let vector = matches!(kind, PinKind::Position | PinKind::Vector2);
         let ok = match k.op {
-            Op::Add => num || matches!(kind, PinKind::Text | PinKind::Position),
-            Op::Subtract => num || kind == PinKind::Position,
+            Op::Add => {
+                num || matches!(
+                    kind,
+                    PinKind::Text | PinKind::Position | PinKind::Vector2 | PinKind::Color
+                )
+            }
+            Op::Subtract => {
+                num || matches!(kind, PinKind::Position | PinKind::Vector2 | PinKind::Color)
+            }
+            Op::Abs | Op::Min | Op::Max | Op::Clamp => {
+                matches!(kind, PinKind::Int | PinKind::Number)
+            }
+            Op::Lerp => kind == PinKind::Number || vector || kind == PinKind::Color,
+            Op::MoveTowards => kind == PinKind::Number || vector,
+            Op::VectorLength | Op::Normalize | Op::Dot => vector,
             Op::Multiply | Op::Divide | Op::Remainder | Op::Negate => num,
             Op::IsMore | Op::IsLess | Op::AtLeast | Op::AtMost => num || kind == PinKind::Char,
             Op::ToInt | Op::ToFloat | Op::ToDouble => num || kind == PinKind::Char,
@@ -570,6 +630,13 @@ fn kind_issues(b: &Behaviour, t: &Typing) -> Vec<Issue> {
                 }
                 (Op::IsMore | Op::IsLess | Op::AtLeast | Op::AtMost, PinKind::Text) => {
                     " Compare the text's length, or use Is the same as."
+                }
+                (Op::Abs | Op::Min | Op::Max | Op::Clamp, PinKind::Double) => {
+                    " Mathf works on int and float; Unity games use float."
+                }
+                (Op::Abs | Op::Min | Op::Max | Op::Clamp, _) => " Mathf works on int and float.",
+                (Op::Lerp | Op::MoveTowards | Op::VectorLength | Op::Normalize | Op::Dot, _) => {
+                    " Link a float, Position or Vector2 (and for Lerp, a Color)."
                 }
                 _ => "",
             };
@@ -605,6 +672,24 @@ fn collection_issue(op: Op, kind: PinKind) -> Option<String> {
         Op::GetItem | Op::SetItem | Op::ForEach if !list && !array => Some(format!(
             "{title} needs a List or an array, and this is a {ty}."
         )),
+        Op::ListSort
+            if list
+                && !matches!(
+                    kind.elem().map(|e| e.kind()),
+                    Some(
+                        PinKind::Int
+                            | PinKind::Number
+                            | PinKind::Double
+                            | PinKind::YesNo
+                            | PinKind::Text
+                            | PinKind::Char
+                    )
+                ) =>
+        {
+            Some(format!(
+                "{title} can't put a {ty} in order: C# only sorts items that can be compared, like numbers and text."
+            ))
+        }
         Op::ListAdd
         | Op::ListInsert
         | Op::ListRemove
@@ -613,6 +698,8 @@ fn collection_issue(op: Op, kind: PinKind) -> Option<String> {
         | Op::ListCount
         | Op::ListContains
         | Op::ListIndexOf
+        | Op::ListSort
+        | Op::ListReverse
             if !list =>
         {
             Some(if array {

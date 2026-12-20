@@ -39,6 +39,10 @@ pub enum Value {
     List(Items),
     /// C# `T[]`, shared like a C# reference.
     Array(Items),
+    /// Unity's `Vector2`.
+    Vector2([f32; 2]),
+    /// Unity's `Color`: r, g, b, a.
+    Color([f32; 4]),
 }
 
 impl Value {
@@ -57,6 +61,9 @@ impl Value {
             PinKind::Int => Self::Int(0),
             PinKind::Double => Self::Double(0.0),
             PinKind::Char => Self::Char('\0'),
+            PinKind::Vector2 => Self::Vector2([0.0; 2]),
+            // default(Color) in Unity is clear: 0, 0, 0, 0.
+            PinKind::Color => Self::Color([0.0; 4]),
         })
     }
 
@@ -72,6 +79,8 @@ impl Value {
             Self::Char(_) => PinKind::Char,
             Self::List(i) => PinKind::List(i.elem),
             Self::Array(i) => PinKind::Array(i.elem),
+            Self::Vector2(_) => PinKind::Vector2,
+            Self::Color(_) => PinKind::Color,
         }
     }
 
@@ -139,6 +148,8 @@ impl Value {
             }
             Self::Text(t) => !t.is_empty(),
             Self::Thing(t) => *t != ThingRef::Nobody,
+            Self::Vector2(v) => v.iter().any(|x| *x != 0.0),
+            Self::Color(c) => c.iter().any(|x| *x != 0.0),
             Self::Position(_) | Self::List(_) | Self::Array(_) => true,
         }
     }
@@ -160,6 +171,23 @@ impl Value {
             // What C#'s ToString gives for a list and an array.
             Self::List(i) => format!("System.Collections.Generic.List`1[{}]", i.elem.dotnet()),
             Self::Array(i) => format!("{}[]", i.elem.dotnet()),
+            // Unity's ToString for these.
+            Self::Vector2([x, y]) => format!("({x:.2}, {y:.2})"),
+            Self::Color([r, g, b, a]) => format!("RGBA({r:.3}, {g:.3}, {b:.3}, {a:.3})"),
+        }
+    }
+
+    pub fn vector2(&self) -> [f32; 2] {
+        match self {
+            Self::Vector2(v) => *v,
+            _ => [0.0; 2],
+        }
+    }
+
+    pub fn color(&self) -> [f32; 4] {
+        match self {
+            Self::Color(c) => *c,
+            _ => [0.0; 4],
         }
     }
 
@@ -281,6 +309,7 @@ impl LogicNode {
         let name = match op {
             Op::KeyPressed | Op::KeyReleased => "E".into(),
             Op::LocalVariable => "temp".into(),
+            Op::TextWithValues => "Score: {score}".into(),
             _ if op.is_phone() && w.named.is_some() => "A".into(),
             _ if w.named.is_some() => match w.named {
                 Some("Message") => "Open".into(),
@@ -314,6 +343,36 @@ impl LogicNode {
             }
             Op::Scale => start(1, Value::Number(1.0)),
             Op::Join => start(0, Value::Text("Score: ".into())),
+            Op::DebugLog => start(1, Value::Text("Hello".into())),
+            Op::MakeColor => {
+                start(0, Value::Number(1.0));
+                start(3, Value::Number(1.0));
+            }
+            Op::Clamp => start(2, Value::Number(1.0)),
+            Op::Lerp => {
+                start(1, Value::Number(1.0));
+                start(2, Value::Number(0.5));
+            }
+            Op::MoveTowards => start(2, Value::Number(1.0)),
+            Op::Pow => {
+                start(0, Value::Number(2.0));
+                start(1, Value::Number(3.0));
+            }
+            Op::Sqrt => start(0, Value::Number(9.0)),
+            Op::TextLength | Op::ToUpper | Op::ToLower => start(0, Value::Text("Hello".into())),
+            Op::TextContains => {
+                start(0, Value::Text("Hello".into()));
+                start(1, Value::Text("ell".into()));
+            }
+            Op::Replace => {
+                start(0, Value::Text("Hello".into()));
+                start(1, Value::Text("l".into()));
+                start(2, Value::Text("L".into()));
+            }
+            Op::Substring => {
+                start(0, Value::Text("Hello".into()));
+                start(2, Value::Int(1));
+            }
             Op::PhoneTilt | Op::PhoneStick => start(1, Value::Number(5.0)),
             Op::BuzzPhone => {
                 start(2, Value::Number(1.0));

@@ -101,6 +101,8 @@ pub fn pin_colour(ui: &egui::Ui, kind: PinKind) -> Color32 {
         PinKind::Int => Color32::from_rgb(70, 200, 205),
         PinKind::Double => Color32::from_rgb(120, 110, 230),
         PinKind::Char => Color32::from_rgb(230, 150, 205),
+        PinKind::Vector2 => Color32::from_rgb(130, 200, 90),
+        PinKind::Color => Color32::from_rgb(235, 95, 95),
         // A list's pins wear its items' colour.
         PinKind::List(e) | PinKind::Array(e) => pin_colour(ui, e.kind()),
         PinKind::Same | PinKind::Item => ui.visuals().weak_text_color(),
@@ -908,6 +910,26 @@ fn value_editor(ui: &mut egui::Ui, label: &str, v: &mut Value) -> bool {
                 }
             }
             Value::List(_) | Value::Array(_) => {}
+            Value::Vector2(p) => {
+                for (axis, c) in ["x", "y"].iter().zip(p.iter_mut()) {
+                    ui.label(*axis);
+                    changed |= ui.add(egui::DragValue::new(c).speed(0.1)).changed();
+                }
+            }
+            Value::Color(c) => {
+                changed |= ui
+                    .color_edit_button_rgba_unmultiplied(c)
+                    .note("Color\nClick to pick the colour and how solid it is (alpha).")
+                    .changed();
+                ui.label(
+                    RichText::new(format!(
+                        "{:.2}, {:.2}, {:.2}, {:.2}",
+                        c[0], c[1], c[2], c[3]
+                    ))
+                    .monospace()
+                    .weak(),
+                );
+            }
             Value::Thing(t) => {
                 let word = |t: ThingRef| match t {
                     ThingRef::Me => "This thing",

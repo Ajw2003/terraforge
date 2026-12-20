@@ -19,6 +19,7 @@ use crate::types::{Typing, VarRef};
 use crate::vocab::{Elem, Op, PinKind};
 
 mod arith;
+mod library;
 
 mod phones;
 
@@ -187,6 +188,8 @@ pub struct Game {
     started: bool,
     text: Option<(String, u64)>,
     stop: bool,
+    /// Lines Write to the log boxes wrote since the last call.
+    logged: Vec<String>,
     error: Option<LogicError>,
     seed: u64,
     scripts: Option<Box<dyn Scripts>>,
@@ -269,6 +272,7 @@ impl Game {
             started: false,
             text: None,
             stop: false,
+            logged: Vec::new(),
             error: None,
             seed: 0x9E37_79B9_7F4A_7C15,
             scripts: None,
@@ -335,10 +339,14 @@ impl Game {
 
     /// Lines the C# scripts printed since the last call, oldest first.
     pub fn take_printed(&mut self) -> Vec<String> {
-        self.scripts
-            .as_mut()
-            .map(|s| s.take_printed())
-            .unwrap_or_default()
+        let mut lines = std::mem::take(&mut self.logged);
+        lines.extend(
+            self.scripts
+                .as_mut()
+                .map(|s| s.take_printed())
+                .unwrap_or_default(),
+        );
+        lines
     }
 
     /// How many C# behaviours are running, one per thing they are on.
@@ -1080,11 +1088,22 @@ impl Game {
                                 task.stack.pop();
                             }
                         }
+                        Op::DebugLog => {
+                            let t = self.input(graph, task, id, 1, runs)?.text();
+                            // Keep the log from growing without end if nobody reads it.
+                            if self.logged.len() >= 1000 {
+                                self.logged.remove(0);
+                            }
+                            self.logged.push(t);
+                            task.stack.push(then(0));
+                        }
                         Op::ListAdd
                         | Op::ListInsert
                         | Op::ListRemove
                         | Op::ListRemoveAt
                         | Op::ListClear
+                        | Op::ListSort
+                        | Op::ListReverse
                         | Op::SetItem => {
                             self.change_list(graph, task, id, runs)?;
                             task.stack.push(then(0));
@@ -1261,6 +1280,22 @@ impl Game {
                 items.change(Vec::clear);
                 None
             }
+            Op::ListReverse => {
+                items.change(|v| v.reverse());
+                None
+            }
+            Op::ListSort => {
+                // C#'s default order: numbers and chars by size, text by
+                // the current culture (here, ordinal), false before true.
+                items.change(|v| {
+                    v.sort_by(|a, b| match (a, b) {
+                        (Value::Text(x), Value::Text(y)) => x.cmp(y),
+                        (Value::YesNo(x), Value::YesNo(y)) => x.cmp(y),
+                        _ => a.double().total_cmp(&b.double()),
+                    });
+                });
+                None
+            }
             _ => {
                 let i = at(self, task, runs)?;
                 let item = self.input(graph, task, id, 3, runs)?;
@@ -1411,7 +1446,17 @@ impl Game {
                 let kind = self.instances[task.instance].typing.box_kind(node);
                 let a = self.input(graph, task, node, 0, runs)?;
                 let b = self.input(graph, task, node, 1, runs)?;
-                let done = if matches!(
+                let done = if let Some(v) = matches!(k.op, Op::Add | Op::Subtract)
+                    .then(|| library::add_sub(k.op, kind, &a, &b))
+                    .flatten()
+                {
+                    Ok(v)
+                } else if let Some(same) = matches!(k.op, Op::IsEqual | Op::IsNotEqual)
+                    .then(|| library::near(kind, &a, &b))
+                    .flatten()
+                {
+                    Ok(Value::YesNo(same == (k.op == Op::IsEqual)))
+                } else if matches!(
                     k.op,
                     Op::Add | Op::Subtract | Op::Multiply | Op::Divide | Op::Remainder
                 ) {
@@ -1489,6 +1534,106 @@ impl Game {
                 };
                 found.unwrap_or_else(|| Value::default_for(kind).unwrap_or(Value::Number(0.0)))
             }
+            Op::MakeVector2 => Value::Vector2([num(self, 0)?, num(self, 1)?]),
+            Op::Vector2Parts => {
+                let v = self.input(graph, task, node, 0, runs)?.vector2();
+                Value::Number(v.get(pin).copied().unwrap_or(0.0))
+            }
+            Op::MakeColor => {
+                Value::Color([num(self, 0)?, num(self, 1)?, num(self, 2)?, num(self, 3)?])
+            }
+            Op::ColorParts => {
+                let c = self.input(graph, task, node, 0, runs)?.color();
+                Value::Number(c.get(pin).copied().unwrap_or(0.0))
+            }
+            Op::VectorLength | Op::Normalize | Op::Dot => {
+                let kind = self.instances[task.instance].typing.box_kind(node);
+                let a = self.input(graph, task, node, 0, runs)?;
+                let b = if k.op == Op::Dot {
+                    self.input(graph, task, node, 1, runs)?
+                } else {
+                    a.clone()
+                };
+                library::vector(k.op, kind, &a, &b)
+            }
+            Op::Cross => {
+                let a = Vec3::from(self.input(graph, task, node, 0, runs)?.position());
+                let b = Vec3::from(self.input(graph, task, node, 1, runs)?.position());
+                Value::Position(a.cross(b).to_array())
+            }
+            Op::Abs | Op::Min | Op::Max | Op::Clamp => {
+                let kind = self.instances[task.instance].typing.box_kind(node);
+                let mut vals = Vec::new();
+                for p in 0..k.op.word().inputs.len() {
+                    vals.push(self.input(graph, task, node, p, runs)?);
+                }
+                match library::mathf_same(k.op, kind, &vals) {
+                    Ok(v) => v,
+                    Err(m) => return Err(self.error_at(graph, task, node, m)),
+                }
+            }
+            Op::Round
+            | Op::Floor
+            | Op::Ceil
+            | Op::RoundToInt
+            | Op::FloorToInt
+            | Op::Sqrt
+            | Op::Sin
+            | Op::Cos => library::mathf_float(k.op, num(self, 0)?, 0.0),
+            Op::Pow => {
+                let a = num(self, 0)?;
+                let b = num(self, 1)?;
+                library::mathf_float(k.op, a, b)
+            }
+            Op::Pi => library::mathf_float(k.op, 0.0, 0.0),
+            Op::Lerp | Op::MoveTowards => {
+                let kind = self.instances[task.instance].typing.box_kind(node);
+                let a = self.input(graph, task, node, 0, runs)?;
+                let b = self.input(graph, task, node, 1, runs)?;
+                let t = self.input(graph, task, node, 2, runs)?.number();
+                if k.op == Op::Lerp {
+                    library::lerp(kind, &a, &b, t)
+                } else {
+                    library::move_towards(kind, &a, &b, t)
+                }
+            }
+            Op::TextLength => {
+                let t = self.input(graph, task, node, 0, runs)?.text();
+                // .NET counts UTF-16 units.
+                Value::Int(t.encode_utf16().count() as i32)
+            }
+            Op::ToUpper | Op::ToLower => {
+                let t = self.input(graph, task, node, 0, runs)?.text();
+                Value::Text(if k.op == Op::ToUpper {
+                    t.to_uppercase()
+                } else {
+                    t.to_lowercase()
+                })
+            }
+            Op::TextContains => {
+                let t = self.input(graph, task, node, 0, runs)?.text();
+                let part = self.input(graph, task, node, 1, runs)?.text();
+                Value::YesNo(t.contains(&part))
+            }
+            Op::Replace => {
+                let t = self.input(graph, task, node, 0, runs)?.text();
+                let find = self.input(graph, task, node, 1, runs)?.text();
+                let with = self.input(graph, task, node, 2, runs)?.text();
+                if find.is_empty() {
+                    return Err(self.error_at(graph, task, node, "Find is empty, and C# can't replace nothing (ArgumentException). Type the text to find.".into()));
+                }
+                Value::Text(t.replace(&find, &with))
+            }
+            Op::Substring => {
+                let t = self.input(graph, task, node, 0, runs)?.text();
+                let start = self.input(graph, task, node, 1, runs)?.int();
+                let len = self.input(graph, task, node, 2, runs)?.int();
+                match library::substring(&t, start, len) {
+                    Ok(s) => Value::Text(s),
+                    Err(m) => return Err(self.error_at(graph, task, node, m)),
+                }
+            }
+            Op::TextWithValues => Value::Text(self.fill_text(task, node, &k.name)),
             Op::NewList => {
                 let kind = self.instances[task.instance].typing.box_kind(node);
                 Value::default_for(kind).unwrap_or(Value::Number(0.0))
@@ -1553,6 +1698,37 @@ impl Game {
             _ => Value::Number(0.0),
         };
         Ok(v)
+    }
+
+    /// A Text with values box's text, with each `{name}` filled in.
+    fn fill_text(&self, task: &Task, node: NodeId, template: &str) -> String {
+        let inst = &self.instances[task.instance];
+        let Ok(parts) = crate::fill::parts(template) else {
+            return template.to_owned();
+        };
+        let fills = inst.typing.fills.get(&node);
+        let behaviour = self
+            .behaviours
+            .get(&inst.key)
+            .and_then(|b| b.get(inst.behaviour));
+        let mut out = String::new();
+        for p in parts {
+            match p {
+                crate::fill::Part::Text(t) => out.push_str(&t),
+                crate::fill::Part::Name(n) => {
+                    let r = fills
+                        .and_then(|f| f.iter().find(|(name, _)| *name == n).map(|(_, r)| *r))
+                        .or_else(|| behaviour.and_then(|b| b.field(&n)).map(VarRef::Field));
+                    let v = match r {
+                        Some(VarRef::Field(at)) => inst.fields.get(at).cloned(),
+                        Some(VarRef::Local(d)) => task.locals.get(&d).cloned(),
+                        None => None,
+                    };
+                    out.push_str(&v.map(|v| v.text()).unwrap_or_default());
+                }
+            }
+        }
+        out
     }
 
     fn position_of(&self, t: ThingRef) -> Option<Vec3> {

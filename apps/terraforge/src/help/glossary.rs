@@ -234,6 +234,11 @@ pub const GLOSSARY: &[Term] = &[
         &["layout group", "layout groups"],
     ),
     t(
+        "Lerp",
+        "Finding a value part way between two others: 0 gives the first, 1 the second, 0.5 halfway. Unity has Lerp for floats, vectors and colours; it makes smooth fades and slides.",
+        &["lerp", "lerps"],
+    ),
+    t(
         "Library",
         "The panel of models you can place in the scene, sorted into folders and tags.",
         &["library"],
@@ -377,6 +382,11 @@ pub const GLOSSARY: &[Term] = &[
         "Profiler",
         "Shows where the time in each frame goes, part by part, so you can see what makes TerraForge slow.",
         &["profiler"],
+    ),
+    t(
+        "Radian",
+        "How C# and Unity measure angles: a full turn is 2 times PI, about 6.28 radians, and half a turn is PI.",
+        &["radian", "radians"],
     ),
     t(
         "Ramp",

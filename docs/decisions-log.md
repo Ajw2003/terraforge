@@ -2,6 +2,15 @@
 
 Choices made while building Terra Forge and while writing its specs, newest first. Each entry says who decided and why, so later work can follow or undo it on purpose. Entries marked "Documentation agent proposal - needs the user's approval" are not approved yet.
 
+## 2026-12-20 - Unity's library in Logic
+
+- Mode: built by Claude
+- Decided by: the owner said "Start slice 3" to Unity's library (Mathf, string methods, Vector2, Color, Debug.Log), slice 3 of the approved Logic types design. Choices made by Claude:
+  - Unity's names and answers wherever Unity has them: Mathf's rounding takes a half to the even number, `==` on Vector2 and Color is Unity's near match, and their text is Unity's ToString. The C# library gets copies of Mathf, Vector2, Color and Debug so the graph's C# runs the same.
+  - Vector2 and Color use Unity's member names; Position keeps the capitals it already has, since the owner chose to keep Position.
+  - Quaternion, the Things boxes, a thing's colour, Random.Range for ints and Time.deltaTime wait for a slice that changes the play world, so no box promises what play can't do.
+- Why: so the boxes a Unity learner reaches for most behave exactly as they will in Unity.
+
 ## 2026-12-20 - Lists, arrays and loops in Logic
 
 - Mode: built by Claude
