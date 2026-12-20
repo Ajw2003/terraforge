@@ -229,8 +229,11 @@ pub struct ModelState {
     /// a matrix applied to its shape in the world. Drawing only, never saved.
     pub play_poses: Option<std::collections::HashMap<u64, Mat4>>,
     cache_generation: Option<u64>,
-    /// Finished shapes in world space, by model id.
+    /// Finished shapes in world space, by model id: the shown models first,
+    /// then the hidden ones.
     cache: Vec<(u64, Mesh)>,
+    /// How many of `cache` are shown in the 3D view.
+    cache_shown: usize,
     /// For each model in `cache`, which modifiers were held back or cut
     /// short for making too many faces.
     held_back: Vec<(u64, Vec<bool>)>,
@@ -271,6 +274,7 @@ impl Default for ModelState {
             play_poses: None,
             cache_generation: None,
             cache: Vec::new(),
+            cache_shown: 0,
             held_back: Vec::new(),
             pending: None,
             drag: None,
@@ -310,35 +314,55 @@ impl ModelState {
         self.findings = None;
     }
 
-    /// Finished shapes (modifiers applied) in world space, for drawing,
-    /// picking and export. Hidden models are left out.
     /// Send the models to the GPU again next frame, without rebuilding them.
     pub fn redraw(&mut self) {
         self.uploaded = None;
     }
 
+    /// Finished shapes (modifiers applied) in world space, for drawing and
+    /// picking in the 3D view. Models hidden with their eye or their group's
+    /// are left out; [`ModelState::play_meshes`] has them too.
     pub fn world_meshes(&mut self) -> &[(u64, Mesh)] {
-        if self.cache_generation != Some(self.generation) {
-            self.cache.clear();
-            self.held_back.clear();
-            let groups = &self.doc.groups;
-            let shown =
-                |m: &&Model| m.visible && groups.shows(crate::scene_groups::Member::Model(m.id));
-            for m in self.doc.list.models.iter().filter(shown) {
+        self.build_meshes();
+        &self.cache[..self.cache_shown]
+    }
+
+    /// Every model's finished shape in world space, hidden ones included:
+    /// hiding is for editing, so Play and physics still have them.
+    pub fn play_meshes(&mut self) -> &[(u64, Mesh)] {
+        self.build_meshes();
+        &self.cache
+    }
+
+    fn build_meshes(&mut self) {
+        if self.cache_generation == Some(self.generation) {
+            return;
+        }
+        self.cache.clear();
+        self.held_back.clear();
+        let groups = &self.doc.groups;
+        let shown = |m: &Model| m.visible && groups.shows(crate::scene_groups::Member::Model(m.id));
+        let (front, back): (Vec<&Model>, Vec<&Model>) =
+            self.doc.list.models.iter().partition(|m| shown(m));
+        self.cache_shown = 0;
+        for (i, list) in [front, back].into_iter().enumerate() {
+            for m in list {
                 let Some((mut mesh, held)) = self.doc.list.evaluated_noting(m.id) else {
                     continue;
                 };
                 mesh.transform(m.transform.matrix());
                 self.cache.push((m.id, mesh));
                 self.held_back.push((m.id, held));
+                if i == 0 {
+                    self.cache_shown += 1;
+                }
             }
-            self.cache_generation = Some(self.generation);
         }
-        &self.cache
+        self.cache_generation = Some(self.generation);
     }
 
     /// Which of a model's modifiers were held back or cut short for making
-    /// too many faces (by place in its list). Empty for a hidden model.
+    /// too many faces (by place in its list).
     pub fn held_back(&mut self, id: u64) -> Vec<bool> {
         self.world_meshes();
         self.held_back

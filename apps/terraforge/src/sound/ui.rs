@@ -320,7 +320,7 @@ impl EditorApp {
     pub fn sound_list_rows(
         &mut self,
         ui: &mut egui::Ui,
-        shift: bool,
+        how: crate::scene_groups::Click,
         spots: &mut Vec<crate::scene_groups::RowSpot>,
     ) {
         use crate::scene_groups::Member;
@@ -344,7 +344,7 @@ impl EditorApp {
             ui.label(RichText::new(empty).weak());
         }
         for id in rows {
-            let r = ui.horizontal(|ui| self.thing_row(ui, Thing::Sound(id), shift));
+            let r = ui.horizontal(|ui| self.thing_row(ui, Thing::Sound(id), how));
             spots.push(crate::scene_groups::RowSpot {
                 rect: r.response.rect,
                 member: Member::Sound(id),

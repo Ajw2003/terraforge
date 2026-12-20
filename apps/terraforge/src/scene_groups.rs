@@ -16,8 +16,11 @@
 //! the rows, and `app.rs` here joins them to the editor.
 
 mod app;
+#[cfg(test)]
+mod clicks;
 mod inspector;
 mod list;
+mod picking;
 #[cfg(test)]
 mod picture;
 #[cfg(test)]
@@ -26,7 +29,7 @@ mod tests;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-pub use app::GROUP_DEPTH_NOTE;
+pub use app::{GROUP_DEPTH_NOTE, member_of};
 pub use list::RowSpot;
 
 /// How many groups deep groups can go, so the rows stay readable.
@@ -98,6 +101,10 @@ pub struct Groups {
     pub top: Vec<u64>,
     /// Next id to hand out. Never goes back, also after undo.
     pub next_id: u64,
+    /// Placed objects and sounds hidden with their own eye in the list. A
+    /// model keeps its own Shown flag on the model instead.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub hidden: BTreeSet<Member>,
 }
 
 /// Which groups are shut in the list. Saved with the scene, but not a
@@ -107,11 +114,56 @@ pub struct GroupsView {
     pub shut: BTreeSet<u64>,
     /// A group's name being typed in its row, with the text so far.
     pub renaming: Option<(u64, String)>,
+    /// The row clicked last without Shift: where a Shift+click range starts.
+    pub anchor: Option<Member>,
+}
+
+/// What a click on a row does, from the keys held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Click {
+    /// A plain click: just this row.
+    Only,
+    /// Ctrl+click (Cmd on a Mac): add this row, or take it out if picked.
+    Toggle,
+    /// Shift+click: every row from the last one clicked to this one.
+    Range,
+}
+
+impl Click {
+    pub fn from_keys(m: eframe::egui::Modifiers) -> Self {
+        if m.command {
+            Click::Toggle
+        } else if m.shift {
+            Click::Range
+        } else {
+            Click::Only
+        }
+    }
 }
 
 impl Groups {
+    /// No groups and nothing hidden on its own: nothing to save.
     pub fn is_empty(&self) -> bool {
-        self.groups.is_empty()
+        self.groups.is_empty() && self.hidden.is_empty()
+    }
+
+    /// Any groups at all?
+    pub fn has_groups(&self) -> bool {
+        !self.groups.is_empty()
+    }
+
+    /// Hide or show one placed object or sound with its own eye. Models and
+    /// groups have their own flags and are refused here.
+    pub fn set_hidden(&mut self, m: Member, hidden: bool) -> Result<(), String> {
+        if !matches!(m, Member::Object(_) | Member::Sound(_)) {
+            return Err("Only placed objects and sounds are hidden this way.".into());
+        }
+        if hidden {
+            self.hidden.insert(m);
+        } else {
+            self.hidden.remove(&m);
+        }
+        Ok(())
     }
 
     pub fn get(&self, id: u64) -> Option<&Group> {
@@ -217,18 +269,22 @@ impl Groups {
         }
     }
 
-    /// Is `m` drawn: are every group around it shown?
+    /// Is `m` drawn: is it not hidden on its own, and is every group
+    /// around it shown? (A model's own Shown flag is on the model.)
     pub fn shows(&self, m: Member) -> bool {
-        self.chain(m)
-            .iter()
-            .all(|g| self.get(*g).is_none_or(|grp| grp.shown))
+        !self.hidden.contains(&m)
+            && self
+                .chain(m)
+                .iter()
+                .all(|g| self.get(*g).is_none_or(|grp| grp.shown))
     }
 
-    /// Things in a hidden group, of one kind.
+    /// Things hidden on their own or in a hidden group, of one kind.
     pub fn hidden_ids(&self, kind: fn(Member) -> Option<u64>) -> BTreeSet<u64> {
         self.groups
             .iter()
             .flat_map(|g| g.members.iter().copied())
+            .chain(self.hidden.iter().copied())
             .filter(|m| !self.shows(*m))
             .filter_map(kind)
             .collect()
@@ -260,6 +316,7 @@ impl Groups {
         for g in &emptied {
             self.remove_group_entry(*g);
         }
+        self.hidden.retain(|m| exists(*m));
         let ids: BTreeSet<u64> = self.groups.iter().map(|g| g.id).collect();
         for g in &mut self.groups {
             g.members.retain(|&m| match m {

@@ -815,6 +815,7 @@ mod models {
         app.models.groups_view = GroupsView {
             shut: s.shut_groups.into_iter().collect(),
             renaming: None,
+            anchor: None,
         };
         Ok(())
     }

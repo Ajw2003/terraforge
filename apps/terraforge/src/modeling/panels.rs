@@ -5,7 +5,7 @@ use crate::app::{EditorApp, Tool};
 use crate::gizmo::{HandlePlace, Space};
 use crate::help::Note;
 use crate::history::Snapshot;
-use crate::scene_groups::{Member, RowSpot};
+use crate::scene_groups::{Click, Member, RowSpot};
 use crate::settings::Detail;
 use crate::things::{Thing, ThingPlace, UndoPart};
 use crate::ui_kit::{self, Kind, Sections};
@@ -29,10 +29,10 @@ impl EditorApp {
     /// character with its bones, and the ground. Click a row to pick it.
     pub fn model_list(&mut self, ui: &mut egui::Ui) {
         ui.label(RichText::new("In the scene").strong());
-        let shift = ui.input(|i| i.modifiers.shift);
+        let how = Click::from_keys(ui.input(|i| i.modifiers));
         let row_size = |ui: &egui::Ui| egui::vec2(ui.available_width(), 24.0);
         let mut spots = Vec::new();
-        self.group_list(ui, shift, &mut spots);
+        self.group_list(ui, how, &mut spots);
         let strip = self.group_drop_strip(ui);
 
         // Things in a group are listed in it, above; here only the rest.
@@ -53,7 +53,7 @@ impl EditorApp {
             .map(|i| i.id)
             .filter(|id| !groups.is_grouped(Member::Object(*id)))
             .collect();
-        let any_grouped = !groups.is_empty();
+        let any_grouped = groups.has_groups();
 
         ui.add_space(4.0);
         ui.label(RichText::new("Models").small().strong());
@@ -66,7 +66,7 @@ impl EditorApp {
             ui.label(RichText::new(empty).weak());
         }
         for id in loose_models {
-            let r = ui.horizontal(|ui| self.thing_row(ui, Thing::Model(id), shift));
+            let r = ui.horizontal(|ui| self.thing_row(ui, Thing::Model(id), how));
             spots.push(RowSpot {
                 rect: r.response.rect,
                 member: Member::Model(id),
@@ -85,7 +85,7 @@ impl EditorApp {
             ui.label(RichText::new(empty).weak());
         }
         for id in loose_objects {
-            let r = ui.horizontal(|ui| self.thing_row(ui, Thing::Object(id), shift));
+            let r = ui.horizontal(|ui| self.thing_row(ui, Thing::Object(id), how));
             spots.push(RowSpot {
                 rect: r.response.rect,
                 member: Member::Object(id),
@@ -104,10 +104,14 @@ impl EditorApp {
                 egui::Button::selectable(picked, self.character_name()).min_size(row_size(ui));
             if ui
                 .add(row)
-                .note("Click to pick. Its bones are listed below while it is picked.")
+                .note("Click to pick. Ctrl+click adds it to what is picked, or takes it out. Its bones are listed below while it is picked.")
                 .clicked()
             {
-                self.pick_thing(Some(Thing::Character), shift, false);
+                match how {
+                    Click::Toggle => self.toggle_thing(Thing::Character),
+                    Click::Range => self.pick_thing(Some(Thing::Character), true, false),
+                    Click::Only => self.pick_thing(Some(Thing::Character), false, false),
+                }
             }
             let bones: Vec<String> = match self.chars.doc.skeleton() {
                 Some(s) if self.models.doc.picked_character && self.chars.doc.is_rigged() => {
@@ -126,7 +130,7 @@ impl EditorApp {
             });
         }
 
-        self.sound_list_rows(ui, shift, &mut spots);
+        self.sound_list_rows(ui, how, &mut spots);
 
         ui.add_space(4.0);
         ui.label(RichText::new("Ground").small().strong());
