@@ -131,7 +131,23 @@ enum Item {
     WhileCheck(NodeId),
     /// Take this For each's next item, and run a turn with it.
     Each(NodeId),
+    /// The method a Call box ran ends here: go back to the caller.
+    CallEnd,
 }
+
+/// What a Call box puts aside while its method runs, to have it back after:
+/// the caller's own values, as each C# method call has its own.
+struct Frame {
+    call: NodeId,
+    event: NodeId,
+    event_values: Vec<Value>,
+    locals: BTreeMap<NodeId, Value>,
+    indices: BTreeMap<NodeId, i32>,
+    eaches: BTreeMap<NodeId, Going>,
+}
+
+/// Calls inside calls deeper than this stop play, as C# runs out of stack.
+const DEEPEST_CALLS: usize = 200;
 
 /// A For each on its way through a list.
 struct Going {
@@ -160,6 +176,12 @@ struct Task {
     indices: BTreeMap<NodeId, i32>,
     /// Each For each going now.
     eaches: BTreeMap<NodeId, Going>,
+    /// The callers waiting for the methods running now, innermost last.
+    frames: Vec<Frame>,
+    /// What each Call box's method gave back.
+    results: BTreeMap<NodeId, Value>,
+    /// What a Return box is giving back, on its way to the Call.
+    returned: Option<Value>,
 }
 
 /// What a chain did when it stopped running.
@@ -171,7 +193,8 @@ enum Ran {
 /// Play mode with behaviours: the running world and the rules on it.
 pub struct Game {
     pub world: PlayWorld,
-    behaviours: Behaviours,
+    /// Shared, so a step can read your own types while it runs the rules.
+    behaviours: Arc<Behaviours>,
     instances: Vec<Instance>,
     waiting: Vec<Task>,
     /// Sent this step, delivered next step.
@@ -210,6 +233,9 @@ impl Game {
         for b in behaviours.values_mut().flatten() {
             if b.script.is_none() {
                 b.declare_missing();
+                if b.script.is_none() {
+                    b.sync_boxes();
+                }
             }
         }
         let behaviours = &behaviours;
@@ -260,7 +286,7 @@ impl Game {
         }
         Self {
             world,
-            behaviours: behaviours.clone(),
+            behaviours: Arc::new(behaviours.clone()),
             instances,
             waiting: Vec::new(),
             messages: Vec::new(),
@@ -551,9 +577,8 @@ impl Game {
         self.world.begin_step();
         let now = self.world.clock.steps;
         let inputs = self.gather();
-        let behaviours = std::mem::take(&mut self.behaviours);
+        let behaviours = Arc::clone(&self.behaviours);
         let mut result = self.run_rules(&behaviours, now, &inputs);
-        self.behaviours = behaviours;
         if result.is_ok() && self.scripts.is_some() {
             result = self.run_scripts(now, &inputs);
         }
@@ -760,6 +785,9 @@ impl Game {
                     locals: BTreeMap::new(),
                     indices: BTreeMap::new(),
                     eaches: BTreeMap::new(),
+                    frames: Vec::new(),
+                    results: BTreeMap::new(),
+                    returned: None,
                 };
                 let same = |name: &str| k.name.trim().eq_ignore_ascii_case(name.trim());
                 match k.op {
@@ -882,6 +910,23 @@ impl Game {
                 }
                 Item::LoopEnd(id) => {
                     task.eaches.remove(&id);
+                }
+                Item::CallEnd => {
+                    let Some(f) = task.frames.pop() else { continue };
+                    let back = task.returned.take();
+                    let want = graph.node(f.call).and_then(|n| n.kind.returns);
+                    task.event = f.event;
+                    task.event_values = f.event_values;
+                    task.locals = f.locals;
+                    task.indices = f.indices;
+                    task.eaches = f.eaches;
+                    if let Some(k) = want {
+                        let v = match back {
+                            Some(v) => v,
+                            None => self.default_value(task, k),
+                        };
+                        task.results.insert(f.call, v);
+                    }
                 }
                 Item::WhileCheck(id) => {
                     *runs += 1;
@@ -1071,6 +1116,10 @@ impl Game {
                                     task.eaches.remove(&l);
                                     break;
                                 }
+                                if matches!(top, Item::CallEnd) {
+                                    task.stack.push(top);
+                                    break;
+                                }
                             }
                         }
                         Op::Continue => {
@@ -1082,11 +1131,76 @@ impl Game {
                                         | Item::LoopEnd(_)
                                         | Item::WhileCheck(_)
                                         | Item::Each(_)
+                                        | Item::CallEnd
                                 ) {
                                     break;
                                 }
                                 task.stack.pop();
                             }
+                        }
+                        Op::Call => {
+                            let name = node.kind.name.trim().to_owned();
+                            let Some(method) = graph
+                                .nodes()
+                                .iter()
+                                .find(|n| n.kind.op == Op::Method && n.kind.name.trim() == name)
+                                .map(|n| n.id)
+                            else {
+                                return Err(self.error_at(graph, task, id, format!(
+                                    "there is no Method box for {name}, so the Call has nothing to run."
+                                )));
+                            };
+                            if task.frames.len() >= DEEPEST_CALLS {
+                                return Err(self.error_at(graph, task, id, format!(
+                                    "methods called each other more than {DEEPEST_CALLS} deep, so play paused. C# stops here too (StackOverflowException): check that a method calling itself has a way to stop."
+                                )));
+                            }
+                            let mut args = Vec::new();
+                            for p in 1..node.kind.inputs().len() {
+                                args.push(self.input(graph, task, id, p, runs)?);
+                            }
+                            task.frames.push(Frame {
+                                call: id,
+                                event: std::mem::replace(&mut task.event, method),
+                                event_values: std::mem::replace(&mut task.event_values, args),
+                                locals: std::mem::take(&mut task.locals),
+                                indices: std::mem::take(&mut task.indices),
+                                eaches: std::mem::take(&mut task.eaches),
+                            });
+                            task.stack.push(then(0));
+                            task.stack.push(Item::CallEnd);
+                            task.stack.push(Item::Out(OutPin {
+                                node: method,
+                                pin: 0,
+                            }));
+                        }
+                        Op::Return => {
+                            task.returned = if node.kind.returns.is_some() {
+                                Some(self.input(graph, task, id, 1, runs)?)
+                            } else {
+                                None
+                            };
+                            if task.frames.is_empty() {
+                                // A Return in a When chain ends it.
+                                task.stack.clear();
+                            } else {
+                                while let Some(top) = task.stack.last() {
+                                    if matches!(top, Item::CallEnd) {
+                                        break;
+                                    }
+                                    task.stack.pop();
+                                }
+                            }
+                        }
+                        Op::Switch => {
+                            let v = self.input(graph, task, id, 1, runs)?;
+                            let at = node
+                                .kind
+                                .cases
+                                .iter()
+                                .position(|c| arith::compare(Op::IsEqual, c.kind(), &v, c))
+                                .unwrap_or(node.kind.cases.len());
+                            task.stack.push(then(at));
                         }
                         Op::DebugLog => {
                             let t = self.input(graph, task, id, 1, runs)?.text();
@@ -1176,6 +1290,10 @@ impl Game {
                     Some(Value::Int(
                         task.indices.get(&from.node).copied().unwrap_or(0),
                     ))
+                } else if src.kind.op == Op::Call {
+                    Some(task.results.get(&from.node).cloned().unwrap_or_else(|| {
+                        self.default_value(task, src.kind.returns.unwrap_or(PinKind::Number))
+                    }))
                 } else if src.kind.op == Op::ForEach {
                     Some(task.eaches.get(&from.node).map_or_else(
                         || Value::default_for(want).unwrap_or(Value::Number(0.0)),
@@ -1197,7 +1315,15 @@ impl Game {
         // As C# would take it (int into float); a link C# would refuse is
         // shown in Things to fix, and turned into the right type here so
         // the game still runs.
-        Ok(v.fit(want).unwrap_or_else(|| v.cast(want)))
+        let v = v.fit(want).unwrap_or_else(|| v.cast(want));
+        // Your own enums and structs get their names and fields.
+        Ok(match v {
+            Value::Enum { .. } | Value::Struct { .. } => match self.behaviour_of(task) {
+                Some(b) => b.label(v),
+                None => v,
+            },
+            v => v,
+        })
     }
 
     /// Add to list, Remove at, Set item and the rest.
@@ -1349,6 +1475,32 @@ impl Game {
         }
         .unwrap_or_else(|| Value::default_for(kind).unwrap_or(Value::Number(0.0)));
         let new = match op {
+            Op::SetStructField => {
+                // `boss.health = 40;`: a copy of the struct with that field
+                // changed goes back in the variable, as C# does.
+                let member = node.kind.member.trim().to_owned();
+                let at = match kind {
+                    PinKind::Struct(t) => self
+                        .behaviour_of(task)
+                        .and_then(|b| b.structs.get(usize::from(t)))
+                        .and_then(|d| d.fields.iter().position(|f| f.name == member)),
+                    _ => None,
+                };
+                match (old.clone(), at) {
+                    (
+                        Value::Struct {
+                            ty,
+                            mut fields,
+                            label,
+                        },
+                        Some(i),
+                    ) if i < fields.len() => {
+                        fields[i] = by.cast(fields[i].kind());
+                        Ok(Value::Struct { ty, fields, label })
+                    }
+                    _ => Err(format!("{name} has no field called {member} to set.")),
+                }
+            }
             Op::SetVariable => Ok(by.cast(kind)),
             Op::ChangeVariable | Op::CountUp => arith::arith(Op::Add, kind, &old, &by),
             _ => arith::arith(Op::Subtract, kind, &old, &by),
@@ -1564,7 +1716,7 @@ impl Game {
             Op::Abs | Op::Min | Op::Max | Op::Clamp => {
                 let kind = self.instances[task.instance].typing.box_kind(node);
                 let mut vals = Vec::new();
-                for p in 0..k.op.word().inputs.len() {
+                for p in 0..k.inputs().len() {
                     vals.push(self.input(graph, task, node, p, runs)?);
                 }
                 match library::mathf_same(k.op, kind, &vals) {
@@ -1634,6 +1786,29 @@ impl Game {
                 }
             }
             Op::TextWithValues => Value::Text(self.fill_text(task, node, &k.name)),
+            Op::EnumValue => k.constant.clone().unwrap_or(Value::Number(0.0)),
+            Op::NewStruct => {
+                let mut fields = Vec::new();
+                for p in 0..k.inputs().len() {
+                    fields.push(self.input(graph, task, node, p, runs)?);
+                }
+                let ty = match k.ty {
+                    Some(PinKind::Struct(t)) => t,
+                    _ => 0,
+                };
+                let v = Value::Struct {
+                    ty,
+                    fields,
+                    label: Default::default(),
+                };
+                self.behaviour_of(task).map_or(v.clone(), |b| b.label(v))
+            }
+            Op::StructFields => match self.input(graph, task, node, 0, runs)? {
+                Value::Struct { fields, .. } => {
+                    fields.get(pin).cloned().unwrap_or(Value::Number(0.0))
+                }
+                _ => Value::Number(0.0),
+            },
             Op::NewList => {
                 let kind = self.instances[task.instance].typing.box_kind(node);
                 Value::default_for(kind).unwrap_or(Value::Number(0.0))
@@ -1698,6 +1873,20 @@ impl Game {
             _ => Value::Number(0.0),
         };
         Ok(v)
+    }
+
+    /// The behaviour a task's rules come from.
+    fn behaviour_of(&self, task: &Task) -> Option<&crate::node::Behaviour> {
+        let inst = self.instances.get(task.instance)?;
+        self.behaviours.get(&inst.key)?.get(inst.behaviour)
+    }
+
+    /// C#'s default for a type, your own enums and structs included.
+    fn default_value(&self, task: &Task, kind: PinKind) -> Value {
+        match self.behaviour_of(task) {
+            Some(b) => b.default_value(kind),
+            None => Value::default_for(kind).unwrap_or(Value::Number(0.0)),
+        }
     }
 
     /// A Text with values box's text, with each `{name}` filled in.

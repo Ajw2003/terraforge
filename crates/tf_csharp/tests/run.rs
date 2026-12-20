@@ -545,3 +545,155 @@ fn unitys_library_runs_the_same_in_csharp() {
         "{source}"
     );
 }
+
+#[test]
+fn your_own_methods_enums_and_structs_run_the_same_in_csharp() {
+    use tf_logic::{EnumDef, Field, MethodDef, Param, PinKind, StructDef};
+    let mut g: Graph<LogicNode> = Graph::new();
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    // int Fact(int n) { if ((n <= 1)) { return 1; } else { int factResult = Fact((n - 1)); return (n * factResult); } }
+    let m = add(&mut g, Op::Method, "Fact");
+    let iff = add(&mut g, Op::If, "");
+    let at_most = add(&mut g, Op::AtMost, "");
+    let one = add(&mut g, Op::Int, "");
+    g.node_mut(one).unwrap().kind.constant = Some(Value::Int(1));
+    let ret1 = add(&mut g, Op::Return, "Fact");
+    let call = add(&mut g, Op::Call, "Fact");
+    let minus = add(&mut g, Op::Subtract, "");
+    let times = add(&mut g, Op::Multiply, "");
+    let ret2 = add(&mut g, Op::Return, "Fact");
+    // When play starts: total = Fact(5); boss = new Enemy { name = "Ogre", health = 50 };
+    // boss.health = (boss.health - 8); switch (weapon) { case Weapon.Bow: damage = 2; ... }
+    let start = add(&mut g, Op::PlayStarts, "");
+    let first = add(&mut g, Op::Call, "Fact");
+    let set_total = add(&mut g, Op::SetVariable, "total");
+    let set_boss = add(&mut g, Op::SetVariable, "boss");
+    let make = add(&mut g, Op::NewStruct, "");
+    let hit = add(&mut g, Op::SetStructField, "boss");
+    let get_boss = add(&mut g, Op::GetVariable, "boss");
+    let parts = add(&mut g, Op::StructFields, "");
+    let eight = add(&mut g, Op::Int, "");
+    g.node_mut(eight).unwrap().kind.constant = Some(Value::Int(8));
+    let hurt = add(&mut g, Op::Subtract, "");
+    let get_weapon = add(&mut g, Op::GetVariable, "weapon");
+    let sw = add(&mut g, Op::Switch, "");
+    let sets: Vec<_> = (0..4)
+        .map(|_| add(&mut g, Op::SetVariable, "damage"))
+        .collect();
+    // Every step: ShowText($"{total} {weapon} {damage} {boss.health}") through a left field.
+    let every = add(&mut g, Op::EveryStep, "");
+    let set_left = add(&mut g, Op::SetVariable, "left");
+    let get_boss2 = add(&mut g, Op::GetVariable, "boss");
+    let parts2 = add(&mut g, Op::StructFields, "");
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(
+        &mut g,
+        Op::TextWithValues,
+        "Total {total}, {weapon}, damage {damage}, health {left}",
+    );
+    let mut weapon = Field::new("weapon", PinKind::Enum(0));
+    weapon.start = Value::Enum {
+        ty: 0,
+        index: 1,
+        label: Default::default(),
+    };
+    let mut b = Behaviour {
+        name: "Methods".into(),
+        graph: g,
+        fields: vec![
+            Field::new("total", PinKind::Int),
+            weapon,
+            Field::new("damage", PinKind::Int),
+            Field::new("left", PinKind::Int),
+            Field::new("boss", PinKind::Struct(0)),
+        ],
+        methods: vec![MethodDef {
+            name: "Fact".into(),
+            params: vec![Param {
+                name: "n".into(),
+                kind: PinKind::Int,
+            }],
+            returns: Some(PinKind::Int),
+        }],
+        enums: vec![EnumDef {
+            name: "Weapon".into(),
+            values: vec!["Sword".into(), "Bow".into(), "Wand".into()],
+        }],
+        structs: vec![StructDef {
+            name: "Enemy".into(),
+            fields: vec![
+                Param {
+                    name: "name".into(),
+                    kind: PinKind::Text,
+                },
+                Param {
+                    name: "health".into(),
+                    kind: PinKind::Int,
+                },
+            ],
+        }],
+        ..Behaviour::default()
+    };
+    b.sync_boxes();
+    let link = |b: &mut Behaviour, a, ap, c, cp| {
+        b.graph
+            .connect(OutPin { node: a, pin: ap }, InPin { node: c, pin: cp })
+            .unwrap();
+    };
+    link(&mut b, m, 0, iff, 0);
+    link(&mut b, m, 1, at_most, 0);
+    link(&mut b, one, 0, at_most, 1);
+    link(&mut b, at_most, 0, iff, 1);
+    link(&mut b, iff, 0, ret1, 0);
+    link(&mut b, one, 0, ret1, 1);
+    link(&mut b, iff, 1, call, 0);
+    link(&mut b, m, 1, minus, 0);
+    link(&mut b, one, 0, minus, 1);
+    link(&mut b, minus, 0, call, 1);
+    link(&mut b, call, 0, ret2, 0);
+    link(&mut b, m, 1, times, 0);
+    link(&mut b, call, 1, times, 1);
+    link(&mut b, times, 0, ret2, 1);
+    link(&mut b, start, 0, first, 0);
+    b.graph.node_mut(first).unwrap().kind.values[1] = Some(Value::Int(5));
+    link(&mut b, first, 0, set_total, 0);
+    link(&mut b, first, 1, set_total, 1);
+    link(&mut b, set_total, 0, set_boss, 0);
+    link(&mut b, make, 0, set_boss, 1);
+    b.graph.node_mut(make).unwrap().kind.values[0] = Some(Value::Text("Ogre".into()));
+    b.graph.node_mut(make).unwrap().kind.values[1] = Some(Value::Int(50));
+    link(&mut b, get_boss, 0, parts, 0);
+    link(&mut b, get_boss2, 0, parts2, 0);
+    link(&mut b, get_weapon, 0, sw, 1);
+    b.sync_boxes();
+    b.graph.node_mut(hit).unwrap().kind.member = "health".into();
+    b.sync_boxes();
+    link(&mut b, set_boss, 0, hit, 0);
+    link(&mut b, parts, 1, hurt, 0);
+    link(&mut b, eight, 0, hurt, 1);
+    link(&mut b, hurt, 0, hit, 1);
+    link(&mut b, hit, 0, sw, 0);
+    for (i, s) in sets.iter().enumerate() {
+        link(&mut b, sw, i, *s, 0);
+        b.graph.node_mut(*s).unwrap().kind.values[1] = Some(Value::Int(i as i32 + 1));
+    }
+    link(&mut b, every, 0, set_left, 0);
+    link(&mut b, parts2, 1, set_left, 1);
+    link(&mut b, set_left, 0, show, 0);
+    link(&mut b, text, 0, show, 1);
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    let source = csharp::text(&b);
+    let script = Behaviour::script("Methods", source.clone());
+    let want = "Total 120, Bow, damage 2, health 42";
+    let (graph_game, _) = play(&on_door(b), 3);
+    assert_eq!(graph_game.shown_text(), Some(want), "{source}");
+    if !have_dotnet() {
+        return;
+    }
+    let (script_game, _) = play(&on_door(script), 3);
+    assert_eq!(script_game.shown_text(), Some(want), "{source}");
+}

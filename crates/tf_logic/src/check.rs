@@ -42,10 +42,7 @@ pub fn check_with(b: &Behaviour, t: &Typing) -> Vec<Issue> {
         let (Some(from), Some(to)) = (graph.node(l.from.node), graph.node(l.to.node)) else {
             continue;
         };
-        let (Some(a), Some(p)) = (
-            from.kind.op.word().outputs.get(l.from.pin),
-            to.kind.op.word().inputs.get(l.to.pin),
-        ) else {
+        let (Some(a), Some(p)) = (from.kind.output(l.from.pin), to.kind.input(l.to.pin)) else {
             continue;
         };
         if (a.kind == PinKind::Flow) != (p.kind == PinKind::Flow) {
@@ -85,9 +82,9 @@ pub fn check_with(b: &Behaviour, t: &Typing) -> Vec<Issue> {
             message: format!(
                 "{} gives a {} but {} wants a {}.{fix}",
                 a.name,
-                have.csharp(),
+                b.type_name(have),
                 p.name,
-                want.csharp()
+                b.type_name(want)
             ),
         });
     }

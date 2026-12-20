@@ -60,6 +60,7 @@ impl Typing {
                 .map(|n| n.kind.name.trim().to_owned())
                 .collect(),
             seen: BTreeSet::new(),
+            method: None,
         };
         let events: Vec<NodeId> = b
             .graph
@@ -71,6 +72,15 @@ impl Typing {
         for e in events {
             let mut scopes = vec![Vec::new()];
             let mut loops = Vec::new();
+            w.method = b
+                .graph
+                .node(e)
+                .filter(|n| n.kind.op == Op::Method)
+                .map(|n| {
+                    let name = n.kind.name.trim().to_owned();
+                    let returns = b.method(&name).and_then(|m| m.returns);
+                    (name, returns)
+                });
             w.chain(e, OutPin { node: e, pin: 0 }, &mut scopes, &mut loops, 0);
         }
         let mut t = w.t;
@@ -82,6 +92,7 @@ impl Typing {
         t.kinds = memo;
         t.issues.extend(kind_issues(b, &t));
         t.issues.extend(field_issues(b));
+        t.issues.extend(def_issues(b, &t));
         // One line per mistake, even when a box is reached twice.
         let mut seen = BTreeSet::new();
         t.issues
@@ -100,7 +111,7 @@ impl Typing {
         let Some(n) = g.node(node) else {
             return PinKind::Number;
         };
-        match n.kind.op.word().inputs.get(pin).map(|p| p.kind) {
+        match n.kind.input(pin).map(|p| p.kind) {
             Some(PinKind::Same) => self.box_kind(node),
             Some(PinKind::Item) => item_of(self.box_kind(node)),
             Some(k) => k,
@@ -113,7 +124,7 @@ impl Typing {
         let Some(n) = g.node(out.node) else {
             return PinKind::Number;
         };
-        match n.kind.op.word().outputs.get(out.pin).map(|p| p.kind) {
+        match n.kind.output(out.pin).map(|p| p.kind) {
             Some(PinKind::Same) => self.box_kind(out.node),
             Some(PinKind::Item) => item_of(self.box_kind(out.node)),
             Some(k) => k,
@@ -213,6 +224,8 @@ fn box_kind(
                         })
                     }
                     Op::Join => linked(1).unwrap_or(PinKind::Text),
+                    Op::Switch => linked(1).unwrap_or(PinKind::Int),
+                    Op::StructFields => linked(0).unwrap_or(PinKind::Number),
                     Op::DebugLog => linked(1).unwrap_or(PinKind::Text),
                     Op::VectorLength | Op::Normalize | Op::Dot => {
                         let (x, y) = (linked(0), linked(1));
@@ -248,7 +261,7 @@ fn out_kind(
     let Some(n) = b.graph.node(from.node) else {
         return PinKind::Number;
     };
-    match n.kind.op.word().outputs.get(from.pin).map(|p| p.kind) {
+    match n.kind.output(from.pin).map(|p| p.kind) {
         Some(PinKind::Same) => box_kind(b, refs, from.node, memo),
         Some(PinKind::Item) => item_of(box_kind(b, refs, from.node, memo)),
         Some(k) => k,
@@ -304,6 +317,9 @@ struct Walk<'a> {
     /// Boxes already walked from one event in one scope, so a box two
     /// links lead to isn't walked over and over.
     seen: BTreeSet<(NodeId, NodeId, usize)>,
+    /// The method whose chain is being walked, if it is one: its name and
+    /// what it gives back.
+    method: Option<(String, Option<PinKind>)>,
 }
 
 /// Chains deeper than this are cut short; C# has no such limit, but a
@@ -339,16 +355,36 @@ impl Walk<'_> {
         if depth > MAX_DEPTH {
             return;
         }
-        for n in self.next(out) {
+        let next = self.next(out);
+        // A path that ends outside any loop ends the method: one that gives
+        // something back has to end with Return, as C# needs (CS0161).
+        if next.is_empty()
+            && loops
+                .iter()
+                .all(|l| self.g.node(*l).is_some_and(|n| n.kind.op == Op::Switch))
+            && let Some((name, Some(ty))) = &self.method
+        {
+            let ty = self.b.type_name(*ty);
+            let a = if ty.starts_with(['a', 'e', 'i', 'o', 'u', 'A', 'E', 'I', 'O', 'U']) {
+                "an"
+            } else {
+                "a"
+            };
+            let msg = format!(
+                "{name} has to give back {a} {ty} on every path, as C# needs: end this path with a Return box."
+            );
+            self.issue(out.node, msg);
+        }
+        for n in next {
             self.statement(event, n, scopes, loops, depth + 1);
         }
     }
 
     fn find_local(&self, scopes: &[Vec<NodeId>], name: &str) -> Option<NodeId> {
         scopes.iter().flatten().rev().copied().find(|d| {
-            self.g
-                .node(*d)
-                .is_some_and(|n| n.kind.name.trim() == name.trim())
+            self.g.node(*d).is_some_and(|n| {
+                n.kind.op == Op::LocalVariable && n.kind.name.trim() == name.trim()
+            })
         })
     }
 
@@ -364,7 +400,7 @@ impl Walk<'_> {
         let k = node.kind.clone();
         let w = k.op.word();
         // The right-hand side first, as C# reads `float x = ...;`.
-        for pin in 0..w.inputs.len() {
+        for pin in 0..k.inputs().len() {
             if let Some(from) = self.g.source(InPin { node: id, pin }) {
                 self.value(event, id, from, scopes, loops, depth);
             }
@@ -409,19 +445,61 @@ impl Walk<'_> {
             }
             Op::Break | Op::Continue => {
                 self.record(id, scopes);
-                if loops.is_empty() {
+                let is_switch =
+                    |l: &NodeId| self.g.node(*l).is_some_and(|n| n.kind.op == Op::Switch);
+                let innermost_switch = loops.last().is_some_and(is_switch);
+                if k.op == Op::Break && innermost_switch {
+                    self.issue(id, "Break here would leave the Switch, not the loop, because C# reads break inside a switch that way. Use Return to leave the method, or an If after the Switch.".into());
+                } else if loops.iter().all(is_switch) {
                     self.issue(id, format!(
                         "{} only works inside a Repeat, While or For each, as in C#. Link it after a box inside the loop.",
                         w.title
                     ));
                 }
             }
+            Op::Switch => {
+                self.record(id, scopes);
+                loops.push(id);
+                for pin in 0..=k.cases.len() {
+                    scopes.push(Vec::new());
+                    self.chain(event, then(pin), scopes, loops, depth);
+                    scopes.pop();
+                }
+                loops.pop();
+            }
+            Op::Call => {
+                self.record(id, scopes);
+                // Its Result is like a local: the boxes after it can use it.
+                if let Some(s) = scopes.last_mut() {
+                    s.push(id);
+                }
+                self.chain(event, then(0), scopes, loops, depth);
+            }
+            Op::Return => {
+                self.record(id, scopes);
+                match &self.method {
+                    Some((name, _)) if k.name.trim() != name.as_str() => self.issue(id, format!(
+                        "This Return is set to {}, but it is in {name}'s chain. Pick {name} in the Inspector.",
+                        if k.name.trim().is_empty() { "no method" } else { k.name.trim() }
+                    )),
+                    None if !k.name.trim().is_empty() => self.issue(id, format!(
+                        "This Return gives back {}'s value, but it isn't in {}'s chain. A Return in a When chain just ends it: pick no method.",
+                        k.name.trim(),
+                        k.name.trim()
+                    )),
+                    _ => {}
+                }
+            }
+            Op::Wait if self.method.is_some() => {
+                self.record(id, scopes);
+                self.issue(id, "Wait only works in a When chain: a method you call runs straight through, as a C# method does unless it is async.".into());
+            }
             op => {
                 if op.changes_variable() {
                     self.resolve(id, &k.name, scopes);
                 }
                 self.record(id, scopes);
-                for (pin, p) in w.outputs.iter().enumerate() {
+                for (pin, p) in k.outputs().iter().enumerate() {
                     if p.kind == PinKind::Flow {
                         self.chain(event, then(pin), scopes, loops, depth);
                     }
@@ -459,12 +537,21 @@ impl Walk<'_> {
         };
         let k = src.kind.clone();
         let w = k.op.word();
-        let pin_name = w.outputs.get(from.pin).map_or("value", |p| p.name);
+        let pin_name = k.output(from.pin).map_or("value".into(), |p| p.name);
         if k.op.is_event() {
             if from.node != event {
                 self.issue(user, format!(
                     "{pin_name} from {} is only known in the chain that starts at that box. Keep it in a field to use it later.",
                     w.title
+                ));
+            }
+            return;
+        }
+        if k.op == Op::Call {
+            if from.pin == 1 && !scopes.iter().flatten().any(|d| *d == from.node) {
+                self.issue(user, format!(
+                    "Result of Call {} only exists after that Call box, in its block, as a C# local does.",
+                    k.name.trim()
                 ));
             }
             return;
@@ -491,7 +578,7 @@ impl Walk<'_> {
         if k.op == Op::TextWithValues {
             self.fill(from.node, &k.name, scopes);
         }
-        for pin in 0..w.inputs.len() {
+        for pin in 0..k.inputs().len() {
             if let Some(f2) = self.g.source(InPin {
                 node: from.node,
                 pin,
@@ -572,7 +659,7 @@ fn kind_issues(b: &Behaviour, t: &Typing) -> Vec<Issue> {
             message: m,
         };
         let num = kind.is_number();
-        let ty = kind.csharp();
+        let ty = b.type_name(kind);
         if k.op.changes_variable() {
             let name = k.name.trim();
             if let Some(VarRef::Field(i)) = t.refs.get(&n.id)
@@ -619,8 +706,13 @@ fn kind_issues(b: &Behaviour, t: &Typing) -> Vec<Issue> {
             Op::MoveTowards => kind == PinKind::Number || vector,
             Op::VectorLength | Op::Normalize | Op::Dot => vector,
             Op::Multiply | Op::Divide | Op::Remainder | Op::Negate => num,
-            Op::IsMore | Op::IsLess | Op::AtLeast | Op::AtMost => num || kind == PinKind::Char,
-            Op::ToInt | Op::ToFloat | Op::ToDouble => num || kind == PinKind::Char,
+            // C# compares enums by their numbers, and casts them to numbers.
+            Op::IsMore | Op::IsLess | Op::AtLeast | Op::AtMost => {
+                num || matches!(kind, PinKind::Char | PinKind::Enum(_))
+            }
+            Op::ToInt | Op::ToFloat | Op::ToDouble => {
+                num || matches!(kind, PinKind::Char | PinKind::Enum(_))
+            }
             _ => true,
         };
         if !ok {
@@ -712,6 +804,229 @@ fn collection_issue(op: Op, kind: PinKind) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// Your methods, enums and structs, and the boxes that use them, where C#
+/// wouldn't accept them.
+fn def_issues(b: &Behaviour, t: &Typing) -> Vec<Issue> {
+    let mut out = Vec::new();
+    let mut say = |node: Option<NodeId>, m: String| out.push(Issue { node, message: m });
+    // Names every class here already has: the event methods, the actions
+    // and the library.
+    let taken: BTreeSet<&str> = Op::ALL
+        .iter()
+        .map(|o| o.word().csharp)
+        .chain(names::TAKEN.iter().copied())
+        .chain([
+            "Mathf",
+            "Debug",
+            "Vector2",
+            "Color",
+            "Thing",
+            "Behaviour",
+            "List",
+            "Random",
+            "Distance",
+            "Wait",
+        ])
+        .collect();
+    let mut seen = BTreeSet::new();
+    let mut name_ok = |what: &str, name: &str, say: &mut dyn FnMut(Option<NodeId>, String)| {
+        let name = name.trim();
+        if let Some(p) = names::name_problem(name) {
+            say(None, format!("{what}: {p}"));
+        } else if taken.contains(name) {
+            say(
+                None,
+                format!("{what}: {name} is a name every behaviour already has. Pick another."),
+            );
+        } else if !seen.insert(name.to_owned()) || b.field(name).is_some() {
+            say(
+                None,
+                format!(
+                    "{what}: two things here are called {name}. C# needs each name to be different."
+                ),
+            );
+        }
+    };
+    for m in &b.methods {
+        name_ok("Method", &m.name, &mut say);
+        let mut params = BTreeSet::new();
+        for p in &m.params {
+            if let Some(e) = names::name_problem(p.name.trim()) {
+                say(None, format!("{}: parameter {e}", m.name.trim()));
+            } else if !params.insert(p.name.trim().to_owned()) {
+                say(
+                    None,
+                    format!(
+                        "{} has two parameters called {}.",
+                        m.name.trim(),
+                        p.name.trim()
+                    ),
+                );
+            }
+        }
+        let boxes = b
+            .graph
+            .nodes()
+            .iter()
+            .filter(|n| n.kind.op == Op::Method && n.kind.name.trim() == m.name.trim())
+            .count();
+        if boxes > 1 {
+            say(
+                None,
+                format!(
+                    "There are {boxes} Method boxes for {}. Keep one: a C# class has each method once.",
+                    m.name.trim()
+                ),
+            );
+        }
+    }
+    for e in &b.enums {
+        name_ok("Enum", &e.name, &mut say);
+        let mut vals = BTreeSet::new();
+        if e.values.is_empty() {
+            say(
+                None,
+                format!("{} has no values. Add at least one.", e.name.trim()),
+            );
+        }
+        for v in &e.values {
+            if !names::is_csharp_name(v.trim()) {
+                say(
+                    None,
+                    format!(
+                        "{}: {} can't be a value's name. Use letters, digits and _.",
+                        e.name.trim(),
+                        v.trim()
+                    ),
+                );
+            } else if !vals.insert(v.trim().to_owned()) {
+                say(
+                    None,
+                    format!("{} has two values called {}.", e.name.trim(), v.trim()),
+                );
+            }
+        }
+    }
+    for (i, st) in b.structs.iter().enumerate() {
+        name_ok("Struct", &st.name, &mut say);
+        let mut fields = BTreeSet::new();
+        for f in &st.fields {
+            if let Some(p) = names::name_problem(f.name.trim()) {
+                say(None, format!("{}: field {p}", st.name.trim()));
+            } else if !fields.insert(f.name.trim().to_owned()) {
+                say(
+                    None,
+                    format!(
+                        "{} has two fields called {}.",
+                        st.name.trim(),
+                        f.name.trim()
+                    ),
+                );
+            }
+            if f.kind == PinKind::Struct(i as u8) {
+                say(
+                    None,
+                    format!(
+                        "{} can't hold a {} inside itself: C# refuses that (CS0523). Use a List of them instead.",
+                        st.name.trim(),
+                        st.name.trim()
+                    ),
+                );
+            }
+        }
+    }
+    for n in b.graph.nodes() {
+        let k = &n.kind;
+        let id = Some(n.id);
+        match k.op {
+            Op::Call | Op::Method => match b.method(&k.name) {
+                None => say(
+                    id,
+                    format!(
+                        "There is no method called {}. Add it under Methods in the Inspector, or pick one.",
+                        k.name.trim()
+                    ),
+                ),
+                Some(m)
+                    if k.op == Op::Call
+                        && !b.graph.nodes().iter().any(|x| {
+                            x.kind.op == Op::Method && x.kind.name.trim() == m.name.trim()
+                        }) =>
+                {
+                    say(
+                        id,
+                        format!(
+                            "{} has no Method box yet, so it has nothing to run. Add one from Methods.",
+                            m.name.trim()
+                        ),
+                    );
+                }
+                _ => {}
+            },
+            Op::EnumValue if !matches!(k.ty, Some(PinKind::Enum(_))) => {
+                say(
+                    id,
+                    "Add an enum under Enums in the Inspector, then pick it here.".into(),
+                );
+            }
+            Op::NewStruct if !matches!(k.ty, Some(PinKind::Struct(_))) => {
+                say(
+                    id,
+                    "Add a struct under Structs in the Inspector, then pick it here.".into(),
+                );
+            }
+            Op::StructFields if !matches!(t.box_kind(n.id), PinKind::Struct(_)) => {
+                say(id, "Fields of needs one of your structs linked in.".into());
+            }
+            Op::SetStructField => match t.box_kind(n.id) {
+                PinKind::Struct(_) if k.pins.is_empty() => {
+                    say(id, "This struct has no fields to set.".into())
+                }
+                PinKind::Struct(_) => {}
+                other => say(
+                    id,
+                    format!(
+                        "Set field works on a variable that holds one of your structs, and {} is a {}.",
+                        k.name.trim(),
+                        b.type_name(other)
+                    ),
+                ),
+            },
+            Op::Switch => {
+                let kind = t.box_kind(n.id);
+                if !matches!(
+                    kind,
+                    PinKind::Int | PinKind::Text | PinKind::Char | PinKind::Enum(_)
+                ) {
+                    say(
+                        id,
+                        format!(
+                            "Switch works on int, string, char and your enums, and this is a {}. Use If for anything else.",
+                            b.type_name(kind)
+                        ),
+                    );
+                }
+                let mut seen = Vec::new();
+                for c in &k.cases {
+                    if seen.contains(c) {
+                        say(
+                            id,
+                            format!(
+                                "Two cases are {}: C# needs each case once (CS0152).",
+                                c.text()
+                            ),
+                        );
+                        break;
+                    }
+                    seen.push(c.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// Fields C# wouldn't accept.

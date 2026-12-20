@@ -143,7 +143,7 @@ impl EditorApp {
                 } else {
                     ""
                 };
-                (f.name.clone(), format!("{access}{}", f.kind.csharp()))
+                (f.name.clone(), format!("{access}{}", b.type_name(f.kind)))
             })
             .collect();
         let picked: Option<NodeId> =
@@ -168,9 +168,11 @@ impl EditorApp {
             .map(|list| {
                 list.iter()
                     .filter_map(|d| b.graph.node(*d))
+                    // A Call's result is in scope too, but it isn't a variable.
+                    .filter(|n| n.kind.op != Op::Call)
                     .map(|n| {
                         let ty = n.kind.ty.unwrap_or(tf_logic::PinKind::Number);
-                        (n.kind.name.trim().to_owned(), ty.csharp().to_owned())
+                        (n.kind.name.trim().to_owned(), b.type_name(ty))
                     })
                     .collect()
             })

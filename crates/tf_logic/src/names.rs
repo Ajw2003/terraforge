@@ -180,6 +180,15 @@ pub fn key(name: &str) -> String {
         .collect()
 }
 
+/// The name with its first letter small: `Bonus` becomes `bonus`.
+pub fn lower_first(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_lowercase().chain(c).collect(),
+        None => String::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

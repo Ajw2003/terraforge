@@ -156,6 +156,36 @@ The boxes a Unity script reaches for most, with Unity's names and Unity's answer
 - **Write to the log** shows its newest line in the strip above the view while playing, like
   Unity's Console, for any type.
 
+## Your own methods, enums and structs
+
+Each behaviour can have its own methods and types, listed under **Methods**, **Enums** and
+**Structs** in the Inspector like Fields (pictures: docs/design/logic-types/app-methods.png and
+app-enums-structs.png). They are its C# class's own methods and nested types.
+
+- **Methods.** Add a method under Methods: a name, parameters with their types, and, ticked under
+  Gives back, the type it gives back (otherwise it is `void`). Its **Method** box starts its chain,
+  the way a When box does, and its title is the method's C# line, `int Bonus(int score, float
+  times)`. The parameters come out of the Method box as pins that only exist in its chain. A
+  **Return** box ends the chain with the value (`return x;`); a method that gives something back
+  must reach a Return on every path, or it is a Thing to fix, as C# refuses it. A **Call** box runs
+  a method: one input for each parameter, and a Result pin the boxes after it can use (C# writes
+  `int bonusResult = Bonus(10, 1.5f);`). A method can call itself; more than 200 calls inside one
+  another stops play with C#'s `StackOverflowException`. Wait can't be used inside a method.
+  Renaming a method renames its boxes.
+- **Enums.** An enum is a type with a set of named values, like `Weapon` with Sword, Bow and Wand.
+  It can be the type of a field, a local variable, a list or a parameter. An **Enum value** box
+  gives one value (`Weapon.Bow`), and its text is the value's name, as C#'s is.
+- **Switch** has one Then for each case and a default. On an enum it has a case for each value;
+  on an `int`, `string` or `char` the cases are typed in its settings. Each case ends with
+  `break;` in C#, so a **Break** inside a Switch is a Thing to fix (C# would leave only the
+  Switch, not the loop around it).
+- **Structs.** A struct is a type made of fields, like an `Enemy` with a `name` and `health`. A
+  **new** box makes one from its fields, a **Fields of** box reads them, and **Set field** changes
+  one on a variable (`boss.health = 40;`). A struct is copied when it is set, as in C#: setting a
+  copy's field leaves the original as it was. A struct that holds itself is a Thing to fix (C#'s
+  CS0523).
+- An enum or struct can be deleted only when nothing uses it, so no field is left without a type.
+
 ## While playing
 
 - Rules run sixty times a second, before physics, in a fixed order, so the same input gives the
@@ -175,7 +205,9 @@ checks on the name, If becomes `if`, Repeat becomes `for`, Wait becomes `await W
 `async` method, While becomes `while`, For each becomes `foreach (int item in scores)`, lists use
 `using System.Collections.Generic;` and `.Add`, `.Count` and `[i]`, fields are written at the top of the class (`public float score = 0f;`), a Local
 variable box is a declaration in its method (`float distance = ...;`), and Change variable is
-`+=`. Lines from the picked box are bold. **Copy the
+`+=`. Your own enums and structs are written inside the class (`public enum Weapon { Sword, Bow
+}`, `public struct Enemy { ... }`), and your methods after the events (`int Bonus(int score)`),
+with Call as `Bonus(10)` and Switch as `switch`. Lines from the picked box are bold. **Copy the
 C#** puts it on the clipboard, and **Turn into a C# script** replaces the boxes with the same
 rules in C# (docs/CSHARP.md); Ctrl+Z turns it back.
 
