@@ -93,7 +93,9 @@ a whole prop step by step.
 - **Undo:** every step, including picking, is in the one History with the
   rest of the scene (Ctrl+Z, Ctrl+Y). One drag is one step.
 - **Copy and paste:** Ctrl+C / Ctrl+V copy whole models, or picked parts in
-  Edit shape (they land where they were, also in another model). **Copy
+  Edit shape (they land where they were, also in another model). A pasted or
+  duplicated model keeps everything the original had: shape, materials,
+  shading, modifiers, place, physics, game rules and painting. **Copy
   settings** takes the ticked modifiers, materials, shading, place, turn or
   size from one model onto every picked model.
 - **Export:** File > Export models for Unity (.fbx), or the Inspector
@@ -252,7 +254,13 @@ again, made shapes of millions of faces that took minutes to work out.
 - **Geometry**: the selected faces in world space. Pasting into another model
   (or the same one) puts them in the same place in the world.
 - **Models**: whole models with their modifiers, materials and place. Pasted
-  copies get names like "Crate 2".
+  copies get names like "Crate 2". What the scene keeps for a model by its
+  id, outside `tf_model::Model` (its Physics settings, its game rules and
+  its texture painting), is copied too, as `modeling::ModelExtras` beside
+  the clip, and put on the new model. Duplicate does the same. Both are one
+  undo step. A new part of the scene doesn't build until the test
+  `every_part_of_a_scene_is_sorted_for_copied_models` says whether it keeps
+  anything per model.
 - **Settings**: modifiers, materials, place, turn, size and shading, picked
   one by one, applied to other models (Blender's "copy attributes").
 

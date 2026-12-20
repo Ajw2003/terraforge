@@ -1150,6 +1150,10 @@ impl EditorApp {
             Mode::Logic => self.logic_inspector(ui),
             Mode::GameUi => self.game_ui_inspector(ui),
         }
+        if self.playing() || self.mode == Mode::Logic {
+            ui.separator();
+            self.phones_section(ui);
+        }
         ui.separator();
         self.history_section(ui);
     }

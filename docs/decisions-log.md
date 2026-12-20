@@ -535,3 +535,26 @@ Design: docs/design/2026-12-19-game-ui-design.md, asked for by the owner ("menus
    uses P).
 7. Not built yet: pictures and icons, other fonts, transitions, text boxes and drop-down lists,
    gamepad buttons, name tags in the world, languages, and UI in the Unreal, USD and glTF exports.
+
+## 2026-12-19: Drop Motion in the Logic graph
+
+Design: docs/design/2026-12-19-drop-motion-logic-design.md, approved by the owner ("Runtime first").
+
+1. **Phones come through Drop Motion's runtime first**, not a relay rewritten in Rust as the
+   motion design's build step 2 says. The runtime already does the hotspot, the HTTPS page and the
+   QR join on real phones, so the boxes work now; Terra Forge's own relay can replace the feed later
+   behind `Phones::apply` without changing a box. Windows only until then; pretend phones work
+   everywhere.
+2. **The gesture maths is Drop Motion's, copied into Rust in the motion frame** (Unity's axes),
+   with its thresholds, so Drop Motion's Unity tests are `tf_motion`'s tests. Only the Move outputs
+   turn ahead into Terra Forge's -z.
+3. **Twist and Turn are separate boxes.** Twist is a key twist (the pointer sample's reading,
+   after the owner's test-10 note); Turn is turning left and right (Drop Motion's Unity `Twist`).
+4. **Phones are read once a fixed step**, keeping the fastest spin and biggest jolt since the last
+   step, so the same input gives the same game and a flick between steps still counts once.
+5. **Select on a phone recentres it**, as in every Drop Motion sample, besides the Recentre phone box.
+6. **Phone numbers, not players**: boxes take a Phone number 1 to 8, because players (tf_input,
+   build step 1 of the motion design) don't exist yet.
+7. Found, not changed: two Moves of the same thing in one step keep only the last in a graph (the
+   second reads where physics has it, not where the first put it), but both count in C#. The C#
+   check for phones keeps to one Move a step.

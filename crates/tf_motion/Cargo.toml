@@ -1,0 +1,12 @@
+[package]
+name = "tf_motion"
+description = "Phones as motion controllers for TerraForge: readings from Drop Motion, tilt, twist, turn, pointer, swing, shake and throw, and pretend phones. No UI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+glam.workspace = true
+serde_json.workspace = true
+# Reads Drop Motion's /game feed on 127.0.0.1 (MIT or Apache-2.0). Plain ws:// only, so no TLS.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

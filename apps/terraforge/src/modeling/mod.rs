@@ -4,6 +4,8 @@
 //! editor, records every step in the one undo history, and connects the
 //! Tool shelf, Inspector and 3D view to it.
 
+mod extras;
+pub use extras::ModelExtras;
 mod keys;
 pub use keys::take_tab;
 mod panels;
@@ -35,6 +37,9 @@ pub struct ModelDoc {
     pub sel: MeshSelection,
     /// What Copy took in Model mode.
     pub clip: Option<ModelClip>,
+    /// With copied whole models: what the scene kept for each of them
+    /// outside the model (physics, game rules, painting), in the same order.
+    pub clip_extras: Vec<ModelExtras>,
     /// The character is picked (its bones are drawn while it or a bone is).
     pub picked_character: bool,
     /// A bone of the character, picked on its own. Kept in step with
@@ -886,10 +891,10 @@ impl EditorApp {
 
     pub fn duplicate_models(&mut self) {
         let doc = &self.models.doc;
-        let copied: Vec<Model> = doc
+        let copied: Vec<(Model, ModelExtras)> = doc
             .picked_ids()
             .iter()
-            .filter_map(|&id| doc.list.get(id).cloned())
+            .filter_map(|&id| Some((doc.list.get(id)?.clone(), self.model_extras(id))))
             .collect();
         if copied.is_empty() {
             self.message = "Pick models to duplicate first.".into();
@@ -901,31 +906,48 @@ impl EditorApp {
         }
     }
 
-    fn add_models(&mut self, verb: &str, copied: Vec<Model>) {
+    /// Add copies of models, each with what the scene kept for it outside
+    /// the model (physics, game rules, painting), as one undo step.
+    fn add_models(&mut self, verb: &str, copied: Vec<(Model, ModelExtras)>) {
+        if self.models.pending.is_some() {
+            self.message = "Apply or cancel the preview first (Enter or Esc).".into();
+            return;
+        }
         let n = copied.len();
         let label = if n == 1 {
             format!("{verb} a model")
         } else {
             format!("{verb} {n} models")
         };
-        self.model_step(&label, |doc| {
-            let new = clipboard::paste_models(&copied, Vec3::ZERO, &doc.list.names());
-            doc.picked.clear();
-            for m in new {
-                let id = doc.list.add(m);
-                doc.picked.insert(id);
-                doc.active = Some(id);
-                doc.active_thing = Some(Thing::Model(id));
-            }
-            doc.editing = false;
-            doc.sel = MeshSelection::default();
-            Ok(())
-        });
+        let (models, extras): (Vec<Model>, Vec<ModelExtras>) = copied.into_iter().unzip();
+        let mut before = Snapshot::models(self.models.doc.clone());
+        self.snapshot_for_extras(&extras, &mut before);
+        let doc = &mut self.models.doc;
+        let new = clipboard::paste_models(&models, Vec3::ZERO, &doc.list.names());
+        doc.picked.clear();
+        let mut ids = Vec::with_capacity(n);
+        for m in new {
+            let id = doc.list.add(m);
+            doc.picked.insert(id);
+            doc.active = Some(id);
+            doc.active_thing = Some(Thing::Model(id));
+            ids.push(id);
+        }
+        doc.editing = false;
+        doc.sel = MeshSelection::default();
+        for (id, e) in ids.into_iter().zip(extras) {
+            self.put_model_extras(id, e);
+        }
+        self.history.push(&label, before);
+        self.models.committed = self.models.doc.clone();
+        self.models.touch();
+        self.message = format!("{label}. Ctrl+Z undoes it.");
     }
 
     /// Ctrl+C in Model mode: picked parts in Edit shape, otherwise whole models.
     pub fn model_copy(&mut self, ctx: &egui::Context) {
         let doc = &self.models.doc;
+        let mut extras = Vec::new();
         let clip = if doc.editing {
             doc.active_model()
                 .and_then(|m| clipboard::copy_geometry(&m.mesh, &doc.sel, m.transform.matrix()))
@@ -935,6 +957,8 @@ impl EditorApp {
                 .iter()
                 .filter_map(|&id| doc.list.get(id))
                 .collect();
+            // Taken now, so a paste is the model as it was when copied.
+            extras = models.iter().map(|m| self.model_extras(m.id)).collect();
             clipboard::copy_models(&models)
         };
         let Some(clip) = clip else {
@@ -944,6 +968,7 @@ impl EditorApp {
         let what = clip.describe();
         self.model_step(&format!("Copied {what}"), |doc| {
             doc.clip = Some(clip);
+            doc.clip_extras = extras;
             Ok(())
         });
         // Something must be on the system clipboard, or Ctrl+V never arrives.
@@ -977,7 +1002,9 @@ impl EditorApp {
                 self.tool = crate::app::Tool::Move;
             }
             ModelClip::Models(models) => {
-                self.add_models("Pasted", models);
+                let mut extras = self.models.doc.clip_extras.clone();
+                extras.resize(models.len(), ModelExtras::default());
+                self.add_models("Pasted", models.into_iter().zip(extras).collect());
                 self.tool = crate::app::Tool::Move;
             }
             ModelClip::Settings(_) => self.paste_settings(),
@@ -993,6 +1020,7 @@ impl EditorApp {
         let what = copied.describe();
         self.model_step(&format!("Copied {what}"), |doc| {
             doc.clip = Some(ModelClip::Settings(copied));
+            doc.clip_extras.clear();
             Ok(())
         });
     }
