@@ -5,6 +5,10 @@ using TerraForge read in Help > What's new is in release-notes/, and each
 pull request adds its line there in a file of its own in release-notes/next/
 (release-notes/README.md).
 
+## 2026-12-20
+
+- Fixed: in Model mode, a pasted or duplicated model lost its Physics settings, its game rules and its texture painting, so a ball set to Solid and Pushed by physics pasted as one that stays still; these are kept by the model's id outside the model, and a copy gets a new id. Copy now takes them with the model and Paste and Duplicate put them on the new one, in one undo step; a test doesn't build until every part of the scene says whether it keeps anything per model, apps/terraforge/src/modeling/extras.rs, apps/terraforge/src/modeling/mod.rs, docs/MODELING.md
+
 ## 2026-12-19
 
 - Changed: version 0.8.0, with Menus and HUD, Third-person play, the walking and Play physics fixes, What's new, the theme file, the engine guide and Rider and RustRover setup; release-notes/0.8.0.md gathers the lines from release-notes/next/, with a new file for the player controller and Play physics fixes, which had none, Cargo.toml, release-notes/
