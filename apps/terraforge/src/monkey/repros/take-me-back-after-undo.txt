@@ -1,0 +1,14 @@
+# Found by the app tester on the Show me walkthroughs branch for 0.8.5 (MONKEY_SEED=1).
+# Ctrl+Z during a Show me how walk took away the duplicated element, and
+# Take me back then picked an element that was no longer on the screen.
+# Failure: check "the open game screen and the picked element exist" failed: element 1 is picked, but it isn't on the open screen
+setup "Menus and HUD mode, no screens"
+click Button "Add a blank screen"
+type TextInput "The screen's name. Show screen boxes and buttons find it by this name." "a"
+key Tab
+click Button "Bar"
+click Button "Duplicate"
+click DisclosureTriangle "Things to check: 3"
+click Button "Show me how" #2
+key ctrl+Z
+click Button "Take me back"

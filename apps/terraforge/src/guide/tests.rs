@@ -113,6 +113,7 @@ fn places_name_a_tool_of_their_mode() {
             if let Some(Place {
                 mode,
                 tool: Some(tool),
+                ..
             }) = s.place
             {
                 assert!(

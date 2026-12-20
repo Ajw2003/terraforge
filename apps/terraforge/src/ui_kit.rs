@@ -253,6 +253,12 @@ impl Sections {
         ctx.data_mut(|d| d.get_persisted_mut_or(self.id, first).clone())
     }
 
+    /// Open this section now, as if it had been clicked (a guide taking
+    /// you to a setting).
+    pub fn open_now(&self, ctx: &egui::Context, key: &str) {
+        self.set_open(ctx, Some(key.to_owned()));
+    }
+
     fn set_open(&self, ctx: &egui::Context, key: Option<String>) {
         ctx.data_mut(|d| d.insert_persisted(self.id, key));
     }

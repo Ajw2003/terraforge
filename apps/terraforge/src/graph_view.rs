@@ -269,6 +269,15 @@ impl GraphView {
         [c.x, c.y]
     }
 
+    /// Where a node at `pos` of `size` is on screen, as of the last frame.
+    pub fn screen_rect(&self, pos: [f32; 2], size: [f32; 2]) -> Rect {
+        Rect::from_min_size(
+            self.last_rect.min + self.pan + vec2(pos[0], pos[1]) * self.zoom,
+            vec2(size[0], size[1]) * self.zoom,
+        )
+        .intersect(self.last_rect)
+    }
+
     /// Move the view the least amount so a node at `pos` of `size` shows.
     pub fn show_area(&mut self, pos: [f32; 2], size: [f32; 2]) {
         let view = self.last_rect.shrink(20.0);

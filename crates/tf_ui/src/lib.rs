@@ -16,7 +16,7 @@ pub mod scale;
 pub mod text;
 pub mod unity;
 
-pub use check::{Issue, check};
+pub use check::{Issue, IssueKind, check};
 pub use layout::{Estimate, Laid, LaidItem, Measure, lay_out};
 pub use model::{
     Action, Align, Arrange, Axis, BarEl, ButtonEl, Element, ElementId, GroupEl, Kind, Look,
