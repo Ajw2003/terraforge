@@ -178,6 +178,29 @@ rules run again only where the ground changed.
 | the ready-made biomes | `crates/tf_biome/src/presets.rs` | `PRESETS` |
 | how soft a biome's edges are | `crates/tf_biome/src/rules.rs` | `HEIGHT_EDGE`, `SLOPE_EDGE`, `WETNESS_EDGE`, `WATER_EDGE`, `MASK_EDGE` |
 
+## The Terrain graph: tf_terrain_graph
+
+Steps (`TerrainOp`) linked in a `tf_graph::Graph` build heights. Every setting is in metres, so
+`Evaluator` can work out small pictures that match what `build` makes at the terrain's own size.
+`Field` is the grid passed between steps; unlike the texture maker's maps, it does not wrap at the
+edges. The app side is `apps/terraforge/src/terrain_graph_ui.rs`. Notes for people using it:
+docs/TERRAIN-GRAPH.md.
+
+| File | What's in it |
+|---|---|
+| `crates/tf_terrain_graph/src/nodes.rs` | `TerrainOp`: every step, its pins (`PinInfo`) and words; `catalogue` |
+| `crates/tf_terrain_graph/src/ops.rs` | `compute`: what each step does, shared by pictures and builds |
+| `crates/tf_terrain_graph/src/eval.rs` | `Evaluator`: pictures, redoing only steps that changed |
+| `crates/tf_terrain_graph/src/build.rs` | `build`, `Progress`: the full-size build, with Cancel |
+| `crates/tf_terrain_graph/src/picture.rs` | `picture`: relief-map pictures of heights, grey for masks |
+
+| To change | Open | Change |
+|---|---|---|
+| add a step | `crates/tf_terrain_graph/src/nodes.rs` | `TerrainOp`, `catalogue` |
+| what a new step does | `crates/tf_terrain_graph/src/ops.rs` | `compute` |
+| a step's settings in the Inspector | `apps/terraforge/src/terrain_graph_ui.rs` | `step_settings` |
+| how pictures are shaded | `crates/tf_terrain_graph/src/picture.rs` | `picture` |
+
 ## The Library's objects: tf_assets
 
 The meshes behind the Library drawer: built-in objects, your imported models, their thumbnails,
@@ -226,5 +249,5 @@ These crates keep their tests inside their files (`#[cfg(test)] mod tests` at th
 `cargo test -p tf_terrain` (or any crate name) runs them. Each test's name says what it checks.
 
 Source of truth: `crates/tf_terrain`, `crates/tf_weather`, `crates/tf_water`, `crates/tf_foliage`,
-`crates/tf_scatter`, `crates/tf_biome`, `crates/tf_assets`, `crates/tf_select` and `crates/tf_core`.
+`crates/tf_scatter`, `crates/tf_biome`, `crates/tf_terrain_graph`, `crates/tf_assets`, `crates/tf_select` and `crates/tf_core`.
 Change this page with them.

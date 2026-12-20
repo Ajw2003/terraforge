@@ -15,6 +15,7 @@ use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
 use tf_sound::SceneSound;
 use tf_terrain::{Heightmap, PaintLayers, TerrainPatch};
+use tf_terrain_graph::TerrainGraphDoc;
 use tf_timeline::Sequence;
 use tf_water::WaterDoc;
 use tf_weather::WeatherSettings;
@@ -83,6 +84,8 @@ pub struct Snapshot {
     pub biomes: Option<BiomeUndo>,
     /// Placed sounds, weather sound and the sound maker's sound.
     pub sound: Option<Box<SceneSound>>,
+    /// The Terrain graph (its steps and links, not their pictures).
+    pub terrain_graph: Option<Box<TerrainGraphDoc>>,
 }
 
 impl Snapshot {
@@ -252,6 +255,13 @@ impl Snapshot {
         }
     }
 
+    pub fn terrain_graph(doc: TerrainGraphDoc) -> Self {
+        Self {
+            terrain_graph: Some(Box::new(doc)),
+            ..Default::default()
+        }
+    }
+
     pub fn water(w: WaterDoc) -> Self {
         Self {
             water: Some(w),
@@ -309,6 +319,7 @@ impl Snapshot {
             ui: self.ui.is_some(),
             biomes: self.biomes.is_some(),
             sound: self.sound.is_some(),
+            terrain_graph: self.terrain_graph.is_some(),
         }
     }
 
@@ -376,6 +387,9 @@ impl Snapshot {
             sound: self
                 .sound
                 .map(|s| Box::new(std::mem::replace(scene.sound, *s))),
+            terrain_graph: self
+                .terrain_graph
+                .map(|g| Box::new(std::mem::replace(scene.terrain_graph, *g))),
         }
     }
 }
@@ -409,6 +423,7 @@ pub struct SceneParts<'a> {
     pub ui: &'a mut tf_ui::UiDoc,
     pub biomes: &'a mut BiomeState,
     pub sound: &'a mut SceneSound,
+    pub terrain_graph: &'a mut TerrainGraphDoc,
 }
 
 /// Which parts an undo or redo changed, so the editor refreshes only those.
@@ -461,6 +476,8 @@ pub struct Changed {
     pub biomes: bool,
     /// Placed sounds, weather sound or the sound maker changed.
     pub sound: bool,
+    /// The Terrain graph changed.
+    pub terrain_graph: bool,
 }
 
 impl Changed {
@@ -495,6 +512,7 @@ impl Changed {
             ui: true,
             biomes: true,
             sound: true,
+            terrain_graph: true,
         }
     }
 }
@@ -654,6 +672,7 @@ mod tests {
         ui: tf_ui::UiDoc,
         biomes: BiomeState,
         sound: SceneSound,
+        graph: TerrainGraphDoc,
     }
 
     impl Scene {
@@ -685,6 +704,7 @@ mod tests {
                 ui: tf_ui::UiDoc::default(),
                 biomes: BiomeState::default(),
                 sound: SceneSound::default(),
+                graph: TerrainGraphDoc::default(),
             }
         }
 
@@ -716,6 +736,7 @@ mod tests {
                 ui: &mut self.ui,
                 biomes: &mut self.biomes,
                 sound: &mut self.sound,
+                terrain_graph: &mut self.graph,
             }
         }
     }

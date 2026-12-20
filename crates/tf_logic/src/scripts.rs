@@ -43,6 +43,8 @@ pub struct ScriptStep {
     pub events: Vec<ScriptEvent>,
     pub keys: Vec<KeyChange>,
     pub messages: Vec<String>,
+    /// Every phone's values and what the phones did, when phones are on.
+    pub phones: Option<tf_motion::PhoneStep>,
     /// Buttons the player pressed on a screen, by name.
     pub buttons: Vec<String>,
     /// Values a screen's slider or toggle set, to copy into `Vars`.
@@ -57,6 +59,10 @@ pub enum ScriptCommand {
     Text(String),
     Message(String),
     Stop,
+    /// Buzz the phone in this seat (0 to 7): strength 0 to 1, seconds.
+    Buzz(usize, f32, f32),
+    /// Make the way this seat's phone is held now straight ahead.
+    Recentre(usize),
     ShowScreen(String),
     HideScreen(String),
     /// A `Vars` entry changed, so screens can show it.

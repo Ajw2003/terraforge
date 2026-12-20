@@ -37,6 +37,7 @@ name, and boxes that nothing starts, each with **Show me**.
 | Decide and wait | If, Repeat, Wait |
 | Values | Number, Yes or no, Text, Position, This thing, The player, Position of, Distance, Is the player, Add, Take away, Times, Divide, Is more than, Is less than, Is the same as, Not, And, Or, Random number, Seconds played |
 | Variables | Variable, Set variable, Change variable |
+| Phones | When a phone joins, leaves, is swung, is shaken, throws; When a phone button is pressed or let go; Buzz phone, Recentre phone; Phone tilt, twist, turn, pointer, swing speed, stick, button held; Is a phone joined, Phones joined. Phones join through Drop Motion: docs/MOTION.md |
 
 Every box's hover note says what it does and its C# name. The list, with pins, is
 `crates/tf_logic/src/vocab.rs`.

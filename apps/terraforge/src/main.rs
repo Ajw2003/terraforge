@@ -31,6 +31,7 @@ mod mode_panels;
 mod modeling;
 #[cfg(test)]
 mod monkey;
+mod phones_ui;
 mod physics_export;
 mod physics_ui;
 mod plants_ui;
@@ -43,6 +44,7 @@ mod select_tool;
 mod settings;
 mod sound;
 mod start_folder;
+mod terrain_graph_ui;
 mod terrain_tools;
 mod terrain_view;
 mod texture_paint;
