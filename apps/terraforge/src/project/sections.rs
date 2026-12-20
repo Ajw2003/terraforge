@@ -197,9 +197,17 @@ pub const SECTIONS: &[Section] = &[
     Section {
         key: "logic",
         what: "game rules",
-        save: |app, out| out.json("behaviours.json", &app.logic.behaviours),
+        save: |app, out| {
+            out.json("behaviours.json", &app.logic.behaviours)?;
+            out.json("controls.json", &app.logic.controls)
+        },
         load: |app, i| {
             app.logic.behaviours = i.json("behaviours.json")?;
+            // Scenes saved before controls existed have none.
+            app.logic.controls = match i.get("controls.json") {
+                Some(_) => i.json("controls.json")?,
+                None => Vec::new(),
+            };
             app.logic.after_load();
             // Scripts from a file run only once the user says so.
             app.scripts = crate::csharp_ui::ScriptsState {
@@ -210,6 +218,7 @@ pub const SECTIONS: &[Section] = &[
         },
         reset: |app| {
             app.logic.behaviours.clear();
+            app.logic.controls.clear();
             app.logic.after_load();
             app.scripts = Default::default();
         },

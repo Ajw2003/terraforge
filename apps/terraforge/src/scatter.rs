@@ -76,6 +76,9 @@ pub struct Scatter {
     pub hidden_by_groups: std::collections::BTreeSet<u64>,
     /// While playing: where moving copies are now, by id. Not saved.
     pub play_poses: Option<HashMap<u64, (tf_play::Pose, f32)>>,
+    /// While playing: copies game rules made, as (the placed object copied,
+    /// where it is, size). Not saved.
+    pub play_copies: Vec<(u64, tf_play::Pose, f32)>,
     /// Object meshes the renderer has not received yet.
     pending_meshes: Vec<AssetId>,
     thumbnails: HashMap<AssetId, egui::TextureHandle>,
@@ -105,6 +108,7 @@ impl Scatter {
             objects_dirty: true,
             timeline_moves: Vec::new(),
             play_poses: None,
+            play_copies: Vec::new(),
             thumbnails: HashMap::new(),
         };
         let problem = scatter.load_models_folder();
@@ -314,7 +318,7 @@ impl Scatter {
                 .filter(|i| playing || !hidden.contains(&i.id))
                 .map(|i| moves.iter().find(|m| m.id == i.id).unwrap_or(i));
             let batches = match &s.play_poses {
-                Some(poses) => play_batch(shown, terrain, poses),
+                Some(poses) => play_batch(shown, terrain, poses, &s.play_copies),
                 None => batch(shown, terrain, [0.0; 4]),
             };
             renderer.set_objects(device, queue, &batches);
@@ -1009,9 +1013,15 @@ fn play_batch<'a>(
     items: impl Iterator<Item = &'a Instance>,
     ground: &tf_terrain::Heightmap,
     poses: &HashMap<u64, (tf_play::Pose, f32)>,
+    copies: &[(u64, tf_play::Pose, f32)],
 ) -> Vec<(u32, Vec<InstanceData>)> {
     let mut groups: HashMap<u32, Vec<InstanceData>> = HashMap::new();
+    // Which object each placed copy is, for the copies made from it.
+    let mut object_of: HashMap<u64, u32> = HashMap::new();
     for i in items {
+        if !copies.is_empty() {
+            object_of.insert(i.id, i.object);
+        }
         let t = match poses.get(&i.id) {
             Some((pose, scale)) => crate::play::play_transform(pose, *scale),
             None => i.transform(ground),
@@ -1020,6 +1030,14 @@ fn play_batch<'a>(
             .entry(i.object)
             .or_default()
             .push(InstanceData::new(t, [0.0; 4]));
+    }
+    for (original, pose, scale) in copies {
+        if let Some(&object) = object_of.get(original) {
+            groups.entry(object).or_default().push(InstanceData::new(
+                crate::play::play_transform(pose, *scale),
+                [0.0; 4],
+            ));
+        }
     }
     let mut out: Vec<_> = groups.into_iter().collect();
     out.sort_by_key(|(k, _)| *k);

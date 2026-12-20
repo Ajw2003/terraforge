@@ -12,10 +12,15 @@
 pub mod check;
 pub mod csharp;
 pub mod defs;
+pub(crate) mod fast;
 pub mod fill;
+pub mod input;
 pub mod items;
 pub mod names;
 pub mod node;
+pub mod others;
+pub mod plan;
+pub mod rotation;
 pub mod run;
 pub mod scripts;
 pub mod search;
@@ -28,9 +33,12 @@ pub use defs::{EnumDef, MethodDef, Param, StructDef};
 pub use items::Items;
 pub use node::PinInfo;
 pub use node::{Behaviour, Behaviours, Field, LogicNode, SCENE, ThingRef, Value, script_class};
+pub use others::{link_scene, scene_issues};
 pub use run::{Game, GameFrame, KeyChange, LogicError, MAX_RUNS_A_STEP, ScreenChange};
 pub use scripts::{
-    ScriptCommand, ScriptError, ScriptEvent, ScriptInstance, ScriptStart, ScriptStep, Scripts,
+    ScriptAnswer, ScriptAsk, ScriptBody, ScriptCommand, ScriptError, ScriptEvent, ScriptInstance,
+    ScriptMade, ScriptMessage, ScriptStart, ScriptStep, ScriptThing, Scripts,
 };
+pub use tf_physics::ForceMode;
 pub use types::{Typing, VarRef};
 pub use vocab::{Elem, Group, Op, Pin, PinKind, Word};

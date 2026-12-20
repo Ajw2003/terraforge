@@ -44,6 +44,8 @@ pub enum PinKind {
     Enum(u8),
     /// One of the behaviour's own structs, by its place in `Behaviour::structs`.
     Struct(u8),
+    /// Which way a thing points: Terra Forge's `Rotation`, Unity's `Quaternion`.
+    Rotation,
 }
 
 /// What a list or an array holds: one of the single types.
@@ -63,10 +65,11 @@ pub enum Elem {
     Enum(u8),
     /// One of the behaviour's own structs.
     Struct(u8),
+    Rotation,
 }
 
 impl Elem {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Int,
         Self::Float,
         Self::Double,
@@ -77,6 +80,7 @@ impl Elem {
         Self::Thing,
         Self::Vector2,
         Self::Color,
+        Self::Rotation,
     ];
 
     /// The single type an item has.
@@ -92,6 +96,7 @@ impl Elem {
             Self::Thing => PinKind::Thing,
             Self::Vector2 => PinKind::Vector2,
             Self::Color => PinKind::Color,
+            Self::Rotation => PinKind::Rotation,
             Self::Enum(i) => PinKind::Enum(i),
             Self::Struct(i) => PinKind::Struct(i),
         }
@@ -119,13 +124,14 @@ impl Elem {
             Self::Thing => "TerraForge.Thing",
             Self::Vector2 => "TerraForge.Vector2",
             Self::Color => "TerraForge.Color",
+            Self::Rotation => "TerraForge.Rotation",
             // Named by the behaviour; see Behaviour::type_name.
             Self::Enum(_) | Self::Struct(_) => "",
         }
     }
 }
 
-const LIST_NAMES: [&str; 10] = [
+const LIST_NAMES: [&str; 11] = [
     "List<int>",
     "List<float>",
     "List<double>",
@@ -136,8 +142,9 @@ const LIST_NAMES: [&str; 10] = [
     "List<Thing>",
     "List<Vector2>",
     "List<Color>",
+    "List<Rotation>",
 ];
-const ARRAY_NAMES: [&str; 10] = [
+const ARRAY_NAMES: [&str; 11] = [
     "int[]",
     "float[]",
     "double[]",
@@ -148,12 +155,13 @@ const ARRAY_NAMES: [&str; 10] = [
     "Thing[]",
     "Vector2[]",
     "Color[]",
+    "Rotation[]",
 ];
 
 impl PinKind {
     /// Every type a value, a field or a local can have, in the order the
     /// pickers list them.
-    pub const VALUES: [Self; 10] = [
+    pub const VALUES: [Self; 11] = [
         Self::Int,
         Self::Number,
         Self::Double,
@@ -163,6 +171,7 @@ impl PinKind {
         Self::Position,
         Self::Vector2,
         Self::Color,
+        Self::Rotation,
         Self::Thing,
     ];
 
@@ -192,6 +201,7 @@ impl PinKind {
             Self::Item => "var",
             Self::Vector2 => "Vector2",
             Self::Color => "Color",
+            Self::Rotation => "Rotation",
             // Your own types are named by the behaviour: Behaviour::type_name.
             Self::Enum(_) => "enum",
             Self::Struct(_) => "struct",
@@ -223,6 +233,9 @@ impl PinKind {
             }
             Self::Color => {
                 "A colour: red, green and blue, and alpha (how solid it is), each from 0 to 1. Unity's Color."
+            }
+            Self::Rotation => {
+                "Which way something points. Made from angles in degrees around X, Y and Z. Unity calls it a Quaternion."
             }
             Self::Same => "The same type as the box works with.",
             Self::Item => "One item of the list or array, of the type it holds.",
@@ -349,15 +362,24 @@ pub enum Group {
     Types,
     /// Phones as motion controllers, through Drop Motion.
     Phones,
+    /// Things while playing: turning, size, finding them.
+    Things,
+    /// Keys, the mouse, axes and buttons: Unity's Input class.
+    Input,
+    /// Velocity, forces, gravity, rays and overlaps: Unity's Rigidbody and Physics.
+    Physics,
 }
 
 impl Group {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 18] = [
         Self::Events,
+        Self::Input,
+        Self::Physics,
         Self::Actions,
         Self::Flow,
         Self::Variables,
         Self::Values,
+        Self::Things,
         Self::Math,
         Self::Mathf,
         Self::Compare,
@@ -387,6 +409,9 @@ impl Group {
             Self::Methods => "Methods",
             Self::Types => "Enums and structs",
             Self::Phones => "Phones",
+            Self::Things => "Things and turning",
+            Self::Input => "Keys and mouse",
+            Self::Physics => "Physics",
         }
     }
 
@@ -432,6 +457,15 @@ impl Group {
             }
             Self::Phones => {
                 "Phones as motion controllers, through Drop Motion: tilt, twist, turn, pointer, swing, shake and throw."
+            }
+            Self::Things => {
+                "Things while playing: which way they point (Rotation, Unity's Quaternion), turning them, their size, and finding them by name. Unity's transform and Find."
+            }
+            Self::Physics => {
+                "Moving things with physics and asking physics what is where, as Unity's Rigidbody and Physics do: velocity, forces, gravity, rays and things near a point. Works on things whose Moves is Pushed by physics."
+            }
+            Self::Input => {
+                "Reading the keys, the mouse, axes and buttons yourself, as Unity's Input class does: is a key held, where the mouse is, Horizontal and Vertical, Fire1 and Jump. Usually read in Every step."
             }
         }
     }
@@ -596,6 +630,54 @@ pub enum Op {
     NewStruct,
     StructFields,
     SetStructField,
+    // ---- Things at play time (Unity plan, slice 2) ----
+    MakeRotation,
+    RotationOf,
+    RotationAngles,
+    TurnPosition,
+    CombineRotations,
+    LookRotation,
+    MakeCopy,
+    AttachTo,
+    Detach,
+    ParentOf,
+    FieldOf,
+    SetFieldOf,
+    CallOn,
+    // ---- Physics ----
+    VelocityOf,
+    SetVelocity,
+    AddForce,
+    SpinOf,
+    SetSpin,
+    UseGravity,
+    MassOf,
+    CastRay,
+    ThingsNear,
+    // ---- Input ----
+    IsKeyHeld,
+    KeyWentDown,
+    KeyWentUp,
+    IsMouseButtonHeld,
+    MousePosition,
+    MouseMovement,
+    MouseWheel,
+    Axis,
+    AxisRaw,
+    MoveInput,
+    IsInputButtonHeld,
+    InputButtonWentDown,
+    InputButtonWentUp,
+    SendMessageTo,
+    Directions,
+    SetRotation,
+    Turn,
+    LookAt,
+    SetSize,
+    SizeOf,
+    EveryCopyOf,
+    FindByName,
+    NameOf,
 }
 
 /// Everything about one word.
@@ -621,7 +703,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 146] = [
+    pub const ALL: [Op; 191] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::KeyPressed,
@@ -768,6 +850,51 @@ impl Op {
         Op::PhoneButtonHeld,
         Op::PhoneJoined,
         Op::PhonesJoined,
+        Op::SetRotation,
+        Op::Turn,
+        Op::LookAt,
+        Op::SetSize,
+        Op::MakeCopy,
+        Op::AttachTo,
+        Op::Detach,
+        Op::RotationOf,
+        Op::Directions,
+        Op::SizeOf,
+        Op::NameOf,
+        Op::ParentOf,
+        Op::EveryCopyOf,
+        Op::FindByName,
+        Op::MakeRotation,
+        Op::RotationAngles,
+        Op::TurnPosition,
+        Op::CombineRotations,
+        Op::LookRotation,
+        Op::FieldOf,
+        Op::SetFieldOf,
+        Op::CallOn,
+        Op::SendMessageTo,
+        Op::IsKeyHeld,
+        Op::KeyWentDown,
+        Op::KeyWentUp,
+        Op::IsMouseButtonHeld,
+        Op::MousePosition,
+        Op::MouseMovement,
+        Op::MouseWheel,
+        Op::Axis,
+        Op::AxisRaw,
+        Op::MoveInput,
+        Op::IsInputButtonHeld,
+        Op::InputButtonWentDown,
+        Op::InputButtonWentUp,
+        Op::VelocityOf,
+        Op::SetVelocity,
+        Op::AddForce,
+        Op::SpinOf,
+        Op::SetSpin,
+        Op::UseGravity,
+        Op::MassOf,
+        Op::CastRay,
+        Op::ThingsNear,
     ];
 
     pub fn word(self) -> Word {
@@ -858,9 +985,9 @@ impl Op {
                 "When a message arrives",
                 "WhenMessageArrives",
                 G::Events,
-                "Starts its chain when Send message sends a message with this name.",
+                "Starts its chain when Send message sends a message with this name, or Send message to sends it to this thing. Value is the number sent with it (0 when none was).",
                 &[],
-                THEN,
+                const { &[flow("Then"), pin("Value", Number)] },
                 Some("Message"),
             ),
             Op::ButtonPressed => w(
@@ -2150,6 +2277,448 @@ impl Op {
                 const { &[GO] },
                 THEN,
                 Some("Variable"),
+            ),
+            Op::SetRotation => w(
+                "Set rotation",
+                "SetRotation",
+                G::Things,
+                "Turns the thing to point this way at once. An empty Thing is the thing these rules are on.",
+                const { &[GO, pin("Thing", Thing), pin("To", Rotation)] },
+                THEN,
+                None,
+            ),
+            Op::Turn => w(
+                "Turn",
+                "Turn",
+                G::Things,
+                "Turns the thing by these angles in degrees, around its own X, Y and Z, from the way it points now. From Every step, multiply by Seconds for a steady spin.",
+                const {
+                    &[
+                        GO,
+                        pin("Thing", Thing),
+                        pin("X", Number),
+                        pin("Y", Number),
+                        pin("Z", Number),
+                    ]
+                },
+                THEN,
+                None,
+            ),
+            Op::LookAt => w(
+                "Look at",
+                "LookAt",
+                G::Things,
+                "Turns the thing so its front points at the position, staying upright.",
+                const { &[GO, pin("Thing", Thing), pin("Target", Position)] },
+                THEN,
+                None,
+            ),
+            Op::SetSize => w(
+                "Set size",
+                "SetSize",
+                G::Things,
+                "Makes the thing this many times the size of its model, in every direction. 1 is as made; 2 is twice as big.",
+                const { &[GO, pin("Thing", Thing), pin("Size", Number)] },
+                THEN,
+                None,
+            ),
+            Op::RotationOf => w(
+                "Rotation of",
+                "RotationOf",
+                G::Things,
+                "Which way a thing points now.",
+                const { &[pin("Thing", Thing)] },
+                const { &[pin("Rotation", Rotation)] },
+                None,
+            ),
+            Op::Directions => w(
+                "Forward, right and up of",
+                "ForwardOf RightOf UpOf",
+                G::Things,
+                "The directions a thing's front, right side and top point in now, each 1 metre long.",
+                const { &[pin("Thing", Thing)] },
+                const {
+                    &[
+                        pin("Forward", Position),
+                        pin("Right", Position),
+                        pin("Up", Position),
+                    ]
+                },
+                None,
+            ),
+            Op::SizeOf => w(
+                "Size of",
+                "SizeOf",
+                G::Things,
+                "How many times the size of its model a thing is now.",
+                const { &[pin("Thing", Thing)] },
+                const { &[pin("Size", Number)] },
+                None,
+            ),
+            Op::NameOf => w(
+                "Name of",
+                "NameOf",
+                G::Things,
+                "A thing's name, like Coin 12, or the player.",
+                const { &[pin("Thing", Thing)] },
+                const { &[pin("Name", Text)] },
+                None,
+            ),
+            Op::EveryCopyOf => w(
+                "Every copy of",
+                "FindAll",
+                G::Things,
+                "A list of every thing in the game that is a copy of the Library object or model with this name, in the order they were placed.",
+                &[],
+                const { &[pin("Things", List(Elem::Thing))] },
+                Some("Object"),
+            ),
+            Op::FindByName => w(
+                "Find by name",
+                "Find",
+                G::Things,
+                "The thing with this name, like Coin 12, or else the first copy of the object with this name. null when there is none.",
+                &[],
+                const { &[pin("Thing", Thing)] },
+                Some("Name"),
+            ),
+            Op::MakeRotation => w(
+                "Rotation from angles",
+                "Rotation.Euler",
+                G::Things,
+                "A rotation from angles in degrees around X, Y and Z, like Unity's Quaternion.Euler.",
+                const { &[pin("X", Number), pin("Y", Number), pin("Z", Number)] },
+                const { &[pin("Rotation", Rotation)] },
+                None,
+            ),
+            Op::RotationAngles => w(
+                "Angles of",
+                ".EulerAngles",
+                G::Things,
+                "A rotation as angles in degrees around X, Y and Z, each from 0 to 360, like Unity's eulerAngles.",
+                const { &[pin("Rotation", Rotation)] },
+                const { &[pin("Angles", Position)] },
+                None,
+            ),
+            Op::TurnPosition => w(
+                "Turn a position",
+                "rotation * position",
+                G::Things,
+                "A position or direction turned by a rotation, like Unity's rotation * vector.",
+                const { &[pin("Rotation", Rotation), pin("Position", Position)] },
+                const { &[pin("Result", Position)] },
+                None,
+            ),
+            Op::CombineRotations => w(
+                "Combine rotations",
+                "a * b",
+                G::Things,
+                "Turns by A, then by B around A's new axes, like Unity's a * b.",
+                const { &[pin("A", Rotation), pin("B", Rotation)] },
+                const { &[pin("Rotation", Rotation)] },
+                None,
+            ),
+            Op::LookRotation => w(
+                "Rotation facing",
+                "Rotation.LookRotation",
+                G::Things,
+                "The rotation whose front points along this direction, staying upright, like Unity's Quaternion.LookRotation.",
+                const { &[pin("Direction", Position)] },
+                const { &[pin("Rotation", Rotation)] },
+                None,
+            ),
+            Op::MakeCopy => w(
+                "Make a copy",
+                "Instantiate",
+                G::Things,
+                "Makes a copy of the thing at this position and rotation, then goes on along Then. Copy is the new thing: it has the thing's size, physics and rules, and its fields as they are now. Things attached to it are copied too. An empty Thing copies the thing these rules are on.",
+                const {
+                    &[
+                        GO,
+                        pin("Thing", Thing),
+                        pin("Position", Position),
+                        pin("Rotation", Rotation),
+                    ]
+                },
+                const { &[flow("Then"), pin("Copy", Thing)] },
+                None,
+            ),
+            Op::AttachTo => w(
+                "Attach to",
+                "AttachTo",
+                G::Things,
+                "Attaches the thing to Parent, keeping where it is now. From then on it goes where Parent goes and turns as it turns, and physics doesn't push it. Parent can be the player.",
+                const { &[GO, pin("Thing", Thing), pin("Parent", Thing)] },
+                THEN,
+                None,
+            ),
+            Op::Detach => w(
+                "Let go",
+                "Detach",
+                G::Things,
+                "Takes the thing off what it is attached to. It stays where it is, and physics moves it again.",
+                const { &[GO, pin("Thing", Thing)] },
+                THEN,
+                None,
+            ),
+            Op::FieldOf => w(
+                "Field of",
+                "thing.Get<Class>().field",
+                G::Variables,
+                "Reads a public field of another behaviour on a thing: an enemy's health, a door's locked. Pick the behaviour and the field in the Inspector. A shared (static) field needs no thing.",
+                const { &[pin("Thing", Thing)] },
+                const { &[pin("Value", Same)] },
+                None,
+            ),
+            Op::SetFieldOf => w(
+                "Set field of",
+                "thing.Get<Class>().field =",
+                G::Variables,
+                "Sets a public field of another behaviour on a thing, then goes on along Then: take 10 from an enemy's health. Pick the behaviour and the field in the Inspector.",
+                const { &[GO, pin("Thing", Thing), pin("Value", Same)] },
+                THEN,
+                None,
+            ),
+            Op::SendMessageTo => w(
+                "Send message to",
+                "thing.SendMessage",
+                G::Actions,
+                "Sends a message with this name and a number to one thing's behaviours only. Their When a message arrives boxes start on the next step, with the number in Value.",
+                const { &[GO, pin("Thing", Thing), pin("Value", Number)] },
+                THEN,
+                Some("Message"),
+            ),
+            Op::CallOn => w(
+                "Call on",
+                "thing.Get<Class>().Method()",
+                G::Methods,
+                "Runs a public method of another behaviour on a thing, on that thing's own fields, then goes on along Then. Result is what the method gives back. Pick the behaviour and the method in the Inspector.",
+                const { &[GO, pin("Thing", Thing)] },
+                THEN,
+                None,
+            ),
+            Op::IsKeyHeld => w(
+                "Is key held",
+                "Input.GetKey",
+                G::Input,
+                "True while this key is held down. Mouse0, Mouse1 and Mouse2 are the mouse buttons, as Unity's KeyCode.Mouse0.",
+                &[],
+                const { &[pin("Held", YesNo)] },
+                Some("Key"),
+            ),
+            Op::KeyWentDown => w(
+                "Key went down",
+                "Input.GetKeyDown",
+                G::Input,
+                "True on the one step this key went down. Use it in Every step; When a key is pressed starts a chain instead.",
+                &[],
+                const { &[pin("Down", YesNo)] },
+                Some("Key"),
+            ),
+            Op::KeyWentUp => w(
+                "Key came up",
+                "Input.GetKeyUp",
+                G::Input,
+                "True on the one step this key came back up.",
+                &[],
+                const { &[pin("Up", YesNo)] },
+                Some("Key"),
+            ),
+            Op::IsMouseButtonHeld => w(
+                "Is mouse button held",
+                "Input.GetMouseButton",
+                G::Input,
+                "True while this mouse button is held: 0 is left, 1 is right, 2 is the middle, as in Unity.",
+                const { &[pin("Button", Int)] },
+                const { &[pin("Held", YesNo)] },
+                None,
+            ),
+            Op::MousePosition => w(
+                "Mouse position",
+                "Input.mousePosition",
+                G::Input,
+                "Where the pointer is over the game view, in pixels from its bottom left corner, as Unity's. It stays put while the mouse looks around.",
+                &[],
+                const { &[pin("Position", Vector2)] },
+                None,
+            ),
+            Op::MouseMovement => w(
+                "Mouse movement",
+                "Input.mousePositionDelta",
+                G::Input,
+                "How far the mouse moved this step, in pixels, up and right positive, even while it looks around.",
+                &[],
+                const { &[pin("Moved", Vector2)] },
+                None,
+            ),
+            Op::MouseWheel => w(
+                "Mouse wheel",
+                "Input.mouseScrollDelta.y",
+                G::Input,
+                "How many notches the mouse wheel turned this step, away from you positive.",
+                &[],
+                const { &[pin("Notches", Number)] },
+                None,
+            ),
+            Op::Axis => w(
+                "Axis",
+                "Input.GetAxis",
+                G::Input,
+                "One of Unity's axes, from -1 to 1: Horizontal (A and D, Left and Right) and Vertical (W and S, Up and Down) ease in and out over a third of a second; Mouse X, Mouse Y and Mouse ScrollWheel follow the mouse.",
+                &[],
+                const { &[pin("Value", Number)] },
+                Some("Axis"),
+            ),
+            Op::AxisRaw => w(
+                "Axis (raw)",
+                "Input.GetAxisRaw",
+                G::Input,
+                "The same axis with no easing: Horizontal and Vertical are -1, 0 or 1 at once.",
+                &[],
+                const { &[pin("Value", Number)] },
+                Some("Axis"),
+            ),
+            Op::MoveInput => w(
+                "Move input",
+                "new Vector2(Input.GetAxisRaw(\"Horizontal\"), Input.GetAxisRaw(\"Vertical\")).normalized",
+                G::Input,
+                "WASD or the arrow keys as one direction: x is right, y is forward, no longer than 1 so diagonals aren't faster.",
+                &[],
+                const { &[pin("Move", Vector2)] },
+                None,
+            ),
+            Op::IsInputButtonHeld => w(
+                "Is input button held",
+                "Input.GetButton",
+                G::Input,
+                "True while any key of one of Unity's input buttons is held: Jump (Space), Fire1 (left mouse or Control), Fire2 (right mouse or Alt), Fire3 (middle mouse or Shift), Submit (Enter or Space) and Cancel (Escape).",
+                &[],
+                const { &[pin("Held", YesNo)] },
+                Some("Input button"),
+            ),
+            Op::InputButtonWentDown => w(
+                "Input button went down",
+                "Input.GetButtonDown",
+                G::Input,
+                "True on the one step one of the input button's keys went down.",
+                &[],
+                const { &[pin("Down", YesNo)] },
+                Some("Input button"),
+            ),
+            Op::InputButtonWentUp => w(
+                "Input button came up",
+                "Input.GetButtonUp",
+                G::Input,
+                "True on the one step the input button was let go, with none of its keys still held.",
+                &[],
+                const { &[pin("Up", YesNo)] },
+                Some("Input button"),
+            ),
+            Op::VelocityOf => w(
+                "Velocity of",
+                "thing.Rigidbody.linearVelocity",
+                G::Physics,
+                "How fast and which way a thing moves, in metres a second, as Unity's Rigidbody.linearVelocity. Zero for a thing that stays still; the walking player's too.",
+                const { &[pin("Thing", Thing)] },
+                const { &[pin("Velocity", Position)] },
+                None,
+            ),
+            Op::SetVelocity => w(
+                "Set velocity",
+                "thing.Rigidbody.linearVelocity =",
+                G::Physics,
+                "Sets how fast and which way a thing pushed by physics moves, in metres a second, then goes on along Then. Physics carries on from there: gravity, bumps and grip.",
+                const { &[GO, pin("Thing", Thing), pin("Velocity", Position)] },
+                THEN,
+                None,
+            ),
+            Op::AddForce => w(
+                "Add force",
+                "thing.Rigidbody.AddForce",
+                G::Physics,
+                "Pushes a thing pushed by physics, as Unity's AddForce. Pick the Mode: Force and Acceleration act over one step, like an engine; Impulse and VelocityChange act at once, like a hit or a jump pad. Force and Impulse move heavy things less.",
+                const { &[GO, pin("Thing", Thing), pin("Force", Position)] },
+                THEN,
+                Some("Mode"),
+            ),
+            Op::SpinOf => w(
+                "Spin of",
+                "thing.Rigidbody.angularVelocity",
+                G::Physics,
+                "How fast a thing turns, in radians a second about X, Y and Z, as Unity's Rigidbody.angularVelocity.",
+                const { &[pin("Thing", Thing)] },
+                const { &[pin("Spin", Position)] },
+                None,
+            ),
+            Op::SetSpin => w(
+                "Set spin",
+                "thing.Rigidbody.angularVelocity =",
+                G::Physics,
+                "Sets how fast a thing pushed by physics turns, in radians a second about X, Y and Z, then goes on along Then.",
+                const { &[GO, pin("Thing", Thing), pin("Spin", Position)] },
+                THEN,
+                None,
+            ),
+            Op::UseGravity => w(
+                "Use gravity",
+                "thing.Rigidbody.useGravity =",
+                G::Physics,
+                "Turns gravity on or off for a thing pushed by physics, as Unity's useGravity: off, it floats and keeps moving the way it was going.",
+                const { &[GO, pin("Thing", Thing), pin("On", YesNo)] },
+                THEN,
+                None,
+            ),
+            Op::MassOf => w(
+                "Mass of",
+                "thing.Rigidbody.mass",
+                G::Physics,
+                "A thing's weight in kg, from its Physics settings, as Unity's Rigidbody.mass.",
+                const { &[pin("Thing", Thing)] },
+                const { &[pin("Mass", Number)] },
+                None,
+            ),
+            Op::CastRay => w(
+                "Ray",
+                "Physics.Raycast",
+                G::Physics,
+                "Looks along a line from a point and finds the first solid thing, the player or the ground it hits, as Unity's Physics.Raycast, then goes on along Then. Hit is false when nothing is within Length. Things the line starts inside and trigger zones are passed through.",
+                const {
+                    &[
+                        GO,
+                        pin("From", Position),
+                        pin("Direction", Position),
+                        pin("Length", Number),
+                    ]
+                },
+                const {
+                    &[
+                        flow("Then"),
+                        pin("Hit", YesNo),
+                        pin("Thing", Thing),
+                        pin("Point", Position),
+                        pin("Normal", Position),
+                        pin("Distance", Number),
+                    ]
+                },
+                None,
+            ),
+            Op::ThingsNear => w(
+                "Things near",
+                "Physics.OverlapSphere",
+                G::Physics,
+                "Every thing reaching into a ball around a point, nearest first, as Unity's Physics.OverlapSphere: solid things, trigger zones and the player. The ground isn't a thing.",
+                const { &[pin("Centre", Position), pin("Radius", Number)] },
+                const { &[pin("Things", List(Elem::Thing))] },
+                None,
+            ),
+            Op::ParentOf => w(
+                "Parent of",
+                "ParentOf",
+                G::Things,
+                "What the thing is attached to, or nobody (null) when it isn't attached.",
+                const { &[pin("Thing", Thing)] },
+                const { &[pin("Parent", Thing)] },
+                None,
             ),
         }
     }

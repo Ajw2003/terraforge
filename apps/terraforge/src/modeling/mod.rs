@@ -228,6 +228,9 @@ pub struct ModelState {
     /// While playing: where physics or game rules have moved each model, as
     /// a matrix applied to its shape in the world. Drawing only, never saved.
     pub play_poses: Option<std::collections::HashMap<u64, Mat4>>,
+    /// While playing: copies game rules made of models, as (model id, the
+    /// matrix for its shape). Drawing only, never saved.
+    pub play_copies: Vec<(u64, Mat4)>,
     cache_generation: Option<u64>,
     /// Finished shapes in world space, by model id.
     cache: Vec<(u64, Mesh)>,
@@ -269,6 +272,7 @@ impl Default for ModelState {
             generation: 1,
             uploaded: None,
             play_poses: None,
+            play_copies: Vec::new(),
             cache_generation: None,
             cache: Vec::new(),
             held_back: Vec::new(),

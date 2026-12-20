@@ -179,6 +179,11 @@ impl EditorApp {
                             .note("Constant\nIt never changes while playing (C# const), like a speed you only tune here.")
                             .disabled_note("C# allows a constant only for int, float, double, bool, string and char.")
                             .changed();
+                        changed |= ui
+                            .add_enabled(!f.constant, egui::Checkbox::new(&mut f.shared, "Shared"))
+                            .note("Shared\nOne value for every thing these rules are on, not one each (C# static): a count of enemies, a best score. Other rules read it with Field of and no Thing.")
+                            .disabled_note("A constant is already shared: C# makes every const static.")
+                            .changed();
                     });
                     let users = typing
                         .refs

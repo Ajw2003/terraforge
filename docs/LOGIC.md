@@ -42,8 +42,9 @@ and boxes that nothing starts, each with **Show me**.
 | When | When play starts, Every step, When a key is pressed, When a key is let go, When something enters, When something leaves, When something touches this, When a timer ends, When a message arrives, When a button is pressed |
 | Do | Move, Set position, Push, Show text, Send message, Show screen, Hide screen, Start timer, Stop play, Write to the log (`Debug.Log`) |
 | Decide and wait | If (a No that goes straight to another If is `else if`), Repeat (with its counter `i`), While, For each (with its `Item`), Break, Continue, Wait |
-| Variables | Variable, Set variable, Change variable (`+=`), Take from variable (`-=`), Count up (`++`), Count down (`--`), Local variable |
+| Variables | Variable, Set variable, Change variable (`+=`), Take from variable (`-=`), Count up (`++`), Count down (`--`), Local variable, Field of (`thing.Get<Enemy>().health`), Set field of |
 | Values | int, float, double, bool, string, char, Position, X, Y and Z of, Vector2, x and y of, Color, r, g, b and a of, This thing, The player, Nobody (`null`), Position of, Distance, Is the player, Random number, Seconds played |
+| Things and turning | Set rotation, Turn (`transform.Rotate`), Look at, Set size, Rotation of, Forward, right and up of, Size of, Name of, Every copy of (`FindAll`), Find by name (`Find`), Rotation from angles (`Rotation.Euler`), Angles of (`.EulerAngles`), Turn a position (`rotation * position`), Combine rotations (`a * b`), Rotation facing (`Rotation.LookRotation`), Make a copy (`Instantiate`), Attach to (`SetParent`), Let go (`SetParent(null)`), Parent of (`transform.parent`) |
 | Math | Add, Take away, Times, Divide, Remainder (`%`), Negative, Scale a position, Length of (`.Length`, `.magnitude`), Direction of (`.Normalized`, `.normalized`), Dot, Cross |
 | Mathf | Abs, Min, Max, Clamp, Round, Floor, Ceil, Round to int, Floor to int, Square root, Power, Sin, Cos, Lerp, Move towards, PI |
 | Compare and logic | Is the same as (`==`), Is not the same as (`!=`), Is more than, Is less than, Is at least (`>=`), Is at most (`<=`), Not, And, Or, Pick one (`?:`) |
@@ -80,8 +81,9 @@ There are three kinds of variable, as in C# (picture: docs/design/logic-types/3-
 - **Fields** belong to the behaviour, one set for each thing it runs on, and last while playing.
   They are listed under **Fields** in the Inspector and at the top of **Variables** in Add a box,
   with **Get** and **Set** buttons. Each has a name, a type, a starting value, **Public** (other
-  rules and screens can read it; otherwise it is private, as C# advises) and **Constant** (it
-  never changes). A Thing field starts as null; set it in When play starts.
+  rules and screens can read it; otherwise it is private, as C# advises), **Constant** (it
+  never changes) and **Shared** (one value for every thing the rules are on, C#'s `static`). A
+  Thing field starts as null; set it in When play starts.
 - **Local variables** are made by a **Local variable** box in a chain. A chain is a C# method, so
   the variable exists from that box to the end of its block (the chain, an If's Yes or No, a
   Repeat's Each time) and is gone when the chain ends. Boxes after it can read and set it; using
@@ -106,6 +108,172 @@ field starting at 0, with a C# name made from it ("high score" becomes `highScor
 Repeat's times become an `int`. Screens match names ignoring case, spaces and punctuation, so a
 HUD showing "high score" still finds it. Scenes saved now need this version or later to open
 their Logic.
+
+## Things and turning
+
+Unity's transform and Find, with Terra Forge's names (picture:
+docs/design/unity-csharp/app-things-and-turning.png):
+
+- **Rotation** is a type like the others, for fields, locals, lists and pins: which way something
+  faces. It is Unity's `Quaternion` under Terra Forge's name, as `Position` is Unity's `Vector3`.
+  You give it angles in degrees: **Rotation from angles** turns around Z, then X, then Y, as Unity's
+  `Quaternion.Euler`, and **Angles of** gives them back from 0 to 360, as `eulerAngles`. The
+  Inspector shows a rotation as its three angles. A Rotation starts as no turn at all
+  (`Rotation.Identity`), and its text is Unity's: `(0.00000, 0.70711, 0.00000, 0.70711)`. Is the
+  same as is Unity's `==`, very nearly the same numbers.
+- A thing's front is its -Z side, the way the camera looks before it turns, and turning left
+  around Y adds, as the camera's turn does. **Forward, right and up of** gives the three
+  directions, each 1 metre long: Forward times a speed into Move walks a thing the way it faces.
+- **Turn** turns a thing by angles around its own axes, from the way it faces now, as Unity's
+  `transform.Rotate`. From Every step, multiply by Seconds for a steady spin. **Set rotation**
+  faces it a set way, **Look at** turns its front towards a position, staying upright, and
+  **Rotation facing** is the rotation that faces along a direction (`LookRotation`).
+- Two Turns, two Moves, or a Move and a Turn in one chain all count, as in C#: a box that reads
+  where a thing is or how it faces sees what the boxes before it did, even on a thing that physics
+  carries.
+- **Set size** makes a thing a number of times its model's size, the same in every direction, and
+  its body in physics grows or shrinks with it, keeping its speed. Unity's `localScale` is a
+  Vector3; Terra Forge things grow evenly. A size below 0 pauses play.
+- **Every copy of** gives a `List<Thing>` of every copy of the Library object or model named in
+  the box, in the order they were placed; **Find by name** gives the thing with that exact name
+  (like Coin 12), or else the first copy of the object with that name, or `null`. Names ignore
+  case. **Name of** gives a thing's name, or "the player".
+- Game rules can't turn or resize the player yet; Rotation of the player is the way it looks.
+
+### Copies and attaching
+
+Unity's `Instantiate` and `SetParent` (picture:
+docs/design/unity-csharp/app-copies-and-attaching.png):
+
+- **Make a copy** copies a thing to a position and rotation and goes on along Then; its **Copy**
+  pin is the new thing, and only exists after the box, in its block, as a C# local. Link Position
+  of a spawn point, or of a gun, to make it there; a typed position is a spot in the world, as
+  `Instantiate(bullet, Vector3.zero, Quaternion.identity)` is.
+- A copy is everything the original is: its model or object, its size, its physics settings, and
+  its rules. Its fields start as the original's are at that moment, as Unity copies a
+  component's fields (lists and arrays are its own, not shared). Its **When play starts** runs at
+  the start of the next step, as Unity's `Start` does, and then its other rules run as usual.
+  Copying a copy works the same.
+- Copies are named after what they copy: "Coin copy 1", "Coin copy 2". **Every copy of** and
+  **Find by name** find them with the placed ones.
+- Things attached to the thing are copied too, and attached to the copy in the same places, as
+  Unity copies a GameObject's children.
+- **Attach to** fixes a thing to a Parent where it is now: from then on it goes where the parent
+  goes and turns as it turns, every step after physics moves the parent. Parent can be the
+  player, to carry something. Physics doesn't push an attached thing; **Let go** (or Attach to
+  nobody) gives it back to physics where it is, at rest. Moving or turning an attached thing moves
+  where it sits on its parent, as setting a child's position does in Unity. **Parent of** gives
+  what it is attached to, or nobody.
+- Mistakes pause play: copying or attaching the player, attaching a thing to itself or to
+  something attached to it, and more than 10,000 copies in play at once (make copies when
+  something happens, like a key or a timer, rather than every step).
+- Destroying a copy comes with the guides work's Destroy box.
+
+## Other things' fields
+
+Unity's `other.GetComponent<Enemy>().health`, with Terra Forge's `Get` (picture:
+docs/design/unity-csharp/app-other-things-fields.png):
+
+- **Field of** reads a public field of another behaviour on a thing, and **Set field of** sets
+  it. Pick the **Behaviour** (by its C# class name, as `Get<Enemy>()`) and the **Field** in the
+  Inspector; the box's value pin takes the field's type. The box reads as
+  `Field of: Enemy.health`, and Show as C# writes `bullet.Get<Enemy>().health -= 10;` style lines.
+- Only **Public** fields can be reached, as in C#; a private one, a missing behaviour or field,
+  setting a constant, and a field of one of the behaviour's own enum or struct types are Things
+  to fix. Two behaviours with the same class name must agree on the field, as C# needs each class
+  to have its own name.
+- A **Shared** field (C#'s `static`) has one value for every thing its rules are on: each thing
+  sees a change at once, a copy shares it, and a shared list is the one list. Field of reads it
+  without a Thing, as `Enemy.alive`. A constant is shared too, as C# makes every `const` static.
+- While playing, a thing without that behaviour pauses play, naming the thing ("Rock has no Enemy
+  rules"), and so does a null Thing, C#'s `NullReferenceException`.
+- These boxes reach graph behaviours. A C# script reaches any behaviour with
+  `thing.Get<Enemy>()`; a graph can't reach into a C# script yet.
+
+## Calling other things
+
+Unity's `other.GetComponent<Enemy>().TakeDamage(10)` and `other.SendMessage("Hit", 2.5f)`
+(picture: docs/design/unity-csharp/app-calls-and-messages.png):
+
+- **Call on** runs a public method of another behaviour on a thing. Pick the **Behaviour** and the
+  **Method** in the Inspector; the box takes the method's parameters as inputs and gives back its
+  **Result**, and reads as `Call on: Enemy.TakeDamage`. The method runs at once, on that thing's
+  own fields, then the chain goes on along Then, as a C# call does. If the method waits, its
+  Result is the type's default and the rest of it carries on later.
+- Tick **Public** on a method under Methods to let other behaviours call it; Show as C# writes it
+  `public int TakeDamage(int amount)`. A private method, a missing behaviour or method, and a
+  method that takes or gives back one of its behaviour's own enum or struct types are Things to
+  fix, as for fields.
+- **Send message to** sends a message with a name and a number to one thing only. That thing's
+  **When a message arrives** boxes with the same name start on the next step, with the number in
+  their **Value** pin. **Send message** still sends to everything, with a Value of 0. C# writes
+  `thing.SendMessage("Hit", 2.5f)` and `void WhenMessageArrives(string message, float value)`.
+- While playing, a thing without that behaviour, a null Thing (`NullReferenceException`) and calls
+  more than 200 deep (`StackOverflowException`) pause play, naming the problem.
+
+## Keys and the mouse
+
+Unity's `Input` class, in the Keys and mouse group (picture:
+docs/design/unity-csharp/app-keys-and-mouse.png). These boxes give a value and are usually read
+in **Every step**, as a Unity script reads `Input` in `Update`:
+
+- **Is key held** (`Input.GetKey`), **Key went down** (`GetKeyDown`) and **Key came up**
+  (`GetKeyUp`) take a key's name: a letter, a digit, Space, Enter, Up, Shift, Control, Alt, F1 and
+  so on, picked from the list or typed. Unity's `KeyCode` names work too (Return, UpArrow,
+  Alpha1), and Show as C# writes `KeyCode.Space`. Mouse0, Mouse1 and Mouse2 are the mouse buttons,
+  as in Unity, so **When a key is pressed** works for them too. Left and right Shift are one key.
+- **Is mouse button held** (`Input.GetMouseButton(0)`): 0 is left, 1 right, 2 the middle.
+- **Mouse position** (`Input.mousePosition`) is in pixels from the bottom left of the game view.
+  It stays where it was while the mouse looks around; Tab frees the mouse. **Mouse movement**
+  (`Input.mousePositionDelta`) is this step's movement in pixels, up and right positive, and
+  **Mouse wheel** (`Input.mouseScrollDelta.y`) the wheel's notches.
+- **Axis** (`Input.GetAxis`) reads Unity's default axes: Horizontal (A and D, Left and Right) and
+  Vertical (W and S, Up and Down) ease toward -1, 0 or 1 at 3 a second and jump to 0 when turned
+  round, as Unity's Input Manager; Mouse X, Mouse Y and Mouse ScrollWheel are the mouse's
+  movement and wheel times 0.1. **Axis (raw)** (`GetAxisRaw`) has no easing. **Move input** is
+  Horizontal and Vertical as one Vector2, no longer than 1.
+- **Is input button held**, **Input button went down** and **Input button came up**
+  (`Input.GetButton("Jump")`) read Unity's default buttons: Jump (Space), Fire1 (left mouse or
+  Control), Fire2 (right mouse or Alt), Fire3 (middle mouse or Shift), Submit (Enter or Space)
+  and Cancel (Escape). Another axis or button name is a Thing to fix.
+- In the editor, Escape stops play and Tab frees the mouse, so the game doesn't see them. The
+  player still walks with WASD; your own controls read the same keys.
+- **Controls** in the Inspector are the game's own named controls, shared by all its rules and
+  saved with the scene, as entries in Unity's Input Manager (picture:
+  docs/design/unity-csharp/app-your-own-controls.png). Each has a name and its keys, with commas
+  between them ("F, Mouse0"). Is input button held and the rest read it by name, as
+  `Input.GetButton("Shoot")`. Give it **Negative keys** and it is an axis too, from -1 to 1 and
+  eased like Horizontal, for Axis (`Input.GetAxis("Throttle")`). A control named like one of
+  Unity's buttons (Jump) takes that button's place. A control with no name or no keys, two with
+  one name, and a box naming a control that isn't there are Things to fix. Changing the controls
+  is one step in History.
+- Gamepads come next (slice 4b).
+
+## Physics
+
+Unity's Rigidbody and Physics, in the Physics group (picture:
+docs/design/unity-csharp/app-physics.png). Setting a velocity, a spin, a force or gravity works
+on things whose **Moves** is **Pushed by physics**, as only a thing with a Rigidbody can be in
+Unity; on anything else it pauses play and says so. Show as C# writes `thing.Rigidbody.…`:
+
+- **Velocity of** and **Set velocity** (`linearVelocity`) in metres a second. Velocity of reads
+  any thing (zero for one that stays still) and the walking player.
+- **Add force** (`AddForce`) with a **Mode**, as Unity's `ForceMode`: Force and Acceleration act
+  over one step, like an engine or wind, and Impulse and VelocityChange at once, like a hit or a
+  jump pad. Force and Impulse move a heavier thing less. **Push** stays as it was.
+- **Spin of** and **Set spin** (`angularVelocity`) in radians a second about X, Y and Z.
+- **Use gravity** (`useGravity`) turns gravity on or off. **Mass of** (`mass`) is the weight in
+  kg from the thing's Physics settings.
+- **Ray** (`Physics.Raycast`) looks along a line from a point for up to Length metres and goes on
+  along Then with what it found: **Hit** (false when nothing is there), the **Thing** (nobody
+  for the ground, the player for the player), the **Point**, the surface's **Normal** and the
+  **Distance**. As in Unity, trigger zones and things the line starts inside are passed through,
+  so a ray from inside a thing finds what is beyond it. What it found only exists after the Ray
+  box, in its block, as C#'s `out RaycastHit` does.
+- **Things near** (`Physics.OverlapSphere`) lists every thing reaching into a ball around a
+  point, nearest first: solid things, trigger zones and the player. The ground isn't a thing.
+- Physics answers from the last step: a thing made or moved this step is seen by rays from the
+  next one, as in Unity.
 
 ## Lists and arrays
 
@@ -194,8 +362,16 @@ app-enums-structs.png). They are its C# class's own methods and nested types.
 - A mistake (moving nobody, pushing something physics doesn't move, a value used outside its
   chain) pauses play and says which box. **Show me** stops play and opens the rules at the box;
   **Go on** carries on.
-- More than 10,000 boxes or repeat turns in one step pauses play too, so a Repeat that is far too
-  big can't freeze the editor.
+- More than 10,000 boxes or repeat turns in one chain in one step pauses play too, so a Repeat
+  that is far too big can't freeze the editor. Each chain counts its own, so 300 things each
+  running their own rules every step play on: only a loop that never stops reaches it.
+- Rules run inside Terra Forge's engine, with no .NET. When play starts, each graph is worked out
+  once: each box gets a number, and its links, pin types and variable go in tables, so running
+  never searches the graph. Maths on `int`, `float`, `double` and `bool` (typed values, variables,
+  Repeat's `i`, Add to Remainder, Negative, comparing, Not, And, Or and the number Convert boxes)
+  is worked out on plain numbers instead of values. The answers, errors and box counts are the
+  same either way; it is about six times faster than in 0.9.0, and a test fails if it slows
+  down again.
 
 ## Show as C#
 
@@ -217,6 +393,29 @@ Behaviours save in the scene file's `logic` section as `behaviours.json`. Old sc
 with no behaviours. Every change is one step in History.
 
 ## Checked so far
+
+Things and turning: `crates/tf_logic/tests/things.rs` (Turn from Every step spins a quarter turn
+a second, two Turns in one chain both count, Look at points the front at the target, Set size
+grows a thing that physics pushes, Every copy of and Find by name, Rotation fields and maths
+against Unity's numbers, and turning nobody, turning the player and a size below 0 pausing play),
+`crates/tf_logic/tests/others.rs` (Field of and Set field of change one enemy's health and
+leave the others', a shared field counts three enemies and a copy, a constant reads through the
+class, and each mistake before and during play), a graph reaching another behaviour giving the
+same text as its C# (`crates/tf_csharp/tests/run.rs`), `crates/tf_logic/tests/copies.rs` (a copy is placed, named, found, starts its own rules with the
+fields the original had; Attach to carries a crate on a turning cart and Let go drops it where it
+was; copying a horse copies its rider onto it; copying the player, a ring and 10,000 copies pause
+play; Copy outside its block is a Thing to fix), a graph copying, attaching and reading where the
+copy went giving the same text in C# (`crates/tf_csharp/tests/run.rs`),
+`crates/tf_logic/src/rotation.rs` (Quaternion.Euler's order against a value from Unity, the
+angles back, and LookRotation), `crates/tf_physics/tests/world.rs` (a body grows with Set size
+and keeps falling), and a graph using them giving the same text in C# in
+`crates/tf_csharp/tests/run.rs`.
+
+Speed: `crates/tf_logic/tests/speed.rs` (300 things each running about 100 boxes a step play
+without pausing, and a Repeat turn of `sum += i * 2` stays under 250 nanoseconds in an optimised
+build; the Checks workflow runs it that way), and `crates/tf_logic/tests/fast.rs` (600 made-up
+graphs of number and bool maths, with ints divided by 0 among them, give the same fields and the
+same mistakes with the plain-number maths on and off).
 
 Tests: Hello when play starts; a door that opens when the player walks into its zone; Wait
 carries on after the right number of steps; Repeat and Change variable; a Repeat over the limit

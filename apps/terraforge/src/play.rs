@@ -61,6 +61,10 @@ pub struct Session {
     pub ui: tf_ui::UiRun,
     /// Where the shown screens were laid out this frame, for drawing.
     pub ui_laid: Vec<(usize, tf_ui::Laid)>,
+    /// Mouse buttons the game saw go down, so each gets its let go.
+    buttons_down: [bool; 3],
+    /// Shift, Control and Alt last frame.
+    mods: egui::Modifiers,
 }
 
 /// The character third-person play walks as.
@@ -295,6 +299,7 @@ impl EditorApp {
         };
         let mut game = game;
         game.set_phones(self.play.phones.hub.clone());
+        game.set_controls(&self.logic.controls);
         let scripts = game.running_scripts();
         let walker = (self.play.kind == PlayerKind::ThirdPerson).then(|| self.walking_character());
         self.play.session = Some(Session {
@@ -302,6 +307,8 @@ impl EditorApp {
             logic_error: None,
             editor_camera: self.camera.clone(),
             mouse_held: false,
+            buttons_down: [false; 3],
+            mods: egui::Modifiers::NONE,
             note,
             told_slow: false,
             printed: None,
@@ -325,11 +332,13 @@ impl EditorApp {
             return;
         };
         self.camera = s.editor_camera;
-        if self.models.play_poses.take().is_some() {
+        if self.models.play_poses.take().is_some() || !self.models.play_copies.is_empty() {
+            self.models.play_copies.clear();
             self.models.redraw();
         }
         self.chars.play = None;
         self.scatter.play_poses = None;
+        self.scatter.play_copies.clear();
         self.scatter.objects_dirty = true;
         if let Some(ctx) = ctx {
             free_mouse(ctx);
@@ -414,6 +423,7 @@ impl EditorApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(false));
         }
         let mut look = Vec2::ZERO;
+        let mut moved = Vec2::ZERO;
         if s.mouse_held {
             ctx.input(|i| {
                 for e in &i.raw.events {
@@ -422,10 +432,36 @@ impl EditorApp {
                     }
                 }
             });
-        } else if response.dragged_by(PointerButton::Secondary) {
-            let d = response.drag_delta();
-            look = Vec2::new(d.x, d.y);
+            moved = look;
+        } else if response.hovered() {
+            moved = ctx.input(|i| {
+                let d = i.pointer.delta();
+                Vec2::new(d.x, d.y)
+            });
+            if response.dragged_by(PointerButton::Secondary) {
+                let d = response.drag_delta();
+                look = Vec2::new(d.x, d.y);
+            }
         }
+        // The mouse for the game's Keys and mouse boxes and C#'s Input: in
+        // pixels from the view's bottom left, up positive, as Unity's.
+        let ppp = ctx.pixels_per_point();
+        let rect = response.rect;
+        s.game.point(tf_logic::input::Pointer {
+            position: if s.mouse_held {
+                None
+            } else {
+                response
+                    .hover_pos()
+                    .map(|p| tf_core::glam::Vec2::new(p.x - rect.left(), rect.bottom() - p.y) * ppp)
+            },
+            moved: tf_core::glam::Vec2::new(moved.x, -moved.y) * ppp,
+            wheel: if response.hovered() {
+                ctx.input(|i| i.smooth_scroll_delta.y) / 50.0
+            } else {
+                0.0
+            },
+        });
         look *= LOOK_RADIANS_PER_POINT * look_speed;
         if invert {
             look.y = -look.y;
@@ -450,6 +486,48 @@ impl EditorApp {
             });
         }
         let mut keys = Vec::new();
+        // Mouse buttons are keys Mouse0, Mouse1 and Mouse2, as Unity's
+        // KeyCode; a press counts over the view, a release anywhere.
+        let over = response.hovered() || s.mouse_held;
+        ctx.input(|i| {
+            for e in &i.events {
+                if let egui::Event::PointerButton {
+                    button, pressed, ..
+                } = e
+                {
+                    let n = match button {
+                        PointerButton::Primary => 0,
+                        PointerButton::Secondary => 1,
+                        PointerButton::Middle => 2,
+                        _ => continue,
+                    };
+                    let name = format!("Mouse{n}");
+                    if *pressed && over && !screens.used_mouse {
+                        s.buttons_down[n] = true;
+                        keys.push(tf_logic::KeyChange::Pressed(name));
+                    } else if !*pressed && s.buttons_down[n] {
+                        s.buttons_down[n] = false;
+                        keys.push(tf_logic::KeyChange::Released(name));
+                    }
+                }
+            }
+        });
+        // Shift, Control and Alt come as changes of the modifiers.
+        let mods = ctx.input(|i| i.modifiers);
+        for (name, now, before) in [
+            ("Shift", mods.shift, s.mods.shift),
+            ("Control", mods.ctrl, s.mods.ctrl),
+            ("Alt", mods.alt, s.mods.alt),
+        ] {
+            if now != before {
+                keys.push(if now {
+                    tf_logic::KeyChange::Pressed(name.into())
+                } else {
+                    tf_logic::KeyChange::Released(name.into())
+                });
+            }
+        }
+        s.mods = mods;
         if !ctx.egui_wants_keyboard_input() {
             ctx.input(|i| {
                 for e in &i.events {
@@ -516,12 +594,20 @@ impl EditorApp {
             .game
             .world
             .moving()
-            .filter(|(id, _, _)| id & MODEL_BIT == 0)
+            .filter(|(id, _, _)| id & (MODEL_BIT | tf_play::COPY_BIT) == 0)
             .map(|(id, pose, scale)| (id, (pose, scale)))
             .collect();
+        let copies: Vec<(u64, Pose, f32)> = s
+            .game
+            .world
+            .copies()
+            .filter(|(_, original, _, _)| original & MODEL_BIT == 0)
+            .map(|(_, original, pose, scale)| (original, pose, scale))
+            .collect();
         self.show_play_models();
-        if !poses.is_empty() {
+        if !poses.is_empty() || !copies.is_empty() || !self.scatter.play_copies.is_empty() {
             self.scatter.play_poses = Some(poses);
+            self.scatter.play_copies = copies;
             self.scatter.objects_dirty = true;
         }
         ctx.request_repaint();
@@ -532,29 +618,46 @@ impl EditorApp {
         let Some(s) = &self.play.session else {
             return;
         };
-        let poses: Vec<(u64, Pose)> = s
+        let poses: Vec<(u64, Pose, f32)> = s
             .game
             .world
             .moving()
-            .filter(|(id, _, _)| id & MODEL_BIT != 0)
-            .map(|(id, pose, _)| (id & !MODEL_BIT, pose))
+            .filter(|(id, _, _)| id & MODEL_BIT != 0 && id & tf_play::COPY_BIT == 0)
+            .map(|(id, pose, scale)| (id & !MODEL_BIT, pose, scale))
             .collect();
-        if poses.is_empty() {
+        let copies: Vec<(u64, Pose, f32)> = s
+            .game
+            .world
+            .copies()
+            .filter(|(_, original, _, _)| original & MODEL_BIT != 0)
+            .map(|(_, original, pose, scale)| (original & !MODEL_BIT, pose, scale))
+            .collect();
+        if poses.is_empty() && copies.is_empty() && self.models.play_copies.is_empty() {
             return;
         }
         let meshes = self.models.world_meshes();
+        let matrix = |id: u64, pose: Pose, scale: f32| {
+            let (_, mesh) = meshes.iter().find(|(m, _)| *m == id)?;
+            let base = model_base(mesh);
+            // Set size grows a model around its base, where it stands.
+            Some(
+                tf_core::glam::Mat4::from_scale_rotation_translation(
+                    Vec3::splat(scale),
+                    pose.rotation,
+                    pose.position,
+                ) * tf_core::glam::Mat4::from_translation(-base),
+            )
+        };
         let moved: std::collections::HashMap<u64, tf_core::glam::Mat4> = poses
             .into_iter()
-            .filter_map(|(id, pose)| {
-                let (_, mesh) = meshes.iter().find(|(m, _)| *m == id)?;
-                let base = model_base(mesh);
-                let m =
-                    tf_core::glam::Mat4::from_rotation_translation(pose.rotation, pose.position)
-                        * tf_core::glam::Mat4::from_translation(-base);
-                Some((id, m))
-            })
+            .filter_map(|(id, pose, scale)| Some((id, matrix(id, pose, scale)?)))
             .collect();
-        if self.models.play_poses.as_ref() != Some(&moved) {
+        let copied: Vec<(u64, tf_core::glam::Mat4)> = copies
+            .into_iter()
+            .filter_map(|(id, pose, scale)| Some((id, matrix(id, pose, scale)?)))
+            .collect();
+        if self.models.play_poses.as_ref() != Some(&moved) || self.models.play_copies != copied {
+            self.models.play_copies = copied;
             self.models.play_poses = Some(moved);
             // Send the models to the GPU again, in their new places.
             self.models.redraw();

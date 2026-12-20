@@ -126,6 +126,7 @@ fn a_method_takes_parameters_and_gives_back_a_value() {
     let b = {
         let mut b = ready(g, vec![field("total", PinKind::Int)], |b| {
             b.methods.push(MethodDef {
+                public: false,
                 name: "Bonus".into(),
                 params: vec![param("score", PinKind::Int), param("times", PinKind::Int)],
                 returns: Some(PinKind::Int),
@@ -178,6 +179,7 @@ fn factorial(start_at: i32) -> Behaviour {
     let set = g.named(Op::SetVariable, "total");
     let mut b = ready(g, vec![field("total", PinKind::Int)], |b| {
         b.methods.push(MethodDef {
+            public: false,
             name: "Fact".into(),
             params: vec![param("n", PinKind::Int)],
             returns: Some(PinKind::Int),
@@ -247,6 +249,7 @@ fn a_method_that_gives_back_a_value_must_return_on_every_path() {
     let ret = g.named(Op::Return, "Half");
     let mut b = ready(g, vec![], |b| {
         b.methods.push(MethodDef {
+            public: false,
             name: "Half".into(),
             params: vec![],
             returns: Some(PinKind::Number),
@@ -269,6 +272,7 @@ fn a_method_that_gives_back_a_value_must_return_on_every_path() {
 fn a_method_cant_take_a_name_every_behaviour_has() {
     let b = ready(G::new(), vec![], |b| {
         b.methods.push(MethodDef {
+            public: false,
             name: "ShowText".into(),
             ..Default::default()
         });

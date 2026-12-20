@@ -4,27 +4,33 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use tf_core::glam::Vec3;
-use tf_graph::{Graph, InPin, NodeId, OutPin};
+use tf_core::glam::{Quat, Vec3};
+use tf_graph::{Graph, NodeId, OutPin};
 use tf_physics::{Event, STEP};
 use tf_play::{Actions, PlayWorld, Problem};
 
 use crate::items::Items;
 use crate::names;
 use crate::node::{Behaviours, LogicNode, SCENE, ThingRef, Value};
+use crate::plan::{Plan, Src};
+use crate::rotation;
 use crate::scripts::{
-    ScriptCommand, ScriptError, ScriptEvent, ScriptInstance, ScriptStart, ScriptStep, Scripts,
+    ScriptCommand, ScriptError, ScriptEvent, ScriptInstance, ScriptMade, ScriptMessage,
+    ScriptStart, ScriptStep, ScriptThing, Scripts,
 };
 use crate::types::{Typing, VarRef};
 use crate::vocab::{Elem, Op, PinKind};
 
 mod arith;
+mod fast;
 mod library;
 
 mod phones;
 
-/// More box runs than this in one step pause play: a Repeat that is far too
-/// big can't freeze the editor.
+/// More box runs than this in one chain in one step pause play: a Repeat
+/// that is far too big can't freeze the editor. Each chain has its own
+/// count, so a game with many things each running a small chain never
+/// reaches it.
 pub const MAX_RUNS_A_STEP: usize = 10_000;
 
 /// How long Show text stays up, in seconds.
@@ -78,7 +84,7 @@ struct Inputs {
     events: Vec<Event>,
     fired: Vec<(Option<u64>, Op, Vec<Value>)>,
     keys: Vec<KeyChange>,
-    messages: Vec<String>,
+    messages: Vec<ScriptMessage>,
     /// What the phones did since the last step.
     phone_events: Vec<(usize, tf_motion::PhoneEvent)>,
     buttons: Vec<String>,
@@ -107,15 +113,25 @@ struct Instance {
     key: String,
     behaviour: usize,
     name: String,
+    /// Its behaviour's C# class name, for Field of and Set field of.
+    class: String,
     /// The thing it belongs to; none for the scene's own behaviours.
     me: Option<u64>,
     /// The behaviour's fields on this thing, in [`crate::Behaviour::fields`] order.
     fields: Vec<Value>,
     /// Types and scope of its graph, worked out once when play starts.
     typing: Arc<Typing>,
+    /// Its graph's tables, worked out once when play starts.
+    plan: Arc<Plan>,
     /// Timer name to the step it ends on.
     timers: BTreeMap<String, u64>,
+    /// Made while playing (on a copy) and its When play starts hasn't run:
+    /// it runs at the start of the next step, as Unity's Start does.
+    fresh: bool,
 }
+
+/// Each behaviour's types and tables, by owner key and place in its list.
+type Typings = BTreeMap<(String, usize), (Arc<Typing>, Arc<Plan>)>;
 
 #[derive(Clone, Copy, Debug)]
 enum Item {
@@ -123,8 +139,9 @@ enum Item {
     Out(OutPin),
     /// Run this box.
     Run(NodeId),
-    /// A Repeat's i is this, for the turn about to run.
-    Index(NodeId, i32),
+    /// A Repeat's next turn: its i, and how many turns it has. Each turn is
+    /// put on the stack as the one before it ends, not all at the start.
+    Turn(NodeId, i32, i32),
     /// Where this loop's turns end: Break goes on from below it.
     LoopEnd(NodeId),
     /// Check this While's bool, and run another turn if it is true.
@@ -133,6 +150,29 @@ enum Item {
     Each(NodeId),
     /// The method a Call box ran ends here: go back to the caller.
     CallEnd,
+}
+
+/// A graph with the tables worked out for it when play started. It answers
+/// the questions the runner asks of a graph (a box by id, what is linked to
+/// a pin) from the tables, without searching.
+#[derive(Clone, Copy)]
+pub(crate) struct Code<'a> {
+    pub g: &'a Graph<LogicNode>,
+    pub plan: &'a Plan,
+}
+
+impl<'a> Code<'a> {
+    pub fn node(&self, id: NodeId) -> Option<&'a tf_graph::Node<LogicNode>> {
+        self.plan.node(self.g, id)
+    }
+}
+
+/// Go on along output `pin` of `node`: the boxes its flow link goes to are
+/// run next, in link order.
+fn go(stack: &mut Vec<Item>, plan: &Plan, node: NodeId, pin: usize) {
+    for &n in plan.next(OutPin { node, pin }).iter().rev() {
+        stack.push(Item::Run(n));
+    }
 }
 
 /// What a Call box puts aside while its method runs, to have it back after:
@@ -180,6 +220,9 @@ struct Task {
     frames: Vec<Frame>,
     /// What each Call box's method gave back.
     results: BTreeMap<NodeId, Value>,
+    /// Values of a box's other outputs, by box and pin: a Ray's Thing, Point,
+    /// Normal and Distance.
+    outs: BTreeMap<(NodeId, usize), Value>,
     /// What a Return box is giving back, on its way to the Call.
     returned: Option<Value>,
 }
@@ -198,8 +241,12 @@ pub struct Game {
     instances: Vec<Instance>,
     waiting: Vec<Task>,
     /// Sent this step, delivered next step.
-    messages: Vec<String>,
+    messages: Vec<ScriptMessage>,
     keys: Vec<KeyChange>,
+    /// Keys held, the mouse and the axes, for the Keys and mouse boxes.
+    controls: crate::input::InputState,
+    /// The controls changed since the scripts last heard.
+    controls_changed: bool,
     /// Buttons pressed since the last step.
     buttons: Vec<String>,
     /// Values a screen set since the last step, for the scripts.
@@ -221,6 +268,20 @@ pub struct Game {
     /// Phones through Drop Motion, and what they did this step.
     phones: Option<tf_motion::SharedPhones>,
     phone_step: tf_motion::PhoneStep,
+    /// Work out number and bool maths on plain numbers (`crate::fast`).
+    /// Off only in tests that check it gives the usual answers.
+    fast: bool,
+    /// Types and tables for every behaviour, for copies made while playing.
+    typings: Arc<Typings>,
+    /// Copies the boxes made (and copies of what was attached to a script's
+    /// copy) that the C# scripts hear about next step, with what each was
+    /// copied from.
+    made_for_scripts: Vec<(u64, u64)>,
+    /// Shared (static) fields, by class and field name: one value for every
+    /// thing a behaviour is on, kept here and in each instance's fields.
+    statics: BTreeMap<(String, String), Value>,
+    /// Call on boxes running inside each other now, for C#'s stack limit.
+    calls_on: usize,
 }
 
 impl Game {
@@ -238,50 +299,30 @@ impl Game {
                 }
             }
         }
+        crate::others::link_scene(&mut behaviours);
         let behaviours = &behaviours;
-        let mut instances = Vec::new();
-        let typings: BTreeMap<(String, usize), Arc<Typing>> = behaviours
+        let typings: Typings = behaviours
             .iter()
             .flat_map(|(key, list)| {
                 list.iter()
                     .enumerate()
                     .filter(|(_, b)| b.script.is_none())
-                    .map(|(i, b)| ((key.clone(), i), Arc::new(Typing::of(b))))
+                    .map(|(i, b)| {
+                        let typing = Typing::of(b);
+                        let plan = Plan::of(&b.graph, &typing);
+                        ((key.clone(), i), (Arc::new(typing), Arc::new(plan)))
+                    })
             })
             .collect();
-        for (key, list) in behaviours {
+        let mut instances = Vec::new();
+        for key in behaviours.keys() {
             let owners: Vec<Option<u64>> = if key == SCENE {
                 vec![None]
             } else {
                 world.things_with_key(key).map(Some).collect()
             };
             for me in owners {
-                for (b, behaviour) in list.iter().enumerate() {
-                    if behaviour.script.is_some() {
-                        continue;
-                    }
-                    instances.push(Instance {
-                        key: key.clone(),
-                        behaviour: b,
-                        name: behaviour.name.clone(),
-                        me,
-                        fields: behaviour
-                            .fields
-                            .iter()
-                            .map(|f| {
-                                if f.kind == PinKind::Thing {
-                                    Value::Thing(ThingRef::Nobody)
-                                } else {
-                                    // Each thing gets its own list, as each
-                                    // C# object gets its own `new List<int>()`.
-                                    f.start.cast(f.kind).fresh()
-                                }
-                            })
-                            .collect(),
-                        typing: typings.get(&(key.clone(), b)).cloned().unwrap_or_default(),
-                        timers: BTreeMap::new(),
-                    });
-                }
+                instances.extend(new_instances(behaviours, &typings, key, me, None));
             }
         }
         Self {
@@ -291,6 +332,8 @@ impl Game {
             waiting: Vec::new(),
             messages: Vec::new(),
             keys: Vec::new(),
+            controls: Default::default(),
+            controls_changed: false,
             buttons: Vec::new(),
             ui_values: Vec::new(),
             values: BTreeMap::new(),
@@ -306,7 +349,13 @@ impl Game {
             script_names: Vec::new(),
             phones: None,
             phone_step: tf_motion::PhoneStep::default(),
+            fast: true,
+            typings: Arc::new(typings),
+            made_for_scripts: Vec::new(),
+            statics: BTreeMap::new(),
+            calls_on: 0,
         }
+        .with_shared_fields()
     }
 
     /// Like [`Game::new`], with the C# behaviours run by `scripts`. A script
@@ -346,10 +395,10 @@ impl Game {
             }
         }
         game.script_names = names;
-        let things = game
-            .world
-            .all_things()
-            .map(|(id, p)| (id, p.position))
+        let ids: Vec<u64> = game.world.all_things().map(|(id, _)| id).collect();
+        let things = ids
+            .into_iter()
+            .filter_map(|id| game.script_thing(id))
             .collect();
         let start = ScriptStart {
             instances: game.script_instances.clone(),
@@ -361,6 +410,13 @@ impl Game {
         }
         game.scripts = Some(scripts);
         Ok(game)
+    }
+
+    /// Turn the plain-number maths off or on. It is on unless a test turns
+    /// it off to check that it gives the usual answers.
+    #[doc(hidden)]
+    pub fn set_fast_maths(&mut self, on: bool) {
+        self.fast = on;
     }
 
     /// Lines the C# scripts printed since the last call, oldest first.
@@ -433,6 +489,24 @@ impl Game {
         out
     }
 
+    /// The mouse over the game view this frame, for the Keys and mouse boxes
+    /// and `Input` in C#. Call it before `frame`.
+    pub fn point(&mut self, p: crate::input::Pointer) {
+        self.controls.point(p);
+    }
+
+    /// The game's own controls (Unity's Input Manager entries). Call it
+    /// before the first step; C# scripts get them with the next step.
+    pub fn set_controls(&mut self, controls: &[crate::input::Control]) {
+        self.controls.set_controls(controls);
+        self.controls_changed = true;
+    }
+
+    /// Keys held, the mouse and the axes as the last step saw them.
+    pub fn controls(&self) -> &crate::input::InputState {
+        &self.controls
+    }
+
     /// One step now, even while paused (the Step button).
     pub fn step_once(&mut self, actions: &Actions) -> GameFrame {
         let error = self.step(actions);
@@ -481,7 +555,7 @@ impl Game {
     /// A message from a screen's button. When a message arrives boxes and
     /// `WhenMessageArrives` hear it on the next step.
     pub fn send_message(&mut self, name: &str) {
-        self.messages.push(name.trim().to_owned());
+        self.messages.push(ScriptMessage::to_all(name.trim()));
     }
 
     /// Show screen and Hide screen since the last call, oldest first.
@@ -546,6 +620,7 @@ impl Game {
                 && (slot.kind().is_number() || slot.kind() == PinKind::YesNo)
             {
                 *slot = Value::Number(v).cast(slot.kind());
+                self.share_field(n, at);
             }
         }
         self.values.insert(names::key(name), v);
@@ -566,6 +641,22 @@ impl Game {
         self.instances
             .iter()
             .find(|i| i.key == key && i.behaviour == behaviour)
+            .and_then(|i| i.fields.get(at).cloned())
+    }
+
+    /// A field's value on one thing, such as a copy made while playing.
+    pub fn field_value_on(
+        &self,
+        key: &str,
+        behaviour: usize,
+        me: u64,
+        name: &str,
+    ) -> Option<Value> {
+        let b = self.behaviours.get(key)?.get(behaviour)?;
+        let at = b.field(name)?;
+        self.instances
+            .iter()
+            .find(|i| i.key == key && i.behaviour == behaviour && i.me == Some(me))
             .and_then(|i| i.fields.get(at).cloned())
     }
 
@@ -643,11 +734,13 @@ impl Game {
         let first = !self.started;
         self.started = true;
         let phone_events = self.read_phones(first);
+        let keys = std::mem::take(&mut self.keys);
+        self.controls.begin_step(&keys, STEP);
         Inputs {
             first,
             events,
             fired,
-            keys: std::mem::take(&mut self.keys),
+            keys,
             messages: std::mem::take(&mut self.messages),
             buttons: std::mem::take(&mut self.buttons),
             values: std::mem::take(&mut self.ui_values),
@@ -684,11 +777,16 @@ impl Game {
                 }
             }
         }
-        let moved = self.world.moved_things().collect();
+        let moved = self
+            .world
+            .moved_poses()
+            .map(|(id, p, size)| (id, p.position, p.rotation.to_array(), size))
+            .collect();
         let step = ScriptStep {
             step: now,
             first: inputs.first,
             player: self.world.player_position(),
+            yaw: self.world.view().yaw,
             moved,
             events,
             keys: inputs.keys.clone(),
@@ -696,11 +794,30 @@ impl Game {
             buttons: inputs.buttons.clone(),
             values: inputs.values.clone(),
             phones: self.phones.as_ref().map(|_| self.phone_step.clone()),
+            made: std::mem::take(&mut self.made_for_scripts)
+                .into_iter()
+                .filter_map(|(id, original)| {
+                    Some(ScriptMade {
+                        thing: self.script_thing(id)?,
+                        original,
+                    })
+                })
+                .collect(),
+            attached: self.world.attached().collect(),
+            controls: std::mem::take(&mut self.controls_changed)
+                .then(|| self.controls.controls().to_vec()),
+            mouse: (
+                Some(self.controls.position.to_array()),
+                self.controls.moved.to_array(),
+                self.controls.wheel,
+            ),
         };
         let Some(scripts) = self.scripts.as_mut() else {
             return Ok(());
         };
-        let commands = match scripts.step(&step) {
+        let world = &self.world;
+        let mut ask = |q: crate::ScriptAsk| answer(world, q);
+        let commands = match scripts.step_asking(&step, &mut ask) {
             Ok(c) => c,
             Err(e) => return Err(self.script_error(e)),
         };
@@ -708,6 +825,41 @@ impl Game {
             match c {
                 ScriptCommand::Set(id, p) => {
                     self.world.set_position(id, p);
+                }
+                ScriptCommand::Turn(id, q) => {
+                    self.world
+                        .set_rotation(id, Quat::from_array(rotation::normalize(q)));
+                }
+                ScriptCommand::Size(id, s) => {
+                    self.world.set_scale(id, s.max(0.0));
+                }
+                ScriptCommand::Copy {
+                    id,
+                    original,
+                    position,
+                    rotation: q,
+                } => {
+                    let pose = tf_play::Pose {
+                        position,
+                        rotation: Quat::from_array(rotation::normalize(q)),
+                    };
+                    match self.world.make_copy_as(original, id, pose) {
+                        Ok(made) => {
+                            self.add_copies(&made);
+                            // The script made the first; it learns its name
+                            // and gets the copies of what was attached.
+                            self.made_for_scripts.extend(made);
+                        }
+                        Err(e) => return Err(self.script_error(command_error(&e, "copy"))),
+                    }
+                }
+                ScriptCommand::Attach(id, Some(parent)) => {
+                    if let Err(e) = self.world.attach(id, parent) {
+                        return Err(self.script_error(command_error(&e, "attach")));
+                    }
+                }
+                ScriptCommand::Attach(id, None) => {
+                    self.world.detach(id);
                 }
                 ScriptCommand::Push(id, v) => {
                     if !self.world.push(id, v) {
@@ -721,12 +873,31 @@ impl Game {
                     }
                 }
                 ScriptCommand::Text(t) => self.text = Some((t, now + steps_for(TEXT_SECONDS))),
-                ScriptCommand::Message(m) => self.messages.push(m),
+                ScriptCommand::Message(m) => self.messages.push(ScriptMessage::to_all(m)),
+                ScriptCommand::MessageTo(to, name, value) => self.messages.push(ScriptMessage {
+                    name,
+                    to: Some(to),
+                    value,
+                }),
                 ScriptCommand::Stop => self.stop = true,
                 ScriptCommand::ShowScreen(n) => self.screens.push(ScreenChange::Show(n)),
                 ScriptCommand::HideScreen(n) => self.screens.push(ScreenChange::Hide(n)),
                 ScriptCommand::Value(n, v) => {
                     self.values.insert(names::key(&n), v);
+                }
+                // A script's Rigidbody checked the thing is pushed by physics
+                // before it set these, so a refusal here changes nothing.
+                ScriptCommand::Velocity(id, v) => {
+                    self.world.set_velocity(id, v);
+                }
+                ScriptCommand::Spin(id, v) => {
+                    self.world.set_angular_velocity(id, v);
+                }
+                ScriptCommand::Force(id, f, mode) => {
+                    self.world.add_force(id, f, mode);
+                }
+                ScriptCommand::Gravity(id, on) => {
+                    self.world.set_gravity(id, on);
                 }
                 ScriptCommand::Buzz(seat, strength, seconds) => {
                     self.buzz(seat, strength, seconds);
@@ -771,7 +942,12 @@ impl Game {
             for n in &ended {
                 inst.timers.remove(n);
             }
-            for node in graph.nodes() {
+            // Only the event boxes can start a chain.
+            let plan = Arc::clone(&inst.plan);
+            for &event in &plan.events {
+                let Some(node) = plan.node(graph, event) else {
+                    continue;
+                };
                 let k = &node.kind;
                 let start = |values: Vec<Value>| Task {
                     instance: idx,
@@ -787,11 +963,12 @@ impl Game {
                     eaches: BTreeMap::new(),
                     frames: Vec::new(),
                     results: BTreeMap::new(),
+                    outs: BTreeMap::new(),
                     returned: None,
                 };
                 let same = |name: &str| k.name.trim().eq_ignore_ascii_case(name.trim());
                 match k.op {
-                    Op::PlayStarts if first => tasks.push(start(vec![])),
+                    Op::PlayStarts if first || inst.fresh => tasks.push(start(vec![])),
                     Op::EveryStep => tasks.push(start(vec![Value::Number(STEP)])),
                     Op::KeyPressed | Op::KeyReleased => {
                         for c in keys {
@@ -812,9 +989,9 @@ impl Game {
                         }
                     }
                     Op::MessageArrives => {
-                        for n in messages {
-                            if same(n) {
-                                tasks.push(start(vec![]));
+                        for m in messages {
+                            if same(&m.name) && (m.to.is_none() || m.to == inst.me) {
+                                tasks.push(start(vec![Value::Number(m.value)]));
                             }
                         }
                     }
@@ -840,16 +1017,22 @@ impl Game {
                     _ => {}
                 }
             }
+            inst.fresh = false;
         }
 
-        let mut runs = 0usize;
         for mut task in tasks {
             if self.stop {
                 break;
             }
-            let Some(graph) = Self::graph(behaviours, &self.instances[task.instance]) else {
+            let Some(g) = Self::graph(behaviours, &self.instances[task.instance]) else {
                 continue;
             };
+            let plan = Arc::clone(&self.instances[task.instance].plan);
+            let graph = &Code { g, plan: &plan };
+            // Each chain has its own limit: a loop that never stops is in one
+            // chain, so a game with many things running small chains never
+            // reaches it.
+            let mut runs = 0usize;
             match self.run_task(graph, &mut task, now, &mut runs)? {
                 Ran::Done => {}
                 Ran::Waiting => self.waiting.push(task),
@@ -858,13 +1041,9 @@ impl Game {
         Ok(())
     }
 
-    fn error_at(
-        &self,
-        graph: &Graph<LogicNode>,
-        task: &Task,
-        node: NodeId,
-        message: String,
-    ) -> LogicError {
+    #[cold]
+    #[inline(never)]
+    fn error_at(&self, graph: &Code, task: &Task, node: NodeId, message: String) -> LogicError {
         let inst = &self.instances[task.instance];
         LogicError {
             key: inst.key.clone(),
@@ -886,7 +1065,7 @@ impl Game {
 
     fn run_task(
         &mut self,
-        graph: &Graph<LogicNode>,
+        graph: &Code,
         task: &mut Task,
         now: u64,
         runs: &mut usize,
@@ -894,19 +1073,16 @@ impl Game {
         while let Some(item) = task.stack.pop() {
             match item {
                 Item::Out(out) => {
-                    let next: Vec<NodeId> = graph
-                        .links()
-                        .iter()
-                        .filter(|l| l.from == out && l.to.pin == 0)
-                        .map(|l| l.to.node)
-                        .filter(|n| graph.node(*n).is_some_and(|n| n.kind.op.takes_flow()))
-                        .collect();
-                    for n in next.into_iter().rev() {
+                    for &n in graph.plan.next(out).iter().rev() {
                         task.stack.push(Item::Run(n));
                     }
                 }
-                Item::Index(id, i) => {
-                    task.indices.insert(id, i);
+                Item::Turn(id, turn, times) => {
+                    if turn < times {
+                        task.indices.insert(id, turn);
+                        task.stack.push(Item::Turn(id, turn + 1, times));
+                        go(&mut task.stack, graph.plan, id, 0);
+                    }
                 }
                 Item::LoopEnd(id) => {
                     task.eaches.remove(&id);
@@ -937,7 +1113,7 @@ impl Game {
                     }
                     if self.input(graph, task, id, 1, runs)?.yes() {
                         task.stack.push(Item::WhileCheck(id));
-                        task.stack.push(Item::Out(OutPin { node: id, pin: 0 }));
+                        go(&mut task.stack, graph.plan, id, 0);
                     }
                 }
                 Item::Each(id) => {
@@ -952,7 +1128,7 @@ impl Game {
                         g.next += 1;
                         g.item = item;
                         task.stack.push(Item::Each(id));
-                        task.stack.push(Item::Out(OutPin { node: id, pin: 0 }));
+                        go(&mut task.stack, graph.plan, id, 0);
                     }
                 }
                 Item::Run(id) => {
@@ -963,12 +1139,11 @@ impl Game {
                             task,
                             id,
                             format!(
-                                "more than {MAX_RUNS_A_STEP} boxes ran in one step, so play paused. A Repeat may be too big."
+                                "more than {MAX_RUNS_A_STEP} boxes ran in this chain in one step, so play paused. A Repeat may be too big."
                             ),
                         ));
                     }
                     let Some(node) = graph.node(id) else { continue };
-                    let then = |pin| Item::Out(OutPin { node: id, pin });
                     let op = node.kind.op;
                     match op {
                         Op::MoveBy | Op::SetPosition => {
@@ -991,7 +1166,42 @@ impl Game {
                             let from = self.world.pose(target).map_or(Vec3::ZERO, |p| p.position);
                             let to = if op == Op::MoveBy { from + v } else { v };
                             self.world.set_position(target, to);
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SetRotation | Op::Turn | Op::LookAt | Op::SetSize => {
+                            self.thing_action(graph, task, id, op, runs)?;
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::CallOn => {
+                            self.call_on(graph, task, id, now, runs)?;
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SetFieldOf => {
+                            let thing = if node.kind.shared {
+                                ThingRef::Nobody
+                            } else {
+                                self.input(graph, task, id, 1, runs)?.thing()
+                            };
+                            let v = self.input(graph, task, id, 2, runs)?;
+                            let (class, name) = (node.kind.name.trim(), node.kind.member.trim());
+                            match self.reach(thing, class, name, node.kind.shared) {
+                                Ok(Some((i, at))) => {
+                                    if let Some(slot) = self.instances[i].fields.get_mut(at) {
+                                        *slot = v.cast(slot.kind());
+                                    }
+                                    self.share_field(i, at);
+                                }
+                                Ok(None) => {
+                                    let kind = node.kind.ty.unwrap_or(PinKind::Number);
+                                    self.set_shared(class, name, v.cast(kind));
+                                }
+                                Err(m) => return Err(self.error_at(graph, task, id, m)),
+                            }
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::MakeCopy | Op::AttachTo | Op::Detach => {
+                            self.copy_or_attach(graph, task, id, op, runs)?;
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::Push => {
                             let thing = self.input(graph, task, id, 1, runs)?.thing();
@@ -1006,17 +1216,99 @@ impl Game {
                             if !ok {
                                 return Err(self.error_at(graph, task, id, "only things set to Pushed by physics can be pushed. Change its Moves in the Physics section.".into()));
                             }
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SetVelocity | Op::SetSpin | Op::AddForce | Op::UseGravity => {
+                            let thing = self.input(graph, task, id, 1, runs)?.thing();
+                            let v = self.input(graph, task, id, 2, runs)?;
+                            let ok = match thing {
+                                ThingRef::Id(t) => match node.kind.op {
+                                    Op::SetVelocity => {
+                                        self.world.set_velocity(t, Vec3::from(v.position()))
+                                    }
+                                    Op::SetSpin => {
+                                        self.world.set_angular_velocity(t, Vec3::from(v.position()))
+                                    }
+                                    Op::UseGravity => self.world.set_gravity(t, v.yes()),
+                                    _ => {
+                                        let Some(mode) =
+                                            tf_physics::ForceMode::named(&node.kind.name)
+                                        else {
+                                            return Err(self.error_at(graph, task, id, format!(
+                                                "there is no force mode called {}. Pick Force, Acceleration, Impulse or VelocityChange, as Unity's ForceMode.",
+                                                node.kind.name.trim()
+                                            )));
+                                        };
+                                        self.world.add_force(t, Vec3::from(v.position()), mode)
+                                    }
+                                },
+                                ThingRef::Player => {
+                                    return Err(self.error_at(graph, task, id, "the player walks by its own rules, not by physics. Use it on a thing whose Moves is Pushed by physics.".into()));
+                                }
+                                _ => {
+                                    return Err(self.error_at(graph, task, id, "there is no thing to move: the Thing is null. In C# this is a NullReferenceException.".into()));
+                                }
+                            };
+                            if !ok {
+                                return Err(self.error_at(graph, task, id, "only things set to Pushed by physics have a velocity, forces and gravity, as only a Rigidbody does in Unity. Change its Moves in the Physics section.".into()));
+                            }
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::CastRay => {
+                            let from = Vec3::from(self.input(graph, task, id, 1, runs)?.position());
+                            let dir = Vec3::from(self.input(graph, task, id, 2, runs)?.position());
+                            let length = self.input(graph, task, id, 3, runs)?.number();
+                            let hit = self.world.raycast(from, dir, length);
+                            let player = PlayWorld::player_id();
+                            task.results.insert(id, Value::YesNo(hit.is_some()));
+                            let h = hit.unwrap_or(tf_physics::Hit {
+                                thing: None,
+                                point: Vec3::ZERO,
+                                normal: Vec3::ZERO,
+                                distance: 0.0,
+                            });
+                            let thing = match h.thing {
+                                _ if hit.is_none() => ThingRef::Nobody,
+                                None => ThingRef::Nobody,
+                                Some(t) if t.0 == player => ThingRef::Player,
+                                Some(t) => ThingRef::Id(t.0),
+                            };
+                            task.outs.insert((id, 2), Value::Thing(thing));
+                            task.outs
+                                .insert((id, 3), Value::Position(h.point.to_array()));
+                            task.outs
+                                .insert((id, 4), Value::Position(h.normal.to_array()));
+                            task.outs.insert((id, 5), Value::Number(h.distance));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::ShowText => {
                             let t = self.input(graph, task, id, 1, runs)?.text();
                             let until = now + steps_for(TEXT_SECONDS);
                             self.text = Some((t, until));
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::SendMessage => {
-                            self.messages.push(node.kind.name.clone());
-                            task.stack.push(then(0));
+                            self.messages
+                                .push(ScriptMessage::to_all(node.kind.name.trim()));
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SendMessageTo => {
+                            let to = match self.input(graph, task, id, 1, runs)?.thing() {
+                                ThingRef::Id(t) => t,
+                                ThingRef::Player => {
+                                    return Err(self.error_at(graph, task, id, "the player has no rules to hear a message. Send it to a thing.".into()));
+                                }
+                                _ => {
+                                    return Err(self.error_at(graph, task, id, "there is no thing to send the message to: the Thing is null. In C# this is a NullReferenceException.".into()));
+                                }
+                            };
+                            let value = self.input(graph, task, id, 2, runs)?.number();
+                            self.messages.push(ScriptMessage {
+                                name: node.kind.name.trim().to_owned(),
+                                to: Some(to),
+                                value,
+                            });
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::ShowScreen | Op::HideScreen => {
                             let name = node.kind.name.trim().to_owned();
@@ -1025,7 +1317,7 @@ impl Game {
                             } else {
                                 ScreenChange::Hide(name)
                             });
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::StartTimer => {
                             let s = self.input(graph, task, id, 1, runs)?.number();
@@ -1033,7 +1325,7 @@ impl Game {
                             self.instances[task.instance]
                                 .timers
                                 .insert(node.kind.name.trim().to_owned(), end);
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::StopPlay => {
                             self.stop = true;
@@ -1043,15 +1335,15 @@ impl Game {
                             let kind = node.kind.ty.unwrap_or(PinKind::Number);
                             let v = self.input(graph, task, id, 1, runs)?.cast(kind);
                             task.locals.insert(id, v);
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         op if op.changes_variable() => {
                             self.change_variable(graph, task, id, runs)?;
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::If => {
                             let yes = self.input(graph, task, id, 1, runs)?.yes();
-                            task.stack.push(then(if yes { 0 } else { 1 }));
+                            go(&mut task.stack, graph.plan, id, if yes { 0 } else { 1 });
                         }
                         Op::Repeat => {
                             // C#'s `for (int i = 0; i < times; i++)`: 2.5
@@ -1071,15 +1363,12 @@ impl Game {
                                     "the repeats ran more than {MAX_RUNS_A_STEP} times in one step, so play paused. A Repeat inside another may be too big."
                                 )));
                             }
-                            task.stack.push(then(1));
+                            go(&mut task.stack, graph.plan, id, 1);
                             task.stack.push(Item::LoopEnd(id));
-                            for turn in (0..n as i32).rev() {
-                                task.stack.push(then(0));
-                                task.stack.push(Item::Index(id, turn));
-                            }
+                            task.stack.push(Item::Turn(id, 0, n as i32));
                         }
                         Op::While => {
-                            task.stack.push(then(1));
+                            go(&mut task.stack, graph.plan, id, 1);
                             task.stack.push(Item::LoopEnd(id));
                             task.stack.push(Item::WhileCheck(id));
                         }
@@ -1104,7 +1393,7 @@ impl Game {
                                     item: Value::Number(0.0),
                                 },
                             );
-                            task.stack.push(then(1));
+                            go(&mut task.stack, graph.plan, id, 1);
                             task.stack.push(Item::LoopEnd(id));
                             task.stack.push(Item::Each(id));
                         }
@@ -1127,7 +1416,7 @@ impl Game {
                             while let Some(top) = task.stack.last() {
                                 if matches!(
                                     top,
-                                    Item::Index(..)
+                                    Item::Turn(..)
                                         | Item::LoopEnd(_)
                                         | Item::WhileCheck(_)
                                         | Item::Each(_)
@@ -1140,12 +1429,7 @@ impl Game {
                         }
                         Op::Call => {
                             let name = node.kind.name.trim().to_owned();
-                            let Some(method) = graph
-                                .nodes()
-                                .iter()
-                                .find(|n| n.kind.op == Op::Method && n.kind.name.trim() == name)
-                                .map(|n| n.id)
-                            else {
+                            let Some(method) = graph.plan.method(id) else {
                                 return Err(self.error_at(graph, task, id, format!(
                                     "there is no Method box for {name}, so the Call has nothing to run."
                                 )));
@@ -1167,12 +1451,9 @@ impl Game {
                                 indices: std::mem::take(&mut task.indices),
                                 eaches: std::mem::take(&mut task.eaches),
                             });
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                             task.stack.push(Item::CallEnd);
-                            task.stack.push(Item::Out(OutPin {
-                                node: method,
-                                pin: 0,
-                            }));
+                            go(&mut task.stack, graph.plan, method, 0);
                         }
                         Op::Return => {
                             task.returned = if node.kind.returns.is_some() {
@@ -1200,7 +1481,7 @@ impl Game {
                                 .iter()
                                 .position(|c| arith::compare(Op::IsEqual, c.kind(), &v, c))
                                 .unwrap_or(node.kind.cases.len());
-                            task.stack.push(then(at));
+                            go(&mut task.stack, graph.plan, id, at);
                         }
                         Op::DebugLog => {
                             let t = self.input(graph, task, id, 1, runs)?.text();
@@ -1209,7 +1490,7 @@ impl Game {
                                 self.logged.remove(0);
                             }
                             self.logged.push(t);
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::ListAdd
                         | Op::ListInsert
@@ -1220,17 +1501,17 @@ impl Game {
                         | Op::ListReverse
                         | Op::SetItem => {
                             self.change_list(graph, task, id, runs)?;
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::Wait => {
                             let s = self.input(graph, task, id, 1, runs)?.number();
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                             task.wake = now + steps_for(s);
                             return Ok(Ran::Waiting);
                         }
                         Op::BuzzPhone | Op::RecentrePhone => {
                             self.phone_action(graph, task, id, runs)?;
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         _ => {}
                     }
@@ -1244,66 +1525,71 @@ impl Game {
     /// or the value typed into the box.
     fn input(
         &mut self,
-        graph: &Graph<LogicNode>,
+        graph: &Code,
         task: &Task,
         node: NodeId,
         pin: usize,
         runs: &mut usize,
     ) -> Result<Value, LogicError> {
-        let Some(n) = graph.node(node) else {
+        let Some(ip) = graph.plan.input(node, pin).copied() else {
             return Ok(Value::Number(0.0));
         };
-        let typing = self.instances[task.instance].typing.clone();
-        let want = typing.in_kind(graph, node, pin);
-        let raw = match graph.source(InPin { node, pin }) {
-            // A list typed into a box is a new list each time, like a
-            // `new List<int> { 1, 2 }` written there in C#.
-            None => n
-                .kind
-                .values
-                .get(pin)
-                .cloned()
-                .flatten()
-                .map(|v| v.fresh())
-                .or_else(|| Value::default_for(want)),
-            Some(from) if from.node == task.event => {
-                task.event_values.get(from.pin.wrapping_sub(1)).cloned()
-            }
-            Some(from) => {
-                let Some(src) = graph.node(from.node) else {
+        if self.fast
+            && ip.src == Src::Box
+            && let Some(e) = graph.plan.fast(node, pin)
+        {
+            return Ok(self.eval(graph, task, e, runs)?.value());
+        }
+        let want = ip.want;
+        let raw =
+            match (ip.from, ip.src) {
+                // A list typed into a box is a new list each time, like a
+                // `new List<int> { 1, 2 }` written there in C#.
+                (None, _) => graph
+                    .node(node)
+                    .and_then(|n| n.kind.values.get(pin))
+                    .and_then(Option::as_ref)
+                    .map(Value::fresh)
+                    .or_else(|| Value::default_for(want)),
+                (Some(from), _) if from.node == task.event => {
+                    task.event_values.get(from.pin.wrapping_sub(1)).cloned()
+                }
+                (Some(_), Src::Missing | Src::Typed) => {
                     return Ok(Value::default_for(want).unwrap_or(Value::Number(0.0)));
-                };
-                if src.kind.op.is_event() {
-                    let pin_name = src
-                        .kind
-                        .op
-                        .word()
-                        .outputs
-                        .get(from.pin)
-                        .map_or("value", |p| p.name);
+                }
+                (Some(from), Src::Starts) => {
+                    let op = graph.node(from.node).map_or(Op::PlayStarts, |s| s.kind.op);
+                    let pin_name = op.word().outputs.get(from.pin).map_or("value", |p| p.name);
                     return Err(self.error_at(graph, task, node, format!(
-                        "{pin_name} from {} is only known in the chain that starts at that box.",
-                        src.kind.op.word().title
-                    )));
+                    "{pin_name} from {} is only known in the chain that starts at that box.",
+                    op.word().title
+                )));
                 }
-                if src.kind.op == Op::Repeat {
-                    Some(Value::Int(
-                        task.indices.get(&from.node).copied().unwrap_or(0),
-                    ))
-                } else if src.kind.op == Op::Call {
+                (Some(from), Src::Repeat) => Some(Value::Int(
+                    task.indices.get(&from.node).copied().unwrap_or(0),
+                )),
+                (Some(from), Src::Call) if from.pin > 1 => Some(
+                    task.outs
+                        .get(&(from.node, from.pin))
+                        .cloned()
+                        .unwrap_or_else(|| Value::default_for(want).unwrap_or(Value::Number(0.0))),
+                ),
+                (Some(from), Src::Call) => {
                     Some(task.results.get(&from.node).cloned().unwrap_or_else(|| {
-                        self.default_value(task, src.kind.returns.unwrap_or(PinKind::Number))
+                        let source = graph.node(from.node).map(|s| &s.kind);
+                        if source.is_some_and(|k| k.op == Op::MakeCopy) {
+                            return Value::Thing(ThingRef::Nobody);
+                        }
+                        let back = source.and_then(|k| k.returns);
+                        self.default_value(task, back.unwrap_or(PinKind::Number))
                     }))
-                } else if src.kind.op == Op::ForEach {
-                    Some(task.eaches.get(&from.node).map_or_else(
-                        || Value::default_for(want).unwrap_or(Value::Number(0.0)),
-                        |g| g.item.clone(),
-                    ))
-                } else {
-                    Some(self.value(graph, task, from.node, from.pin, runs)?)
                 }
-            }
-        };
+                (Some(from), Src::ForEach) => Some(task.eaches.get(&from.node).map_or_else(
+                    || Value::default_for(want).unwrap_or(Value::Number(0.0)),
+                    |g| g.item.clone(),
+                )),
+                (Some(from), Src::Box) => Some(self.value(graph, task, from.node, from.pin, runs)?),
+            };
         let v = raw.unwrap_or(Value::Number(0.0));
         let v = match v {
             Value::Thing(ThingRef::Me) => Value::Thing(match self.instances[task.instance].me {
@@ -1315,7 +1601,12 @@ impl Game {
         // As C# would take it (int into float); a link C# would refuse is
         // shown in Things to fix, and turned into the right type here so
         // the game still runs.
-        let v = v.fit(want).unwrap_or_else(|| v.cast(want));
+        // (`fit` would give the same: the value itself, or its cast.)
+        let v = if matches!(want, PinKind::Same | PinKind::Item) || v.kind() == want {
+            v
+        } else {
+            v.cast(want)
+        };
         // Your own enums and structs get their names and fields.
         Ok(match v {
             Value::Enum { .. } | Value::Struct { .. } => match self.behaviour_of(task) {
@@ -1329,7 +1620,7 @@ impl Game {
     /// Add to list, Remove at, Set item and the rest.
     fn change_list(
         &mut self,
-        graph: &Graph<LogicNode>,
+        graph: &Code,
         task: &mut Task,
         id: NodeId,
         runs: &mut usize,
@@ -1447,7 +1738,7 @@ impl Game {
     /// Set variable, Change variable, Count up and the rest.
     fn change_variable(
         &mut self,
-        graph: &Graph<LogicNode>,
+        graph: &Code,
         task: &mut Task,
         id: NodeId,
         runs: &mut usize,
@@ -1456,14 +1747,27 @@ impl Game {
             return Ok(());
         };
         let op = node.kind.op;
-        let name = node.kind.name.trim().to_owned();
-        let typing = self.instances[task.instance].typing.clone();
-        let Some(r) = typing.refs.get(&id).copied() else {
+        let Some(r) = graph.plan.var(id) else {
+            let name = node.kind.name.trim();
             return Err(self.error_at(graph, task, id, format!(
                 "there is no variable called {name} here. Things to fix in the Inspector says why."
             )));
         };
-        let kind = typing.box_kind(id);
+        let kind = graph.plan.box_kind(id);
+        // Numbers and bools are worked out without Values: the same
+        // answers, as `arith` gives them for these types.
+        if self.fast
+            && let Some(k) = crate::fast::Kind::of(kind)
+            && (op == Op::SetVariable
+                || (k != crate::fast::Kind::Bool
+                    && matches!(
+                        op,
+                        Op::ChangeVariable | Op::TakeFromVariable | Op::CountUp | Op::CountDown
+                    )))
+        {
+            return self.change_number(graph, task, id, op, r, k, runs);
+        }
+        let name = node.kind.name.trim();
         let by = if matches!(op, Op::CountUp | Op::CountDown) {
             Value::Int(1).cast(kind)
         } else {
@@ -1514,6 +1818,7 @@ impl Game {
                 if let Some(slot) = self.instances[task.instance].fields.get_mut(at) {
                     *slot = new;
                 }
+                self.share_field(task.instance, at);
             }
             VarRef::Local(d) => {
                 task.locals.insert(d, new);
@@ -1522,10 +1827,62 @@ impl Game {
         Ok(())
     }
 
+    /// Set variable, Change variable, Take from variable, Count up and
+    /// Count down on an int, float, double or bool.
+    #[allow(clippy::too_many_arguments)]
+    fn change_number(
+        &mut self,
+        graph: &Code,
+        task: &mut Task,
+        id: NodeId,
+        op: Op,
+        r: VarRef,
+        k: crate::fast::Kind,
+        runs: &mut usize,
+    ) -> Result<(), LogicError> {
+        use crate::fast::N;
+        let by = if matches!(op, Op::CountUp | Op::CountDown) {
+            N::I(1).to(k)
+        } else if let Some(e) = graph.plan.fast(id, 1) {
+            self.eval(graph, task, e, runs)?.to(k)
+        } else {
+            let v = self.input(graph, task, id, 1, runs)?;
+            match N::of(&v) {
+                Some(n) => n.to(k),
+                None => N::of(&v.cast(k.pin())).unwrap_or(N::I(0)).to(k),
+            }
+        };
+        let new = if op == Op::SetVariable {
+            by
+        } else {
+            let old = match r {
+                VarRef::Field(at) => self.instances[task.instance].fields.get(at).and_then(N::of),
+                VarRef::Local(d) => task.locals.get(&d).and_then(N::of),
+            }
+            .unwrap_or(N::I(0));
+            let add = matches!(op, Op::ChangeVariable | Op::CountUp);
+            match fast::arith_n(if add { Op::Add } else { Op::Subtract }, k, old, by) {
+                Ok(n) => n,
+                Err(m) => return Err(self.error_at(graph, task, id, m)),
+            }
+        };
+        let slot = match r {
+            VarRef::Field(at) => self.instances[task.instance].fields.get_mut(at),
+            VarRef::Local(d) => Some(task.locals.entry(d).or_insert(Value::Int(0))),
+        };
+        if let Some(slot) = slot {
+            fast::store(slot, new);
+        }
+        if let VarRef::Field(at) = r {
+            self.share_field(task.instance, at);
+        }
+        Ok(())
+    }
+
     /// What a value box gives on output `pin`.
     fn value(
         &mut self,
-        graph: &Graph<LogicNode>,
+        graph: &Code,
         task: &Task,
         node: NodeId,
         pin: usize,
@@ -1537,14 +1894,14 @@ impl Game {
                 graph,
                 task,
                 node,
-                "too many boxes ran in one step, so play paused.".into(),
+                "too many boxes ran in this chain in one step, so play paused.".into(),
             ));
         }
         let Some(n) = graph.node(node) else {
             return Ok(Value::Number(0.0));
         };
-        let k = n.kind.clone();
-        if k.op.is_phone() {
+        let k = &n.kind;
+        if graph.plan.phone(node) {
             return self.phone_value(graph, task, node, pin, runs);
         }
         let mut num = |me: &mut Self, p| me.input(graph, task, node, p, runs).map(|v| v.number());
@@ -1575,6 +1932,176 @@ impl Game {
                     }
                 }
             }
+            Op::RotationOf | Op::Directions | Op::SizeOf | Op::NameOf => {
+                let t = self.input(graph, task, node, 0, runs)?.thing();
+                let what = match k.op {
+                    Op::SizeOf => "the size of",
+                    Op::NameOf => "the name of",
+                    _ => "which way it faces for",
+                };
+                let found = match k.op {
+                    Op::NameOf => Some(Value::Text(match t {
+                        ThingRef::Player => "the player".into(),
+                        ThingRef::Id(i) => self.world.name_of(i).unwrap_or_default().to_owned(),
+                        _ => String::new(),
+                    })),
+                    Op::SizeOf => match t {
+                        ThingRef::Player => Some(Value::Number(1.0)),
+                        ThingRef::Id(i) => self.world.scale_of(i).map(Value::Number),
+                        _ => None,
+                    },
+                    _ => self.rotation_of(t).map(|q| {
+                        if k.op == Op::RotationOf {
+                            Value::Rotation(q)
+                        } else {
+                            let axes = rotation::axes(q);
+                            Value::Position(axes.get(pin).copied().unwrap_or(axes[0]))
+                        }
+                    }),
+                };
+                match found {
+                    Some(v) => v,
+                    None => {
+                        return Err(self.error_at(
+                            graph,
+                            task,
+                            node,
+                            format!("there is no thing here to find {what}."),
+                        ));
+                    }
+                }
+            }
+            Op::VelocityOf | Op::SpinOf | Op::MassOf => {
+                let what = match k.op {
+                    Op::VelocityOf => "velocity",
+                    Op::SpinOf => "spin",
+                    _ => "mass",
+                };
+                let found = match self.input(graph, task, node, 0, runs)?.thing() {
+                    ThingRef::Id(t) => match k.op {
+                        Op::VelocityOf => self
+                            .world
+                            .velocity(t)
+                            .map(|v| Value::Position(v.to_array())),
+                        Op::SpinOf => self
+                            .world
+                            .angular_velocity(t)
+                            .map(|v| Value::Position(v.to_array())),
+                        _ => self.world.mass(t).map(Value::Number),
+                    },
+                    ThingRef::Player => match k.op {
+                        Op::VelocityOf => self
+                            .world
+                            .velocity(PlayWorld::player_id())
+                            .map(|v| Value::Position(v.to_array())),
+                        Op::SpinOf => Some(Value::Position([0.0; 3])),
+                        _ => Some(Value::Number(self.world.player_settings().walker.weight_kg)),
+                    },
+                    _ => None,
+                };
+                match found {
+                    Some(v) => v,
+                    None => {
+                        return Err(self.error_at(graph, task, node, format!(
+                            "there is no thing to read the {what} of: the Thing is null or gone. In C# this is a NullReferenceException."
+                        )));
+                    }
+                }
+            }
+            Op::ThingsNear => {
+                let centre = Vec3::from(self.input(graph, task, node, 0, runs)?.position());
+                let radius = self.input(graph, task, node, 1, runs)?.number();
+                let player = PlayWorld::player_id();
+                let things: Vec<Value> = self
+                    .world
+                    .overlap_sphere(centre, radius)
+                    .into_iter()
+                    .map(|i| {
+                        Value::Thing(if i == player {
+                            ThingRef::Player
+                        } else {
+                            ThingRef::Id(i)
+                        })
+                    })
+                    .collect();
+                Value::List(Items::new(Elem::Thing, things))
+            }
+            Op::EveryCopyOf => {
+                let things: Vec<Value> = self
+                    .world
+                    .things_named(&k.name)
+                    .map(|i| Value::Thing(ThingRef::Id(i)))
+                    .collect();
+                Value::List(Items::new(Elem::Thing, things))
+            }
+            Op::FieldOf => {
+                let shared = k.shared;
+                let thing = if shared {
+                    ThingRef::Nobody
+                } else {
+                    self.input(graph, task, node, 0, runs)?.thing()
+                };
+                let (class, name) = (k.name.trim(), k.member.trim());
+                match self.reach(thing, class, name, shared) {
+                    Ok(Some((i, at))) => self.instances[i]
+                        .fields
+                        .get(at)
+                        .cloned()
+                        .unwrap_or(Value::Number(0.0)),
+                    // A shared field of a class on nothing: its kept value,
+                    // or its starting value.
+                    Ok(None) => self
+                        .statics
+                        .get(&(class.to_owned(), name.to_owned()))
+                        .cloned()
+                        .or_else(|| {
+                            crate::others::field(&self.behaviours, class, name)
+                                .ok()
+                                .map(|f| f.start.cast(f.kind))
+                        })
+                        .unwrap_or(Value::Number(0.0)),
+                    Err(m) => return Err(self.error_at(graph, task, node, m)),
+                }
+            }
+            Op::ParentOf => {
+                let thing = self.input(graph, task, node, 0, runs)?.thing();
+                let parent = match thing {
+                    ThingRef::Id(t) => self.world.parent_of(t),
+                    _ => None,
+                };
+                Value::Thing(match parent {
+                    Some(p) if p == PlayWorld::player_id() => ThingRef::Player,
+                    Some(p) => ThingRef::Id(p),
+                    None => ThingRef::Nobody,
+                })
+            }
+            Op::FindByName => Value::Thing(
+                self.world
+                    .find_by_name(&k.name)
+                    .map_or(ThingRef::Nobody, ThingRef::Id),
+            ),
+            Op::MakeRotation => {
+                let (x, y, z) = (num(self, 0)?, num(self, 1)?, num(self, 2)?);
+                Value::Rotation(rotation::euler(x, y, z))
+            }
+            Op::RotationAngles => {
+                let q = self.input(graph, task, node, 0, runs)?.rotation();
+                Value::Position(rotation::angles(q))
+            }
+            Op::TurnPosition => {
+                let q = self.input(graph, task, node, 0, runs)?.rotation();
+                let p = self.input(graph, task, node, 1, runs)?.position();
+                Value::Position(rotation::rotate(q, p))
+            }
+            Op::CombineRotations => {
+                let a = self.input(graph, task, node, 0, runs)?.rotation();
+                let b = self.input(graph, task, node, 1, runs)?.rotation();
+                Value::Rotation(rotation::mul(a, b))
+            }
+            Op::LookRotation => {
+                let d = self.input(graph, task, node, 0, runs)?.position();
+                Value::Rotation(rotation::look(d))
+            }
             Op::Distance => {
                 let a = Vec3::from(self.input(graph, task, node, 0, runs)?.position());
                 let b = Vec3::from(self.input(graph, task, node, 1, runs)?.position());
@@ -1595,7 +2122,7 @@ impl Game {
             | Op::IsNotEqual
             | Op::AtLeast
             | Op::AtMost => {
-                let kind = self.instances[task.instance].typing.box_kind(node);
+                let kind = graph.plan.box_kind(node);
                 let a = self.input(graph, task, node, 0, runs)?;
                 let b = self.input(graph, task, node, 1, runs)?;
                 let done = if let Some(v) = matches!(k.op, Op::Add | Op::Subtract)
@@ -1622,7 +2149,7 @@ impl Game {
                 }
             }
             Op::Negate => {
-                let kind = self.instances[task.instance].typing.box_kind(node);
+                let kind = graph.plan.box_kind(node);
                 let a = self.input(graph, task, node, 0, runs)?;
                 match arith::arith(Op::Subtract, kind, &Value::Int(0).cast(kind), &a) {
                     Ok(v) => v,
@@ -1676,10 +2203,26 @@ impl Game {
                 Value::Number(a + (b - a) * t)
             }
             Op::SecondsPlayed => Value::Number(self.world.clock.seconds() as f32),
+            Op::IsKeyHeld => Value::YesNo(self.controls.held(&k.name)),
+            Op::KeyWentDown => Value::YesNo(self.controls.went_down(&k.name)),
+            Op::KeyWentUp => Value::YesNo(self.controls.went_up(&k.name)),
+            Op::IsMouseButtonHeld => {
+                let b = self.input(graph, task, node, 0, runs)?.int();
+                Value::YesNo(self.controls.mouse_held(b))
+            }
+            Op::MousePosition => Value::Vector2(self.controls.position.to_array()),
+            Op::MouseMovement => Value::Vector2(self.controls.moved.to_array()),
+            Op::MouseWheel => Value::Number(self.controls.wheel),
+            Op::Axis => Value::Number(self.controls.axis(&k.name)),
+            Op::AxisRaw => Value::Number(self.controls.axis_raw(&k.name)),
+            Op::MoveInput => Value::Vector2(self.controls.move_input().to_array()),
+            Op::IsInputButtonHeld => Value::YesNo(self.controls.button(&k.name)),
+            Op::InputButtonWentDown => Value::YesNo(self.controls.button_down(&k.name)),
+            Op::InputButtonWentUp => Value::YesNo(self.controls.button_up(&k.name)),
             Op::GetVariable => {
                 let inst = &self.instances[task.instance];
-                let kind = inst.typing.box_kind(node);
-                let found = match inst.typing.refs.get(&node) {
+                let kind = graph.plan.box_kind(node);
+                let found = match graph.plan.var(node).as_ref() {
                     Some(VarRef::Field(at)) => inst.fields.get(*at).cloned(),
                     Some(VarRef::Local(d)) => task.locals.get(d).cloned(),
                     None => None,
@@ -1699,7 +2242,7 @@ impl Game {
                 Value::Number(c.get(pin).copied().unwrap_or(0.0))
             }
             Op::VectorLength | Op::Normalize | Op::Dot => {
-                let kind = self.instances[task.instance].typing.box_kind(node);
+                let kind = graph.plan.box_kind(node);
                 let a = self.input(graph, task, node, 0, runs)?;
                 let b = if k.op == Op::Dot {
                     self.input(graph, task, node, 1, runs)?
@@ -1714,7 +2257,7 @@ impl Game {
                 Value::Position(a.cross(b).to_array())
             }
             Op::Abs | Op::Min | Op::Max | Op::Clamp => {
-                let kind = self.instances[task.instance].typing.box_kind(node);
+                let kind = graph.plan.box_kind(node);
                 let mut vals = Vec::new();
                 for p in 0..k.inputs().len() {
                     vals.push(self.input(graph, task, node, p, runs)?);
@@ -1739,7 +2282,7 @@ impl Game {
             }
             Op::Pi => library::mathf_float(k.op, 0.0, 0.0),
             Op::Lerp | Op::MoveTowards => {
-                let kind = self.instances[task.instance].typing.box_kind(node);
+                let kind = graph.plan.box_kind(node);
                 let a = self.input(graph, task, node, 0, runs)?;
                 let b = self.input(graph, task, node, 1, runs)?;
                 let t = self.input(graph, task, node, 2, runs)?.number();
@@ -1810,12 +2353,12 @@ impl Game {
                 _ => Value::Number(0.0),
             },
             Op::NewList => {
-                let kind = self.instances[task.instance].typing.box_kind(node);
+                let kind = graph.plan.box_kind(node);
                 Value::default_for(kind).unwrap_or(Value::Number(0.0))
             }
             Op::NewArray => {
                 let len = self.input(graph, task, node, 0, runs)?.int();
-                let kind = self.instances[task.instance].typing.box_kind(node);
+                let kind = graph.plan.box_kind(node);
                 if len < 0 {
                     return Err(self.error_at(graph, task, node, format!(
                         "an array can't have {len} slots. C# stops here too (OverflowException)."
@@ -1920,6 +2463,439 @@ impl Game {
         out
     }
 
+    /// Which way a thing faces: the player faces the way it looks.
+    fn rotation_of(&self, t: ThingRef) -> Option<[f32; 4]> {
+        match t {
+            ThingRef::Player => Some(rotation::euler(
+                0.0,
+                self.world.view().yaw.to_degrees(),
+                0.0,
+            )),
+            ThingRef::Id(id) => self.world.pose(id).map(|p| p.rotation.to_array()),
+            _ => None,
+        }
+    }
+
+    /// Set rotation, Turn, Look at and Set size.
+    fn thing_action(
+        &mut self,
+        graph: &Code,
+        task: &mut Task,
+        id: NodeId,
+        op: Op,
+        runs: &mut usize,
+    ) -> Result<(), LogicError> {
+        let thing = self.input(graph, task, id, 1, runs)?.thing();
+        let verb = if op == Op::SetSize { "resize" } else { "turn" };
+        let target = match thing {
+            ThingRef::Id(t) => t,
+            ThingRef::Player => {
+                return Err(self.error_at(
+                    graph,
+                    task,
+                    id,
+                    format!("game rules can't {verb} the player yet."),
+                ));
+            }
+            _ => {
+                return Err(self.error_at(graph, task, id, format!(
+                    "there is no thing to {verb}. Link one to Thing, or put this behaviour on a thing."
+                )));
+            }
+        };
+        let now = self
+            .world
+            .pose(target)
+            .unwrap_or(tf_play::Pose::at(Vec3::ZERO));
+        match op {
+            Op::SetRotation => {
+                let q = self.input(graph, task, id, 2, runs)?.rotation();
+                let q = rotation::normalize(q);
+                self.world.set_rotation(target, Quat::from_array(q));
+            }
+            Op::Turn => {
+                let x = self.input(graph, task, id, 2, runs)?.number();
+                let y = self.input(graph, task, id, 3, runs)?.number();
+                let z = self.input(graph, task, id, 4, runs)?.number();
+                // Around its own axes, as Unity's transform.Rotate.
+                let q = rotation::mul(now.rotation.to_array(), rotation::euler(x, y, z));
+                self.world
+                    .set_rotation(target, Quat::from_array(rotation::normalize(q)));
+            }
+            Op::LookAt => {
+                let to = Vec3::from(self.input(graph, task, id, 2, runs)?.position());
+                let d = to - now.position;
+                // Looking at where it already is leaves it as it faces.
+                if d.length_squared() > 1e-12 {
+                    let q = rotation::look(d.to_array());
+                    self.world.set_rotation(target, Quat::from_array(q));
+                }
+            }
+            _ => {
+                let size = self.input(graph, task, id, 2, runs)?.number();
+                if size.is_nan() || size < 0.0 || !size.is_finite() {
+                    return Err(self.error_at(
+                        graph,
+                        task,
+                        id,
+                        format!(
+                            "a size of {} can't be used. Use 0 or more: 1 is the model's own size.",
+                            crate::node::trim(size)
+                        ),
+                    ));
+                }
+                self.world.set_scale(target, size);
+            }
+        }
+        Ok(())
+    }
+
+    /// Make a copy, Attach to and Let go.
+    fn copy_or_attach(
+        &mut self,
+        graph: &Code,
+        task: &mut Task,
+        id: NodeId,
+        op: Op,
+        runs: &mut usize,
+    ) -> Result<(), LogicError> {
+        let thing = self.input(graph, task, id, 1, runs)?.thing();
+        let verb = match op {
+            Op::MakeCopy => "copy",
+            Op::AttachTo => "attach",
+            _ => "let go of",
+        };
+        let target = match thing {
+            ThingRef::Id(t) => t,
+            ThingRef::Player => {
+                return Err(self.error_at(
+                    graph,
+                    task,
+                    id,
+                    format!("game rules can't {verb} the player."),
+                ));
+            }
+            _ => {
+                return Err(self.error_at(graph, task, id, format!(
+                    "there is no thing to {verb}. Link one to Thing, or put this behaviour on a thing."
+                )));
+            }
+        };
+        let done = match op {
+            Op::MakeCopy => {
+                let at = Vec3::from(self.input(graph, task, id, 2, runs)?.position());
+                let q = rotation::normalize(self.input(graph, task, id, 3, runs)?.rotation());
+                let pose = tf_play::Pose {
+                    position: at,
+                    rotation: Quat::from_array(q),
+                };
+                self.world.make_copy(target, pose).map(|made| {
+                    task.results
+                        .insert(id, Value::Thing(ThingRef::Id(made[0].0)));
+                    self.add_copies(&made);
+                    if self.scripts.is_some() {
+                        self.made_for_scripts.extend(made);
+                    }
+                })
+            }
+            Op::AttachTo => match self.input(graph, task, id, 2, runs)?.thing() {
+                ThingRef::Id(p) => self.world.attach(target, p),
+                ThingRef::Player => self.world.attach(target, PlayWorld::player_id()),
+                // Attaching to nobody lets go, as SetParent(null).
+                _ => {
+                    self.world.detach(target);
+                    Ok(())
+                }
+            },
+            _ => {
+                self.world.detach(target);
+                Ok(())
+            }
+        };
+        done.map_err(|e| self.error_at(graph, task, id, thing_problem(&e, verb)))
+    }
+
+    /// A thing as the scripts know it.
+    fn script_thing(&self, id: u64) -> Option<ScriptThing> {
+        let p = self.world.pose(id)?;
+        Some(ScriptThing {
+            id,
+            position: p.position,
+            rotation: p.rotation.to_array(),
+            size: self.world.scale_of(id).unwrap_or(1.0),
+            name: self.world.name_of(id).unwrap_or_default().to_owned(),
+            kind: self.world.kind_name_of(id).unwrap_or_default().to_owned(),
+        })
+    }
+
+    /// The instance and field place that `thing`'s `class.name` is: a shared
+    /// field is on any instance of the class, or on none (Ok(None)) when no
+    /// thing has it.
+    fn reach(
+        &self,
+        thing: ThingRef,
+        class: &str,
+        name: &str,
+        shared: bool,
+    ) -> Result<Option<(usize, usize)>, String> {
+        if let Err(m) = crate::others::field(&self.behaviours, class, name) {
+            // Mistakes read on from the box's name: "Field of: there is...".
+            let mut c = m.chars();
+            return Err(c
+                .next()
+                .map(|f| f.to_lowercase().chain(c).collect())
+                .unwrap_or(m));
+        }
+        let at_in = |i: &Instance| {
+            self.behaviours
+                .get(&i.key)
+                .and_then(|l| l.get(i.behaviour))
+                .and_then(|b| b.field(name))
+        };
+        if shared {
+            return Ok(self
+                .instances
+                .iter()
+                .enumerate()
+                .filter(|(_, i)| i.class == class)
+                .find_map(|(n, i)| at_in(i).map(|at| (n, at))));
+        }
+        let id = match thing {
+            ThingRef::Id(id) => id,
+            ThingRef::Player => {
+                return Err(format!(
+                    "the player has no {class} rules, so it has no {name}."
+                ));
+            }
+            _ => {
+                return Err(format!(
+                    "there is no thing to reach {name} on: the Thing is null. In C# this is a NullReferenceException."
+                ));
+            }
+        };
+        self.instances
+            .iter()
+            .enumerate()
+            .filter(|(_, i)| i.me == Some(id) && i.class == class)
+            .find_map(|(n, i)| at_in(i).map(|at| (n, at)))
+            .map(Some)
+            .ok_or_else(|| {
+                let who = self.world.name_of(id).unwrap_or("That thing").to_owned();
+                format!(
+                    "{who} has no {class} rules, so it has no {name}. In C# Get<{class}>() gives null there."
+                )
+            })
+    }
+
+    /// Call on: run another behaviour's public method on a thing, as its
+    /// own chain on its own fields, and keep what it gives back. A method
+    /// that waits goes on by itself later, as a C# async method does.
+    fn call_on(
+        &mut self,
+        graph: &Code,
+        task: &mut Task,
+        id: NodeId,
+        now: u64,
+        runs: &mut usize,
+    ) -> Result<(), LogicError> {
+        let Some(node) = graph.node(id) else {
+            return Ok(());
+        };
+        let k = node.kind.clone();
+        let (class, name) = (k.name.trim().to_owned(), k.member.trim().to_owned());
+        let fail = |game: &Self, m: String| Err(game.error_at(graph, task, id, m));
+        if let Err(m) = crate::others::method(&self.behaviours, &class, &name) {
+            let mut c = m.chars();
+            let m = c
+                .next()
+                .map(|f| f.to_lowercase().chain(c).collect())
+                .unwrap_or(m);
+            return fail(self, m);
+        }
+        let thing = self.input(graph, task, id, 1, runs)?.thing();
+        let target = match thing {
+            ThingRef::Id(t) => self
+                .instances
+                .iter()
+                .position(|i| i.me == Some(t) && i.class == class)
+                .ok_or_else(|| {
+                    let who = self.world.name_of(t).unwrap_or("That thing").to_owned();
+                    format!("{who} has no {class} rules, so it has no {name} to call. In C# Get<{class}>() gives null there.")
+                }),
+            ThingRef::Player => Err(format!("the player has no {class} rules to call {name} on.")),
+            _ => Err(format!(
+                "there is no thing to call {name} on: the Thing is null. In C# this is a NullReferenceException."
+            )),
+        };
+        let target = match target {
+            Ok(t) => t,
+            Err(m) => return fail(self, m),
+        };
+        if self.calls_on + task.frames.len() >= DEEPEST_CALLS {
+            return fail(
+                self,
+                format!(
+                    "methods called each other more than {DEEPEST_CALLS} deep, so play paused. C# stops here too (StackOverflowException): check that a method calling itself has a way to stop."
+                ),
+            );
+        }
+        let mut args = Vec::new();
+        for p in 2..k.inputs().len() {
+            args.push(self.input(graph, task, id, p, runs)?);
+        }
+        let behaviours = Arc::clone(&self.behaviours);
+        let Some(g) = Self::graph(&behaviours, &self.instances[target]) else {
+            return Ok(());
+        };
+        let Some(method) = g
+            .nodes()
+            .iter()
+            .find(|n| n.kind.op == Op::Method && n.kind.name.trim() == name)
+            .map(|n| n.id)
+        else {
+            return fail(
+                self,
+                format!("{class} has no Method box for {name}, so there is nothing to run."),
+            );
+        };
+        let plan = Arc::clone(&self.instances[target].plan);
+        let there = Code { g, plan: &plan };
+        let mut sub = Task {
+            instance: target,
+            event: method,
+            event_values: args,
+            stack: vec![Item::Out(OutPin {
+                node: method,
+                pin: 0,
+            })],
+            wake: 0,
+            locals: BTreeMap::new(),
+            indices: BTreeMap::new(),
+            eaches: BTreeMap::new(),
+            frames: Vec::new(),
+            results: BTreeMap::new(),
+            outs: BTreeMap::new(),
+            returned: None,
+        };
+        self.calls_on += 1;
+        let ran = self.run_task(&there, &mut sub, now, runs);
+        self.calls_on -= 1;
+        let back = sub.returned.take();
+        if matches!(ran?, Ran::Waiting) {
+            self.waiting.push(sub);
+        }
+        if let Some(want) = k.returns {
+            let v = back.unwrap_or_else(|| self.default_value(task, want));
+            task.results.insert(id, v);
+        }
+        Ok(())
+    }
+
+    /// Start the box behaviours on copies the world just made.
+    fn add_copies(&mut self, made: &[(u64, u64)]) {
+        let behaviours = Arc::clone(&self.behaviours);
+        let typings = Arc::clone(&self.typings);
+        for &(copy, from) in made {
+            let Some(key) = self.world.key_of(copy).map(str::to_owned) else {
+                continue;
+            };
+            let new = new_instances(
+                &behaviours,
+                &typings,
+                &key,
+                Some(copy),
+                Some((&self.instances, from)),
+            );
+            let first = self.instances.len();
+            self.instances.extend(new);
+            for i in first..self.instances.len() {
+                self.take_shared(i);
+            }
+        }
+    }
+
+    /// Give every instance the shared fields' one value: at the start, each
+    /// shared field starts as its starting value, the same list for all.
+    fn with_shared_fields(mut self) -> Self {
+        for i in 0..self.instances.len() {
+            self.take_shared(i);
+        }
+        self
+    }
+
+    /// The shared fields of an instance, set to the value its class shares.
+    fn take_shared(&mut self, i: usize) {
+        let Some(b) = self
+            .behaviours
+            .get(&self.instances[i].key)
+            .and_then(|l| l.get(self.instances[i].behaviour))
+        else {
+            return;
+        };
+        let shared: Vec<(usize, String)> = b
+            .fields
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.shared && !f.constant)
+            .map(|(at, f)| (at, f.name.trim().to_owned()))
+            .collect();
+        for (at, name) in shared {
+            let key = (self.instances[i].class.clone(), name);
+            let v = match self.statics.get(&key) {
+                // Not fresh: a shared list is the one list.
+                Some(v) => v.clone(),
+                None => {
+                    let v = self.instances[i].fields.get(at).cloned();
+                    if let Some(v) = &v {
+                        self.statics.insert(key, v.clone());
+                    }
+                    continue;
+                }
+            };
+            if let Some(slot) = self.instances[i].fields.get_mut(at) {
+                *slot = v;
+            }
+        }
+    }
+
+    /// After a field of instance `i` changed: if it is shared, every thing
+    /// with the same class sees the new value.
+    fn share_field(&mut self, i: usize, at: usize) {
+        let inst = &self.instances[i];
+        let Some(f) = self
+            .behaviours
+            .get(&inst.key)
+            .and_then(|l| l.get(inst.behaviour))
+            .and_then(|b| b.fields.get(at))
+        else {
+            return;
+        };
+        if !f.shared {
+            return;
+        }
+        let name = f.name.trim().to_owned();
+        let Some(v) = inst.fields.get(at).cloned() else {
+            return;
+        };
+        let class = inst.class.clone();
+        self.set_shared(&class, &name, v);
+    }
+
+    /// Set a shared field on every instance of `class`, and its kept value.
+    fn set_shared(&mut self, class: &str, name: &str, v: Value) {
+        let behaviours = Arc::clone(&self.behaviours);
+        for inst in self.instances.iter_mut().filter(|i| i.class == class) {
+            let at = behaviours
+                .get(&inst.key)
+                .and_then(|l| l.get(inst.behaviour))
+                .and_then(|b| b.field(name));
+            if let Some(slot) = at.and_then(|at| inst.fields.get_mut(at)) {
+                *slot = v.clone();
+            }
+        }
+        self.statics.insert((class.to_owned(), name.to_owned()), v);
+    }
+
     fn position_of(&self, t: ThingRef) -> Option<Vec3> {
         match t {
             ThingRef::Player => Some(self.world.player_position()),
@@ -1941,4 +2917,119 @@ fn same_item(a: &Value, b: &Value) -> bool {
 /// Whole steps for a number of seconds, at least one.
 fn steps_for(seconds: f32) -> u64 {
     ((seconds.max(0.0) / STEP).round() as u64).max(1)
+}
+
+/// The instances of `key`'s box behaviours on `me`. For a copy, `from` is
+/// the instance list to copy fields from and the thing copied: a copy's
+/// fields start as the original's are now, as Unity's Instantiate copies
+/// them. Each list is its own, not the original's.
+fn new_instances(
+    behaviours: &Behaviours,
+    typings: &Typings,
+    key: &str,
+    me: Option<u64>,
+    from: Option<(&[Instance], u64)>,
+) -> Vec<Instance> {
+    let Some(list) = behaviours.get(key) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (b, behaviour) in list.iter().enumerate() {
+        if behaviour.script.is_some() {
+            continue;
+        }
+        let copied = from.and_then(|(all, original)| {
+            all.iter()
+                .find(|i| i.key == key && i.behaviour == b && i.me == Some(original))
+        });
+        let fields = match copied {
+            Some(i) => i.fields.iter().map(Value::fresh).collect(),
+            None => behaviour
+                .fields
+                .iter()
+                .map(|f| {
+                    if f.kind == PinKind::Thing {
+                        Value::Thing(ThingRef::Nobody)
+                    } else {
+                        // Each thing gets its own list, as each C# object
+                        // gets its own `new List<int>()`.
+                        f.start.cast(f.kind).fresh()
+                    }
+                })
+                .collect(),
+        };
+        let t = typings.get(&(key.to_owned(), b));
+        out.push(Instance {
+            key: key.to_owned(),
+            behaviour: b,
+            name: behaviour.name.clone(),
+            class: behaviour.class(),
+            me,
+            fields,
+            typing: t.map(|t| t.0.clone()).unwrap_or_default(),
+            plan: t.map(|t| t.1.clone()).unwrap_or_default(),
+            timers: BTreeMap::new(),
+            fresh: from.is_some(),
+        });
+    }
+    out
+}
+
+/// What went wrong making a copy or attaching, as the end of a sentence
+/// that starts with the box's name.
+fn thing_problem(e: &tf_play::ThingError, verb: &str) -> String {
+    match e {
+        tf_play::ThingError::Missing => {
+            format!("there is no thing to {verb}: it may have fallen out of the world.")
+        }
+        tf_play::ThingError::Player => format!("game rules can't {verb} the player."),
+        // MAX_COPIES, written for reading.
+        tf_play::ThingError::TooManyCopies => "10,000 copies are in play, so play paused. Make copies when something happens, like a key or a timer, rather than every step.".into(),
+        tf_play::ThingError::Ring => {
+            "a thing can't be attached to itself, or to something attached to it.".into()
+        }
+    }
+}
+
+/// A script's copy or attach that the world refused, as a script mistake.
+fn command_error(e: &tf_play::ThingError, verb: &str) -> ScriptError {
+    let mut message = thing_problem(e, verb);
+    if let Some(first) = message.get(..1) {
+        message = first.to_uppercase() + &message[1..];
+    }
+    ScriptError {
+        class: String::new(),
+        file: None,
+        line: None,
+        message,
+    }
+}
+
+/// Answer a C# script's question about physics, from the world as it is now.
+fn answer(world: &PlayWorld, q: crate::ScriptAsk) -> crate::ScriptAnswer {
+    use crate::{ScriptAnswer, ScriptAsk, ScriptBody};
+    match q {
+        ScriptAsk::Ray { from, dir, max } => ScriptAnswer::Ray(
+            world
+                .raycast(from, dir, max)
+                .map(|h| (h.thing.map(|t| t.0), h.point, h.normal, h.distance)),
+        ),
+        ScriptAsk::Near { centre, radius } => {
+            ScriptAnswer::Near(world.overlap_sphere(centre, radius))
+        }
+        ScriptAsk::Body(id) => ScriptAnswer::Body(world.velocity(id).map(|velocity| {
+            let player = id == PlayWorld::player_id();
+            ScriptBody {
+                velocity,
+                spin: world.angular_velocity(id).unwrap_or(Vec3::ZERO),
+                mass: if player {
+                    world.player_settings().walker.weight_kg
+                } else {
+                    world.mass(id).unwrap_or(0.0)
+                },
+                pushed: !player && world.is_pushed(id),
+                gravity: player || world.gravity(id).unwrap_or(true),
+            }
+        })),
+    }
 }

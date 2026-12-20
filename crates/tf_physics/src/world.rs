@@ -38,6 +38,48 @@ pub struct Hit {
     pub distance: f32,
 }
 
+/// How Add force acts, as Unity's `ForceMode`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForceMode {
+    /// Newtons, over one step: heavier things speed up less.
+    Force,
+    /// metres a second each second, over one step, whatever the weight.
+    Acceleration,
+    /// kg m/s at once: heavier things speed up less.
+    Impulse,
+    /// metres a second at once, whatever the weight.
+    VelocityChange,
+}
+
+impl ForceMode {
+    pub const ALL: [Self; 4] = [
+        Self::Force,
+        Self::Acceleration,
+        Self::Impulse,
+        Self::VelocityChange,
+    ];
+
+    /// Unity's name, as `ForceMode.Impulse` writes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Force => "Force",
+            Self::Acceleration => "Acceleration",
+            Self::Impulse => "Impulse",
+            Self::VelocityChange => "VelocityChange",
+        }
+    }
+
+    /// From its name, case and spaces ignored.
+    pub fn named(name: &str) -> Option<Self> {
+        let n: String = name
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+            .to_lowercase();
+        Self::ALL.into_iter().find(|m| m.name().to_lowercase() == n)
+    }
+}
+
 /// Something that happened during a step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
@@ -274,6 +316,56 @@ impl World {
         }
     }
 
+    /// Make a thing `scale` times the size of its model, keeping its body,
+    /// speed and weight. `false` when it isn't in the world or no shape fits.
+    pub fn set_scale(
+        &mut self,
+        id: ThingId,
+        settings: &Settings,
+        shape: &Resolved,
+        scale: f32,
+    ) -> bool {
+        let Some((_, collider)) = self.things.get(&id) else {
+            return false;
+        };
+        let Some((offset, shared)) = shape.shared(scale) else {
+            return false;
+        };
+        let volume = shared.mass_properties(1.0).mass().max(1e-6);
+        let Some(c) = self.inner.colliders.get_mut(*collider) else {
+            return false;
+        };
+        c.set_shape(shared);
+        c.set_translation_wrt_parent(to_r(offset));
+        c.set_density(settings.weight_kg.max(0.01) / volume);
+        true
+    }
+
+    /// Carry a thing that is attached to another: game rules place it each
+    /// step, so physics stops pushing it, as Unity users set a carried
+    /// Rigidbody to kinematic. `false` puts back what its settings say, at
+    /// rest. Does nothing to a thing that stays still or isn't in the world.
+    pub fn set_carried(&mut self, id: ThingId, settings: &Settings, carried: bool) {
+        let Some((body, _)) = self.things.get(&id) else {
+            return;
+        };
+        let Some(b) = self.inner.bodies.get_mut(*body) else {
+            return;
+        };
+        if settings.trigger_zone || settings.moves == Moves::StaysStill {
+            return;
+        }
+        let kind = match (carried, settings.moves) {
+            (true, _) | (false, Moves::MovedByLogic) => RigidBodyType::KinematicPositionBased,
+            (false, _) => RigidBodyType::Dynamic,
+        };
+        if b.body_type() != kind {
+            b.set_body_type(kind, true);
+        }
+        b.set_linvel(Vector::ZERO, true);
+        b.set_angvel(Vector::ZERO, true);
+    }
+
     /// Give a Pushed by physics thing a shove (kg m/s).
     pub fn push(&mut self, id: ThingId, impulse: Vec3) {
         if let Some((body, _)) = self.things.get(&id)
@@ -281,6 +373,116 @@ impl World {
         {
             b.apply_impulse(to_r(impulse), true);
         }
+    }
+
+    /// Set a Pushed by physics thing's speed, metres a second.
+    pub fn set_velocity(&mut self, id: ThingId, v: Vec3) {
+        if let Some(b) = self.body_mut(id)
+            && b.is_dynamic()
+        {
+            b.set_linvel(to_r(v), true);
+        }
+    }
+
+    /// How fast a thing turns: radians a second about each axis.
+    pub fn angular_velocity(&self, id: ThingId) -> Option<Vec3> {
+        let (body, _) = self.things.get(&id)?;
+        Some(from_r(self.inner.bodies.get(*body)?.angvel()))
+    }
+
+    pub fn set_angular_velocity(&mut self, id: ThingId, v: Vec3) {
+        if let Some(b) = self.body_mut(id)
+            && b.is_dynamic()
+        {
+            b.set_angvel(to_r(v), true);
+        }
+    }
+
+    /// A Pushed by physics thing's weight in kg.
+    pub fn mass(&self, id: ThingId) -> Option<f32> {
+        let (body, _) = self.things.get(&id)?;
+        Some(self.inner.bodies.get(*body)?.mass())
+    }
+
+    /// Push a Pushed by physics thing, as Unity's `AddForce`. A force or
+    /// acceleration acts over one step.
+    pub fn add_force(&mut self, id: ThingId, force: Vec3, mode: ForceMode) {
+        let Some(b) = self.body_mut(id) else {
+            return;
+        };
+        if !b.is_dynamic() {
+            return;
+        }
+        let mass = b.mass();
+        let impulse = match mode {
+            ForceMode::Force => force * crate::STEP,
+            ForceMode::Acceleration => force * mass * crate::STEP,
+            ForceMode::Impulse => force,
+            ForceMode::VelocityChange => force * mass,
+        };
+        b.apply_impulse(to_r(impulse), true);
+    }
+
+    /// Whether gravity pulls a thing (Unity's `useGravity`).
+    pub fn gravity(&self, id: ThingId) -> Option<bool> {
+        let (body, _) = self.things.get(&id)?;
+        Some(self.inner.bodies.get(*body)?.gravity_scale() != 0.0)
+    }
+
+    pub fn set_gravity(&mut self, id: ThingId, on: bool) {
+        if let Some(b) = self.body_mut(id) {
+            b.set_gravity_scale(if on { 1.0 } else { 0.0 }, true);
+        }
+    }
+
+    fn body_mut(&mut self, id: ThingId) -> Option<&mut RigidBody> {
+        let (body, _) = self.things.get(&id)?;
+        self.inner.bodies.get_mut(*body)
+    }
+
+    /// Things whose shapes reach into a ball, trigger zones too, as Unity's
+    /// `Physics.OverlapSphere`. The ground isn't a thing. Nearest first.
+    pub fn overlap_sphere(&self, centre: Vec3, radius: f32) -> Vec<ThingId> {
+        let ball = rapier3d::parry::shape::Ball::new(radius.max(0.0));
+        let at = rapier3d::math::Pose::from_parts(to_r(centre), rapier3d::math::Rotation::IDENTITY);
+        let mut found: Vec<(f32, ThingId)> = self
+            .inner
+            .intersect_shape(at, &ball, QueryFilter::default())
+            .filter_map(|(_, c)| {
+                let t = thing_of(c.user_data)?;
+                Some((from_r(c.translation()).distance(centre), t))
+            })
+            .collect();
+        found.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        found.dedup_by_key(|f| f.1);
+        found.into_iter().map(|(_, t)| t).collect()
+    }
+
+    /// A ray as Unity's `Physics.Raycast` casts it: shapes the ray starts
+    /// inside are not hit, and trigger zones are ignored.
+    pub fn raycast(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<Hit> {
+        let dir = dir.normalize_or_zero();
+        if dir == Vec3::ZERO || max <= 0.0 {
+            return None;
+        }
+        let inside: Vec<ColliderHandle> = self
+            .inner
+            .intersect_point(to_r(origin), QueryFilter::default().exclude_sensors())
+            .map(|(h, _)| h)
+            .collect();
+        let pred = |h: ColliderHandle, _: &Collider| !inside.contains(&h);
+        let filter = QueryFilter::default().exclude_sensors().predicate(&pred);
+        let ray = Ray::new(to_r(origin), to_r(dir));
+        let (handle, hit) = self
+            .inner
+            .cast_ray_and_get_normal(&ray, max, true, filter)?;
+        let collider = self.inner.colliders.get(handle)?;
+        Some(Hit {
+            thing: thing_of(collider.user_data),
+            point: origin + dir * hit.time_of_impact,
+            normal: from_r(hit.normal),
+            distance: hit.time_of_impact,
+        })
     }
 
     /// The first solid thing or ground along a ray, up to `max` metres.

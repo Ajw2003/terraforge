@@ -159,6 +159,115 @@ namespace TerraForge
             string.Format(System.Globalization.CultureInfo.InvariantCulture, "RGBA({0:F3}, {1:F3}, {2:F3}, {3:F3})", r, g, b, a);
     }
 
+    /// <summary>
+    /// Which way something faces: Terra Forge's Rotation, Unity's Quaternion (x, y, z and w).
+    /// Angles are degrees, turned around Z, then X, then Y, as Unity's Quaternion.Euler. A
+    /// thing's front is its -Z side, the way the camera looks before it turns. Worked out
+    /// step by step as crates/tf_logic/src/rotation.rs does, so a graph and its C# agree.
+    /// </summary>
+    public struct Rotation : IEquatable<Rotation>
+    {
+        public float X;
+        public float Y;
+        public float Z;
+        public float W;
+
+        public Rotation(float x, float y, float z, float w) { X = x; Y = y; Z = z; W = w; }
+
+        /// <summary>No turn at all, as Unity's Quaternion.identity.</summary>
+        public static Rotation Identity => new Rotation(0f, 0f, 0f, 1f);
+
+        public static Rotation operator *(Rotation a, Rotation b) => new Rotation(
+            a.W * b.X + a.X * b.W + a.Y * b.Z - a.Z * b.Y,
+            a.W * b.Y + a.Y * b.W + a.Z * b.X - a.X * b.Z,
+            a.W * b.Z + a.Z * b.W + a.X * b.Y - a.Y * b.X,
+            a.W * b.W - a.X * b.X - a.Y * b.Y - a.Z * b.Z);
+
+        /// <summary>A position or direction turned, as Unity's rotation * vector.</summary>
+        public static Position operator *(Rotation q, Position v)
+        {
+            float tx = 2f * (q.Y * v.Z - q.Z * v.Y);
+            float ty = 2f * (q.Z * v.X - q.X * v.Z);
+            float tz = 2f * (q.X * v.Y - q.Y * v.X);
+            return new Position(
+                v.X + q.W * tx + (q.Y * tz - q.Z * ty),
+                v.Y + q.W * ty + (q.Z * tx - q.X * tz),
+                v.Z + q.W * tz + (q.X * ty - q.Y * tx));
+        }
+
+        /// <summary>From angles in degrees, as Unity's Quaternion.Euler.</summary>
+        public static Rotation Euler(float x, float y, float z)
+        {
+            static Rotation Half(float d, int axis)
+            {
+                float r = d * (MathF.PI / 180f) * 0.5f;
+                float s = MathF.Sin(r), c = MathF.Cos(r);
+                return axis == 0 ? new Rotation(s, 0f, 0f, c) : axis == 1 ? new Rotation(0f, s, 0f, c) : new Rotation(0f, 0f, s, c);
+            }
+            return Half(y, 1) * Half(x, 0) * Half(z, 2);
+        }
+
+        /// <summary>The same rotation with a length of 1.</summary>
+        public Rotation Normalized
+        {
+            get
+            {
+                float len = MathF.Sqrt(X * X + Y * Y + Z * Z + W * W);
+                return len < 1E-06f ? Identity : new Rotation(X / len, Y / len, Z / len, W / len);
+            }
+        }
+
+        /// <summary>The angles in degrees, each from 0 to 360, as Unity's eulerAngles.</summary>
+        public Position EulerAngles
+        {
+            get
+            {
+                var q = Normalized;
+                float x = q.X, y = q.Y, z = q.Z, w = q.W;
+                float sinX = Math.Clamp(2f * (w * x - y * z), -1f, 1f);
+                float ax = MathF.Asin(sinX), ay, az;
+                if (MathF.Abs(sinX) > 0.9999f)
+                {
+                    float m00 = 1f - 2f * (y * y + z * z);
+                    float m20 = 2f * (x * z - w * y);
+                    ay = MathF.Atan2(-m20, m00);
+                    az = 0f;
+                }
+                else
+                {
+                    ay = MathF.Atan2(2f * (x * z + w * y), 1f - 2f * (x * x + y * y));
+                    az = MathF.Atan2(2f * (x * y + w * z), 1f - 2f * (x * x + z * z));
+                }
+                static float Wrap(float r)
+                {
+                    float d = (r * (180f / MathF.PI)) % 360f;
+                    return d < 0f ? d + 360f : d;
+                }
+                return new Position(Wrap(ax), Wrap(ay), Wrap(az));
+            }
+        }
+
+        /// <summary>The rotation whose front points along this direction, upright, as Quaternion.LookRotation.</summary>
+        public static Rotation LookRotation(Position direction)
+        {
+            float flat = MathF.Sqrt(direction.X * direction.X + direction.Z * direction.Z);
+            if (flat < 1E-06f && MathF.Abs(direction.Y) < 1E-06f) return Identity;
+            float yaw = MathF.Atan2(-direction.X, -direction.Z) * (180f / MathF.PI);
+            float pitch = MathF.Atan2(direction.Y, flat) * (180f / MathF.PI);
+            return Euler(pitch, yaw, 0f);
+        }
+
+        // Unity's ==: very nearly the same numbers.
+        public static bool operator ==(Rotation a, Rotation b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z + a.W * b.W > 0.999999f;
+        public static bool operator !=(Rotation a, Rotation b) => !(a == b);
+
+        public bool Equals(Rotation o) => X == o.X && Y == o.Y && Z == o.Z && W == o.W;
+        public override bool Equals(object obj) => obj is Rotation r && Equals(r);
+        public override int GetHashCode() => HashCode.Combine(X, Y, Z, W);
+        public override string ToString() =>
+            string.Format(System.Globalization.CultureInfo.InvariantCulture, "({0:F5}, {1:F5}, {2:F5}, {3:F5})", X, Y, Z, W);
+    }
+
     /// <summary>Unity's Mathf: the same names, worked out the same way.</summary>
     public static class Mathf
     {
@@ -207,6 +316,242 @@ namespace TerraForge
         public static void Log(object message) => Console.WriteLine(message?.ToString() ?? "Null");
     }
 
+    /// <summary>How AddForce acts, as Unity's ForceMode.</summary>
+    public enum ForceMode { Force, Acceleration, Impulse, VelocityChange }
+
+    /// <summary>What Physics.Raycast hit: the thing (null for the ground), where, the surface's normal and how far.</summary>
+    public struct RaycastHit
+    {
+        public Thing thing;
+        public Position point;
+        public Position normal;
+        public float distance;
+    }
+
+    /// <summary>Unity's Physics: rays and overlaps, asked of the world as it is now.</summary>
+    public static class Physics
+    {
+        /// <summary>
+        /// The first solid thing, the player or the ground along a line. Things the line starts inside and
+        /// trigger zones are passed through, as in Unity.
+        /// </summary>
+        public static bool Raycast(Position origin, Position direction, out RaycastHit hitInfo, float maxDistance = float.PositiveInfinity) =>
+            Host.Raycast(origin, direction, out hitInfo, maxDistance);
+
+        public static bool Raycast(Position origin, Position direction, float maxDistance = float.PositiveInfinity) =>
+            Host.Raycast(origin, direction, out _, maxDistance);
+
+        /// <summary>Every thing reaching into a ball, nearest first: solid things, trigger zones and the player.</summary>
+        public static List<Thing> OverlapSphere(Position position, float radius) => Host.OverlapSphere(position, radius);
+    }
+
+    /// <summary>
+    /// A thing's physics body, as Unity's Rigidbody: velocity, spin, forces and gravity. Setting them works on things
+    /// whose Moves is Pushed by physics.
+    /// </summary>
+    public sealed class Rigidbody
+    {
+        readonly ulong id;
+        internal Rigidbody(ulong id) { this.id = id; }
+
+        /// <summary>Metres a second.</summary>
+        public Position linearVelocity
+        {
+            get => Host.Velocity(id);
+            set => Host.SetVelocity(id, value);
+        }
+
+        /// <summary>Radians a second about X, Y and Z.</summary>
+        public Position angularVelocity
+        {
+            get => Host.Spin(id);
+            set => Host.SetSpin(id, value);
+        }
+
+        /// <summary>Weight in kg.</summary>
+        public float mass => Host.Mass(id);
+
+        /// <summary>Whether gravity pulls it.</summary>
+        public bool useGravity
+        {
+            get => Host.Gravity(id);
+            set => Host.SetGravity(id, value);
+        }
+
+        public void AddForce(Position force, ForceMode mode = ForceMode.Force) => Host.AddForce(id, force, mode);
+    }
+
+    /// <summary>Unity's KeyCode: the keys Input.GetKey can name.</summary>
+    public enum KeyCode
+    {
+        None,
+        A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
+        Alpha0, Alpha1, Alpha2, Alpha3, Alpha4, Alpha5, Alpha6, Alpha7, Alpha8, Alpha9,
+        Space, Return, Escape, Tab, Backspace,
+        UpArrow, DownArrow, LeftArrow, RightArrow,
+        LeftShift, RightShift, LeftControl, RightControl, LeftAlt, RightAlt,
+        Mouse0, Mouse1, Mouse2,
+        F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15,
+    }
+
+    /// <summary>
+    /// Unity's Input: keys, the mouse, axes and buttons as this step saw them. Read it in EveryStep.
+    /// Shift, Control and Alt are one key each (LeftShift and RightShift are the same).
+    /// </summary>
+    public static class Input
+    {
+        static readonly HashSet<string> held = new HashSet<string>(), down = new HashSet<string>(), up = new HashSet<string>();
+        static float horizontal, vertical;
+        static float AxisSpeed = 3f, StepSeconds = 1f / 60f;
+        static Vector2 position, delta;
+        static float wheel;
+
+        static readonly (string button, string[] keys)[] Buttons =
+        {
+            ("Jump", new[] { "space" }),
+            ("Fire1", new[] { "mouse0", "control" }),
+            ("Fire2", new[] { "mouse1", "alt" }),
+            ("Fire3", new[] { "mouse2", "shift" }),
+            ("Submit", new[] { "enter", "space" }),
+            ("Cancel", new[] { "escape" }),
+        };
+
+        /// <summary>A key's name in one spelling, the same as the Logic graph's.</summary>
+        internal static string Key(string name)
+        {
+            string k = new string((name ?? "").Where(c => !char.IsWhiteSpace(c)).ToArray()).ToLowerInvariant();
+            if (k.StartsWith("keycode.")) k = k.Substring(8);
+            if (k.StartsWith("alpha") && k.Length == 6) return k.Substring(5);
+            switch (k)
+            {
+                case "return": case "keypadenter": return "enter";
+                case "uparrow": case "arrowup": return "up";
+                case "downarrow": case "arrowdown": return "down";
+                case "leftarrow": case "arrowleft": return "left";
+                case "rightarrow": case "arrowright": return "right";
+                case "leftshift": case "rightshift": return "shift";
+                case "leftcontrol": case "rightcontrol": case "ctrl": return "control";
+                case "leftalt": case "rightalt": return "alt";
+                case "esc": return "escape";
+                case "mouseleft": return "mouse0";
+                case "mouseright": return "mouse1";
+                case "mousemiddle": return "mouse2";
+                default: return k;
+            }
+        }
+
+        // The game's own controls, as Input Manager entries: a name, its keys and its negative keys.
+        static List<(string name, string[] keys, string[] negative)> own = new List<(string, string[], string[])>();
+        static readonly Dictionary<string, float> ownAxes = new Dictionary<string, float>();
+
+        internal static void SetControls(List<(string, string[], string[])> controls)
+        {
+            own = controls;
+            ownAxes.Clear();
+        }
+
+        static (string name, string[] keys, string[] negative)? Own(string name)
+        {
+            foreach (var c in own)
+                if (Axis(c.name) == Axis(name)) return c;
+            return null;
+        }
+
+        internal static void BeginStep(IEnumerable<(bool pressed, string key)> changes, Vector2? at, Vector2 moved, float notches)
+        {
+            down.Clear();
+            up.Clear();
+            foreach (var (pressed, name) in changes)
+            {
+                string k = Key(name);
+                if (pressed) { down.Add(k); held.Add(k); }
+                else { up.Add(k); held.Remove(k); }
+            }
+            if (at.HasValue) position = at.Value;
+            delta = moved;
+            wheel = notches;
+            horizontal = Ease(horizontal, GetAxisRaw("Horizontal"));
+            vertical = Ease(vertical, GetAxisRaw("Vertical"));
+            foreach (var c in own.Where(c => c.negative.Length > 0))
+            {
+                ownAxes.TryGetValue(Axis(c.name), out var v);
+                ownAxes[Axis(c.name)] = Ease(v, GetAxisRaw(c.name));
+            }
+        }
+
+        // Unity's Input Manager: 3 units a second toward the keys and back, and 0 at once when turned round.
+        static float Ease(float value, float target)
+        {
+            // Worked out in float at run time, as the Logic graph does, so both give the same digits.
+            float speed = AxisSpeed * StepSeconds;
+            if (target != 0f && value != 0f && Math.Sign(value) != Math.Sign(target)) value = 0f;
+            return Mathf.MoveTowards(value, target, speed);
+        }
+
+        public static bool GetKey(string name) => held.Contains(Key(name));
+        public static bool GetKey(KeyCode key) => GetKey(key.ToString());
+        public static bool GetKeyDown(string name) => down.Contains(Key(name));
+        public static bool GetKeyDown(KeyCode key) => GetKeyDown(key.ToString());
+        public static bool GetKeyUp(string name) => up.Contains(Key(name));
+        public static bool GetKeyUp(KeyCode key) => GetKeyUp(key.ToString());
+
+        /// <summary>0 is the left button, 1 the right, 2 the middle.</summary>
+        public static bool GetMouseButton(int button) => GetKey("mouse" + button);
+        public static bool GetMouseButtonDown(int button) => GetKeyDown("mouse" + button);
+        public static bool GetMouseButtonUp(int button) => GetKeyUp("mouse" + button);
+
+        /// <summary>Pixels from the bottom left of the game view.</summary>
+        public static Vector2 mousePosition => position;
+        /// <summary>Pixels the mouse moved this step, up and right positive.</summary>
+        public static Vector2 mousePositionDelta => delta;
+        public static Vector2 mouseScrollDelta => new Vector2(0f, wheel);
+
+        static string Axis(string name) => new string((name ?? "").Where(c => !char.IsWhiteSpace(c)).ToArray()).ToLowerInvariant();
+
+        static float Keys(string plusA, string plusB, string minusA, string minusB) =>
+            (held.Contains(plusA) || held.Contains(plusB) ? 1f : 0f) - (held.Contains(minusA) || held.Contains(minusB) ? 1f : 0f);
+
+        public static float GetAxisRaw(string name)
+        {
+            var c = Own(name);
+            if (c.HasValue && c.Value.negative.Length > 0)
+                return (c.Value.keys.Any(k => held.Contains(Key(k))) ? 1f : 0f) - (c.Value.negative.Any(k => held.Contains(Key(k))) ? 1f : 0f);
+            switch (Axis(name))
+            {
+                case "horizontal": return Keys("d", "right", "a", "left");
+                case "vertical": return Keys("w", "up", "s", "down");
+                case "mousex": return delta.x * 0.1f;
+                case "mousey": return delta.y * 0.1f;
+                case "mousescrollwheel": return wheel * 0.1f;
+                default: throw new ArgumentException($"Input Axis {name} is not setup.");
+            }
+        }
+
+        public static float GetAxis(string name)
+        {
+            if (ownAxes.TryGetValue(Axis(name), out var eased)) return eased;
+            switch (Axis(name))
+            {
+                case "horizontal": return horizontal;
+                case "vertical": return vertical;
+                default: return GetAxisRaw(name);
+            }
+        }
+
+        static string[] ButtonKeys(string name)
+        {
+            var c = Own(name);
+            if (c.HasValue) return c.Value.keys.Select(Key).ToArray();
+            foreach (var (b, keys) in Buttons)
+                if (string.Equals(b, name?.Trim(), StringComparison.OrdinalIgnoreCase)) return keys;
+            throw new ArgumentException($"Input Button {name} is not setup.");
+        }
+
+        public static bool GetButton(string name) => ButtonKeys(name).Any(held.Contains);
+        public static bool GetButtonDown(string name) => ButtonKeys(name).Any(down.Contains);
+        public static bool GetButtonUp(string name) => !GetButton(name) && ButtonKeys(name).Any(up.Contains);
+    }
+
     public sealed class Thing : IEquatable<Thing>
     {
         public readonly ulong Id;
@@ -214,6 +559,22 @@ namespace TerraForge
 
         /// <summary>Where the thing is now.</summary>
         public Position Position => Host.PositionOf(Id);
+
+        /// <summary>Its physics body: velocity, spin, forces and gravity, as Unity's GetComponent&lt;Rigidbody&gt;().</summary>
+        public Rigidbody Rigidbody => new Rigidbody(Id);
+
+        /// <summary>
+        /// The behaviour of this class on the thing, to read or set its public fields and call its public
+        /// methods: <c>other.Get&lt;Enemy&gt;().health -= 10;</c>. Null when the thing has none, as Unity's
+        /// GetComponent.
+        /// </summary>
+        public T Get<T>() where T : Behaviour => Host.Get<T>(Id);
+
+        /// <summary>
+        /// Sends a message to this thing's behaviours only, with a number. Their
+        /// <c>WhenMessageArrives(string message, float value)</c> runs on the next step.
+        /// </summary>
+        public void SendMessage(string message, float value = 0f) => Host.MessageTo(Id, message, value);
 
         public bool Equals(Thing o) => o is not null && o.Id == Id;
         public override bool Equals(object obj) => obj is Thing t && Equals(t);
@@ -318,6 +679,81 @@ namespace TerraForge
             Host.Command("push", thing.Id, d * strength);
         }
 
+        /// <summary>Which way a thing faces now.</summary>
+        public Rotation RotationOf(Thing thing) => Host.RotationOf(Need(thing, "find which way it faces for").Id);
+
+        /// <summary>Turns the thing to face this way.</summary>
+        public void SetRotation(Thing thing, Rotation to) => Host.SetRotation(Turnable(thing, "turn"), to);
+
+        /// <summary>Turns the thing by these degrees around its own X, Y and Z, as Unity's transform.Rotate.</summary>
+        public void Turn(Thing thing, float x, float y, float z)
+        {
+            ulong id = Turnable(thing, "turn");
+            Host.SetRotation(id, Host.RotationOf(id) * Rotation.Euler(x, y, z));
+        }
+
+        /// <summary>Turns the thing so its front faces the position, staying upright.</summary>
+        public void LookAt(Thing thing, Position target)
+        {
+            ulong id = Turnable(thing, "turn");
+            var d = target - Host.PositionOf(id);
+            if (d.X * d.X + d.Y * d.Y + d.Z * d.Z > 1E-12f) Host.SetRotation(id, Rotation.LookRotation(d));
+        }
+
+        /// <summary>Makes the thing this many times the size of its model.</summary>
+        public void SetSize(Thing thing, float size)
+        {
+            ulong id = Turnable(thing, "resize");
+            if (!(size >= 0f) || float.IsInfinity(size))
+                throw new ArgumentOutOfRangeException(nameof(size), $"A size of {size} can't be used. Use 0 or more: 1 is the model's own size.");
+            Host.SetSize(id, size);
+        }
+
+        public float SizeOf(Thing thing) => Host.SizeOf(Need(thing, "find the size of").Id);
+        public string NameOf(Thing thing) => thing is null ? "" : Host.NameOf(thing.Id);
+        public Position ForwardOf(Thing thing) => RotationOf(thing) * new Position(0f, 0f, -1f);
+        public Position RightOf(Thing thing) => RotationOf(thing) * new Position(1f, 0f, 0f);
+        public Position UpOf(Thing thing) => RotationOf(thing) * new Position(0f, 1f, 0f);
+
+        /// <summary>Every thing that is a copy of the object or model with this name.</summary>
+        public List<Thing> FindAll(string name) => Host.Named(name).Select(id => new Thing(id)).ToList();
+
+        /// <summary>The thing with this name, or else the first copy of the object with this name; null for none.</summary>
+        public Thing Find(string name) => Host.Find(name) is ulong id ? new Thing(id) : null;
+
+        /// <summary>
+        /// Makes a copy of the thing at this position and rotation, as Unity's Instantiate: it has the
+        /// thing's size, physics and behaviours, with their fields as they are now. Things attached to it
+        /// are copied too. Its WhenPlayStarts runs at the start of the next step.
+        /// </summary>
+        public Thing Instantiate(Thing original, Position position, Rotation rotation) =>
+            new Thing(Host.Copy(Copyable(original), position, rotation));
+
+        /// <summary>A copy of the thing where it is, facing the same way.</summary>
+        public Thing Instantiate(Thing original)
+        {
+            ulong id = Copyable(original);
+            return new Thing(Host.Copy(id, Host.PositionOf(id), Host.RotationOf(id)));
+        }
+
+        /// <summary>
+        /// Attaches the thing to parent, keeping where it is: it then goes where parent goes and turns as
+        /// it turns, and physics doesn't push it. Unity's transform.SetParent(parent). A null parent lets go.
+        /// </summary>
+        public void AttachTo(Thing thing, Thing parent)
+        {
+            Need(thing, "attach");
+            if (Host.IsPlayerId(thing.Id)) throw new InvalidOperationException("Game rules can't attach the player.");
+            Host.Attach(thing.Id, parent?.Id);
+        }
+
+        /// <summary>Takes the thing off what it is attached to: Unity's transform.SetParent(null).</summary>
+        public void Detach(Thing thing) => Host.Attach(Need(thing, "let go of").Id, null);
+
+        /// <summary>What the thing is attached to, or null: Unity's transform.parent.</summary>
+        public Thing ParentOf(Thing thing) =>
+            thing is not null && Host.ParentOf(thing.Id) is ulong p ? new Thing(p) : null;
+
         public void ShowText(string text) => Host.Text(text ?? "");
         public void SendMessage(string message) => Host.Message(message ?? "");
         public void StartTimer(string timer, float seconds) => timers[timer ?? ""] = Host.Step + Host.StepsFor(seconds);
@@ -335,6 +771,20 @@ namespace TerraForge
 
         public static float MoveTowards(float from, float to, float most) =>
             MathF.Abs(to - from) <= most ? to : from + MathF.Sign(to - from) * most;
+
+        static ulong Turnable(Thing thing, string what)
+        {
+            Need(thing, what);
+            if (Host.IsPlayerId(thing.Id)) throw new InvalidOperationException($"Game rules can't {what} the player yet.");
+            return thing.Id;
+        }
+
+        static ulong Copyable(Thing thing)
+        {
+            Need(thing, "copy");
+            if (Host.IsPlayerId(thing.Id)) throw new InvalidOperationException("Game rules can't copy the player.");
+            return thing.Id;
+        }
 
         static Thing Need(Thing thing, string what) =>
             thing ?? throw new InvalidOperationException($"There is no thing to {what}. Put this behaviour on a thing, or pass one in.");

@@ -222,6 +222,11 @@ pub const GLOSSARY: &[Term] = &[
         "Heads-up display: the score, health and other things shown over the game while playing.",
         &["hud"],
     ),
+    t(
+        "Input axis",
+        "A number from -1 to 1 that keys or the mouse move, like Horizontal for A and D or Mouse X for the mouse. Unity reads one with Input.GetAxis.",
+        &["input axis", "input axes"],
+    ),
     t("Inset", "Makes a smaller face inside a face.", &["inset"]),
     t(
         "Inspector",
@@ -349,6 +354,11 @@ pub const GLOSSARY: &[Term] = &[
         &["paint layer", "splat map", "splatmap"],
     ),
     t(
+        "Parent",
+        "The thing another thing is attached to. The attached thing goes where its parent goes and turns as it turns. Unity's transform.parent.",
+        &["parent", "parents"],
+    ),
+    t(
         "Particle",
         "One of the tiny pieces, such as sparks or drops, that make up an effect.",
         &["particle"],
@@ -419,6 +429,11 @@ pub const GLOSSARY: &[Term] = &[
         &["rig", "rigging"],
     ),
     t(
+        "Rotation",
+        "Which way something faces, kept as four numbers (a quaternion). You set it with angles in degrees around X, Y and Z. Terra Forge calls it Rotation; Unity calls it Quaternion.",
+        &["rotation", "rotations", "quaternion", "quaternions"],
+    ),
+    t(
         "Roughness and metallic",
         "Whether a surface is shiny or matte, and whether it is bare metal.",
         &["roughness", "metallic"],
@@ -437,6 +452,11 @@ pub const GLOSSARY: &[Term] = &[
         "Shader",
         "The small program the graphics card runs to draw a surface.",
         &["shader"],
+    ),
+    t(
+        "Shared field",
+        "A field with one value for every thing its rules are on, not one each, like a count of enemies. Written static in C#.",
+        &["shared field", "shared fields", "static"],
     ),
     t(
         "Skeleton",

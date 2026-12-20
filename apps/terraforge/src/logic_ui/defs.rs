@@ -159,6 +159,10 @@ impl EditorApp {
                             ui.label(RichText::new("void").monospace().weak());
                         }
                     });
+                    e.changed |= ui
+                        .checkbox(&mut m.public, "Public")
+                        .note("Public\nOther behaviours can run it with Call on, as enemy.Get<Enemy>().TakeDamage(10). Otherwise it is private, as C# advises for anything only these rules use.")
+                        .changed();
                     ui.label("Parameters");
                     e.changed |= params_editor(ui, &format!("logic_param_{i}"), "Parameter", &mut m.params, &defs);
                     ui.label(RichText::new(tf_logic::csharp::method_line(&defs, m)).monospace().weak())
@@ -321,6 +325,7 @@ impl EditorApp {
             };
             let name = free_name("NewMethod", |n| b.methods.iter().any(|m| m.name == n));
             b.methods.push(MethodDef {
+                public: false,
                 name: name.clone(),
                 ..Default::default()
             });

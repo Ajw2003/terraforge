@@ -39,7 +39,7 @@ fn the_door_as_csharp() {
     for want in [
         "using TerraForge;",
         "public class DoorOpener : Behaviour",
-        "async void WhenMessageArrives(string message)",
+        "async void WhenMessageArrives(string message, float value)",
         "if (message == \"Open\")",
         "MoveBy(Me, new Position(0f, 3f, 0f));",
         "await Wait(3f);",

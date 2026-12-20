@@ -298,6 +298,134 @@ impl Op {
             Op::SetStructField => {
                 "Changing one part of a struct in a variable, like taking 10 off the boss's health."
             }
+            // ---- Things and turning ----
+            Op::SetRotation => {
+                "Putting a thing straight back, or facing it a set way when play starts, like a door shut at 0 degrees."
+            }
+            Op::Turn => {
+                "Spinning a coin or a fan in Every step (Y times Seconds), or turning a door open by 90 degrees."
+            }
+            Op::LookAt => {
+                "A turret, a guard or an eye that keeps facing the player: Look at the player's position."
+            }
+            Op::SetSize => {
+                "Growing a power-up, shrinking a pickup as it is collected, or a pulse that swells and shrinks."
+            }
+            Op::RotationOf => {
+                "Remembering how something pointed, to put it back later, or passing a thing's rotation to Turn a position."
+            }
+            Op::Directions => {
+                "Moving a thing the way it points: Forward times a speed into Move. Right for sidestepping, Up for jumping."
+            }
+            Op::SizeOf => {
+                "Checking how big something has grown, like stopping a balloon at size 3."
+            }
+            Op::NameOf => {
+                "Telling which thing touched this one, or showing a name in the log or on a screen."
+            }
+            Op::EveryCopyOf => {
+                "Doing something to every coin, enemy or door at once: For each over the list, or Count of list to see how many are left."
+            }
+            Op::FindByName => {
+                "Reaching one particular thing from the scene's rules, like the Exit door, without putting rules on it."
+            }
+            Op::MakeRotation => {
+                "Giving Set rotation a facing in degrees: Y is turning left and right, X is tipping forward, Z is leaning sideways."
+            }
+            Op::RotationAngles => {
+                "Reading how far a thing has turned, like checking a door has opened past 80 degrees."
+            }
+            Op::TurnPosition => {
+                "Working out where something is from a thing's point of view, like a spot 2 metres in front of it."
+            }
+            Op::CombineRotations => {
+                "Adding a turn to a facing, like tilting a facing by 30 degrees more."
+            }
+            Op::LookRotation => {
+                "A facing along a direction you have, like the way something is moving, for Set rotation."
+            }
+            Op::SendMessageTo => {
+                "Telling one thing what happened, without knowing its rules: \"Hit\" with the damage to what a bullet touched, \"Open\" to the door a lever belongs to."
+            }
+            Op::IsKeyHeld => {
+                "Your own controls in Every step: while Space is held, Push the jetpack up; while Mouse1 is held, aim."
+            }
+            Op::KeyWentDown => {
+                "Doing something once per press inside Every step, like Unity's Update: when R went down, reload."
+            }
+            Op::KeyWentUp => {
+                "Ending something when a key is let go: stop charging a jump, fire a held bow."
+            }
+            Op::IsMouseButtonHeld => {
+                "Holding to fire or to drag: while button 0 is held, shoot every few steps."
+            }
+            Op::MousePosition => {
+                "Pointing at things on screen with the mouse free: a cursor, picking a spot in a strategy game. Tab frees the mouse while playing."
+            }
+            Op::MouseMovement => {
+                "Turning something with the mouse yourself: a turret that follows the mouse, a camera of your own."
+            }
+            Op::MouseWheel => "Zooming or switching weapons with the wheel.",
+            Op::Axis => {
+                "Smooth movement and steering: Horizontal times speed for a car's turning, Vertical for its throttle, as most Unity tutorials do."
+            }
+            Op::AxisRaw => {
+                "Movement that starts and stops at once: grid steps, a 2D platformer that should feel snappy."
+            }
+            Op::MoveInput => {
+                "Moving your own character or a vehicle: Move input times speed, so walking diagonally isn't faster."
+            }
+            Op::IsInputButtonHeld => {
+                "Controls by meaning instead of by key: Fire1 works with the mouse and with Control, Jump with Space."
+            }
+            Op::InputButtonWentDown => {
+                "One shot per press of Fire1, one jump per press of Jump, inside Every step."
+            }
+            Op::InputButtonWentUp => "Letting go of a charged shot or a held jump.",
+            Op::VelocityOf => {
+                "Speedometers and checks: is the ball still moving, how fast was the player falling when they landed."
+            }
+            Op::SetVelocity => {
+                "Movement you control exactly, like a hovercraft or a thrown ball, or stopping something dead by setting zero."
+            }
+            Op::AddForce => {
+                "Engines and wind with Force, jump pads and explosions with Impulse or VelocityChange, a car's throttle with Acceleration."
+            }
+            Op::SpinOf => "Checking whether a wheel or a coin is still spinning.",
+            Op::SetSpin => {
+                "Spinning a thrown axe or a wheel, or stopping something tumbling by setting zero."
+            }
+            Op::UseGravity => {
+                "Floating pickups, things that hang until shot, low-gravity zones turned on and off."
+            }
+            Op::MassOf => {
+                "Pushing with the same feel whatever the weight: multiply a force by the mass."
+            }
+            Op::CastRay => {
+                "Guns that hit what they point at, checking for ground under the feet, line of sight between an enemy and the player, laser pointers."
+            }
+            Op::ThingsNear => {
+                "Explosions that push everything close by, pickups that pull coins in, an enemy that notices what is around it."
+            }
+            Op::CallOn => {
+                "Letting the other thing decide: a bullet calls TakeDamage(10) on what it hits, and the enemy's own method takes the health, plays the hurt sound and checks for 0."
+            }
+            Op::FieldOf => {
+                "A health bar or a check on another thing: is the door's locked true, how much health has the enemy the player touched got left."
+            }
+            Op::SetFieldOf => {
+                "Damage, pickups and switches: take 10 from the health of the thing a bullet touched, or set a door's locked to false from a lever."
+            }
+            Op::MakeCopy => {
+                "Shooting: a copy of a bullet at the gun's position, then Push the Copy forward. Spawning enemies or coins when a timer ends."
+            }
+            Op::AttachTo => {
+                "Picking something up: attach a torch to the player. A sword in a hand, a rider on a horse, a lid on a chest."
+            }
+            Op::Detach => "Dropping what the player carries, or throwing it: let go, then Push it.",
+            Op::ParentOf => {
+                "Checking whether something is already being carried, and by what, before picking it up."
+            }
         }
     }
 }

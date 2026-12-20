@@ -16,6 +16,7 @@ use crate::help::Note;
 use crate::ui_kit::{self, Kind};
 
 mod box_list;
+mod controls;
 mod defs;
 mod fields;
 /// The Set variable button in Add a box, for a guide's outline.
@@ -29,6 +30,10 @@ pub struct LogicState {
     pub behaviours: Behaviours,
     /// What History last recorded, to tell when something changed.
     pub committed: Behaviours,
+    /// The game's own controls (Unity's Input Manager). Saved, and undoable
+    /// with the rules.
+    pub controls: tf_logic::input::Controls,
+    pub committed_controls: tf_logic::input::Controls,
     pub edit_label: Option<String>,
     /// What the rules being edited are on: [`SCENE`] or a Library or model key.
     pub owner: Option<String>,
@@ -59,6 +64,7 @@ impl LogicState {
     /// After undo or opening a scene: keep what is open where it still exists.
     pub fn after_undo(&mut self) {
         self.committed = self.behaviours.clone();
+        self.committed_controls = self.controls.clone();
         if self.current().is_none() {
             self.open = 0;
         }
@@ -82,8 +88,10 @@ impl LogicState {
                 b.repair();
             }
         }
+        tf_logic::link_scene(&mut self.behaviours);
         self.behaviours.retain(|_, l| !l.is_empty());
         self.committed = self.behaviours.clone();
+        self.committed_controls = self.controls.clone();
         self.owner = None;
         self.open = 0;
         self.view = GraphView::default();
@@ -104,6 +112,7 @@ pub fn pin_colour(ui: &egui::Ui, kind: PinKind) -> Color32 {
         PinKind::Char => Color32::from_rgb(230, 150, 205),
         PinKind::Vector2 => Color32::from_rgb(130, 200, 90),
         PinKind::Color => Color32::from_rgb(235, 95, 95),
+        PinKind::Rotation => Color32::from_rgb(160, 205, 235),
         // A list's pins wear its items' colour.
         PinKind::List(e) | PinKind::Array(e) => pin_colour(ui, e.kind()),
         // Your own types: one colour each, enums warm and structs cool.
@@ -223,6 +232,15 @@ impl GraphLook<LogicNode> for Look {
             Op::SetStructField if !kind.member.is_empty() => {
                 format!("Set field: {}.{}", kind.name.trim(), kind.member)
             }
+            Op::SendMessageTo if !kind.name.trim().is_empty() => {
+                format!("Send message to: {}", kind.name.trim())
+            }
+            Op::FieldOf | Op::SetFieldOf | Op::CallOn if !kind.member.trim().is_empty() => format!(
+                "{}: {}.{}",
+                kind.op.word().title,
+                kind.name.trim(),
+                kind.member.trim()
+            ),
             _ => kind.title(),
         }
     }
@@ -604,10 +622,15 @@ impl EditorApp {
             return;
         }
 
-        let issues = self
+        let issues: Vec<tf_logic::Issue> = self
             .logic
             .current()
-            .map(tf_logic::check)
+            .map(|b| {
+                let mut all = tf_logic::check(b);
+                all.extend(tf_logic::scene_issues(&self.logic.behaviours, b));
+                all.extend(tf_logic::input::control_issues(b, &self.logic.controls));
+                all
+            })
             .unwrap_or_default();
         if !issues.is_empty() {
             ui.add_space(6.0);
@@ -638,6 +661,7 @@ impl EditorApp {
         ui.add_space(6.0);
         self.logic_fields(ui);
         self.logic_defs(ui);
+        self.logic_controls(ui);
 
         ui.add_space(6.0);
         let picked: Vec<NodeId> = self.logic.view.selected.iter().copied().collect();
@@ -747,7 +771,10 @@ impl EditorApp {
                     r
                 };
                 let r = r.note(match what {
-                    "Key" => "The key's letter or name, such as E, Space or Up.",
+                    "Key" => "The key's letter or name, such as E, Space or Up. Mouse0, Mouse1 and Mouse2 are the mouse buttons. Unity's KeyCode names work too.",
+                    "Mode" => "How the force acts, as Unity's ForceMode: Force or Acceleration over one step, Impulse or VelocityChange at once.",
+                    "Axis" => "One of Unity's axes (Horizontal, Vertical, Mouse X, Mouse Y or Mouse ScrollWheel), or one of your own controls with negative keys.",
+                    "Input button" => "One of Unity's input buttons (Jump, Fire1, Fire2, Fire3, Submit or Cancel), or one of your own under Controls.",
                     "Message" => "Send message and When a message arrives with the same name go together.",
                     "Timer" => "Start timer and When a timer ends with the same name go together.",
                     "Variable" if k.op == Op::LocalVariable => {
@@ -762,6 +789,29 @@ impl EditorApp {
                     changed = true;
                     renamed_variable = k.op.uses_variable();
                 }
+                // Keys, axes and input buttons have names to pick from.
+                let names: Vec<String> = match what {
+                    "Key" => tf_logic::input::KEYS.iter().map(|k| (*k).to_owned()).collect(),
+                    "Axis" => tf_logic::input::axis_names(&self.logic.controls),
+                    "Input button" => tf_logic::input::button_names(&self.logic.controls),
+                    "Mode" => tf_logic::ForceMode::ALL.iter().map(|m| m.name().to_owned()).collect(),
+                    _ => Vec::new(),
+                };
+                if !names.is_empty() {
+                    egui::ComboBox::from_id_salt(("logic_pick_name", id))
+                        .selected_text("Pick")
+                        .width(60.0)
+                        .show_ui(ui, |ui| {
+                            for n in &names {
+                                if ui.selectable_label(k.name.trim() == n, n).clicked() {
+                                    k.name = n.clone();
+                                    changed = true;
+                                }
+                            }
+                        })
+                        .response
+                        .note(format!("Pick a {}\nThe names this box knows.", what.to_lowercase()));
+                }
             });
         }
         if k.op == Op::LocalVariable {
@@ -774,7 +824,12 @@ impl EditorApp {
                 }
             });
         }
-        if k.op.follows_links() {
+        let mut reached = false;
+        if tf_logic::others::reaches_out(k.op) || k.op == Op::CallOn {
+            reached = reach_settings(ui, id, &self.logic.behaviours, &mut k);
+            changed |= reached;
+        }
+        if k.op.follows_links() && !tf_logic::others::reaches_out(k.op) {
             let now = typing.box_kind(id);
             ui.horizontal(|ui| {
                 ui.label("Works in");
@@ -856,6 +911,9 @@ impl EditorApp {
             }
             self.logic.label(format!("Changed {title}"));
         }
+        if reached {
+            tf_logic::link_scene(&mut self.logic.behaviours);
+        }
     }
 
     /// Record finished edits in History. Runs every frame; waits while a
@@ -869,17 +927,142 @@ impl EditorApp {
 
     pub fn flush_logic_edits(&mut self) {
         let l = &mut self.logic;
-        if l.behaviours == l.committed {
+        if l.behaviours == l.committed && l.controls == l.committed_controls {
             return;
         }
+        // A field's type or sharing may have changed: the Field of boxes in
+        // other behaviours follow it.
+        tf_logic::link_scene(&mut l.behaviours);
         let label = l
             .edit_label
             .take()
             .unwrap_or_else(|| "Changed game rules".into());
         let before = std::mem::replace(&mut l.committed, l.behaviours.clone());
+        let controls = std::mem::replace(&mut l.committed_controls, l.controls.clone());
         self.history
-            .push(label, crate::history::Snapshot::logic(before));
+            .push(label, crate::history::Snapshot::logic(before, controls));
     }
+}
+
+/// Field of, Set field of and Call on: which behaviour (by its C# class) and
+/// which of its public fields or methods. True when one changed.
+fn reach_settings(
+    ui: &mut egui::Ui,
+    id: NodeId,
+    all: &tf_logic::Behaviours,
+    k: &mut LogicNode,
+) -> bool {
+    let mut changed = false;
+    let calls = k.op == Op::CallOn;
+    let (member, what) = if calls {
+        ("Method", "methods")
+    } else {
+        ("Field", "fields")
+    };
+    // Graph behaviours with public fields (or methods) of built-in types, by class.
+    let mut classes: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    for b in all.values().flatten().filter(|b| b.script.is_none()) {
+        let class = b.class();
+        if classes.iter().any(|(c, _)| *c == class) {
+            continue;
+        }
+        let own = |t: PinKind| matches!(t, PinKind::Enum(_) | PinKind::Struct(_));
+        let fields: Vec<(String, String)> = if calls {
+            b.methods
+                .iter()
+                .filter(|m| m.public && !m.params.iter().any(|p| own(p.kind)))
+                .filter(|m| !m.returns.is_some_and(own))
+                .map(|m| {
+                    (
+                        m.name.trim().to_owned(),
+                        tf_logic::csharp::method_line(b, m),
+                    )
+                })
+                .collect()
+        } else {
+            b.fields
+                .iter()
+                .filter(|f| f.public && !own(f.kind))
+                .filter(|f| !(k.op == Op::SetFieldOf && f.constant))
+                .map(|f| (f.name.trim().to_owned(), tf_logic::csharp::field_line(b, f)))
+                .collect()
+        };
+        if !fields.is_empty() {
+            classes.push((class, fields));
+        }
+    }
+    if classes.is_empty() {
+        ui.label(
+            RichText::new(format!(
+                "Tick Public on a {} of another behaviour first: only public {what} can be reached, as in C#.",
+                member.to_lowercase()
+            ))
+            .weak(),
+        );
+        return false;
+    }
+    ui.horizontal(|ui| {
+        ui.label("Behaviour");
+        let now = if k.name.trim().is_empty() { "pick one".to_owned() } else { k.name.clone() };
+        egui::ComboBox::from_id_salt(("logic_reach_class", id))
+            .selected_text(RichText::new(now).monospace())
+            .show_ui(ui, |ui| {
+                for (class, _) in &classes {
+                    if ui
+                        .selectable_value(&mut k.name, class.clone(), RichText::new(class).monospace())
+                        .changed()
+                    {
+                        k.member.clear();
+                        changed = true;
+                    }
+                }
+            })
+            .response
+            .note(format!("Behaviour\nWhose {}: the behaviour's C# class name, as in Get<Enemy>(). The Thing must have this behaviour when it runs.", member.to_lowercase()));
+    });
+    let fields = classes
+        .iter()
+        .find(|(c, _)| *c == k.name.trim())
+        .map(|(_, f)| f.clone())
+        .unwrap_or_default();
+    if fields.is_empty() {
+        return changed;
+    }
+    ui.horizontal(|ui| {
+        ui.label(member);
+        let now = if k.member.trim().is_empty() {
+            "pick one".to_owned()
+        } else {
+            k.member.clone()
+        };
+        egui::ComboBox::from_id_salt(("logic_reach_field", id))
+            .selected_text(RichText::new(now).monospace())
+            .show_ui(ui, |ui| {
+                for (name, line) in &fields {
+                    changed |= ui
+                        .selectable_value(
+                            &mut k.member,
+                            name.clone(),
+                            RichText::new(name).monospace(),
+                        )
+                        .note(line)
+                        .changed();
+                }
+            })
+            .response
+            .note(if calls {
+                "Method\nWhich of its public methods. Its inputs and Result follow the method."
+            } else {
+                "Field\nWhich of its public fields. A shared (static) field needs no Thing."
+            });
+    });
+    if k.shared {
+        ui.label(
+            RichText::new("A shared field: one value for every thing, so no Thing is needed.")
+                .weak(),
+        );
+    }
+    changed
 }
 
 /// The settings boxes for your own types have: which enum or struct, which
@@ -1229,6 +1412,24 @@ fn value_editor(ui: &mut egui::Ui, label: &str, v: &mut Value, defs: &Behaviour)
                     changed |= ui.add(egui::DragValue::new(c).speed(0.1)).changed();
                 }
             }
+            Value::Rotation(q) => {
+                // Edited as angles in degrees, as Unity's Inspector shows a rotation.
+                let mut a = tf_logic::rotation::angles(*q);
+                let mut moved = false;
+                for (axis, c) in ["X", "Y", "Z"].iter().zip(a.iter_mut()) {
+                    ui.label(*axis);
+                    moved |= ui
+                        .add(egui::DragValue::new(c).speed(1.0).suffix("°"))
+                        .note(format!(
+                            "{axis}\nDegrees around {axis}. Y turns left and right, X tips forward and back, Z leans to the side."
+                        ))
+                        .changed();
+                }
+                if moved {
+                    *q = tf_logic::rotation::euler(a[0], a[1], a[2]);
+                    changed = true;
+                }
+            }
             Value::Color(c) => {
                 changed |= ui
                     .color_edit_button_rgba_unmultiplied(c)
@@ -1287,6 +1488,23 @@ mod tests {
             LayoutState::default(),
             None,
         )
+    }
+
+    #[test]
+    fn changing_the_controls_is_one_undo_step() {
+        let mut a = editor();
+        a.logic.controls.push(tf_logic::input::Control {
+            name: "Shoot".into(),
+            keys: vec!["F".into()],
+            negative: Vec::new(),
+        });
+        a.logic.label("Added the control Shoot");
+        a.flush_logic_edits();
+        assert_eq!(a.logic.controls.len(), 1);
+        a.undo();
+        assert!(a.logic.controls.is_empty(), "undo takes the control out");
+        a.redo();
+        assert_eq!(a.logic.controls[0].name, "Shoot");
     }
 
     #[test]

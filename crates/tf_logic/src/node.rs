@@ -58,6 +58,8 @@ pub enum Value {
         fields: Vec<Value>,
         label: Label,
     },
+    /// Which way something faces: a quaternion, x, y, z and w, as Unity's.
+    Rotation([f32; 4]),
 }
 
 impl Value {
@@ -79,6 +81,9 @@ impl Value {
             PinKind::Vector2 => Self::Vector2([0.0; 2]),
             // default(Color) in Unity is clear: 0, 0, 0, 0.
             PinKind::Color => Self::Color([0.0; 4]),
+            // default(Quaternion) in C# is all zeros, but Unity and Terra
+            // Forge start a facing as no turn at all.
+            PinKind::Rotation => Self::Rotation([0.0, 0.0, 0.0, 1.0]),
             // The behaviour fills in names and fields: Behaviour::default_value.
             PinKind::Enum(ty) => Self::Enum {
                 ty,
@@ -109,6 +114,7 @@ impl Value {
             Self::Color(_) => PinKind::Color,
             Self::Enum { ty, .. } => PinKind::Enum(*ty),
             Self::Struct { ty, .. } => PinKind::Struct(*ty),
+            Self::Rotation(_) => PinKind::Rotation,
         }
     }
 
@@ -184,6 +190,7 @@ impl Value {
             Self::Thing(t) => *t != ThingRef::Nobody,
             Self::Vector2(v) => v.iter().any(|x| *x != 0.0),
             Self::Color(c) => c.iter().any(|x| *x != 0.0),
+            Self::Rotation(_) => true,
             Self::Enum { index, .. } => *index != 0,
             Self::Position(_) | Self::List(_) | Self::Array(_) | Self::Struct { .. } => true,
         }
@@ -209,6 +216,7 @@ impl Value {
             // Unity's ToString for these.
             Self::Vector2([x, y]) => format!("({x:.2}, {y:.2})"),
             Self::Color([r, g, b, a]) => format!("RGBA({r:.3}, {g:.3}, {b:.3}, {a:.3})"),
+            Self::Rotation([x, y, z, w]) => format!("({x:.5}, {y:.5}, {z:.5}, {w:.5})"),
             // C# writes an enum's name, or its number when it has none.
             Self::Enum { index, label, .. } if label.is_empty() => index.to_string(),
             Self::Enum { label, .. } | Self::Struct { label, .. } => label.to_string(),
@@ -226,6 +234,14 @@ impl Value {
         match self {
             Self::Color(c) => *c,
             _ => [0.0; 4],
+        }
+    }
+
+    /// A rotation as x, y, z and w; no turn for anything else.
+    pub fn rotation(&self) -> [f32; 4] {
+        match self {
+            Self::Rotation(r) => *r,
+            _ => [0.0, 0.0, 0.0, 1.0],
         }
     }
 
@@ -363,8 +379,13 @@ pub struct LogicNode {
     pub returns: Option<PinKind>,
     /// A Switch's cases.
     pub cases: Vec<Value>,
-    /// The struct field a Set field box sets.
+    /// The struct field a Set field box sets, or the field a Field of or
+    /// Set field of box reaches (with the behaviour's class in `name`).
     pub member: String,
+    /// Field of and Set field of: the field is shared (static), so it is
+    /// read from the class (`Enemy.count`), not from a thing. Kept in step
+    /// by [`crate::link_scene`].
+    pub shared: bool,
 }
 
 impl Default for LogicNode {
@@ -387,6 +408,12 @@ impl LogicNode {
         };
         let name = match op {
             Op::KeyPressed | Op::KeyReleased => "E".into(),
+            Op::IsKeyHeld | Op::KeyWentDown | Op::KeyWentUp => "Space".into(),
+            Op::Axis | Op::AxisRaw => "Horizontal".into(),
+            Op::AddForce => "Force".into(),
+            Op::IsInputButtonHeld | Op::InputButtonWentDown | Op::InputButtonWentUp => {
+                "Jump".into()
+            }
             Op::LocalVariable => "temp".into(),
             Op::TextWithValues => "Score: {score}".into(),
             _ if op.is_phone() && w.named.is_some() => "A".into(),
@@ -479,6 +506,7 @@ impl LogicNode {
                 Vec::new()
             },
             member: String::new(),
+            shared: false,
         }
     }
 
@@ -518,7 +546,7 @@ impl LogicNode {
     pub fn inputs(&self) -> Vec<PinInfo> {
         let mut out: Vec<PinInfo> = self.op.word().inputs.iter().map(PinInfo::from).collect();
         match self.op {
-            Op::Call | Op::NewStruct | Op::SetStructField => {
+            Op::Call | Op::CallOn | Op::NewStruct | Op::SetStructField => {
                 out.extend(self.pins.iter().map(PinInfo::from));
             }
             Op::Return => {
@@ -539,7 +567,7 @@ impl LogicNode {
         let mut out: Vec<PinInfo> = self.op.word().outputs.iter().map(PinInfo::from).collect();
         match self.op {
             Op::Method | Op::StructFields => out.extend(self.pins.iter().map(PinInfo::from)),
-            Op::Call => {
+            Op::Call | Op::CallOn => {
                 if let Some(k) = self.returns {
                     out.push(PinInfo {
                         name: "Result".into(),
@@ -636,6 +664,9 @@ pub struct Field {
     pub public: bool,
     /// It never changes (C# `const`).
     pub constant: bool,
+    /// One value for every thing these rules are on, not one each (C#
+    /// `static`): a count of enemies, a best score.
+    pub shared: bool,
 }
 
 impl Default for Field {
@@ -657,6 +688,7 @@ impl Field {
             start,
             public: false,
             constant: false,
+            shared: false,
         }
     }
 

@@ -34,7 +34,7 @@ public class Door : Behaviour
     [Tweak] public float openHeight = 3f;
     bool open;
 
-    void WhenMessageArrives(string message)
+    void WhenMessageArrives(string message, float value)
     {
         if (message == "Open") open = true;
     }
@@ -58,7 +58,7 @@ out:
 | `WhenSomethingEnters(Thing other)`, `WhenSomethingLeaves(Thing other)` | a thing goes in or out of this trigger zone |
 | `WhenSomethingTouches(Thing other)` | something touches this thing |
 | `WhenKeyPressed(string key)`, `WhenKeyReleased(string key)` | a key, such as `E` or `Space` |
-| `WhenMessageArrives(string message)` | a message sent by a script or a graph, one step later |
+| `WhenMessageArrives(string message, float value)` | a message sent by a script or a graph, one step later, with its number (the one-parameter form still works) |
 | `WhenTimerEnds(string timer)` | a timer started with `StartTimer` |
 | `WhenButtonPressed(string button)` | the player pressed a button on a screen from Menus and HUD, one step later |
 
@@ -70,6 +70,28 @@ A behaviour can use `Me`, `Player`, `Position`, `PositionOf(thing)`, `Distance(a
 `Vector2` (with `x`, `y`, `magnitude` and `normalized`), `Color` (with `r`, `g`, `b`, `a` and
 `Color.red` and friends) and `Debug.Log` are there with Unity's names and answers: `Mathf.Round`
 takes a half to the even number, and `==` on a `Vector2` or a `Color` is Unity's near match.
+Things turn and grow as the Things and turning boxes say: `Rotation` (Unity's `Quaternion`, with
+`Rotation.Euler`, `Rotation.LookRotation`, `Rotation.Identity`, `.EulerAngles`, `*` to combine or
+turn a `Position`, and Unity's `==`), `RotationOf(thing)`, `SetRotation`, `Turn(thing, x, y, z)`,
+`LookAt(thing, position)`, `SetSize`, `SizeOf`, `ForwardOf`, `RightOf`, `UpOf`, `NameOf`,
+`FindAll("Coin")` (a `List<Thing>`) and `Find("Coin 12")`. `Instantiate(thing, position, rotation)`
+(or `Instantiate(thing)` where it is) makes a copy and gives it back: the copy's behaviours start
+with their fields as the original's are now (lists and arrays copied, not shared), and its
+`WhenPlayStarts` runs at the start of the next step. `AttachTo(thing, parent)` (Unity's
+`SetParent`), `Detach(thing)` and `ParentOf(thing)` attach things to each other or to the player.
+`thing.Get<Enemy>()` gives the thing's `Enemy` behaviour, or null, as Unity's `GetComponent`: read
+and set its public fields and call its public methods. A `static` field is shared by every thing
+its class is on, as in Unity. `thing.SendMessage("Hit", 2.5f)` sends a message to that one thing's
+behaviours; `SendMessage("Hit")` still sends to everything.
+Unity's `Input` reads keys, the mouse, axes and buttons as the step saw them: `Input.GetKey(KeyCode.Space)`,
+`GetKeyDown`, `GetKeyUp`, `GetMouseButton(0)`, `mousePosition`, `mousePositionDelta`, `mouseScrollDelta`,
+`GetAxis("Horizontal")`, `GetAxisRaw` and `GetButton("Jump")`, with the same keys, axes and buttons as the
+Keys and mouse boxes (docs/LOGIC.md), and the game's own Controls from the Inspector by name.
+`mousePosition` is a `Vector2` here, where Unity's is a `Vector3`.
+`thing.Rigidbody` is Unity's Rigidbody: `linearVelocity`, `angularVelocity`, `mass`, `useGravity` and
+`AddForce(force, ForceMode.Impulse)`, with the same rules as the Physics boxes. `Physics.Raycast(origin,
+direction, out RaycastHit hit, maxDistance)` gives `hit.thing`, `hit.point`, `hit.normal` and `hit.distance`, and
+`Physics.OverlapSphere(position, radius)` gives a `List<Thing>` (Unity gives colliders).
 `Console.WriteLine` and `Debug.Log` show their last line in the strip above the view while playing. A behaviour's public `int`, `float`, `double`
 and `bool` fields show in screens' fill-ins and bars by name (case, spaces and punctuation
 ignored), and a screen's slider or toggle sets the public fields of that name. `Vars["name"]`
@@ -113,12 +135,28 @@ scripts, the newest six kept) and builds it with `dotnet build`. The built progr
 and TerraForge sends it one line of JSON each fixed step and reads back one line of what the
 scripts did:
 
-- `{"start": {"player": id, "things": [[id, x, y, z]], "behaviours": [{"class", "me", "tweaks"}]}}`,
+- `{"start": {"player": id, "things": [[id, x, y, z, qx, qy, qz, qw, size, name, kind]], "behaviours": [{"class", "me", "tweaks"}]}}`,
   answered with `{"ok": true}` or an error.
-- `{"step": {"n", "first", "player": [x, y, z], "moved": [[id, x, y, z]], "events": [{"kind":
-  "enters" | "leaves" | "touches", "me", "other"}], "keys": [["down" | "up", key]], "messages"}}`,
-  answered with `{"commands": [{"set": [id, x, y, z]}, {"push": [id, x, y, z]}, {"text": "..."},
-  {"message": "..."}, {"stop": true}]}`.
+- `{"step": {"n", "first", "player": [x, y, z], "yaw", "moved": [[id, x, y, z, qx, qy, qz, qw, size]], "events": [{"kind":
+  "enters" | "leaves" | "touches", "me", "other"}], "keys": [["down" | "up", key]], "messages",
+  "made": [[id, original, x, y, z, qx, qy, qz, qw, size, name, kind]], "attached": [[child, parent]],
+  "mouse": [x, y, moved x, moved y, wheel], "controls": [[name, [keys], [negative keys]]]}}` (controls
+  only when they changed),
+  answered with `{"commands": [{"set": [id, x, y, z]}, {"turn": [id, qx, qy, qz, qw]}, {"size": [id, s]}, {"push": [id, x, y, z]}, {"text": "..."},
+  {"copy": [id, original, x, y, z, qx, qy, qz, qw]}, {"attach": [child, parent]}, {"attach": [child]},
+  {"message": "..."}, {"message_to": [id, "...", value]}, {"stop": true}]}`. `messages` is a list of
+  `[name, to, value]`, where `to` is null for a message to everything.
+- `made` lists copies made since the last step: by the graphs (the scripts copy the original's
+  behaviours onto them) and by the scripts themselves (they learn the name TerraForge gave). A
+  script's copy has an id it picks, with bits 60 and 61 set, so it is the same id on both sides;
+  the graphs' copies have bit 61 only.
+- Commands also take `{"velocity": [id, x, y, z]}`, `{"spin": [id, x, y, z]}`, `{"force": [id, x, y,
+  z, mode]}` and `{"gravity": [id, on]}`.
+- Before it answers a step, the program can ask physics questions, one line each, and wait for
+  `{"answer": ...}`: `{"ask": {"ray": [x, y, z, dx, dy, dz, max or null]}}` (answered with
+  `[thing or null, px, py, pz, nx, ny, nz, distance]` or null), `{"ask": {"near": [x, y, z, r]}}`
+  (the things' ids) and `{"ask": {"body": id}}` (`[vx, vy, vz, sx, sy, sz, mass, pushed, gravity]`
+  or null).
 - An error is `{"error": {"class", "message", "file", "line"}}`; `{"quit": true}` ends it.
 - `--describe` prints each class's tweaks and `[Action]` methods.
 
