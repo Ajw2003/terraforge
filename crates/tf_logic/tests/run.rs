@@ -721,7 +721,11 @@ fn a_still_thing_hears_the_player_walk_into_it_once() {
         ..Default::default()
     };
     run(&mut game, 30, &Actions::default());
-    assert_eq!(game.variable("test:crate", 0, "bumps"), None, "no bump yet");
+    assert_eq!(
+        game.variable("test:crate", 0, "bumps"),
+        Some(0.0),
+        "no bump yet"
+    );
     run(&mut game, 180, &walk(1.0));
     assert!(game.error().is_none(), "{:?}", game.error());
     assert_eq!(game.variable("test:crate", 0, "bumps"), Some(1.0));
