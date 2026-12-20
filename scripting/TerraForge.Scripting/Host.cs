@@ -235,6 +235,16 @@ namespace TerraForge
         });
 
         internal static void Text(string text) => commands.Add(w => w.WriteString("text", text));
+
+        /// <summary>A message to one thing's behaviours, with a number.</summary>
+        internal static void MessageTo(ulong to, string message, float value) => commands.Add(w =>
+        {
+            w.WriteStartArray("message_to");
+            w.WriteNumberValue(to);
+            w.WriteStringValue(message ?? "");
+            w.WriteNumberValue(value);
+            w.WriteEndArray();
+        });
         internal static void Message(string message) => commands.Add(w => w.WriteString("message", message));
         internal static void Stop() => commands.Add(w => w.WriteBoolean("stop", true));
         internal static void Screen(string what, string name) => commands.Add(w => w.WriteString(what, name));
@@ -451,7 +461,15 @@ namespace TerraForge
                 }
                 foreach (var m in step.GetProperty("messages").EnumerateArray())
                 {
-                    foreach (var b in running) Call(b, "WhenMessageArrives", m.GetString());
+                    // [name, the thing it is for or null, number]; older lines sent just the name.
+                    string name = m.ValueKind == JsonValueKind.String ? m.GetString() : m[0].GetString();
+                    ulong? to = m.ValueKind == JsonValueKind.Array && m[1].ValueKind == JsonValueKind.Number ? m[1].GetUInt64() : null;
+                    float value = m.ValueKind == JsonValueKind.Array ? m[2].GetSingle() : 0f;
+                    foreach (var b in running.Where(b => to == null || b.me == to))
+                    {
+                        // WhenMessageArrives(string message, float value), or the older (string message).
+                        if (!Call(b, "WhenMessageArrives", name, value)) Call(b, "WhenMessageArrives", name);
+                    }
                 }
                 if (step.TryGetProperty("buttons", out var buttons))
                 {
@@ -493,17 +511,20 @@ namespace TerraForge
             public ScriptFailed(string reply) { Reply = reply; }
         }
 
-        static void Call(Behaviour b, string name, params object[] args)
+        /// <summary>Run an event method that takes these values; false when the class has none.</summary>
+        static bool Call(Behaviour b, string name, params object[] args)
         {
             var type = b.GetType();
-            if (!methods.TryGetValue((type, name), out var m))
+            var key = (type, name + "/" + args.Length);
+            if (!methods.TryGetValue(key, out var m))
             {
-                m = type.GetMethod(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                if (m != null && m.GetParameters().Length != args.Length) m = null;
-                methods[(type, name)] = m;
+                m = type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                    .FirstOrDefault(x => x.Name == name && x.GetParameters().Length == args.Length);
+                methods[key] = m;
             }
-            if (m == null) return;
+            if (m == null) return false;
             Run(b, () => m.Invoke(b, args));
+            return true;
         }
 
         /// <summary>Run script code; a mistake stops the step and is sent to TerraForge.</summary>

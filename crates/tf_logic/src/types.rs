@@ -469,7 +469,7 @@ impl Walk<'_> {
                 }
                 loops.pop();
             }
-            Op::Call | Op::MakeCopy => {
+            Op::Call | Op::CallOn | Op::MakeCopy => {
                 self.record(id, scopes);
                 // Its Result is like a local: the boxes after it can use it.
                 if let Some(s) = scopes.last_mut() {
@@ -554,6 +554,16 @@ impl Walk<'_> {
                 self.issue(user, format!(
                     "Result of Call {} only exists after that Call box, in its block, as a C# local does.",
                     k.name.trim()
+                ));
+            }
+            return;
+        }
+        if k.op == Op::CallOn {
+            if from.pin == 1 && !scopes.iter().flatten().any(|d| *d == from.node) {
+                self.issue(user, format!(
+                    "Result of Call on {}.{} only exists after that box, in its block, as a C# local does.",
+                    k.name.trim(),
+                    k.member.trim()
                 ));
             }
             return;

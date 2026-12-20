@@ -225,7 +225,10 @@ impl GraphLook<LogicNode> for Look {
             Op::SetStructField if !kind.member.is_empty() => {
                 format!("Set field: {}.{}", kind.name.trim(), kind.member)
             }
-            Op::FieldOf | Op::SetFieldOf if !kind.member.trim().is_empty() => format!(
+            Op::SendMessageTo if !kind.name.trim().is_empty() => {
+                format!("Send message to: {}", kind.name.trim())
+            }
+            Op::FieldOf | Op::SetFieldOf | Op::CallOn if !kind.member.trim().is_empty() => format!(
                 "{}: {}.{}",
                 kind.op.word().title,
                 kind.name.trim(),
@@ -787,7 +790,7 @@ impl EditorApp {
             });
         }
         let mut reached = false;
-        if tf_logic::others::reaches_out(k.op) {
+        if tf_logic::others::reaches_out(k.op) || k.op == Op::CallOn {
             reached = reach_settings(ui, id, &self.logic.behaviours, &mut k);
             changed |= reached;
         }
@@ -905,8 +908,8 @@ impl EditorApp {
     }
 }
 
-/// Field of and Set field of: which behaviour (by its C# class) and which of
-/// its public fields. True when one changed.
+/// Field of, Set field of and Call on: which behaviour (by its C# class) and
+/// which of its public fields or methods. True when one changed.
 fn reach_settings(
     ui: &mut egui::Ui,
     id: NodeId,
@@ -914,28 +917,51 @@ fn reach_settings(
     k: &mut LogicNode,
 ) -> bool {
     let mut changed = false;
-    // Graph behaviours with public fields of built-in types, by class.
+    let calls = k.op == Op::CallOn;
+    let (member, what) = if calls {
+        ("Method", "methods")
+    } else {
+        ("Field", "fields")
+    };
+    // Graph behaviours with public fields (or methods) of built-in types, by class.
     let mut classes: Vec<(String, Vec<(String, String)>)> = Vec::new();
     for b in all.values().flatten().filter(|b| b.script.is_none()) {
         let class = b.class();
         if classes.iter().any(|(c, _)| *c == class) {
             continue;
         }
-        let fields: Vec<(String, String)> = b
-            .fields
-            .iter()
-            .filter(|f| f.public && !matches!(f.kind, PinKind::Enum(_) | PinKind::Struct(_)))
-            .filter(|f| !(k.op == Op::SetFieldOf && f.constant))
-            .map(|f| (f.name.trim().to_owned(), tf_logic::csharp::field_line(b, f)))
-            .collect();
+        let own = |t: PinKind| matches!(t, PinKind::Enum(_) | PinKind::Struct(_));
+        let fields: Vec<(String, String)> = if calls {
+            b.methods
+                .iter()
+                .filter(|m| m.public && !m.params.iter().any(|p| own(p.kind)))
+                .filter(|m| !m.returns.is_some_and(own))
+                .map(|m| {
+                    (
+                        m.name.trim().to_owned(),
+                        tf_logic::csharp::method_line(b, m),
+                    )
+                })
+                .collect()
+        } else {
+            b.fields
+                .iter()
+                .filter(|f| f.public && !own(f.kind))
+                .filter(|f| !(k.op == Op::SetFieldOf && f.constant))
+                .map(|f| (f.name.trim().to_owned(), tf_logic::csharp::field_line(b, f)))
+                .collect()
+        };
         if !fields.is_empty() {
             classes.push((class, fields));
         }
     }
     if classes.is_empty() {
         ui.label(
-            RichText::new("Tick Public on a field of another behaviour first: only public fields can be reached, as in C#.")
-                .weak(),
+            RichText::new(format!(
+                "Tick Public on a {} of another behaviour first: only public {what} can be reached, as in C#.",
+                member.to_lowercase()
+            ))
+            .weak(),
         );
         return false;
     }
@@ -956,7 +982,7 @@ fn reach_settings(
                 }
             })
             .response
-            .note("Behaviour\nWhose field: the behaviour's C# class name, as in Get<Enemy>(). The Thing must have this behaviour when it runs.");
+            .note(format!("Behaviour\nWhose {}: the behaviour's C# class name, as in Get<Enemy>(). The Thing must have this behaviour when it runs.", member.to_lowercase()));
     });
     let fields = classes
         .iter()
@@ -967,7 +993,7 @@ fn reach_settings(
         return changed;
     }
     ui.horizontal(|ui| {
-        ui.label("Field");
+        ui.label(member);
         let now = if k.member.trim().is_empty() {
             "pick one".to_owned()
         } else {
@@ -988,7 +1014,11 @@ fn reach_settings(
                 }
             })
             .response
-            .note("Field\nWhich of its public fields. A shared (static) field needs no Thing.");
+            .note(if calls {
+                "Method\nWhich of its public methods. Its inputs and Result follow the method."
+            } else {
+                "Field\nWhich of its public fields. A shared (static) field needs no Thing."
+            });
     });
     if k.shared {
         ui.label(

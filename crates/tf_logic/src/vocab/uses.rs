@@ -344,6 +344,12 @@ impl Op {
             Op::LookRotation => {
                 "A facing along a direction you have, like the way something is moving, for Set rotation."
             }
+            Op::SendMessageTo => {
+                "Telling one thing what happened, without knowing its rules: \"Hit\" with the damage to what a bullet touched, \"Open\" to the door a lever belongs to."
+            }
+            Op::CallOn => {
+                "Letting the other thing decide: a bullet calls TakeDamage(10) on what it hits, and the enemy's own method takes the health, plays the hurt sound and checks for 0."
+            }
             Op::FieldOf => {
                 "A health bar or a check on another thing: is the door's locked true, how much health has the enemy the player touched got left."
             }

@@ -149,7 +149,7 @@ fn event_params(op: Op) -> (&'static str, Option<&'static str>) {
         Op::KeyPressed | Op::KeyReleased => ("string key", Some("key")),
         Op::SomethingEnters | Op::SomethingLeaves | Op::SomethingTouches => ("Thing other", None),
         Op::TimerEnds => ("string timer", Some("timer")),
-        Op::MessageArrives => ("string message", Some("message")),
+        Op::MessageArrives => ("string message, float value", Some("message")),
         Op::ButtonPressed => ("string button", Some("button")),
         op if op.is_phone() => phones::params(op),
         _ => ("", None),
@@ -355,6 +355,40 @@ impl<'a> Writer<'a> {
                 }
                 self.chain(event, then);
             }
+            Op::CallOn => {
+                let args: Vec<String> = (2..k.inputs().len()).map(|p| arg(self, p)).collect();
+                let (class, method) = (k.name.trim(), k.member.trim());
+                let call = if class.is_empty() || method.is_empty() {
+                    "default /* pick a behaviour and a method */".to_owned()
+                } else {
+                    format!(
+                        "{}.Get<{class}>().{method}({})",
+                        arg(self, 1),
+                        args.join(", ")
+                    )
+                };
+                let used = self
+                    .graph
+                    .links()
+                    .iter()
+                    .any(|l| l.from == OutPin { node: id, pin: 1 });
+                match k.returns {
+                    Some(r) if used => {
+                        let base = format!("{}Result", crate::names::lower_first(method));
+                        let taken = self.calls.values().filter(|v| v.starts_with(&base)).count();
+                        let v = if taken == 0 {
+                            base
+                        } else {
+                            format!("{base}{}", taken + 1)
+                        };
+                        self.calls.insert(id, v.clone());
+                        let s = format!("{} {v} = {call};", self.b.type_name(r));
+                        self.line(Some(id), s);
+                    }
+                    _ => self.line(Some(id), format!("{call};")),
+                }
+                self.chain(event, then);
+            }
             Op::SetFieldOf => {
                 let s = format!("{} = {};", reach(k, || arg(self, 1)), arg(self, 2));
                 self.line(Some(id), s);
@@ -398,6 +432,16 @@ impl<'a> Writer<'a> {
             }
             Op::SendMessage => {
                 self.line(Some(id), format!("SendMessage({});", string(k.name.trim())));
+                self.chain(event, then);
+            }
+            Op::SendMessageTo => {
+                let s = format!(
+                    "{}.SendMessage({}, {});",
+                    arg(self, 1),
+                    string(k.name.trim()),
+                    arg(self, 2)
+                );
+                self.line(Some(id), s);
                 self.chain(event, then);
             }
             Op::ShowScreen | Op::HideScreen => {
@@ -671,6 +715,7 @@ impl<'a> Writer<'a> {
                     .get(from.pin.wrapping_sub(1))
                     .map_or_else(|| "default".into(), |p| p.name.trim().to_owned()),
                 Op::EveryStep => "seconds".into(),
+                Op::MessageArrives => "value".into(),
                 op if op.is_phone() => phones::event_value(op, from.pin),
                 _ => "other".into(),
             };
@@ -744,6 +789,11 @@ impl<'a> Writer<'a> {
                 .get(&from.node)
                 .cloned()
                 .unwrap_or_else(|| "default /* only after its Call */".into()),
+            Op::CallOn => self
+                .calls
+                .get(&from.node)
+                .cloned()
+                .unwrap_or_else(|| "default /* only after its Call on */".into()),
             Op::MakeCopy => self
                 .calls
                 .get(&from.node)
@@ -911,6 +961,7 @@ pub fn example(op: Op) -> String {
     b.fields.push(f);
     // Your own method, enum and struct, for the boxes that use them.
     b.methods.push(crate::defs::MethodDef {
+        public: false,
         name: "Bonus".into(),
         params: vec![
             crate::defs::Param {
@@ -953,6 +1004,16 @@ pub fn example(op: Op) -> String {
     }
     if matches!(op, Op::Method | Op::Call | Op::Return) {
         node.name = "Bonus".into();
+    }
+    // Another behaviour's method: an enemy's TakeDamage(int amount).
+    if op == Op::CallOn {
+        node.name = "Enemy".into();
+        node.member = "TakeDamage".into();
+        node.pins = vec![crate::defs::Param {
+            name: "amount".into(),
+            kind: PinKind::Int,
+        }];
+        node.repair();
     }
     // Another behaviour's field: an enemy's health.
     if crate::others::reaches_out(op) {
@@ -1029,7 +1090,8 @@ pub fn method_line(b: &Behaviour, m: &crate::MethodDef) -> String {
         .iter()
         .map(|p| format!("{} {}", b.type_name(p.kind), p.name.trim()))
         .collect();
-    format!("{ret} {}({})", m.name.trim(), params.join(", "))
+    let access = if m.public { "public " } else { "" };
+    format!("{access}{ret} {}({})", m.name.trim(), params.join(", "))
 }
 
 pub fn literal_in(b: Option<&Behaviour>, v: &Value) -> String {

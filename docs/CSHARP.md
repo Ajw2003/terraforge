@@ -34,7 +34,7 @@ public class Door : Behaviour
     [Tweak] public float openHeight = 3f;
     bool open;
 
-    void WhenMessageArrives(string message)
+    void WhenMessageArrives(string message, float value)
     {
         if (message == "Open") open = true;
     }
@@ -58,7 +58,7 @@ out:
 | `WhenSomethingEnters(Thing other)`, `WhenSomethingLeaves(Thing other)` | a thing goes in or out of this trigger zone |
 | `WhenSomethingTouches(Thing other)` | something touches this thing |
 | `WhenKeyPressed(string key)`, `WhenKeyReleased(string key)` | a key, such as `E` or `Space` |
-| `WhenMessageArrives(string message)` | a message sent by a script or a graph, one step later |
+| `WhenMessageArrives(string message, float value)` | a message sent by a script or a graph, one step later, with its number (the one-parameter form still works) |
 | `WhenTimerEnds(string timer)` | a timer started with `StartTimer` |
 | `WhenButtonPressed(string button)` | the player pressed a button on a screen from Menus and HUD, one step later |
 
@@ -81,7 +81,8 @@ with their fields as the original's are now (lists and arrays copied, not shared
 `SetParent`), `Detach(thing)` and `ParentOf(thing)` attach things to each other or to the player.
 `thing.Get<Enemy>()` gives the thing's `Enemy` behaviour, or null, as Unity's `GetComponent`: read
 and set its public fields and call its public methods. A `static` field is shared by every thing
-its class is on, as in Unity.
+its class is on, as in Unity. `thing.SendMessage("Hit", 2.5f)` sends a message to that one thing's
+behaviours; `SendMessage("Hit")` still sends to everything.
 `Console.WriteLine` and `Debug.Log` show their last line in the strip above the view while playing. A behaviour's public `int`, `float`, `double`
 and `bool` fields show in screens' fill-ins and bars by name (case, spaces and punctuation
 ignored), and a screen's slider or toggle sets the public fields of that name. `Vars["name"]`
@@ -132,7 +133,8 @@ scripts did:
   "made": [[id, original, x, y, z, qx, qy, qz, qw, size, name, kind]], "attached": [[child, parent]]}}`,
   answered with `{"commands": [{"set": [id, x, y, z]}, {"turn": [id, qx, qy, qz, qw]}, {"size": [id, s]}, {"push": [id, x, y, z]}, {"text": "..."},
   {"copy": [id, original, x, y, z, qx, qy, qz, qw]}, {"attach": [child, parent]}, {"attach": [child]},
-  {"message": "..."}, {"stop": true}]}`.
+  {"message": "..."}, {"message_to": [id, "...", value]}, {"stop": true}]}`. `messages` is a list of
+  `[name, to, value]`, where `to` is null for a message to everything.
 - `made` lists copies made since the last step: by the graphs (the scripts copy the original's
   behaviours onto them) and by the scripts themselves (they learn the name TerraForge gave). A
   script's copy has an id it picks, with bits 60 and 61 set, so it is the same id on both sides;

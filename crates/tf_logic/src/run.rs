@@ -15,8 +15,8 @@ use crate::node::{Behaviours, LogicNode, SCENE, ThingRef, Value};
 use crate::plan::{Plan, Src};
 use crate::rotation;
 use crate::scripts::{
-    ScriptCommand, ScriptError, ScriptEvent, ScriptInstance, ScriptMade, ScriptStart, ScriptStep,
-    ScriptThing, Scripts,
+    ScriptCommand, ScriptError, ScriptEvent, ScriptInstance, ScriptMade, ScriptMessage,
+    ScriptStart, ScriptStep, ScriptThing, Scripts,
 };
 use crate::types::{Typing, VarRef};
 use crate::vocab::{Elem, Op, PinKind};
@@ -84,7 +84,7 @@ struct Inputs {
     events: Vec<Event>,
     fired: Vec<(Option<u64>, Op, Vec<Value>)>,
     keys: Vec<KeyChange>,
-    messages: Vec<String>,
+    messages: Vec<ScriptMessage>,
     /// What the phones did since the last step.
     phone_events: Vec<(usize, tf_motion::PhoneEvent)>,
     buttons: Vec<String>,
@@ -238,7 +238,7 @@ pub struct Game {
     instances: Vec<Instance>,
     waiting: Vec<Task>,
     /// Sent this step, delivered next step.
-    messages: Vec<String>,
+    messages: Vec<ScriptMessage>,
     keys: Vec<KeyChange>,
     /// Buttons pressed since the last step.
     buttons: Vec<String>,
@@ -273,6 +273,8 @@ pub struct Game {
     /// Shared (static) fields, by class and field name: one value for every
     /// thing a behaviour is on, kept here and in each instance's fields.
     statics: BTreeMap<(String, String), Value>,
+    /// Call on boxes running inside each other now, for C#'s stack limit.
+    calls_on: usize,
 }
 
 impl Game {
@@ -342,6 +344,7 @@ impl Game {
             typings: Arc::new(typings),
             made_for_scripts: Vec::new(),
             statics: BTreeMap::new(),
+            calls_on: 0,
         }
         .with_shared_fields()
     }
@@ -525,7 +528,7 @@ impl Game {
     /// A message from a screen's button. When a message arrives boxes and
     /// `WhenMessageArrives` hear it on the next step.
     pub fn send_message(&mut self, name: &str) {
-        self.messages.push(name.trim().to_owned());
+        self.messages.push(ScriptMessage::to_all(name.trim()));
     }
 
     /// Show screen and Hide screen since the last call, oldest first.
@@ -832,7 +835,12 @@ impl Game {
                     }
                 }
                 ScriptCommand::Text(t) => self.text = Some((t, now + steps_for(TEXT_SECONDS))),
-                ScriptCommand::Message(m) => self.messages.push(m),
+                ScriptCommand::Message(m) => self.messages.push(ScriptMessage::to_all(m)),
+                ScriptCommand::MessageTo(to, name, value) => self.messages.push(ScriptMessage {
+                    name,
+                    to: Some(to),
+                    value,
+                }),
                 ScriptCommand::Stop => self.stop = true,
                 ScriptCommand::ShowScreen(n) => self.screens.push(ScreenChange::Show(n)),
                 ScriptCommand::HideScreen(n) => self.screens.push(ScreenChange::Hide(n)),
@@ -928,9 +936,9 @@ impl Game {
                         }
                     }
                     Op::MessageArrives => {
-                        for n in messages {
-                            if same(n) {
-                                tasks.push(start(vec![]));
+                        for m in messages {
+                            if same(&m.name) && (m.to.is_none() || m.to == inst.me) {
+                                tasks.push(start(vec![Value::Number(m.value)]));
                             }
                         }
                     }
@@ -1111,6 +1119,10 @@ impl Game {
                             self.thing_action(graph, task, id, op, runs)?;
                             go(&mut task.stack, graph.plan, id, 0);
                         }
+                        Op::CallOn => {
+                            self.call_on(graph, task, id, now, runs)?;
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
                         Op::SetFieldOf => {
                             let thing = if node.kind.shared {
                                 ThingRef::Nobody
@@ -1160,7 +1172,26 @@ impl Game {
                             go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::SendMessage => {
-                            self.messages.push(node.kind.name.clone());
+                            self.messages
+                                .push(ScriptMessage::to_all(node.kind.name.trim()));
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SendMessageTo => {
+                            let to = match self.input(graph, task, id, 1, runs)?.thing() {
+                                ThingRef::Id(t) => t,
+                                ThingRef::Player => {
+                                    return Err(self.error_at(graph, task, id, "the player has no rules to hear a message. Send it to a thing.".into()));
+                                }
+                                _ => {
+                                    return Err(self.error_at(graph, task, id, "there is no thing to send the message to: the Thing is null. In C# this is a NullReferenceException.".into()));
+                                }
+                            };
+                            let value = self.input(graph, task, id, 2, runs)?.number();
+                            self.messages.push(ScriptMessage {
+                                name: node.kind.name.trim().to_owned(),
+                                to: Some(to),
+                                value,
+                            });
                             go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::ShowScreen | Op::HideScreen => {
@@ -2461,6 +2492,109 @@ impl Game {
                     "{who} has no {class} rules, so it has no {name}. In C# Get<{class}>() gives null there."
                 )
             })
+    }
+
+    /// Call on: run another behaviour's public method on a thing, as its
+    /// own chain on its own fields, and keep what it gives back. A method
+    /// that waits goes on by itself later, as a C# async method does.
+    fn call_on(
+        &mut self,
+        graph: &Code,
+        task: &mut Task,
+        id: NodeId,
+        now: u64,
+        runs: &mut usize,
+    ) -> Result<(), LogicError> {
+        let Some(node) = graph.node(id) else {
+            return Ok(());
+        };
+        let k = node.kind.clone();
+        let (class, name) = (k.name.trim().to_owned(), k.member.trim().to_owned());
+        let fail = |game: &Self, m: String| Err(game.error_at(graph, task, id, m));
+        if let Err(m) = crate::others::method(&self.behaviours, &class, &name) {
+            let mut c = m.chars();
+            let m = c
+                .next()
+                .map(|f| f.to_lowercase().chain(c).collect())
+                .unwrap_or(m);
+            return fail(self, m);
+        }
+        let thing = self.input(graph, task, id, 1, runs)?.thing();
+        let target = match thing {
+            ThingRef::Id(t) => self
+                .instances
+                .iter()
+                .position(|i| i.me == Some(t) && i.class == class)
+                .ok_or_else(|| {
+                    let who = self.world.name_of(t).unwrap_or("That thing").to_owned();
+                    format!("{who} has no {class} rules, so it has no {name} to call. In C# Get<{class}>() gives null there.")
+                }),
+            ThingRef::Player => Err(format!("the player has no {class} rules to call {name} on.")),
+            _ => Err(format!(
+                "there is no thing to call {name} on: the Thing is null. In C# this is a NullReferenceException."
+            )),
+        };
+        let target = match target {
+            Ok(t) => t,
+            Err(m) => return fail(self, m),
+        };
+        if self.calls_on + task.frames.len() >= DEEPEST_CALLS {
+            return fail(
+                self,
+                format!(
+                    "methods called each other more than {DEEPEST_CALLS} deep, so play paused. C# stops here too (StackOverflowException): check that a method calling itself has a way to stop."
+                ),
+            );
+        }
+        let mut args = Vec::new();
+        for p in 2..k.inputs().len() {
+            args.push(self.input(graph, task, id, p, runs)?);
+        }
+        let behaviours = Arc::clone(&self.behaviours);
+        let Some(g) = Self::graph(&behaviours, &self.instances[target]) else {
+            return Ok(());
+        };
+        let Some(method) = g
+            .nodes()
+            .iter()
+            .find(|n| n.kind.op == Op::Method && n.kind.name.trim() == name)
+            .map(|n| n.id)
+        else {
+            return fail(
+                self,
+                format!("{class} has no Method box for {name}, so there is nothing to run."),
+            );
+        };
+        let plan = Arc::clone(&self.instances[target].plan);
+        let there = Code { g, plan: &plan };
+        let mut sub = Task {
+            instance: target,
+            event: method,
+            event_values: args,
+            stack: vec![Item::Out(OutPin {
+                node: method,
+                pin: 0,
+            })],
+            wake: 0,
+            locals: BTreeMap::new(),
+            indices: BTreeMap::new(),
+            eaches: BTreeMap::new(),
+            frames: Vec::new(),
+            results: BTreeMap::new(),
+            returned: None,
+        };
+        self.calls_on += 1;
+        let ran = self.run_task(&there, &mut sub, now, runs);
+        self.calls_on -= 1;
+        let back = sub.returned.take();
+        if matches!(ran?, Ran::Waiting) {
+            self.waiting.push(sub);
+        }
+        if let Some(want) = k.returns {
+            let v = back.unwrap_or_else(|| self.default_value(task, want));
+            task.results.insert(id, v);
+        }
+        Ok(())
     }
 
     /// Start the box behaviours on copies the world just made.

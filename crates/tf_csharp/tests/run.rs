@@ -620,6 +620,7 @@ fn your_own_methods_enums_and_structs_run_the_same_in_csharp() {
             Field::new("boss", PinKind::Struct(0)),
         ],
         methods: vec![MethodDef {
+            public: false,
             name: "Fact".into(),
             params: vec![Param {
                 name: "n".into(),
@@ -1041,6 +1042,140 @@ fn reaching_another_behaviours_fields_runs_the_same_in_csharp() {
         assert!(tf_logic::scene_issues(&graphs, b).is_empty());
     }
     let want = "7 1";
+    let (graph_game, _) = play(&graphs, 12);
+    assert_eq!(graph_game.shown_text(), Some(want));
+    if !have_dotnet() {
+        return;
+    }
+    let scripts: Behaviours = graphs
+        .iter()
+        .map(|(k, l)| {
+            (
+                k.clone(),
+                l.iter()
+                    .map(|b| Behaviour::script(&b.name, csharp::text(b)))
+                    .collect(),
+            )
+        })
+        .collect();
+    let (script_game, _) = play(&scripts, 12);
+    let sources: Vec<String> = graphs.values().flatten().map(csharp::text).collect();
+    assert_eq!(script_game.shown_text(), Some(want), "{sources:#?}");
+}
+
+#[test]
+fn calling_another_behaviours_method_and_messaging_one_thing_runs_the_same_in_csharp() {
+    use tf_logic::{Field, MethodDef, Param, PinKind, SCENE};
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    let set_pin = |g: &mut Graph<LogicNode>, n, pin: usize, v: Value| {
+        g.node_mut(n).unwrap().kind.values[pin] = Some(v);
+    };
+    let amount = || Param {
+        name: "amount".into(),
+        kind: PinKind::Int,
+    };
+    // On the door: public int health = 10; public float hits;
+    // public int TakeDamage(int amount) { health += (0 - amount); return health; }
+    // When the message Hit arrives: hits += value;
+    let mut g: Graph<LogicNode> = Graph::new();
+    let m = add(&mut g, Op::Method, "TakeDamage");
+    let less = add(&mut g, Op::Subtract, "");
+    let down = add(&mut g, Op::ChangeVariable, "health");
+    let health = add(&mut g, Op::GetVariable, "health");
+    let ret = add(&mut g, Op::Return, "TakeDamage");
+    let hit = add(&mut g, Op::MessageArrives, "Hit");
+    let more = add(&mut g, Op::ChangeVariable, "hits");
+    let mut hp = Field::new("health", PinKind::Int);
+    hp.start = Value::Int(10);
+    hp.public = true;
+    let mut hits = Field::new("hits", PinKind::Number);
+    hits.public = true;
+    let mut enemy = Behaviour {
+        name: "Enemy".into(),
+        graph: g,
+        fields: vec![hp, hits],
+        methods: vec![MethodDef {
+            public: true,
+            name: "TakeDamage".into(),
+            params: vec![amount()],
+            returns: Some(PinKind::Int),
+        }],
+        ..Behaviour::default()
+    };
+    enemy.sync_boxes();
+    let g = &mut enemy.graph;
+    set_pin(g, less, 0, Value::Int(0));
+    link(g, m, 0, down, 0);
+    link(g, m, 1, less, 1);
+    link(g, less, 0, down, 1);
+    link(g, down, 0, ret, 0);
+    link(g, health, 0, ret, 1);
+    link(g, hit, 0, more, 0);
+    link(g, hit, 1, more, 1);
+    // The scene: left = Find("door").Get<Enemy>().TakeDamage(3);
+    // Find("door").SendMessage("Hit", 2.5f); await Wait(0.1f);
+    // seen = Find("door").Get<Enemy>().hits; ShowText($"{left} {seen}");
+    let mut g: Graph<LogicNode> = Graph::new();
+    let start = add(&mut g, Op::PlayStarts, "");
+    let door = add(&mut g, Op::FindByName, "door");
+    let mut c = LogicNode::new(Op::CallOn);
+    c.name = "Enemy".into();
+    c.member = "TakeDamage".into();
+    let call = g.add(c, [0.0, 0.0]);
+    let left = add(&mut g, Op::SetVariable, "left");
+    let send = add(&mut g, Op::SendMessageTo, "Hit");
+    let wait = add(&mut g, Op::Wait, "");
+    let mut r = LogicNode::new(Op::FieldOf);
+    r.name = "Enemy".into();
+    r.member = "hits".into();
+    let read = g.add(r, [0.0, 0.0]);
+    let seen = add(&mut g, Op::SetVariable, "seen");
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(&mut g, Op::TextWithValues, "{left} {seen}");
+    let hitter = Behaviour {
+        name: "Hitter".into(),
+        graph: g,
+        fields: vec![
+            Field::new("left", PinKind::Int),
+            Field::new("seen", PinKind::Number),
+        ],
+        ..Behaviour::default()
+    };
+    let mut graphs = Behaviours::from([
+        (DOOR.to_string(), vec![enemy]),
+        (SCENE.to_string(), vec![hitter]),
+    ]);
+    // Call on takes its pins (amount, Result) from TakeDamage.
+    tf_logic::link_scene(&mut graphs);
+    let g = &mut graphs.get_mut(SCENE).unwrap()[0].graph;
+    set_pin(g, call, 2, Value::Int(3));
+    set_pin(g, send, 2, Value::Number(2.5));
+    set_pin(g, wait, 1, Value::Number(0.1));
+    link(g, start, 0, call, 0);
+    link(g, door, 0, call, 1);
+    link(g, call, 0, left, 0);
+    link(g, call, 1, left, 1);
+    link(g, left, 0, send, 0);
+    link(g, door, 0, send, 1);
+    link(g, send, 0, wait, 0);
+    link(g, wait, 0, seen, 0);
+    link(g, door, 0, read, 0);
+    link(g, read, 0, seen, 1);
+    link(g, seen, 0, show, 0);
+    link(g, text, 0, show, 1);
+    for b in graphs.values().flatten() {
+        assert!(tf_logic::check(b).is_empty(), "{:?}", tf_logic::check(b));
+        assert!(tf_logic::scene_issues(&graphs, b).is_empty());
+    }
+    let want = "7 2.5";
     let (graph_game, _) = play(&graphs, 12);
     assert_eq!(graph_game.shown_text(), Some(want));
     if !have_dotnet() {

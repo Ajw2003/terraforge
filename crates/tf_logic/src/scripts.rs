@@ -39,6 +39,27 @@ pub struct ScriptMade {
     pub original: u64,
 }
 
+/// A message on its way: to every behaviour, or to one thing's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScriptMessage {
+    pub name: String,
+    /// The thing it is for; None for every behaviour.
+    pub to: Option<u64>,
+    /// The number sent with it; 0 when none was.
+    pub value: f32,
+}
+
+impl ScriptMessage {
+    /// A message to every behaviour, with no number.
+    pub fn to_all(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            to: None,
+            value: 0.0,
+        }
+    }
+}
+
 /// Everything the scripts start from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScriptStart {
@@ -69,7 +90,7 @@ pub struct ScriptStep {
     pub moved: Vec<(u64, Vec3, [f32; 4], f32)>,
     pub events: Vec<ScriptEvent>,
     pub keys: Vec<KeyChange>,
-    pub messages: Vec<String>,
+    pub messages: Vec<ScriptMessage>,
     /// Every phone's values and what the phones did, when phones are on.
     pub phones: Option<tf_motion::PhoneStep>,
     /// Buttons the player pressed on a screen, by name.
@@ -102,6 +123,8 @@ pub enum ScriptCommand {
     Push(u64, Vec3),
     Text(String),
     Message(String),
+    /// A message to one thing's behaviours, with a number.
+    MessageTo(u64, String, f32),
     Stop,
     /// Buzz the phone in this seat (0 to 7): strength 0 to 1, seconds.
     Buzz(usize, f32, f32),

@@ -331,6 +331,12 @@ namespace TerraForge
         /// </summary>
         public T Get<T>() where T : Behaviour => Host.Get<T>(Id);
 
+        /// <summary>
+        /// Sends a message to this thing's behaviours only, with a number. Their
+        /// <c>WhenMessageArrives(string message, float value)</c> runs on the next step.
+        /// </summary>
+        public void SendMessage(string message, float value = 0f) => Host.MessageTo(Id, message, value);
+
         public bool Equals(Thing o) => o is not null && o.Id == Id;
         public override bool Equals(object obj) => obj is Thing t && Equals(t);
         public override int GetHashCode() => Id.GetHashCode();

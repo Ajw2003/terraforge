@@ -312,7 +312,12 @@ impl Scripts for ScriptHost {
             "moved": moved,
             "events": events,
             "keys": keys,
-            "messages": step.messages,
+            // [name, the thing it is for or null, number]
+            "messages": step
+                .messages
+                .iter()
+                .map(|m| json!([m.name, m.to, m.value]))
+                .collect::<Vec<_>>(),
             "buttons": step.buttons,
             "values": step.values.iter().map(|(n, v)| json!([n, v])).collect::<Vec<_>>(),
             "phones": step.phones.as_ref().map(phones_json),
@@ -374,6 +379,11 @@ pub fn commands(reply: &Json) -> Vec<ScriptCommand> {
             }
         } else if let Some(t) = c.get("text").and_then(Json::as_str) {
             out.push(ScriptCommand::Text(t.to_owned()));
+        } else if let Some(a) = c.get("message_to") {
+            if let (Some(to), Some(name)) = (id(a), a.get(1).and_then(Json::as_str)) {
+                let value = a.get(2).and_then(Json::as_f64).unwrap_or(0.0) as f32;
+                out.push(ScriptCommand::MessageTo(to, name.to_owned(), value));
+            }
         } else if let Some(m) = c.get("message").and_then(Json::as_str) {
             out.push(ScriptCommand::Message(m.to_owned()));
         } else if c.get("stop").is_some() {

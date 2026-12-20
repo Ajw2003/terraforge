@@ -190,6 +190,27 @@ docs/design/unity-csharp/app-other-things-fields.png):
 - These boxes reach graph behaviours. A C# script reaches any behaviour with
   `thing.Get<Enemy>()`; a graph can't reach into a C# script yet.
 
+## Calling other things
+
+Unity's `other.GetComponent<Enemy>().TakeDamage(10)` and `other.SendMessage("Hit", 2.5f)`
+(picture: docs/design/unity-csharp/app-calls-and-messages.png):
+
+- **Call on** runs a public method of another behaviour on a thing. Pick the **Behaviour** and the
+  **Method** in the Inspector; the box takes the method's parameters as inputs and gives back its
+  **Result**, and reads as `Call on: Enemy.TakeDamage`. The method runs at once, on that thing's
+  own fields, then the chain goes on along Then, as a C# call does. If the method waits, its
+  Result is the type's default and the rest of it carries on later.
+- Tick **Public** on a method under Methods to let other behaviours call it; Show as C# writes it
+  `public int TakeDamage(int amount)`. A private method, a missing behaviour or method, and a
+  method that takes or gives back one of its behaviour's own enum or struct types are Things to
+  fix, as for fields.
+- **Send message to** sends a message with a name and a number to one thing only. That thing's
+  **When a message arrives** boxes with the same name start on the next step, with the number in
+  their **Value** pin. **Send message** still sends to everything, with a Value of 0. C# writes
+  `thing.SendMessage("Hit", 2.5f)` and `void WhenMessageArrives(string message, float value)`.
+- While playing, a thing without that behaviour, a null Thing (`NullReferenceException`) and calls
+  more than 200 deep (`StackOverflowException`) pause play, naming the problem.
+
 ## Lists and arrays
 
 A variable's type can be one value, a `List` or an array, picked beside its type in the

@@ -540,7 +540,7 @@ impl LogicNode {
     pub fn inputs(&self) -> Vec<PinInfo> {
         let mut out: Vec<PinInfo> = self.op.word().inputs.iter().map(PinInfo::from).collect();
         match self.op {
-            Op::Call | Op::NewStruct | Op::SetStructField => {
+            Op::Call | Op::CallOn | Op::NewStruct | Op::SetStructField => {
                 out.extend(self.pins.iter().map(PinInfo::from));
             }
             Op::Return => {
@@ -561,7 +561,7 @@ impl LogicNode {
         let mut out: Vec<PinInfo> = self.op.word().outputs.iter().map(PinInfo::from).collect();
         match self.op {
             Op::Method | Op::StructFields => out.extend(self.pins.iter().map(PinInfo::from)),
-            Op::Call => {
+            Op::Call | Op::CallOn => {
                 if let Some(k) = self.returns {
                     out.push(PinInfo {
                         name: "Result".into(),

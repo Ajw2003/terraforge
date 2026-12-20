@@ -35,6 +35,9 @@ pub struct MethodDef {
     pub params: Vec<Param>,
     /// What it gives back; None for `void`.
     pub returns: Option<PinKind>,
+    /// Other behaviours can call it with Call on (C# `public`). Otherwise
+    /// it is private, as C# advises.
+    pub public: bool,
 }
 
 impl Default for MethodDef {
@@ -43,6 +46,7 @@ impl Default for MethodDef {
             name: "MyMethod".into(),
             params: Vec::new(),
             returns: None,
+            public: false,
         }
     }
 }

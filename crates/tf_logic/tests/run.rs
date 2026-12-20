@@ -397,7 +397,7 @@ impl tf_logic::Scripts for FakeScripts {
             out.push(Text("Hi from C#".into()));
             out.push(Message("Open".into()));
         }
-        if step.messages.iter().any(|m| m == "Open") {
+        if step.messages.iter().any(|m| m.name == "Open") {
             out.push(Set(self.me.unwrap(), Vec3::new(5.0, 3.0, 5.0)));
         }
         Ok(out)

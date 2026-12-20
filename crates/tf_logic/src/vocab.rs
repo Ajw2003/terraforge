@@ -629,6 +629,8 @@ pub enum Op {
     ParentOf,
     FieldOf,
     SetFieldOf,
+    CallOn,
+    SendMessageTo,
     Directions,
     SetRotation,
     Turn,
@@ -663,7 +665,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 167] = [
+    pub const ALL: [Op; 169] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::KeyPressed,
@@ -831,6 +833,8 @@ impl Op {
         Op::LookRotation,
         Op::FieldOf,
         Op::SetFieldOf,
+        Op::CallOn,
+        Op::SendMessageTo,
     ];
 
     pub fn word(self) -> Word {
@@ -921,9 +925,9 @@ impl Op {
                 "When a message arrives",
                 "WhenMessageArrives",
                 G::Events,
-                "Starts its chain when Send message sends a message with this name.",
+                "Starts its chain when Send message sends a message with this name, or Send message to sends it to this thing. Value is the number sent with it (0 when none was).",
                 &[],
-                THEN,
+                const { &[flow("Then"), pin("Value", Number)] },
                 Some("Message"),
             ),
             Op::ButtonPressed => w(
@@ -2412,6 +2416,24 @@ impl Op {
                 G::Variables,
                 "Sets a public field of another behaviour on a thing, then goes on along Then: take 10 from an enemy's health. Pick the behaviour and the field in the Inspector.",
                 const { &[GO, pin("Thing", Thing), pin("Value", Same)] },
+                THEN,
+                None,
+            ),
+            Op::SendMessageTo => w(
+                "Send message to",
+                "thing.SendMessage",
+                G::Actions,
+                "Sends a message with this name and a number to one thing's behaviours only. Their When a message arrives boxes start on the next step, with the number in Value.",
+                const { &[GO, pin("Thing", Thing), pin("Value", Number)] },
+                THEN,
+                Some("Message"),
+            ),
+            Op::CallOn => w(
+                "Call on",
+                "thing.Get<Class>().Method()",
+                G::Methods,
+                "Runs a public method of another behaviour on a thing, on that thing's own fields, then goes on along Then. Result is what the method gives back. Pick the behaviour and the method in the Inspector.",
+                const { &[GO, pin("Thing", Thing)] },
                 THEN,
                 None,
             ),

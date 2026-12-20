@@ -236,4 +236,7 @@ Slice 2 comes as two PRs, so each is small enough to check properly.
   whole scene, not only its own graph, so this part builds that (`link_scene`, `scene_issues`).
 - **3b, calling and messages:** Call on (`thing.Get<Enemy>().TakeDamage(10)`), with Public
   methods, and Send message to one thing with a value. Calling into another thing's rules runs
-  its method on its own fields, which needs the runner to switch whose fields a chain uses.
+  its method on its own fields, which needs the runner to switch whose fields a chain uses. Built:
+  Call on runs the target's Method box as a chain of its own, at once, on the target's fields;
+  a method that waits keeps running in the target's own time. Send message to carries a number,
+  which When a message arrives gives out as Value, in graphs and in C# alike.
