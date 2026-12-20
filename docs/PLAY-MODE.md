@@ -40,6 +40,11 @@ First-person and Third-person share one controller:
 - Letting go of Space while rising makes a lower jump.
 - Running, slopes up to 45 degrees, ledges up to 0.3 m and snapping to the ground downhill work
   as before.
+- On ground steeper than the walker can climb (45 degrees), the
+  player slides down as on ice and can't jump, instead of standing on it. Starting on a steep
+  slope no longer leaves the player stuck in the hill.
+- Walking into a solid thing, or stepping onto it, counts as touching it: its **When something
+  touches this** rules run once, and again after the player has moved away and come back.
 
 ## Third-person
 

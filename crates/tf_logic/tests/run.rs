@@ -538,3 +538,46 @@ fn a_screen_value_reaches_the_graphs_variables() {
     run(&mut game, 1, &Actions::default());
     assert_eq!(game.ui_value("Seen"), Some(0.8));
 }
+
+#[test]
+fn a_still_thing_hears_the_player_walk_into_it_once() {
+    // "When something touches this" on a crate that stays still counts the
+    // player's bumps. The player walks into it, presses against it, backs
+    // off and walks in again: two bumps.
+    let mut g = G::new();
+    let touches = g.add(Op::SomethingTouches);
+    let is_player = g.add(Op::IsPlayer);
+    let iff = g.add(Op::If);
+    let add = g.named(Op::ChangeVariable, "bumps");
+    g.set(add, 1, Value::Number(1.0));
+    g.link(touches, 1, is_player, 0);
+    g.link(touches, 0, iff, 0);
+    g.link(is_player, 0, iff, 1);
+    g.link(iff, 0, add, 0);
+    let crate_settings = Settings {
+        shape: Shape::Box,
+        ..Settings::default()
+    };
+    let things = vec![thing(
+        1,
+        "test:crate",
+        crate_settings,
+        Vec3::new(32.0, 0.0, 34.0),
+        2.0,
+    )];
+    let rules = Behaviours::from([("test:crate".to_string(), vec![g.behaviour("Bumps")])]);
+    let mut game = Game::new(world(things, PlayerKind::FirstPerson), &rules);
+    let walk = |dir: f32| Actions {
+        moving: Vec2::Y * dir,
+        ..Default::default()
+    };
+    run(&mut game, 30, &Actions::default());
+    assert_eq!(game.variable("test:crate", 0, "bumps"), None, "no bump yet");
+    run(&mut game, 180, &walk(1.0));
+    assert!(game.error().is_none(), "{:?}", game.error());
+    assert_eq!(game.variable("test:crate", 0, "bumps"), Some(1.0));
+    run(&mut game, 60, &walk(-1.0));
+    run(&mut game, 120, &walk(1.0));
+    assert_eq!(game.variable("test:crate", 0, "bumps"), Some(2.0));
+    assert!(game.world.touched().contains(&1));
+}

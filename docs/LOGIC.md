@@ -43,7 +43,8 @@ Every box's hover note says what it does and its C# name. The list, with pins, i
 `crates/tf_logic/src/vocab.rs`.
 
 - **When something enters / leaves** work on things set to **Trigger zone** in their Physics
-  settings. **When something touches this** works on solid things.
+  settings. **When something touches this** works on solid things, and fires when the player walks
+  into the thing or steps onto it.
 - **Move** and **Set position** work on any thing; set it to **Moved by logic** for smooth bumps.
   **Push** works on things set to **Pushed by physics**.
 - **Wait** waits, then carries on; other chains keep running meanwhile.
