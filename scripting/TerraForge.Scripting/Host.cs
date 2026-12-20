@@ -400,6 +400,15 @@ namespace TerraForge
                 moved = new Vector2(m[2].GetSingle(), m[3].GetSingle());
                 wheel = m[4].GetSingle();
             }
+            if (step.TryGetProperty("controls", out var cs) && cs.ValueKind == JsonValueKind.Array)
+            {
+                var own = new List<(string, string[], string[])>();
+                foreach (var c in cs.EnumerateArray())
+                    own.Add((c[0].GetString(),
+                        c[1].EnumerateArray().Select(k => k.GetString()).ToArray(),
+                        c[2].EnumerateArray().Select(k => k.GetString()).ToArray()));
+                Input.SetControls(own);
+            }
             Input.BeginStep(changes, at, moved, wheel);
         }
 

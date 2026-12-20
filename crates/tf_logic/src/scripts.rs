@@ -104,6 +104,8 @@ pub struct ScriptStep {
     /// The mouse this step, as the Keys and mouse boxes see it: where it is
     /// (None while it looks around), how far it moved and the wheel.
     pub mouse: (Option<[f32; 2]>, [f32; 2], f32),
+    /// The game's own controls, when they changed since the last step.
+    pub controls: Option<Vec<crate::input::Control>>,
 }
 
 /// What the scripts did in a step.

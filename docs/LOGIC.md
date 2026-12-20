@@ -238,7 +238,16 @@ in **Every step**, as a Unity script reads `Input` in `Update`:
   and Cancel (Escape). Another axis or button name is a Thing to fix.
 - In the editor, Escape stops play and Tab frees the mouse, so the game doesn't see them. The
   player still walks with WASD; your own controls read the same keys.
-- Gamepads and your own named controls come next (slice 4b).
+- **Controls** in the Inspector are the game's own named controls, shared by all its rules and
+  saved with the scene, as entries in Unity's Input Manager (picture:
+  docs/design/unity-csharp/app-your-own-controls.png). Each has a name and its keys, with commas
+  between them ("F, Mouse0"). Is input button held and the rest read it by name, as
+  `Input.GetButton("Shoot")`. Give it **Negative keys** and it is an axis too, from -1 to 1 and
+  eased like Horizontal, for Axis (`Input.GetAxis("Throttle")`). A control named like one of
+  Unity's buttons (Jump) takes that button's place. A control with no name or no keys, two with
+  one name, and a box naming a control that isn't there are Things to fix. Changing the controls
+  is one step in History.
+- Gamepads come next (slice 4b).
 
 ## Lists and arrays
 

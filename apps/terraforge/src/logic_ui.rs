@@ -16,6 +16,7 @@ use crate::help::Note;
 use crate::ui_kit::{self, Kind};
 
 mod box_list;
+mod controls;
 mod defs;
 mod fields;
 /// The Set variable button in Add a box, for a guide's outline.
@@ -29,6 +30,10 @@ pub struct LogicState {
     pub behaviours: Behaviours,
     /// What History last recorded, to tell when something changed.
     pub committed: Behaviours,
+    /// The game's own controls (Unity's Input Manager). Saved, and undoable
+    /// with the rules.
+    pub controls: tf_logic::input::Controls,
+    pub committed_controls: tf_logic::input::Controls,
     pub edit_label: Option<String>,
     /// What the rules being edited are on: [`SCENE`] or a Library or model key.
     pub owner: Option<String>,
@@ -59,6 +64,7 @@ impl LogicState {
     /// After undo or opening a scene: keep what is open where it still exists.
     pub fn after_undo(&mut self) {
         self.committed = self.behaviours.clone();
+        self.committed_controls = self.controls.clone();
         if self.current().is_none() {
             self.open = 0;
         }
@@ -85,6 +91,7 @@ impl LogicState {
         tf_logic::link_scene(&mut self.behaviours);
         self.behaviours.retain(|_, l| !l.is_empty());
         self.committed = self.behaviours.clone();
+        self.committed_controls = self.controls.clone();
         self.owner = None;
         self.open = 0;
         self.view = GraphView::default();
@@ -621,6 +628,7 @@ impl EditorApp {
             .map(|b| {
                 let mut all = tf_logic::check(b);
                 all.extend(tf_logic::scene_issues(&self.logic.behaviours, b));
+                all.extend(tf_logic::input::control_issues(b, &self.logic.controls));
                 all
             })
             .unwrap_or_default();
@@ -653,6 +661,7 @@ impl EditorApp {
         ui.add_space(6.0);
         self.logic_fields(ui);
         self.logic_defs(ui);
+        self.logic_controls(ui);
 
         ui.add_space(6.0);
         let picked: Vec<NodeId> = self.logic.view.selected.iter().copied().collect();
@@ -763,8 +772,8 @@ impl EditorApp {
                 };
                 let r = r.note(match what {
                     "Key" => "The key's letter or name, such as E, Space or Up. Mouse0, Mouse1 and Mouse2 are the mouse buttons. Unity's KeyCode names work too.",
-                    "Axis" => "One of Unity's axes: Horizontal, Vertical, Mouse X, Mouse Y or Mouse ScrollWheel.",
-                    "Input button" => "One of Unity's input buttons: Jump, Fire1, Fire2, Fire3, Submit or Cancel.",
+                    "Axis" => "One of Unity's axes (Horizontal, Vertical, Mouse X, Mouse Y or Mouse ScrollWheel), or one of your own controls with negative keys.",
+                    "Input button" => "One of Unity's input buttons (Jump, Fire1, Fire2, Fire3, Submit or Cancel), or one of your own under Controls.",
                     "Message" => "Send message and When a message arrives with the same name go together.",
                     "Timer" => "Start timer and When a timer ends with the same name go together.",
                     "Variable" if k.op == Op::LocalVariable => {
@@ -780,20 +789,20 @@ impl EditorApp {
                     renamed_variable = k.op.uses_variable();
                 }
                 // Keys, axes and input buttons have names to pick from.
-                let names: &[&str] = match what {
-                    "Key" => &tf_logic::input::KEYS,
-                    "Axis" => &tf_logic::input::AXES,
-                    "Input button" => &BUTTON_NAMES,
-                    _ => &[],
+                let names: Vec<String> = match what {
+                    "Key" => tf_logic::input::KEYS.iter().map(|k| (*k).to_owned()).collect(),
+                    "Axis" => tf_logic::input::axis_names(&self.logic.controls),
+                    "Input button" => tf_logic::input::button_names(&self.logic.controls),
+                    _ => Vec::new(),
                 };
                 if !names.is_empty() {
                     egui::ComboBox::from_id_salt(("logic_pick_name", id))
                         .selected_text("Pick")
                         .width(60.0)
                         .show_ui(ui, |ui| {
-                            for n in names {
-                                if ui.selectable_label(k.name.trim() == *n, *n).clicked() {
-                                    k.name = (*n).to_owned();
+                            for n in &names {
+                                if ui.selectable_label(k.name.trim() == n, n).clicked() {
+                                    k.name = n.clone();
                                     changed = true;
                                 }
                             }
@@ -916,7 +925,7 @@ impl EditorApp {
 
     pub fn flush_logic_edits(&mut self) {
         let l = &mut self.logic;
-        if l.behaviours == l.committed {
+        if l.behaviours == l.committed && l.controls == l.committed_controls {
             return;
         }
         // A field's type or sharing may have changed: the Field of boxes in
@@ -927,16 +936,11 @@ impl EditorApp {
             .take()
             .unwrap_or_else(|| "Changed game rules".into());
         let before = std::mem::replace(&mut l.committed, l.behaviours.clone());
+        let controls = std::mem::replace(&mut l.committed_controls, l.controls.clone());
         self.history
-            .push(label, crate::history::Snapshot::logic(before));
+            .push(label, crate::history::Snapshot::logic(before, controls));
     }
 }
-
-/// Unity's default input buttons, for the picker.
-const BUTTON_NAMES: [&str; 6] = {
-    let b = tf_logic::input::BUTTONS;
-    [b[0].0, b[1].0, b[2].0, b[3].0, b[4].0, b[5].0]
-};
 
 /// Field of, Set field of and Call on: which behaviour (by its C# class) and
 /// which of its public fields or methods. True when one changed.
@@ -1482,6 +1486,23 @@ mod tests {
             LayoutState::default(),
             None,
         )
+    }
+
+    #[test]
+    fn changing_the_controls_is_one_undo_step() {
+        let mut a = editor();
+        a.logic.controls.push(tf_logic::input::Control {
+            name: "Shoot".into(),
+            keys: vec!["F".into()],
+            negative: Vec::new(),
+        });
+        a.logic.label("Added the control Shoot");
+        a.flush_logic_edits();
+        assert_eq!(a.logic.controls.len(), 1);
+        a.undo();
+        assert!(a.logic.controls.is_empty(), "undo takes the control out");
+        a.redo();
+        assert_eq!(a.logic.controls[0].name, "Shoot");
     }
 
     #[test]

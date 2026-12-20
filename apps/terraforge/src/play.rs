@@ -299,6 +299,7 @@ impl EditorApp {
         };
         let mut game = game;
         game.set_phones(self.play.phones.hub.clone());
+        game.set_controls(&self.logic.controls);
         let scripts = game.running_scripts();
         let walker = (self.play.kind == PlayerKind::ThirdPerson).then(|| self.walking_character());
         self.play.session = Some(Session {

@@ -249,3 +249,5 @@ Slice 2 comes as two PRs, so each is small enough to check properly.
 - **4b, gamepads and your own controls:** gamepad buttons and sticks need a new library to read
   them, and named controls of your own ("Shoot" on a key and a pad button) need a place to set them
   up. Both are more than 4a's boxes, so they come as their own part.
+  Built first: your own controls (Controls in the Inspector, saved in the logic section as
+  controls.json and undone with the rules). Gamepads wait for the yes to add the library.

@@ -375,6 +375,23 @@ namespace TerraForge
             }
         }
 
+        // The game's own controls, as Input Manager entries: a name, its keys and its negative keys.
+        static List<(string name, string[] keys, string[] negative)> own = new List<(string, string[], string[])>();
+        static readonly Dictionary<string, float> ownAxes = new Dictionary<string, float>();
+
+        internal static void SetControls(List<(string, string[], string[])> controls)
+        {
+            own = controls;
+            ownAxes.Clear();
+        }
+
+        static (string name, string[] keys, string[] negative)? Own(string name)
+        {
+            foreach (var c in own)
+                if (Axis(c.name) == Axis(name)) return c;
+            return null;
+        }
+
         internal static void BeginStep(IEnumerable<(bool pressed, string key)> changes, Vector2? at, Vector2 moved, float notches)
         {
             down.Clear();
@@ -390,6 +407,11 @@ namespace TerraForge
             wheel = notches;
             horizontal = Ease(horizontal, GetAxisRaw("Horizontal"));
             vertical = Ease(vertical, GetAxisRaw("Vertical"));
+            foreach (var c in own.Where(c => c.negative.Length > 0))
+            {
+                ownAxes.TryGetValue(Axis(c.name), out var v);
+                ownAxes[Axis(c.name)] = Ease(v, GetAxisRaw(c.name));
+            }
         }
 
         // Unity's Input Manager: 3 units a second toward the keys and back, and 0 at once when turned round.
@@ -426,6 +448,9 @@ namespace TerraForge
 
         public static float GetAxisRaw(string name)
         {
+            var c = Own(name);
+            if (c.HasValue && c.Value.negative.Length > 0)
+                return (c.Value.keys.Any(k => held.Contains(Key(k))) ? 1f : 0f) - (c.Value.negative.Any(k => held.Contains(Key(k))) ? 1f : 0f);
             switch (Axis(name))
             {
                 case "horizontal": return Keys("d", "right", "a", "left");
@@ -439,6 +464,7 @@ namespace TerraForge
 
         public static float GetAxis(string name)
         {
+            if (ownAxes.TryGetValue(Axis(name), out var eased)) return eased;
             switch (Axis(name))
             {
                 case "horizontal": return horizontal;
@@ -449,6 +475,8 @@ namespace TerraForge
 
         static string[] ButtonKeys(string name)
         {
+            var c = Own(name);
+            if (c.HasValue) return c.Value.keys.Select(Key).ToArray();
             foreach (var (b, keys) in Buttons)
                 if (string.Equals(b, name?.Trim(), StringComparison.OrdinalIgnoreCase)) return keys;
             throw new ArgumentException($"Input Button {name} is not setup.");

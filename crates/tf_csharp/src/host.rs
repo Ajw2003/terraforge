@@ -312,6 +312,12 @@ impl Scripts for ScriptHost {
             "moved": moved,
             "events": events,
             "keys": keys,
+            // [[name, [keys], [negative keys]]], when they changed.
+            "controls": step.controls.as_ref().map(|cs| {
+                cs.iter()
+                    .map(|c| json!([c.name, c.keys, c.negative]))
+                    .collect::<Vec<_>>()
+            }),
             // [x, y, moved x, moved y, wheel]
             "mouse": [
                 step.mouse.0.map(|p| p[0]),

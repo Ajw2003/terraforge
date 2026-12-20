@@ -4,7 +4,7 @@
 
 use tf_core::glam::{Vec2, Vec3};
 use tf_graph::{Graph, InPin, NodeId, OutPin};
-use tf_logic::input::Pointer;
+use tf_logic::input::{Control, Pointer};
 use tf_logic::{
     Behaviour, Behaviours, Field, Game, KeyChange, LogicNode, Op, PinKind, SCENE, Value, check,
     csharp,
@@ -164,13 +164,19 @@ fn an_axis_or_button_name_unity_lacks_is_a_thing_to_fix() {
         } else {
             PinKind::YesNo
         };
-        check(&reader(&[("x", op, name, kind)]))
+        let own = [Control {
+            name: "Shoot".into(),
+            keys: vec!["F".into()],
+            negative: vec![],
+        }];
+        tf_logic::input::control_issues(&reader(&[("x", op, name, kind)]), &own)
             .into_iter()
             .map(|i| i.message)
             .collect::<Vec<_>>()
     };
     assert!(issues(Op::Axis, "Sideways")[0].contains("no axis called \"Sideways\""));
-    assert!(issues(Op::IsInputButtonHeld, "Shoot")[0].contains("no input button called \"Shoot\""));
+    assert!(issues(Op::IsInputButtonHeld, "Fire9")[0].contains("no input button called \"Fire9\""));
+    assert!(issues(Op::IsInputButtonHeld, "shoot").is_empty());
     assert!(issues(Op::Axis, "mouse x").is_empty());
     assert!(issues(Op::IsInputButtonHeld, "fire1").is_empty());
 }

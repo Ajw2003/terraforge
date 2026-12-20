@@ -613,6 +613,7 @@ impl EditorApp {
             painting: &mut self.texpaint.doc,
             physics: &mut self.physics.by_key,
             logic: &mut self.logic.behaviours,
+            controls: &mut self.logic.controls,
             ui: &mut self.game_ui.doc,
             biomes: &mut self.biomes,
             sound: &mut self.sound.doc,

@@ -242,6 +242,8 @@ pub struct Game {
     keys: Vec<KeyChange>,
     /// Keys held, the mouse and the axes, for the Keys and mouse boxes.
     controls: crate::input::InputState,
+    /// The controls changed since the scripts last heard.
+    controls_changed: bool,
     /// Buttons pressed since the last step.
     buttons: Vec<String>,
     /// Values a screen set since the last step, for the scripts.
@@ -328,6 +330,7 @@ impl Game {
             messages: Vec::new(),
             keys: Vec::new(),
             controls: Default::default(),
+            controls_changed: false,
             buttons: Vec::new(),
             ui_values: Vec::new(),
             values: BTreeMap::new(),
@@ -487,6 +490,13 @@ impl Game {
     /// and `Input` in C#. Call it before `frame`.
     pub fn point(&mut self, p: crate::input::Pointer) {
         self.controls.point(p);
+    }
+
+    /// The game's own controls (Unity's Input Manager entries). Call it
+    /// before the first step; C# scripts get them with the next step.
+    pub fn set_controls(&mut self, controls: &[crate::input::Control]) {
+        self.controls.set_controls(controls);
+        self.controls_changed = true;
     }
 
     /// Keys held, the mouse and the axes as the last step saw them.
@@ -791,6 +801,8 @@ impl Game {
                 })
                 .collect(),
             attached: self.world.attached().collect(),
+            controls: std::mem::take(&mut self.controls_changed)
+                .then(|| self.controls.controls().to_vec()),
             mouse: (
                 Some(self.controls.position.to_array()),
                 self.controls.moved.to_array(),

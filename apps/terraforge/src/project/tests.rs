@@ -180,6 +180,11 @@ fn change_everything(a: &mut EditorApp, rock: &std::path::Path) {
     // Physics: every pine tree is pushed around and bouncy.
     a.add_behaviour("builtin:boulder");
     a.add_box(tf_logic::Op::ShowText);
+    a.logic.controls = vec![tf_logic::input::Control {
+        name: "Throttle".into(),
+        keys: vec!["Up".into()],
+        negative: vec!["Down".into()],
+    }];
     a.physics.by_key.insert(
         "builtin:pine_tree".into(),
         tf_physics::Settings {
@@ -262,6 +267,7 @@ fn check_everything(a: &EditorApp, b: &EditorApp) {
     assert_eq!(b.physics.by_key, a.physics.by_key, "physics settings");
     assert!(!b.physics.by_key.is_empty());
     assert_eq!(b.logic.behaviours, a.logic.behaviours, "game rules");
+    assert_eq!(b.logic.controls, a.logic.controls, "the game's controls");
     assert_eq!(
         b.logic.behaviours["builtin:boulder"][0].graph.nodes().len(),
         2

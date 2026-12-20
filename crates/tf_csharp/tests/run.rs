@@ -1329,3 +1329,123 @@ fn keys_the_mouse_and_axes_read_the_same_in_csharp() {
         .unwrap_or_else(|e| panic!("{}", e.line()));
     assert_eq!(run(game).as_deref(), Some(want), "{cs}");
 }
+
+#[test]
+fn your_own_controls_read_the_same_in_csharp() {
+    use tf_logic::input::Control;
+    use tf_logic::{Field, KeyChange, PinKind, SCENE};
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    // void EveryStep(float seconds) {
+    //   shots += Input.GetButtonDown("Shoot") ? 1 : 0;
+    //   easing += Input.GetAxis("Throttle") > -1 ? 1 : 0;
+    //   jump = Input.GetButton("Jump");
+    //   ShowText($"{shots} {easing} {jump}");
+    // }
+    let mut g: Graph<LogicNode> = Graph::new();
+    let every = add(&mut g, Op::EveryStep, "");
+    let count = |g: &mut Graph<LogicNode>, yes: NodeId| {
+        let pick = add(g, Op::PickOne, "");
+        let k = &mut g.node_mut(pick).unwrap().kind;
+        k.ty = Some(PinKind::Int);
+        k.values[1] = Some(Value::Int(1));
+        k.values[2] = Some(Value::Int(0));
+        link(g, yes, 0, pick, 0);
+        pick
+    };
+    let shot = add(&mut g, Op::InputButtonWentDown, "Shoot");
+    let shots = count(&mut g, shot);
+    let more = add(&mut g, Op::ChangeVariable, "shots");
+    link(&mut g, every, 0, more, 0);
+    link(&mut g, shots, 0, more, 1);
+    let axis = add(&mut g, Op::Axis, "Throttle");
+    let above = add(&mut g, Op::IsMore, "");
+    g.node_mut(above).unwrap().kind.values[1] = Some(Value::Number(-1.0));
+    link(&mut g, axis, 0, above, 0);
+    let steps = count(&mut g, above);
+    let ease = add(&mut g, Op::ChangeVariable, "easing");
+    link(&mut g, more, 0, ease, 0);
+    link(&mut g, steps, 0, ease, 1);
+    let jump = add(&mut g, Op::IsInputButtonHeld, "Jump");
+    let set = add(&mut g, Op::SetVariable, "jump");
+    link(&mut g, ease, 0, set, 0);
+    link(&mut g, jump, 0, set, 1);
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(&mut g, Op::TextWithValues, "{shots} {easing} {jump}");
+    link(&mut g, set, 0, show, 0);
+    link(&mut g, text, 0, show, 1);
+    let b = Behaviour {
+        name: "Ship".into(),
+        graph: g,
+        fields: vec![
+            Field::new("shots", PinKind::Int),
+            Field::new("easing", PinKind::Int),
+            Field::new("jump", PinKind::YesNo),
+        ],
+        ..Behaviour::default()
+    };
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    // Shoot is F or the left mouse button; Throttle is an axis on W and S;
+    // Jump is moved to J, so Space no longer presses it.
+    let controls = vec![
+        Control {
+            name: "Shoot".into(),
+            keys: vec!["F".into(), "Mouse0".into()],
+            negative: vec![],
+        },
+        Control {
+            name: "Throttle".into(),
+            keys: vec!["W".into()],
+            negative: vec!["S".into()],
+        },
+        Control {
+            name: "Jump".into(),
+            keys: vec!["J".into()],
+            negative: vec![],
+        },
+    ];
+    assert!(tf_logic::input::control_issues(&b, &controls).is_empty());
+    let cs = csharp::text(&b);
+    // 30 steps: S and Space held from the first; F pressed on 1 and 10,
+    // the mouse on 20.
+    let run = |mut game: Game| {
+        game.set_controls(&controls);
+        for n in 0..30 {
+            let keys: Vec<KeyChange> = match n {
+                0 => ["S", "Space", "F"]
+                    .map(|k| KeyChange::Pressed(k.into()))
+                    .to_vec(),
+                5 => vec![KeyChange::Released("F".into())],
+                9 => vec![KeyChange::Pressed("F".into())],
+                19 => vec![KeyChange::Pressed("Mouse0".into())],
+                _ => Vec::new(),
+            };
+            game.frame(1.0 / 60.0, &Actions::default(), &keys);
+        }
+        assert!(game.error().is_none(), "{:?}", game.error());
+        game.shown_text().map(str::to_owned)
+    };
+    let graphs = Behaviours::from([(SCENE.to_string(), vec![b.clone()])]);
+    // Throttle eases to -1 in 20 steps, above -1 for the first 19.
+    let want = "3 19 False";
+    assert_eq!(run(Game::new(world(), &graphs)).as_deref(), Some(want));
+    if !have_dotnet() {
+        return;
+    }
+    let scripts = Behaviours::from([(
+        SCENE.to_string(),
+        vec![Behaviour::script(&b.name, cs.clone())],
+    )]);
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game).as_deref(), Some(want), "{cs}");
+}
