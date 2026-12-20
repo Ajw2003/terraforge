@@ -1476,7 +1476,7 @@ impl Game {
                             // As in Unity, the chain that destroys its own
                             // thing still runs to its end this step.
                             self.act_on(op, target);
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::PlaySound => {
                             let at = self.instances[task.instance]
@@ -1487,7 +1487,7 @@ impl Game {
                                 name: node.kind.name.trim().to_owned(),
                                 at,
                             });
-                            task.stack.push(then(0));
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::LocalVariable => {
                             let kind = node.kind.ty.unwrap_or(PinKind::Number);

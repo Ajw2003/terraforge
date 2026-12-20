@@ -700,6 +700,8 @@ impl PlayWorld {
             {
                 let mut back = (**src).clone();
                 back.pose = t.now;
+                // Set size may have grown or shrunk it since play began.
+                back.scale = t.scale;
                 t.in_physics = add(&mut self.physics, &back).is_ok();
             }
         } else if t.in_physics {
@@ -855,10 +857,23 @@ impl PlayWorld {
         if parent.is_some() && in_physics {
             self.physics.set_carried(ThingId(id), &settings, true);
         }
+        let name = format!("{kind} copy {number}");
+        // What Show builds it from again after a Hide.
+        let source = in_physics.then(|| {
+            Box::new(SceneThing {
+                id,
+                name: name.clone(),
+                key: key.clone(),
+                settings,
+                shape: shape.clone(),
+                pose,
+                scale,
+            })
+        });
         self.index.insert(id, self.things.len());
         self.things.push(Tracked {
             id,
-            name: format!("{kind} copy {number}"),
+            name,
             key,
             kind,
             copy_of: Some(root),
@@ -873,6 +888,8 @@ impl PlayWorld {
             moves,
             drawn: true,
             stopped: false,
+            hidden: false,
+            source,
         });
         Ok(id)
     }
