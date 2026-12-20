@@ -238,7 +238,7 @@ impl EditorApp {
     pub(super) fn add_named_box(&mut self, op: Op, name: &str) {
         let at = match self.logic.next_at.take() {
             Some(at) => at,
-            None => self.logic.view.paste_spot(None),
+            None => self.free_spot(&LogicNode::new(op)),
         };
         let Some(b) = self.logic.current_mut() else {
             return;
