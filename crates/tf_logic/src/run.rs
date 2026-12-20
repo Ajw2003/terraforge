@@ -220,6 +220,9 @@ struct Task {
     frames: Vec<Frame>,
     /// What each Call box's method gave back.
     results: BTreeMap<NodeId, Value>,
+    /// Values of a box's other outputs, by box and pin: a Ray's Thing, Point,
+    /// Normal and Distance.
+    outs: BTreeMap<(NodeId, usize), Value>,
     /// What a Return box is giving back, on its way to the Call.
     returned: Option<Value>,
 }
@@ -812,7 +815,9 @@ impl Game {
         let Some(scripts) = self.scripts.as_mut() else {
             return Ok(());
         };
-        let commands = match scripts.step(&step) {
+        let world = &self.world;
+        let mut ask = |q: crate::ScriptAsk| answer(world, q);
+        let commands = match scripts.step_asking(&step, &mut ask) {
             Ok(c) => c,
             Err(e) => return Err(self.script_error(e)),
         };
@@ -880,6 +885,20 @@ impl Game {
                 ScriptCommand::Value(n, v) => {
                     self.values.insert(names::key(&n), v);
                 }
+                // A script's Rigidbody checked the thing is pushed by physics
+                // before it set these, so a refusal here changes nothing.
+                ScriptCommand::Velocity(id, v) => {
+                    self.world.set_velocity(id, v);
+                }
+                ScriptCommand::Spin(id, v) => {
+                    self.world.set_angular_velocity(id, v);
+                }
+                ScriptCommand::Force(id, f, mode) => {
+                    self.world.add_force(id, f, mode);
+                }
+                ScriptCommand::Gravity(id, on) => {
+                    self.world.set_gravity(id, on);
+                }
                 ScriptCommand::Buzz(seat, strength, seconds) => {
                     self.buzz(seat, strength, seconds);
                 }
@@ -944,6 +963,7 @@ impl Game {
                     eaches: BTreeMap::new(),
                     frames: Vec::new(),
                     results: BTreeMap::new(),
+                    outs: BTreeMap::new(),
                     returned: None,
                 };
                 let same = |name: &str| k.name.trim().eq_ignore_ascii_case(name.trim());
@@ -1196,6 +1216,69 @@ impl Game {
                             if !ok {
                                 return Err(self.error_at(graph, task, id, "only things set to Pushed by physics can be pushed. Change its Moves in the Physics section.".into()));
                             }
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SetVelocity | Op::SetSpin | Op::AddForce | Op::UseGravity => {
+                            let thing = self.input(graph, task, id, 1, runs)?.thing();
+                            let v = self.input(graph, task, id, 2, runs)?;
+                            let ok = match thing {
+                                ThingRef::Id(t) => match node.kind.op {
+                                    Op::SetVelocity => {
+                                        self.world.set_velocity(t, Vec3::from(v.position()))
+                                    }
+                                    Op::SetSpin => {
+                                        self.world.set_angular_velocity(t, Vec3::from(v.position()))
+                                    }
+                                    Op::UseGravity => self.world.set_gravity(t, v.yes()),
+                                    _ => {
+                                        let Some(mode) =
+                                            tf_physics::ForceMode::named(&node.kind.name)
+                                        else {
+                                            return Err(self.error_at(graph, task, id, format!(
+                                                "there is no force mode called {}. Pick Force, Acceleration, Impulse or VelocityChange, as Unity's ForceMode.",
+                                                node.kind.name.trim()
+                                            )));
+                                        };
+                                        self.world.add_force(t, Vec3::from(v.position()), mode)
+                                    }
+                                },
+                                ThingRef::Player => {
+                                    return Err(self.error_at(graph, task, id, "the player walks by its own rules, not by physics. Use it on a thing whose Moves is Pushed by physics.".into()));
+                                }
+                                _ => {
+                                    return Err(self.error_at(graph, task, id, "there is no thing to move: the Thing is null. In C# this is a NullReferenceException.".into()));
+                                }
+                            };
+                            if !ok {
+                                return Err(self.error_at(graph, task, id, "only things set to Pushed by physics have a velocity, forces and gravity, as only a Rigidbody does in Unity. Change its Moves in the Physics section.".into()));
+                            }
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::CastRay => {
+                            let from = Vec3::from(self.input(graph, task, id, 1, runs)?.position());
+                            let dir = Vec3::from(self.input(graph, task, id, 2, runs)?.position());
+                            let length = self.input(graph, task, id, 3, runs)?.number();
+                            let hit = self.world.raycast(from, dir, length);
+                            let player = PlayWorld::player_id();
+                            task.results.insert(id, Value::YesNo(hit.is_some()));
+                            let h = hit.unwrap_or(tf_physics::Hit {
+                                thing: None,
+                                point: Vec3::ZERO,
+                                normal: Vec3::ZERO,
+                                distance: 0.0,
+                            });
+                            let thing = match h.thing {
+                                _ if hit.is_none() => ThingRef::Nobody,
+                                None => ThingRef::Nobody,
+                                Some(t) if t.0 == player => ThingRef::Player,
+                                Some(t) => ThingRef::Id(t.0),
+                            };
+                            task.outs.insert((id, 2), Value::Thing(thing));
+                            task.outs
+                                .insert((id, 3), Value::Position(h.point.to_array()));
+                            task.outs
+                                .insert((id, 4), Value::Position(h.normal.to_array()));
+                            task.outs.insert((id, 5), Value::Number(h.distance));
                             go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::ShowText => {
@@ -1485,6 +1568,12 @@ impl Game {
                 (Some(from), Src::Repeat) => Some(Value::Int(
                     task.indices.get(&from.node).copied().unwrap_or(0),
                 )),
+                (Some(from), Src::Call) if from.pin > 1 => Some(
+                    task.outs
+                        .get(&(from.node, from.pin))
+                        .cloned()
+                        .unwrap_or_else(|| Value::default_for(want).unwrap_or(Value::Number(0.0))),
+                ),
                 (Some(from), Src::Call) => {
                     Some(task.results.get(&from.node).cloned().unwrap_or_else(|| {
                         let source = graph.node(from.node).map(|s| &s.kind);
@@ -1881,6 +1970,61 @@ impl Game {
                         ));
                     }
                 }
+            }
+            Op::VelocityOf | Op::SpinOf | Op::MassOf => {
+                let what = match k.op {
+                    Op::VelocityOf => "velocity",
+                    Op::SpinOf => "spin",
+                    _ => "mass",
+                };
+                let found = match self.input(graph, task, node, 0, runs)?.thing() {
+                    ThingRef::Id(t) => match k.op {
+                        Op::VelocityOf => self
+                            .world
+                            .velocity(t)
+                            .map(|v| Value::Position(v.to_array())),
+                        Op::SpinOf => self
+                            .world
+                            .angular_velocity(t)
+                            .map(|v| Value::Position(v.to_array())),
+                        _ => self.world.mass(t).map(Value::Number),
+                    },
+                    ThingRef::Player => match k.op {
+                        Op::VelocityOf => self
+                            .world
+                            .velocity(PlayWorld::player_id())
+                            .map(|v| Value::Position(v.to_array())),
+                        Op::SpinOf => Some(Value::Position([0.0; 3])),
+                        _ => Some(Value::Number(self.world.player_settings().walker.weight_kg)),
+                    },
+                    _ => None,
+                };
+                match found {
+                    Some(v) => v,
+                    None => {
+                        return Err(self.error_at(graph, task, node, format!(
+                            "there is no thing to read the {what} of: the Thing is null or gone. In C# this is a NullReferenceException."
+                        )));
+                    }
+                }
+            }
+            Op::ThingsNear => {
+                let centre = Vec3::from(self.input(graph, task, node, 0, runs)?.position());
+                let radius = self.input(graph, task, node, 1, runs)?.number();
+                let player = PlayWorld::player_id();
+                let things: Vec<Value> = self
+                    .world
+                    .overlap_sphere(centre, radius)
+                    .into_iter()
+                    .map(|i| {
+                        Value::Thing(if i == player {
+                            ThingRef::Player
+                        } else {
+                            ThingRef::Id(i)
+                        })
+                    })
+                    .collect();
+                Value::List(Items::new(Elem::Thing, things))
             }
             Op::EveryCopyOf => {
                 let things: Vec<Value> = self
@@ -2630,6 +2774,7 @@ impl Game {
             eaches: BTreeMap::new(),
             frames: Vec::new(),
             results: BTreeMap::new(),
+            outs: BTreeMap::new(),
             returned: None,
         };
         self.calls_on += 1;
@@ -2857,5 +3002,34 @@ fn command_error(e: &tf_play::ThingError, verb: &str) -> ScriptError {
         file: None,
         line: None,
         message,
+    }
+}
+
+/// Answer a C# script's question about physics, from the world as it is now.
+fn answer(world: &PlayWorld, q: crate::ScriptAsk) -> crate::ScriptAnswer {
+    use crate::{ScriptAnswer, ScriptAsk, ScriptBody};
+    match q {
+        ScriptAsk::Ray { from, dir, max } => ScriptAnswer::Ray(
+            world
+                .raycast(from, dir, max)
+                .map(|h| (h.thing.map(|t| t.0), h.point, h.normal, h.distance)),
+        ),
+        ScriptAsk::Near { centre, radius } => {
+            ScriptAnswer::Near(world.overlap_sphere(centre, radius))
+        }
+        ScriptAsk::Body(id) => ScriptAnswer::Body(world.velocity(id).map(|velocity| {
+            let player = id == PlayWorld::player_id();
+            ScriptBody {
+                velocity,
+                spin: world.angular_velocity(id).unwrap_or(Vec3::ZERO),
+                mass: if player {
+                    world.player_settings().walker.weight_kg
+                } else {
+                    world.mass(id).unwrap_or(0.0)
+                },
+                pushed: !player && world.is_pushed(id),
+                gravity: player || world.gravity(id).unwrap_or(true),
+            }
+        })),
     }
 }

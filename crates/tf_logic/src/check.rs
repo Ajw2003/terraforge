@@ -98,6 +98,18 @@ pub fn check_with(b: &Behaviour, t: &Typing) -> Vec<Issue> {
                 message: format!("{} needs a {} name.", w.title, what.to_lowercase()),
             });
         }
+        if n.kind.op == Op::AddForce
+            && !n.kind.name.trim().is_empty()
+            && tf_physics::ForceMode::named(&n.kind.name).is_none()
+        {
+            out.push(Issue {
+                node: Some(n.id),
+                message: format!(
+                    "There is no force mode called {}. Pick Force, Acceleration, Impulse or VelocityChange, as Unity's ForceMode.",
+                    n.kind.name.trim()
+                ),
+            });
+        }
         if n.kind.op.takes_flow()
             && graph
                 .source(tf_graph::InPin { node: n.id, pin: 0 })

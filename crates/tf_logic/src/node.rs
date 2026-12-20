@@ -410,6 +410,7 @@ impl LogicNode {
             Op::KeyPressed | Op::KeyReleased => "E".into(),
             Op::IsKeyHeld | Op::KeyWentDown | Op::KeyWentUp => "Space".into(),
             Op::Axis | Op::AxisRaw => "Horizontal".into(),
+            Op::AddForce => "Force".into(),
             Op::IsInputButtonHeld | Op::InputButtonWentDown | Op::InputButtonWentUp => {
                 "Jump".into()
             }

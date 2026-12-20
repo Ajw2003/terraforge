@@ -10,7 +10,8 @@ use std::time::Duration;
 use serde_json::{Value as Json, json};
 use tf_core::glam::Vec3;
 use tf_logic::{
-    KeyChange, ScriptCommand, ScriptError, ScriptEvent, ScriptStart, ScriptStep, Scripts,
+    KeyChange, ScriptAnswer, ScriptAsk, ScriptCommand, ScriptError, ScriptEvent, ScriptStart,
+    ScriptStep, Scripts,
 };
 
 use crate::dotnet::{Dotnet, command};
@@ -164,6 +165,11 @@ impl ScriptHost {
     }
 
     fn ask(&mut self, line: &Json, timeout: Duration) -> Result<Json, ScriptError> {
+        self.send(line)?;
+        self.receive(timeout)
+    }
+
+    fn send(&mut self, line: &Json) -> Result<(), ScriptError> {
         let Some(stdin) = self.stdin.as_mut() else {
             return Err(host_error("The C# scripts have stopped."));
         };
@@ -171,6 +177,10 @@ impl ScriptHost {
         if sent.is_err() {
             return Err(self.ended());
         }
+        Ok(())
+    }
+
+    fn receive(&mut self, timeout: Duration) -> Result<Json, ScriptError> {
         match self.lines.recv_timeout(timeout) {
             Ok(reply) => serde_json::from_str(&reply)
                 .map_err(|_| host_error(format!("The C# scripts sent something odd: {reply}"))),
@@ -267,6 +277,19 @@ impl Scripts for ScriptHost {
     }
 
     fn step(&mut self, step: &ScriptStep) -> Result<Vec<ScriptCommand>, ScriptError> {
+        // With no world to ask, physics answers that nothing is there.
+        self.step_asking(step, &mut |q| match q {
+            ScriptAsk::Ray { .. } => ScriptAnswer::Ray(None),
+            ScriptAsk::Near { .. } => ScriptAnswer::Near(Vec::new()),
+            ScriptAsk::Body(_) => ScriptAnswer::Body(None),
+        })
+    }
+
+    fn step_asking(
+        &mut self,
+        step: &ScriptStep,
+        ask: &mut dyn FnMut(ScriptAsk) -> ScriptAnswer,
+    ) -> Result<Vec<ScriptCommand>, ScriptError> {
         let events: Vec<Json> = step
             .events
             .iter()
@@ -345,11 +368,66 @@ impl Scripts for ScriptHost {
             self.step_timeout
         };
         self.steps += 1;
-        let reply = self.ask(&line, timeout)?;
+        self.send(&line)?;
+        // The scripts may ask physics questions before they answer the step.
+        let reply = loop {
+            let reply = self.receive(timeout)?;
+            match reply.get("ask") {
+                Some(q) => {
+                    let answer = question(q).map_or(Json::Null, |q| answer_json(&ask(q)));
+                    self.send(&json!({ "answer": answer }))?;
+                }
+                None => break reply,
+            }
+        };
         if let Some(e) = Self::error_from(&reply) {
             return Err(e);
         }
         Ok(commands(&reply))
+    }
+}
+
+/// A script's question: `{"ray": [x, y, z, dx, dy, dz, max]}`,
+/// `{"near": [x, y, z, radius]}` or `{"body": id}`.
+fn question(q: &Json) -> Option<ScriptAsk> {
+    let n = |a: &Json, i: usize| a.get(i).and_then(Json::as_f64).map(|f| f as f32);
+    if let Some(a) = q.get("ray") {
+        return Some(ScriptAsk::Ray {
+            from: vec3(a, 0)?,
+            dir: vec3(a, 3)?,
+            max: n(a, 6).unwrap_or(f32::INFINITY),
+        });
+    }
+    if let Some(a) = q.get("near") {
+        return Some(ScriptAsk::Near {
+            centre: vec3(a, 0)?,
+            radius: n(a, 3)?,
+        });
+    }
+    q.get("body").and_then(Json::as_u64).map(ScriptAsk::Body)
+}
+
+/// An answer as JSON: a ray's `[thing, px, py, pz, nx, ny, nz, distance]` or
+/// null, the near things' ids, a body's `[vx, vy, vz, sx, sy, sz, mass,
+/// pushed, gravity]` or null.
+fn answer_json(a: &ScriptAnswer) -> Json {
+    match a {
+        ScriptAnswer::Ray(None) | ScriptAnswer::Body(None) => Json::Null,
+        ScriptAnswer::Ray(Some((thing, p, n, d))) => {
+            json!([thing, p.x, p.y, p.z, n.x, n.y, n.z, d])
+        }
+        ScriptAnswer::Near(ids) => json!(ids),
+        ScriptAnswer::Body(Some(b)) => json!([
+            b.velocity.x,
+            b.velocity.y,
+            b.velocity.z,
+            b.spin.x,
+            b.spin.y,
+            b.spin.z,
+            b.mass,
+            b.pushed,
+            b.gravity
+        ]),
     }
 }
 
@@ -393,6 +471,26 @@ pub fn commands(reply: &Json) -> Vec<ScriptCommand> {
             }
         } else if let Some(t) = c.get("text").and_then(Json::as_str) {
             out.push(ScriptCommand::Text(t.to_owned()));
+        } else if let Some(a) = c.get("velocity") {
+            if let (Some(id), Some(v)) = (id(a), vec3(a, 1)) {
+                out.push(ScriptCommand::Velocity(id, v));
+            }
+        } else if let Some(a) = c.get("spin") {
+            if let (Some(id), Some(v)) = (id(a), vec3(a, 1)) {
+                out.push(ScriptCommand::Spin(id, v));
+            }
+        } else if let Some(a) = c.get("force") {
+            let mode = a
+                .get(4)
+                .and_then(Json::as_str)
+                .and_then(tf_logic::ForceMode::named);
+            if let (Some(id), Some(f), Some(mode)) = (id(a), vec3(a, 1), mode) {
+                out.push(ScriptCommand::Force(id, f, mode));
+            }
+        } else if let Some(a) = c.get("gravity") {
+            if let (Some(id), Some(on)) = (id(a), a.get(1).and_then(Json::as_bool)) {
+                out.push(ScriptCommand::Gravity(id, on));
+            }
         } else if let Some(a) = c.get("message_to") {
             if let (Some(to), Some(name)) = (id(a), a.get(1).and_then(Json::as_str)) {
                 let value = a.get(2).and_then(Json::as_f64).unwrap_or(0.0) as f32;

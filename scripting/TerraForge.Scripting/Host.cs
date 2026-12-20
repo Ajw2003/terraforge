@@ -236,6 +236,155 @@ namespace TerraForge
 
         internal static void Text(string text) => commands.Add(w => w.WriteString("text", text));
 
+        // ---- Physics: questions asked in the middle of a step, and the
+        // Rigidbody's commands. Values set this step are read back at once,
+        // as Unity's are.
+        static StreamWriter output;
+        static readonly Dictionary<ulong, (Position velocity, Position spin)> setThisStep = new Dictionary<ulong, (Position, Position)>();
+
+        static JsonElement? Ask(Action<Utf8JsonWriter> question)
+        {
+            using (var buffer = new MemoryStream())
+            {
+                using (var w = new Utf8JsonWriter(buffer))
+                {
+                    w.WriteStartObject();
+                    w.WriteStartObject("ask");
+                    question(w);
+                    w.WriteEndObject();
+                    w.WriteEndObject();
+                }
+                output.WriteLine(Encoding.UTF8.GetString(buffer.ToArray()));
+            }
+            output.Flush();
+            string line = Console.In.ReadLine() ?? throw new InvalidOperationException("TerraForge stopped answering.");
+            using var doc = JsonDocument.Parse(line);
+            var a = doc.RootElement.GetProperty("answer");
+            return a.ValueKind == JsonValueKind.Null ? null : a.Clone();
+        }
+
+        static Thing ThingOrNull(JsonElement e) => e.ValueKind == JsonValueKind.Number ? new Thing(e.GetUInt64()) : null;
+
+        internal static bool Raycast(Position from, Position dir, out RaycastHit hit, float max)
+        {
+            var a = Ask(w =>
+            {
+                w.WriteStartArray("ray");
+                foreach (var f in new[] { from.X, from.Y, from.Z, dir.X, dir.Y, dir.Z }) w.WriteNumberValue(f);
+                if (float.IsFinite(max)) w.WriteNumberValue(max); else w.WriteNullValue();
+                w.WriteEndArray();
+            });
+            if (a is not JsonElement r)
+            {
+                hit = default;
+                return false;
+            }
+            hit = new RaycastHit
+            {
+                thing = ThingOrNull(r[0]),
+                point = new Position(r[1].GetSingle(), r[2].GetSingle(), r[3].GetSingle()),
+                normal = new Position(r[4].GetSingle(), r[5].GetSingle(), r[6].GetSingle()),
+                distance = r[7].GetSingle(),
+            };
+            return true;
+        }
+
+        internal static List<Thing> OverlapSphere(Position centre, float radius)
+        {
+            var a = Ask(w =>
+            {
+                w.WriteStartArray("near");
+                foreach (var f in new[] { centre.X, centre.Y, centre.Z, radius }) w.WriteNumberValue(f);
+                w.WriteEndArray();
+            });
+            var found = new List<Thing>();
+            if (a is JsonElement ids)
+                foreach (var id in ids.EnumerateArray()) found.Add(new Thing(id.GetUInt64()));
+            return found;
+        }
+
+        /// <summary>[vx, vy, vz, sx, sy, sz, mass, pushed, gravity], or null for a thing that isn't there.</summary>
+        static JsonElement Body(ulong id, string what)
+        {
+            var a = Ask(w => w.WriteNumber("body", id));
+            if (a is not JsonElement b)
+                throw new NullReferenceException($"There is no thing to read the {what} of: the Thing is gone.");
+            return b;
+        }
+
+        internal static Position Velocity(ulong id)
+        {
+            if (setThisStep.TryGetValue(id, out var set)) return set.velocity;
+            var b = Body(id, "velocity");
+            return new Position(b[0].GetSingle(), b[1].GetSingle(), b[2].GetSingle());
+        }
+
+        internal static Position Spin(ulong id)
+        {
+            if (setThisStep.TryGetValue(id, out var set)) return set.spin;
+            var b = Body(id, "spin");
+            return new Position(b[3].GetSingle(), b[4].GetSingle(), b[5].GetSingle());
+        }
+
+        internal static float Mass(ulong id) => Body(id, "mass")[6].GetSingle();
+
+        internal static bool Gravity(ulong id) =>
+            gravitySet.TryGetValue(id, out var on) ? on : Body(id, "gravity")[8].GetBoolean();
+
+        static readonly Dictionary<ulong, bool> gravitySet = new Dictionary<ulong, bool>();
+
+        /// <summary>Only things physics pushes have a velocity, forces and gravity, as only a Rigidbody does.</summary>
+        static void MustBePushed(ulong id)
+        {
+            if (id == PlayerId)
+                throw new InvalidOperationException("The player walks by its own rules, not by physics. Use it on a thing whose Moves is Pushed by physics.");
+            if (!Body(id, "physics")[7].GetBoolean())
+                throw new InvalidOperationException("Only things set to Pushed by physics have a velocity, forces and gravity, as only a Rigidbody does in Unity. Change its Moves in the Physics section.");
+        }
+
+        internal static void SetVelocity(ulong id, Position v)
+        {
+            MustBePushed(id);
+            setThisStep[id] = (v, setThisStep.TryGetValue(id, out var s) ? s.spin : Spin(id));
+            Command("velocity", id, v);
+        }
+
+        internal static void SetSpin(ulong id, Position v)
+        {
+            MustBePushed(id);
+            setThisStep[id] = (setThisStep.TryGetValue(id, out var s) ? s.velocity : Velocity(id), v);
+            Command("spin", id, v);
+        }
+
+        internal static void AddForce(ulong id, Position f, ForceMode mode)
+        {
+            MustBePushed(id);
+            setThisStep.Remove(id);
+            commands.Add(w =>
+            {
+                w.WriteStartArray("force");
+                w.WriteNumberValue(id);
+                w.WriteNumberValue(f.X);
+                w.WriteNumberValue(f.Y);
+                w.WriteNumberValue(f.Z);
+                w.WriteStringValue(mode.ToString());
+                w.WriteEndArray();
+            });
+        }
+
+        internal static void SetGravity(ulong id, bool on)
+        {
+            MustBePushed(id);
+            gravitySet[id] = on;
+            commands.Add(w =>
+            {
+                w.WriteStartArray("gravity");
+                w.WriteNumberValue(id);
+                w.WriteBooleanValue(on);
+                w.WriteEndArray();
+            });
+        }
+
         /// <summary>A message to one thing's behaviours, with a number.</summary>
         internal static void MessageTo(ulong to, string message, float value) => commands.Add(w =>
         {
@@ -316,6 +465,7 @@ namespace TerraForge
             // TerraForge reads this program's output one line per step, so
             // anything a script prints goes to the other output instead.
             var lines = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = false };
+            output = lines;
             Console.SetOut(Console.Error);
             if (args.Contains("--describe"))
             {
@@ -421,6 +571,8 @@ namespace TerraForge
             ReadPhones(step);
             ReadInput(step);
             commands.Clear();
+            setThisStep.Clear();
+            gravitySet.Clear();
             // Copies made last step start now, before anything else runs.
             var starting = fresh.ToList();
             fresh.Clear();

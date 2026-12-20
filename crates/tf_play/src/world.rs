@@ -513,6 +513,118 @@ impl PlayWorld {
         }
     }
 
+    /// A thing's velocity, metres a second: physics' for a thing it moves,
+    /// zero for one that stays still; the walking player's too.
+    pub fn velocity(&self, id: u64) -> Option<Vec3> {
+        if id == PLAYER.0 {
+            return Some(self.player.velocity().unwrap_or(Vec3::ZERO));
+        }
+        let t = self.find(id)?;
+        Some(if t.in_physics && t.moves {
+            self.physics.velocity(ThingId(id)).unwrap_or(Vec3::ZERO)
+        } else {
+            Vec3::ZERO
+        })
+    }
+
+    /// How fast a thing turns, radians a second about each axis.
+    pub fn angular_velocity(&self, id: u64) -> Option<Vec3> {
+        let t = self.find(id)?;
+        Some(if t.in_physics && t.moves {
+            self.physics
+                .angular_velocity(ThingId(id))
+                .unwrap_or(Vec3::ZERO)
+        } else {
+            Vec3::ZERO
+        })
+    }
+
+    /// The physics body of a thing that physics pushes, for velocity,
+    /// forces and gravity. None for one that stays still or that logic moves.
+    fn pushed(&self, id: u64) -> Option<ThingId> {
+        let t = self.find(id)?;
+        (t.in_physics
+            && t.moves
+            && !t.stopped
+            && !t.settings.trigger_zone
+            && t.settings.moves == Moves::PushedByPhysics
+            && t.parent.is_none())
+        .then_some(ThingId(id))
+    }
+
+    /// Whether gravity pulls a thing physics moves (Unity's useGravity).
+    pub fn gravity(&self, id: u64) -> Option<bool> {
+        let t = self.find(id)?;
+        Some(t.in_physics && t.moves && self.physics.gravity(ThingId(id)).unwrap_or(false))
+    }
+
+    /// Physics pushes this thing: it has a velocity, forces and gravity to set.
+    pub fn is_pushed(&self, id: u64) -> bool {
+        self.pushed(id).is_some()
+    }
+
+    /// Set the velocity of a thing pushed by physics. False for others.
+    pub fn set_velocity(&mut self, id: u64, v: Vec3) -> bool {
+        let Some(t) = self.pushed(id) else {
+            return false;
+        };
+        self.physics.set_velocity(t, v);
+        true
+    }
+
+    pub fn set_angular_velocity(&mut self, id: u64, v: Vec3) -> bool {
+        let Some(t) = self.pushed(id) else {
+            return false;
+        };
+        self.physics.set_angular_velocity(t, v);
+        true
+    }
+
+    /// Unity's `AddForce` on a thing pushed by physics. False for others.
+    pub fn add_force(&mut self, id: u64, force: Vec3, mode: tf_physics::ForceMode) -> bool {
+        let Some(t) = self.pushed(id) else {
+            return false;
+        };
+        self.physics.add_force(t, force, mode);
+        true
+    }
+
+    /// Turn gravity on or off for a thing pushed by physics.
+    pub fn set_gravity(&mut self, id: u64, on: bool) -> bool {
+        let Some(t) = self.pushed(id) else {
+            return false;
+        };
+        self.physics.set_gravity(t, on);
+        true
+    }
+
+    /// A thing's weight in kg, as its Physics settings give it.
+    pub fn mass(&self, id: u64) -> Option<f32> {
+        let t = self.find(id)?;
+        Some(
+            self.physics
+                .mass(ThingId(id))
+                .filter(|_| t.in_physics && t.settings.moves == Moves::PushedByPhysics)
+                .unwrap_or(t.settings.weight_kg),
+        )
+    }
+
+    /// Unity's `Physics.Raycast`: the first solid thing, the player or the
+    /// ground along a ray, skipping shapes the ray starts inside.
+    pub fn raycast(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<tf_physics::Hit> {
+        self.physics.raycast(origin, dir, max)
+    }
+
+    /// Unity's `Physics.OverlapSphere`: every thing reaching into the ball,
+    /// trigger zones and the player too, nearest first.
+    pub fn overlap_sphere(&self, centre: Vec3, radius: f32) -> Vec<u64> {
+        self.physics
+            .overlap_sphere(centre, radius)
+            .into_iter()
+            .map(|t| t.0)
+            .collect()
+    }
+
     /// Every thing that is a copy of `key`, in the order they were placed.
     pub fn things_with_key<'a>(&'a self, key: &'a str) -> impl Iterator<Item = u64> + 'a {
         self.things

@@ -389,6 +389,46 @@ impl<'a> Writer<'a> {
                 }
                 self.chain(event, then);
             }
+            Op::SetVelocity | Op::SetSpin | Op::UseGravity => {
+                let field = match k.op {
+                    Op::SetVelocity => "linearVelocity",
+                    Op::SetSpin => "angularVelocity",
+                    _ => "useGravity",
+                };
+                let s = format!("{}.Rigidbody.{field} = {};", arg(self, 1), arg(self, 2));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::AddForce => {
+                let mode = tf_physics::ForceMode::named(&k.name).map_or_else(
+                    || "default /* pick a mode */".to_owned(),
+                    |m| format!("ForceMode.{}", m.name()),
+                );
+                let s = format!(
+                    "{}.Rigidbody.AddForce({}, {mode});",
+                    arg(self, 1),
+                    arg(self, 2)
+                );
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::CastRay => {
+                let taken = self.calls.values().filter(|v| v.starts_with("ray")).count();
+                let base = if taken == 0 {
+                    "ray".to_string()
+                } else {
+                    format!("ray{}", taken + 1)
+                };
+                self.calls.insert(id, base.clone());
+                let s = format!(
+                    "bool {base}Hit = Physics.Raycast({}, {}, out RaycastHit {base}Info, {});",
+                    arg(self, 1),
+                    arg(self, 2),
+                    arg(self, 3)
+                );
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
             Op::SetFieldOf => {
                 let s = format!("{} = {};", reach(k, || arg(self, 1)), arg(self, 2));
                 self.line(Some(id), s);
@@ -789,6 +829,20 @@ impl<'a> Writer<'a> {
                 .get(&from.node)
                 .cloned()
                 .unwrap_or_else(|| "default /* only after its Call */".into()),
+            Op::CastRay => match self.calls.get(&from.node) {
+                Some(base) => match from.pin {
+                    1 => format!("{base}Hit"),
+                    2 => format!("{base}Info.thing"),
+                    3 => format!("{base}Info.point"),
+                    4 => format!("{base}Info.normal"),
+                    _ => format!("{base}Info.distance"),
+                },
+                None => "default /* only after its Ray */".into(),
+            },
+            Op::VelocityOf => format!("{}.Rigidbody.linearVelocity", a(0)),
+            Op::SpinOf => format!("{}.Rigidbody.angularVelocity", a(0)),
+            Op::MassOf => format!("{}.Rigidbody.mass", a(0)),
+            Op::ThingsNear => format!("Physics.OverlapSphere({}, {})", a(0), a(1)),
             Op::CallOn => self
                 .calls
                 .get(&from.node)

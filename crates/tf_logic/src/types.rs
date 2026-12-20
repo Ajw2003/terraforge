@@ -469,7 +469,7 @@ impl Walk<'_> {
                 }
                 loops.pop();
             }
-            Op::Call | Op::CallOn | Op::MakeCopy => {
+            Op::Call | Op::CallOn | Op::MakeCopy | Op::CastRay => {
                 self.record(id, scopes);
                 // Its Result is like a local: the boxes after it can use it.
                 if let Some(s) = scopes.last_mut() {
@@ -565,6 +565,15 @@ impl Walk<'_> {
                     k.name.trim(),
                     k.member.trim()
                 ));
+            }
+            return;
+        }
+        if k.op == Op::CastRay {
+            if from.pin >= 1 && !scopes.iter().flatten().any(|d| *d == from.node) {
+                self.issue(
+                    user,
+                    "What a Ray found only exists after that Ray box, in its block, as C#'s out RaycastHit does. Keep it in a field to use it later.".into(),
+                );
             }
             return;
         }

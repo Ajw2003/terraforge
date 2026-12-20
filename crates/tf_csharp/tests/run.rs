@@ -1449,3 +1449,140 @@ fn your_own_controls_read_the_same_in_csharp() {
         .unwrap_or_else(|e| panic!("{}", e.line()));
     assert_eq!(run(game).as_deref(), Some(want), "{cs}");
 }
+
+#[test]
+fn physics_boxes_run_the_same_in_csharp() {
+    use tf_logic::{Field, PinKind, SCENE};
+    // A 2 kg ball physics pushes, floating at (20, 10, 20), and a wall from
+    // (40, 0, 30) to (41, 1, 31).
+    let ball = Settings {
+        moves: Moves::PushedByPhysics,
+        weight_kg: 2.0,
+        ..Settings::default()
+    };
+    let thing = |id: u64, name: &str, settings: Settings, at: Vec3| SceneThing {
+        id,
+        name: name.into(),
+        key: format!("test:{name}"),
+        shape: resolve(&settings, &cube(), &[]).ok(),
+        settings,
+        pose: Pose {
+            position: at,
+            rotation: Quat::IDENTITY,
+        },
+        scale: 1.0,
+    };
+    let world = || {
+        PlayWorld::new(
+            &PlayScene {
+                ground: Ground::flat(65, 65, 1.0, 0.0),
+                things: vec![
+                    thing(1, "ball", ball, Vec3::new(20.0, 10.0, 20.0)),
+                    thing(2, "wall", Settings::default(), Vec3::new(40.5, 0.0, 30.5)),
+                ],
+                start: Vec3::new(32.0, 1.7, 40.0),
+                yaw: 0.0,
+                pitch: 0.0,
+                character: None,
+            },
+            PlayerKind::FreeCamera,
+            PlayerSettings::default(),
+        )
+    };
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    let set = |g: &mut Graph<LogicNode>, n, pin: usize, v: Value| {
+        g.node_mut(n).unwrap().kind.values[pin] = Some(v);
+    };
+    // void WhenPlayStarts() {
+    //   ball.Rigidbody.useGravity = false; ball.Rigidbody.AddForce((3, 0, 0), ForceMode.VelocityChange);
+    //   bool rayHit = Physics.Raycast((40.5, 5, 30.5), (0, -1, 0), out RaycastHit rayInfo, 10f);
+    //   far = rayInfo.distance; near = Physics.OverlapSphere((30, 5, 25), 15f).Count;
+    //   await Wait(0.5f); fast = (int)ball.Rigidbody.linearVelocity.X;
+    //   ShowText($"{far} {near} {fast}");
+    // }
+    let mut g: Graph<LogicNode> = Graph::new();
+    let start = add(&mut g, Op::PlayStarts, "");
+    let ball = add(&mut g, Op::FindByName, "ball");
+    let off = add(&mut g, Op::UseGravity, "");
+    set(&mut g, off, 2, Value::YesNo(false));
+    let push = add(&mut g, Op::AddForce, "VelocityChange");
+    set(&mut g, push, 2, Value::Position([3.0, 0.0, 0.0]));
+    link(&mut g, start, 0, off, 0);
+    link(&mut g, ball, 0, off, 1);
+    link(&mut g, off, 0, push, 0);
+    link(&mut g, ball, 0, push, 1);
+    let ray = add(&mut g, Op::CastRay, "");
+    set(&mut g, ray, 1, Value::Position([40.5, 5.0, 30.5]));
+    set(&mut g, ray, 2, Value::Position([0.0, -1.0, 0.0]));
+    set(&mut g, ray, 3, Value::Number(10.0));
+    link(&mut g, push, 0, ray, 0);
+    let far = add(&mut g, Op::SetVariable, "far");
+    link(&mut g, ray, 0, far, 0);
+    link(&mut g, ray, 5, far, 1);
+    let near = add(&mut g, Op::ThingsNear, "");
+    set(&mut g, near, 0, Value::Position([30.0, 5.0, 25.0]));
+    set(&mut g, near, 1, Value::Number(15.0));
+    let count = add(&mut g, Op::ListCount, "");
+    link(&mut g, near, 0, count, 0);
+    let keep = add(&mut g, Op::SetVariable, "near");
+    link(&mut g, far, 0, keep, 0);
+    link(&mut g, count, 0, keep, 1);
+    let wait = add(&mut g, Op::Wait, "");
+    set(&mut g, wait, 1, Value::Number(0.5));
+    link(&mut g, keep, 0, wait, 0);
+    let v = add(&mut g, Op::VelocityOf, "");
+    link(&mut g, ball, 0, v, 0);
+    let parts = add(&mut g, Op::PositionParts, "");
+    link(&mut g, v, 0, parts, 0);
+    let int = add(&mut g, Op::ToInt, "");
+    link(&mut g, parts, 0, int, 0);
+    let fast = add(&mut g, Op::SetVariable, "fast");
+    link(&mut g, wait, 0, fast, 0);
+    link(&mut g, int, 0, fast, 1);
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(&mut g, Op::TextWithValues, "{far} {near} {fast}");
+    link(&mut g, fast, 0, show, 0);
+    link(&mut g, text, 0, show, 1);
+    let b = Behaviour {
+        name: "Physicist".into(),
+        graph: g,
+        fields: vec![
+            Field::new("far", PinKind::Number),
+            Field::new("near", PinKind::Int),
+            Field::new("fast", PinKind::Int),
+        ],
+        ..Behaviour::default()
+    };
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    let graphs = Behaviours::from([(SCENE.to_string(), vec![b.clone()])]);
+    let run = |mut game: Game| {
+        for _ in 0..40 {
+            game.step_once(&Actions::default());
+        }
+        assert!(game.error().is_none(), "{:?}", game.error());
+        game.shown_text().map(str::to_owned)
+    };
+    let want = "4 2 3";
+    assert_eq!(run(Game::new(world(), &graphs)).as_deref(), Some(want));
+    if !have_dotnet() {
+        return;
+    }
+    let cs = csharp::text(&b);
+    let scripts = Behaviours::from([(
+        SCENE.to_string(),
+        vec![Behaviour::script(&b.name, cs.clone())],
+    )]);
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game).as_deref(), Some(want), "{cs}");
+}

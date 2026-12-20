@@ -249,6 +249,32 @@ in **Every step**, as a Unity script reads `Input` in `Update`:
   is one step in History.
 - Gamepads come next (slice 4b).
 
+## Physics
+
+Unity's Rigidbody and Physics, in the Physics group (picture:
+docs/design/unity-csharp/app-physics.png). Setting a velocity, a spin, a force or gravity works
+on things whose **Moves** is **Pushed by physics**, as only a thing with a Rigidbody can be in
+Unity; on anything else it pauses play and says so. Show as C# writes `thing.Rigidbody.…`:
+
+- **Velocity of** and **Set velocity** (`linearVelocity`) in metres a second. Velocity of reads
+  any thing (zero for one that stays still) and the walking player.
+- **Add force** (`AddForce`) with a **Mode**, as Unity's `ForceMode`: Force and Acceleration act
+  over one step, like an engine or wind, and Impulse and VelocityChange at once, like a hit or a
+  jump pad. Force and Impulse move a heavier thing less. **Push** stays as it was.
+- **Spin of** and **Set spin** (`angularVelocity`) in radians a second about X, Y and Z.
+- **Use gravity** (`useGravity`) turns gravity on or off. **Mass of** (`mass`) is the weight in
+  kg from the thing's Physics settings.
+- **Ray** (`Physics.Raycast`) looks along a line from a point for up to Length metres and goes on
+  along Then with what it found: **Hit** (false when nothing is there), the **Thing** (nobody
+  for the ground, the player for the player), the **Point**, the surface's **Normal** and the
+  **Distance**. As in Unity, trigger zones and things the line starts inside are passed through,
+  so a ray from inside a thing finds what is beyond it. What it found only exists after the Ray
+  box, in its block, as C#'s `out RaycastHit` does.
+- **Things near** (`Physics.OverlapSphere`) lists every thing reaching into a ball around a
+  point, nearest first: solid things, trigger zones and the player. The ground isn't a thing.
+- Physics answers from the last step: a thing made or moved this step is seen by rays from the
+  next one, as in Unity.
+
 ## Lists and arrays
 
 A variable's type can be one value, a `List` or an array, picked beside its type in the

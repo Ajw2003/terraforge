@@ -382,6 +382,31 @@ impl Op {
                 "One shot per press of Fire1, one jump per press of Jump, inside Every step."
             }
             Op::InputButtonWentUp => "Letting go of a charged shot or a held jump.",
+            Op::VelocityOf => {
+                "Speedometers and checks: is the ball still moving, how fast was the player falling when they landed."
+            }
+            Op::SetVelocity => {
+                "Movement you control exactly, like a hovercraft or a thrown ball, or stopping something dead by setting zero."
+            }
+            Op::AddForce => {
+                "Engines and wind with Force, jump pads and explosions with Impulse or VelocityChange, a car's throttle with Acceleration."
+            }
+            Op::SpinOf => "Checking whether a wheel or a coin is still spinning.",
+            Op::SetSpin => {
+                "Spinning a thrown axe or a wheel, or stopping something tumbling by setting zero."
+            }
+            Op::UseGravity => {
+                "Floating pickups, things that hang until shot, low-gravity zones turned on and off."
+            }
+            Op::MassOf => {
+                "Pushing with the same feel whatever the weight: multiply a force by the mass."
+            }
+            Op::CastRay => {
+                "Guns that hit what they point at, checking for ground under the feet, line of sight between an enemy and the player, laser pointers."
+            }
+            Op::ThingsNear => {
+                "Explosions that push everything close by, pickups that pull coins in, an enemy that notices what is around it."
+            }
             Op::CallOn => {
                 "Letting the other thing decide: a bullet calls TakeDamage(10) on what it hits, and the enemy's own method takes the health, plays the hurt sound and checks for 0."
             }

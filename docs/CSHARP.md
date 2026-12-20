@@ -88,6 +88,10 @@ Unity's `Input` reads keys, the mouse, axes and buttons as the step saw them: `I
 `GetAxis("Horizontal")`, `GetAxisRaw` and `GetButton("Jump")`, with the same keys, axes and buttons as the
 Keys and mouse boxes (docs/LOGIC.md), and the game's own Controls from the Inspector by name.
 `mousePosition` is a `Vector2` here, where Unity's is a `Vector3`.
+`thing.Rigidbody` is Unity's Rigidbody: `linearVelocity`, `angularVelocity`, `mass`, `useGravity` and
+`AddForce(force, ForceMode.Impulse)`, with the same rules as the Physics boxes. `Physics.Raycast(origin,
+direction, out RaycastHit hit, maxDistance)` gives `hit.thing`, `hit.point`, `hit.normal` and `hit.distance`, and
+`Physics.OverlapSphere(position, radius)` gives a `List<Thing>` (Unity gives colliders).
 `Console.WriteLine` and `Debug.Log` show their last line in the strip above the view while playing. A behaviour's public `int`, `float`, `double`
 and `bool` fields show in screens' fill-ins and bars by name (case, spaces and punctuation
 ignored), and a screen's slider or toggle sets the public fields of that name. `Vars["name"]`
@@ -146,6 +150,13 @@ scripts did:
   behaviours onto them) and by the scripts themselves (they learn the name TerraForge gave). A
   script's copy has an id it picks, with bits 60 and 61 set, so it is the same id on both sides;
   the graphs' copies have bit 61 only.
+- Commands also take `{"velocity": [id, x, y, z]}`, `{"spin": [id, x, y, z]}`, `{"force": [id, x, y,
+  z, mode]}` and `{"gravity": [id, on]}`.
+- Before it answers a step, the program can ask physics questions, one line each, and wait for
+  `{"answer": ...}`: `{"ask": {"ray": [x, y, z, dx, dy, dz, max or null]}}` (answered with
+  `[thing or null, px, py, pz, nx, ny, nz, distance]` or null), `{"ask": {"near": [x, y, z, r]}}`
+  (the things' ids) and `{"ask": {"body": id}}` (`[vx, vy, vz, sx, sy, sz, mass, pushed, gravity]`
+  or null).
 - An error is `{"error": {"class", "message", "file", "line"}}`; `{"quit": true}` ends it.
 - `--describe` prints each class's tweaks and `[Action]` methods.
 

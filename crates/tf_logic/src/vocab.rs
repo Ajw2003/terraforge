@@ -366,12 +366,15 @@ pub enum Group {
     Things,
     /// Keys, the mouse, axes and buttons: Unity's Input class.
     Input,
+    /// Velocity, forces, gravity, rays and overlaps: Unity's Rigidbody and Physics.
+    Physics,
 }
 
 impl Group {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Events,
         Self::Input,
+        Self::Physics,
         Self::Actions,
         Self::Flow,
         Self::Variables,
@@ -408,6 +411,7 @@ impl Group {
             Self::Phones => "Phones",
             Self::Things => "Things and turning",
             Self::Input => "Keys and mouse",
+            Self::Physics => "Physics",
         }
     }
 
@@ -456,6 +460,9 @@ impl Group {
             }
             Self::Things => {
                 "Things while playing: which way they point (Rotation, Unity's Quaternion), turning them, their size, and finding them by name. Unity's transform and Find."
+            }
+            Self::Physics => {
+                "Moving things with physics and asking physics what is where, as Unity's Rigidbody and Physics do: velocity, forces, gravity, rays and things near a point. Works on things whose Moves is Pushed by physics."
             }
             Self::Input => {
                 "Reading the keys, the mouse, axes and buttons yourself, as Unity's Input class does: is a key held, where the mouse is, Horizontal and Vertical, Fire1 and Jump. Usually read in Every step."
@@ -637,6 +644,16 @@ pub enum Op {
     FieldOf,
     SetFieldOf,
     CallOn,
+    // ---- Physics ----
+    VelocityOf,
+    SetVelocity,
+    AddForce,
+    SpinOf,
+    SetSpin,
+    UseGravity,
+    MassOf,
+    CastRay,
+    ThingsNear,
     // ---- Input ----
     IsKeyHeld,
     KeyWentDown,
@@ -686,7 +703,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 182] = [
+    pub const ALL: [Op; 191] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::KeyPressed,
@@ -869,6 +886,15 @@ impl Op {
         Op::IsInputButtonHeld,
         Op::InputButtonWentDown,
         Op::InputButtonWentUp,
+        Op::VelocityOf,
+        Op::SetVelocity,
+        Op::AddForce,
+        Op::SpinOf,
+        Op::SetSpin,
+        Op::UseGravity,
+        Op::MassOf,
+        Op::CastRay,
+        Op::ThingsNear,
     ];
 
     pub fn word(self) -> Word {
@@ -2587,6 +2613,103 @@ impl Op {
                 &[],
                 const { &[pin("Up", YesNo)] },
                 Some("Input button"),
+            ),
+            Op::VelocityOf => w(
+                "Velocity of",
+                "thing.Rigidbody.linearVelocity",
+                G::Physics,
+                "How fast and which way a thing moves, in metres a second, as Unity's Rigidbody.linearVelocity. Zero for a thing that stays still; the walking player's too.",
+                const { &[pin("Thing", Thing)] },
+                const { &[pin("Velocity", Position)] },
+                None,
+            ),
+            Op::SetVelocity => w(
+                "Set velocity",
+                "thing.Rigidbody.linearVelocity =",
+                G::Physics,
+                "Sets how fast and which way a thing pushed by physics moves, in metres a second, then goes on along Then. Physics carries on from there: gravity, bumps and grip.",
+                const { &[GO, pin("Thing", Thing), pin("Velocity", Position)] },
+                THEN,
+                None,
+            ),
+            Op::AddForce => w(
+                "Add force",
+                "thing.Rigidbody.AddForce",
+                G::Physics,
+                "Pushes a thing pushed by physics, as Unity's AddForce. Pick the Mode: Force and Acceleration act over one step, like an engine; Impulse and VelocityChange act at once, like a hit or a jump pad. Force and Impulse move heavy things less.",
+                const { &[GO, pin("Thing", Thing), pin("Force", Position)] },
+                THEN,
+                Some("Mode"),
+            ),
+            Op::SpinOf => w(
+                "Spin of",
+                "thing.Rigidbody.angularVelocity",
+                G::Physics,
+                "How fast a thing turns, in radians a second about X, Y and Z, as Unity's Rigidbody.angularVelocity.",
+                const { &[pin("Thing", Thing)] },
+                const { &[pin("Spin", Position)] },
+                None,
+            ),
+            Op::SetSpin => w(
+                "Set spin",
+                "thing.Rigidbody.angularVelocity =",
+                G::Physics,
+                "Sets how fast a thing pushed by physics turns, in radians a second about X, Y and Z, then goes on along Then.",
+                const { &[GO, pin("Thing", Thing), pin("Spin", Position)] },
+                THEN,
+                None,
+            ),
+            Op::UseGravity => w(
+                "Use gravity",
+                "thing.Rigidbody.useGravity =",
+                G::Physics,
+                "Turns gravity on or off for a thing pushed by physics, as Unity's useGravity: off, it floats and keeps moving the way it was going.",
+                const { &[GO, pin("Thing", Thing), pin("On", YesNo)] },
+                THEN,
+                None,
+            ),
+            Op::MassOf => w(
+                "Mass of",
+                "thing.Rigidbody.mass",
+                G::Physics,
+                "A thing's weight in kg, from its Physics settings, as Unity's Rigidbody.mass.",
+                const { &[pin("Thing", Thing)] },
+                const { &[pin("Mass", Number)] },
+                None,
+            ),
+            Op::CastRay => w(
+                "Ray",
+                "Physics.Raycast",
+                G::Physics,
+                "Looks along a line from a point and finds the first solid thing, the player or the ground it hits, as Unity's Physics.Raycast, then goes on along Then. Hit is false when nothing is within Length. Things the line starts inside and trigger zones are passed through.",
+                const {
+                    &[
+                        GO,
+                        pin("From", Position),
+                        pin("Direction", Position),
+                        pin("Length", Number),
+                    ]
+                },
+                const {
+                    &[
+                        flow("Then"),
+                        pin("Hit", YesNo),
+                        pin("Thing", Thing),
+                        pin("Point", Position),
+                        pin("Normal", Position),
+                        pin("Distance", Number),
+                    ]
+                },
+                None,
+            ),
+            Op::ThingsNear => w(
+                "Things near",
+                "Physics.OverlapSphere",
+                G::Physics,
+                "Every thing reaching into a ball around a point, nearest first, as Unity's Physics.OverlapSphere: solid things, trigger zones and the player. The ground isn't a thing.",
+                const { &[pin("Centre", Position), pin("Radius", Number)] },
+                const { &[pin("Things", List(Elem::Thing))] },
+                None,
             ),
             Op::ParentOf => w(
                 "Parent of",

@@ -139,6 +139,46 @@ pub enum ScriptCommand {
     HideScreen(String),
     /// A `Vars` entry changed, so screens can show it.
     Value(String, f32),
+    /// `rigidbody.linearVelocity = v`.
+    Velocity(u64, Vec3),
+    /// `rigidbody.angularVelocity = v`.
+    Spin(u64, Vec3),
+    /// `rigidbody.AddForce(force, mode)`.
+    Force(u64, Vec3, tf_physics::ForceMode),
+    /// `rigidbody.useGravity = on`.
+    Gravity(u64, bool),
+}
+
+/// A question a C# script asks physics in the middle of its step, as
+/// Unity's `Physics.Raycast` and `rigidbody.linearVelocity` read it at once.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ScriptAsk {
+    Ray { from: Vec3, dir: Vec3, max: f32 },
+    Near { centre: Vec3, radius: f32 },
+    Body(u64),
+}
+
+/// A thing's physics body, as a script reads it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScriptBody {
+    pub velocity: Vec3,
+    pub spin: Vec3,
+    pub mass: f32,
+    /// Physics pushes it: its velocity, forces and gravity can be set.
+    pub pushed: bool,
+    /// Gravity pulls it.
+    pub gravity: bool,
+}
+
+/// The answer to a [`ScriptAsk`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum ScriptAnswer {
+    /// What a ray hit (the thing, or None for the ground), where, its
+    /// normal and how far; None when it hit nothing.
+    Ray(Option<(Option<u64>, Vec3, Vec3, f32)>),
+    Near(Vec<u64>),
+    /// None for a thing that isn't there.
+    Body(Option<ScriptBody>),
 }
 
 /// A mistake in a script: where, if known, and what.
@@ -155,6 +195,14 @@ pub struct ScriptError {
 pub trait Scripts {
     fn start(&mut self, start: &ScriptStart) -> Result<(), ScriptError>;
     fn step(&mut self, step: &ScriptStep) -> Result<Vec<ScriptCommand>, ScriptError>;
+    /// A step during which the scripts can ask physics questions.
+    fn step_asking(
+        &mut self,
+        step: &ScriptStep,
+        _ask: &mut dyn FnMut(ScriptAsk) -> ScriptAnswer,
+    ) -> Result<Vec<ScriptCommand>, ScriptError> {
+        self.step(step)
+    }
     /// Lines the scripts printed since the last call, oldest first.
     fn take_printed(&mut self) -> Vec<String> {
         Vec::new()

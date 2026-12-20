@@ -316,6 +316,71 @@ namespace TerraForge
         public static void Log(object message) => Console.WriteLine(message?.ToString() ?? "Null");
     }
 
+    /// <summary>How AddForce acts, as Unity's ForceMode.</summary>
+    public enum ForceMode { Force, Acceleration, Impulse, VelocityChange }
+
+    /// <summary>What Physics.Raycast hit: the thing (null for the ground), where, the surface's normal and how far.</summary>
+    public struct RaycastHit
+    {
+        public Thing thing;
+        public Position point;
+        public Position normal;
+        public float distance;
+    }
+
+    /// <summary>Unity's Physics: rays and overlaps, asked of the world as it is now.</summary>
+    public static class Physics
+    {
+        /// <summary>
+        /// The first solid thing, the player or the ground along a line. Things the line starts inside and
+        /// trigger zones are passed through, as in Unity.
+        /// </summary>
+        public static bool Raycast(Position origin, Position direction, out RaycastHit hitInfo, float maxDistance = float.PositiveInfinity) =>
+            Host.Raycast(origin, direction, out hitInfo, maxDistance);
+
+        public static bool Raycast(Position origin, Position direction, float maxDistance = float.PositiveInfinity) =>
+            Host.Raycast(origin, direction, out _, maxDistance);
+
+        /// <summary>Every thing reaching into a ball, nearest first: solid things, trigger zones and the player.</summary>
+        public static List<Thing> OverlapSphere(Position position, float radius) => Host.OverlapSphere(position, radius);
+    }
+
+    /// <summary>
+    /// A thing's physics body, as Unity's Rigidbody: velocity, spin, forces and gravity. Setting them works on things
+    /// whose Moves is Pushed by physics.
+    /// </summary>
+    public sealed class Rigidbody
+    {
+        readonly ulong id;
+        internal Rigidbody(ulong id) { this.id = id; }
+
+        /// <summary>Metres a second.</summary>
+        public Position linearVelocity
+        {
+            get => Host.Velocity(id);
+            set => Host.SetVelocity(id, value);
+        }
+
+        /// <summary>Radians a second about X, Y and Z.</summary>
+        public Position angularVelocity
+        {
+            get => Host.Spin(id);
+            set => Host.SetSpin(id, value);
+        }
+
+        /// <summary>Weight in kg.</summary>
+        public float mass => Host.Mass(id);
+
+        /// <summary>Whether gravity pulls it.</summary>
+        public bool useGravity
+        {
+            get => Host.Gravity(id);
+            set => Host.SetGravity(id, value);
+        }
+
+        public void AddForce(Position force, ForceMode mode = ForceMode.Force) => Host.AddForce(id, force, mode);
+    }
+
     /// <summary>Unity's KeyCode: the keys Input.GetKey can name.</summary>
     public enum KeyCode
     {
@@ -494,6 +559,9 @@ namespace TerraForge
 
         /// <summary>Where the thing is now.</summary>
         public Position Position => Host.PositionOf(Id);
+
+        /// <summary>Its physics body: velocity, spin, forces and gravity, as Unity's GetComponent&lt;Rigidbody&gt;().</summary>
+        public Rigidbody Rigidbody => new Rigidbody(Id);
 
         /// <summary>
         /// The behaviour of this class on the thing, to read or set its public fields and call its public

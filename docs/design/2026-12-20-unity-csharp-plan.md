@@ -251,3 +251,12 @@ Slice 2 comes as two PRs, so each is small enough to check properly.
   up. Both are more than 4a's boxes, so they come as their own part.
   Built first: your own controls (Controls in the Inspector, saved in the logic section as
   controls.json and undone with the rules). Gamepads wait for the yes to add the library.
+
+## 12 How slice 5 is split
+- **5a, moving with physics and asking it:** Velocity of, Set velocity, Add force (Unity's four
+  ForceModes), Spin of, Set spin, Use gravity, Mass of, Ray (`Physics.Raycast`, with what it hit)
+  and Things near (`Physics.OverlapSphere`). C# scripts reach them through `thing.Rigidbody` and
+  `Physics`; a script's ray is answered in the middle of its step, so the script host's protocol
+  gains questions (`ask` and `answer`).
+- **5b, touching and layers:** When something stops touching (`OnCollisionExit`), where and how
+  hard a touch was, and layers for what hits what and what a ray sees.

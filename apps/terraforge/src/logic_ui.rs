@@ -772,6 +772,7 @@ impl EditorApp {
                 };
                 let r = r.note(match what {
                     "Key" => "The key's letter or name, such as E, Space or Up. Mouse0, Mouse1 and Mouse2 are the mouse buttons. Unity's KeyCode names work too.",
+                    "Mode" => "How the force acts, as Unity's ForceMode: Force or Acceleration over one step, Impulse or VelocityChange at once.",
                     "Axis" => "One of Unity's axes (Horizontal, Vertical, Mouse X, Mouse Y or Mouse ScrollWheel), or one of your own controls with negative keys.",
                     "Input button" => "One of Unity's input buttons (Jump, Fire1, Fire2, Fire3, Submit or Cancel), or one of your own under Controls.",
                     "Message" => "Send message and When a message arrives with the same name go together.",
@@ -793,6 +794,7 @@ impl EditorApp {
                     "Key" => tf_logic::input::KEYS.iter().map(|k| (*k).to_owned()).collect(),
                     "Axis" => tf_logic::input::axis_names(&self.logic.controls),
                     "Input button" => tf_logic::input::button_names(&self.logic.controls),
+                    "Mode" => tf_logic::ForceMode::ALL.iter().map(|m| m.name().to_owned()).collect(),
                     _ => Vec::new(),
                 };
                 if !names.is_empty() {

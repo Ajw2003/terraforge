@@ -36,8 +36,9 @@ pub use node::{Behaviour, Behaviours, Field, LogicNode, SCENE, ThingRef, Value, 
 pub use others::{link_scene, scene_issues};
 pub use run::{Game, GameFrame, KeyChange, LogicError, MAX_RUNS_A_STEP, ScreenChange};
 pub use scripts::{
-    ScriptCommand, ScriptError, ScriptEvent, ScriptInstance, ScriptMade, ScriptMessage,
-    ScriptStart, ScriptStep, ScriptThing, Scripts,
+    ScriptAnswer, ScriptAsk, ScriptBody, ScriptCommand, ScriptError, ScriptEvent, ScriptInstance,
+    ScriptMade, ScriptMessage, ScriptStart, ScriptStep, ScriptThing, Scripts,
 };
+pub use tf_physics::ForceMode;
 pub use types::{Typing, VarRef};
 pub use vocab::{Elem, Group, Op, Pin, PinKind, Word};
