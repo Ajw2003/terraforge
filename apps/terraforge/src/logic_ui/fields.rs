@@ -103,17 +103,16 @@ impl EditorApp {
     }
 
     /// The Fields section of the Inspector.
-    pub(super) fn logic_fields(&mut self, ui: &mut egui::Ui) {
+    /// The Fields part of the Inspector, or with `only` that one field.
+    pub(super) fn logic_fields(&mut self, ui: &mut egui::Ui, only: Option<usize>) {
         let Some(b) = self.logic.current() else {
             return;
         };
         let count = b.fields.len();
         let typing = Typing::of(b);
         let defs = defs_of(b);
-        egui::CollapsingHeader::new(format!("Fields ({count})"))
-            .id_salt("logic_fields")
-            .default_open(true)
-            .show(ui, |ui| {
+        let plain = only.is_some();
+        crate::ui_kit::part(ui, plain, format!("Fields ({count})"), "logic_fields", true, |ui| {
                 ui.label(
                     RichText::new("Variables that belong to these rules and last while playing, one set for each thing they are on. In C# they are the class's fields.")
                         .weak(),
@@ -125,15 +124,18 @@ impl EditorApp {
                 let mut remove = None;
                 let mut renamed: Option<(usize, String, String)> = None;
                 for (i, f) in fields.iter_mut().enumerate() {
-                    ui.separator();
+                    if only.is_some_and(|o| o != i) {
+                        continue;
+                    }
+                    if !plain {
+                        ui.separator();
+                    }
                     let old = f.name.clone();
                     ui.horizontal(|ui| {
                         ui.label("Name");
-                        if ui
-                            .add(egui::TextEdit::singleline(&mut f.name).desired_width(120.0))
-                            .note("Name\nThe field's C# name: letters, digits and _, starting with a letter. C# style is camelCase, like highScore. Boxes using it follow a new name.")
-                            .changed()
-                        {
+                        let (r, new_name) = crate::ui_kit::commit_text(ui, ("logic_field_name", i), &mut f.name, 120.0);
+                        r.note("Name\nThe field's C# name: letters, digits and _, starting with a letter. C# style is camelCase, like highScore. Boxes using it follow a new name. Enter keeps it, Esc puts back the old one.");
+                        if new_name {
                             changed = true;
                             renamed = Some((i, old.clone(), f.name.clone()));
                         }
@@ -199,7 +201,8 @@ impl EditorApp {
                     changed = true;
                 }
                 ui.add_space(2.0);
-                if ui
+                if !plain
+                    && ui
                     .button("Add a field")
                     .note("Add a field\nA new float field, starting at 0.")
                     .clicked()

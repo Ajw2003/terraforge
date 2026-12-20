@@ -235,8 +235,11 @@ impl EditorApp {
     }
 
     /// Add a variable box already naming `name`.
-    fn add_named_box(&mut self, op: Op, name: &str) {
-        let at = self.logic.view.paste_spot(None);
+    pub(super) fn add_named_box(&mut self, op: Op, name: &str) {
+        let at = match self.logic.next_at.take() {
+            Some(at) => at,
+            None => self.logic.view.paste_spot(None),
+        };
         let Some(b) = self.logic.current_mut() else {
             return;
         };

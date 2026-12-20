@@ -672,6 +672,7 @@ impl EditorApp {
                 GraphEvent::Changed(label) => g.edit_label = Some(label),
                 GraphEvent::Message(text) => self.message = text,
                 GraphEvent::Action { action, at } => actions.push((action, at)),
+                GraphEvent::AddHere { .. } | GraphEvent::DroppedLink { .. } => {}
             }
         }
         for (action, at) in actions {
