@@ -64,7 +64,10 @@ impl EditorApp {
         let visuals = ui.visuals();
         let (accent, normal) = (visuals.selection.bg_fill, visuals.strong_text_color());
         let outline = visuals.extreme_bg_color;
-        for s in &self.sound.doc.sources {
+        let groups = &self.models.doc.groups;
+        let shown =
+            |s: &&tf_sound::SoundSource| groups.shows(crate::scene_groups::Member::Sound(s.id));
+        for s in self.sound.doc.sources.iter().filter(shown) {
             let picked = self.models.doc.picked_sounds.contains(&s.id);
             let colour = if picked { accent } else { normal };
             if picked {
@@ -314,30 +317,39 @@ impl EditorApp {
     }
 
     /// The Sounds rows of the In the scene list.
-    pub fn sound_list_rows(&mut self, ui: &mut egui::Ui, shift: bool) {
+    pub fn sound_list_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        shift: bool,
+        spots: &mut Vec<crate::scene_groups::RowSpot>,
+    ) {
+        use crate::scene_groups::Member;
         ui.add_space(4.0);
         ui.label(RichText::new("Sounds").small().strong());
-        let rows: Vec<(u64, String)> = self
+        let groups = &self.models.doc.groups;
+        let rows: Vec<u64> = self
             .sound
             .doc
             .sources
             .iter()
-            .map(|s| (s.id, s.name.clone()))
+            .map(|s| s.id)
+            .filter(|id| !groups.is_grouped(Member::Sound(*id)))
             .collect();
         if rows.is_empty() {
-            ui.label(RichText::new("No sounds yet. Add a sound in the Inspector.").weak());
+            let empty = if self.sound.doc.sources.is_empty() {
+                "No sounds yet. Add a sound in the Inspector."
+            } else {
+                "Every sound is in a group."
+            };
+            ui.label(RichText::new(empty).weak());
         }
-        for (id, name) in rows {
-            let picked = self.models.doc.picked_sounds.contains(&id);
-            let row = egui::Button::selectable(picked, format!("Sound: {name}"))
-                .min_size(egui::vec2(ui.available_width(), 24.0));
-            if ui
-                .add(row)
-                .note("Click to pick. Shift+click adds to what is picked.")
-                .clicked()
-            {
-                self.pick_thing(Some(Thing::Sound(id)), shift, false);
-            }
+        for id in rows {
+            let r = ui.horizontal(|ui| self.thing_row(ui, Thing::Sound(id), shift));
+            spots.push(crate::scene_groups::RowSpot {
+                rect: r.response.rect,
+                member: Member::Sound(id),
+                parent: None,
+            });
         }
     }
 

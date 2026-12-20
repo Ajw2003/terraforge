@@ -123,6 +123,11 @@ pub const GLOSSARY: &[Term] = &[
         &["distance from water"],
     ),
     t(
+        "Draw call",
+        "One request from a game to the graphics card to draw something. Each one costs the processor time, so a phone manages far fewer than a PC.",
+        &["draw call"],
+    ),
+    t(
         "Easing",
         "How a value speeds up or slows down between two keyframes, such as a smooth start.",
         &["easing"],
@@ -173,6 +178,11 @@ pub const GLOSSARY: &[Term] = &[
         &["fixed step", "fixed steps"],
     ),
     t(
+        "Frame time",
+        "How long one picture of a game or of TerraForge takes to make, in milliseconds. Under 16.7 ms keeps up with 60 pictures a second.",
+        &["frame time"],
+    ),
+    t(
         "Glow (emission)",
         "Light a surface gives off by itself.",
         &["emission", "glow"],
@@ -181,6 +191,11 @@ pub const GLOSSARY: &[Term] = &[
         "glTF (.glb)",
         "An open 3D file format that Unity, Godot, Blender and Unreal read. It keeps skeletons and clips.",
         &["gltf", "glb"],
+    ),
+    t(
+        "Group",
+        "A set of things kept together under one name. In Model mode's In the scene list it is a folder of models, objects and sounds that is picked as one; nothing moves with the folder itself. In Menus and HUD it is an element that holds others.",
+        &["group", "groups"],
     ),
     t(
         "Handles",
@@ -319,6 +334,11 @@ pub const GLOSSARY: &[Term] = &[
         &["particle"],
     ),
     t(
+        "Performance budget",
+        "The most triangles, draw calls, texture memory and plants a device should have to handle, so the game runs smoothly on it.",
+        &["performance budget"],
+    ),
+    t(
         "Physics",
         "Making things fall, roll, bounce and bump into each other as they would in real life.",
         &["physics"],
@@ -347,6 +367,11 @@ pub const GLOSSARY: &[Term] = &[
         "Preset",
         "A ready-made set of settings to start from.",
         &["preset"],
+    ),
+    t(
+        "Profiler",
+        "Shows where the time in each frame goes, part by part, so you can see what makes TerraForge slow.",
+        &["profiler"],
     ),
     t(
         "Ramp",
@@ -447,6 +472,11 @@ pub const GLOSSARY: &[Term] = &[
         "Texture",
         "A picture that gives a surface its colour or bumps.",
         &["texture"],
+    ),
+    t(
+        "Texture memory",
+        "The memory every picture in a scene takes on the graphics card. Phones have the least.",
+        &["texture memory"],
     ),
     t(
         "Timeline",
@@ -615,6 +645,7 @@ mod tests {
                 assert_eq!(words(s).join(" "), *s, "{s} should be plain words");
             }
         }
+        // A short list stays quick to read.
         assert!((40..=120).contains(&GLOSSARY.len()));
     }
 

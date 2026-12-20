@@ -48,6 +48,8 @@ pub struct Snapshot {
     pub weather: Option<WeatherSettings>,
     /// The scene look (Ink on paper, Soft toon...).
     pub look: Option<LookSettings>,
+    /// Performance budgets: the targets and which one is picked.
+    pub budgets: Option<tf_budget::Budgets>,
     /// Painted plants: only the cells a stroke changed, with their old values.
     pub plants: Option<FoliageDiff>,
     /// The whole material library (materials are small).
@@ -146,6 +148,13 @@ impl Snapshot {
     pub fn look(l: LookSettings) -> Self {
         Self {
             look: Some(l),
+            ..Default::default()
+        }
+    }
+
+    pub fn budgets(b: tf_budget::Budgets) -> Self {
+        Self {
+            budgets: Some(b),
             ..Default::default()
         }
     }
@@ -302,6 +311,7 @@ impl Snapshot {
             character_view: self.character_view.is_some(),
             weather: self.weather.is_some(),
             look: self.look.is_some(),
+            budgets: self.budgets.is_some(),
             plants: self.plants.is_some(),
             materials: self.materials.is_some(),
             library: self.library.is_some(),
@@ -344,6 +354,7 @@ impl Snapshot {
                 .map(|v| std::mem::replace(scene.character_view, v)),
             weather: self.weather.map(|w| std::mem::replace(scene.weather, w)),
             look: self.look.map(|l| std::mem::replace(scene.look, l)),
+            budgets: self.budgets.map(|b| std::mem::replace(scene.budgets, b)),
             plants: self.plants.map(|diff| {
                 if let Some((lo, hi)) = diff.bounds() {
                     scene.plant_tiles.mark_rect(lo, hi);
@@ -404,6 +415,7 @@ pub struct SceneParts<'a> {
     pub character_view: &'a mut CharacterView,
     pub weather: &'a mut WeatherSettings,
     pub look: &'a mut LookSettings,
+    pub budgets: &'a mut tf_budget::Budgets,
     pub plants: &'a mut FoliageMap,
     /// Plants worked out from `plants`; undo marks the tiles it changed.
     pub plant_tiles: &'a mut FoliageCache,
@@ -444,6 +456,8 @@ pub struct Changed {
     pub weather: bool,
     /// The scene look changed.
     pub look: bool,
+    /// Performance budgets changed.
+    pub budgets: bool,
     /// Painted plants changed (their tiles are already marked for rebuilding).
     pub plants: bool,
     /// The material library changed.
@@ -494,6 +508,7 @@ impl Changed {
             character_view: false,
             weather: true,
             look: true,
+            budgets: true,
             plants: true,
             materials: true,
             // Library folders and tags are not part of a scene.
@@ -561,6 +576,14 @@ impl History {
         }
     }
 
+    /// Give the newest step a new History line, when a step grew into more
+    /// than its first label says (its "before" stays as it was).
+    pub fn relabel_last(&mut self, label: impl Into<String>) {
+        if let Some(last) = self.undo.last_mut() {
+            last.0 = label.into();
+        }
+    }
+
     /// Bytes of terrain data held by undo and redo steps.
     pub fn terrain_bytes(&self) -> usize {
         self.undo
@@ -612,6 +635,21 @@ impl History {
     pub fn upcoming(&self) -> impl Iterator<Item = &str> {
         self.redo.iter().rev().map(|(l, _, _)| l.as_str())
     }
+
+    /// The number the newest change got. Guides keep it when a step
+    /// begins, to see the changes made after.
+    pub fn newest_id(&self) -> u64 {
+        self.next
+    }
+
+    /// The changes still in the undo list that came after change `id`:
+    /// their names and the parts they touched.
+    pub fn changes_after(&self, id: u64) -> impl Iterator<Item = (&str, Changed)> {
+        self.undo
+            .iter()
+            .filter(move |e| e.2 > id)
+            .map(|(l, s, _)| (l.as_str(), s.parts()))
+    }
 }
 
 #[cfg(test)]
@@ -654,6 +692,7 @@ mod tests {
         cv: CharacterView,
         w: WeatherSettings,
         look: LookSettings,
+        budgets: tf_budget::Budgets,
         plants: FoliageMap,
         tiles: FoliageCache,
         m: Vec<MaterialEntry>,
@@ -686,6 +725,7 @@ mod tests {
                 cv: CharacterView::default(),
                 w: WeatherSettings::default(),
                 look: LookSettings::default(),
+                budgets: tf_budget::Budgets::default(),
                 plants: FoliageMap::default(),
                 tiles: FoliageCache::default(),
                 m: vec![MaterialEntry::new_in(std::path::Path::new("m"), "Bark")],
@@ -718,6 +758,7 @@ mod tests {
                 character_view: &mut self.cv,
                 weather: &mut self.w,
                 look: &mut self.look,
+                budgets: &mut self.budgets,
                 plants: &mut self.plants,
                 plant_tiles: &mut self.tiles,
                 materials: &mut self.m,

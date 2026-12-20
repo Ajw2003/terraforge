@@ -229,7 +229,7 @@ impl EditorApp {
         }
     }
 
-    fn place_paste(&mut self, at: Vec2) {
+    pub(crate) fn place_paste(&mut self, at: Vec2) {
         let Some(clip) = self.clipboard.clone() else {
             return;
         };

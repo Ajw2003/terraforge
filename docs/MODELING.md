@@ -12,13 +12,57 @@ Units and axes match the rest of TerraForge: metres, right-handed, Y up.
 Pick **Model** at the top. Help > Guides > **Make a game prop** walks through
 a whole prop step by step.
 
-- **In the scene list (left):** everything you can change here, in four
-  groups: **Models** (Shown/Hidden hides one), **Objects** (trees, rocks and
-  buildings placed from the Library or by scattering), **Character** (a
-  rigged character's bones show under it while it or a bone is picked) and
-  **Ground**. Click a row to pick it, Shift+click to add. A bone row and the
-  Ground row are always picked on their own. Picking anything other than the
-  Ground row drops the ground pick.
+- **In the scene list (left):** everything you can change here, under
+  **Groups** (your own folders, see "Groups" below), **Models** (Shown/Hidden
+  hides one), **Objects** (trees, rocks and buildings placed from the
+  Library or by scattering), **Character** (a rigged character's bones show
+  under it while it or a bone is picked), **Sounds** and **Ground**. Click a
+  row to pick it, Shift+click to add. A bone row and the Ground row are
+  always picked on their own. Picking anything other than the Ground row
+  drops the ground pick.
+- **Groups:** folders in the In the scene list that hold models, placed
+  objects, placed sounds and other groups (up to 8 deep). A thing in a group
+  is listed in it and no longer under its kind. A group is only a folder:
+  making, nesting, ungrouping or deleting it never moves anything, so
+  physics, Play, the Logic graph and the Timeline see the same things as
+  before. Design: [design/2026-12-20-scene-groups-design.md](design/2026-12-20-scene-groups-design.md).
+  - ![The In the scene list with a group picked: Balls holds 12 models, 4 of them in Back row, and the Inspector shows the group](scene-groups.png)
+    (Drawn by `cargo test -p terraforge scene_groups::picture -- --ignored`, with no graphics card, so the 3D view is empty.)
+  - **Make one:** pick things and press **Ctrl+G**, **Group the picked
+    things** at the top of the list, or **Group** in the Inspector. Things
+    that share a name start make "Ball group"; others "Group 1". **New
+    empty group** makes one to fill later.
+  - **Pick it:** click its row to pick everything in it, so Move, Turn and
+    Resize change it as one, around its middle (one Ctrl+Z). Click a thing
+    in the 3D view to pick just that thing; **Shift+click** a thing in a
+    group to add its whole group, and Shift+click again for the group
+    around that one. The Inspector shows "In the group ..." with **Pick the
+    whole group** for a thing in a group.
+  - **Organise:** drag a row onto a group's row to put it in, between rows to
+    put it there, or onto **Drop here to take it out of its group** (shown
+    while dragging) or a row under Models, Objects or Sounds to take it out.
+    Dragging a picked row takes every picked row. Double-click a group's
+    name to rename it. The arrow opens or shuts a group; that is saved with
+    the scene but is not a History line.
+  - **Show or hide:** the group's Shown/Hidden hides everything in it in the
+    3D view and stops it being clicked there. Each thing keeps its own
+    Shown, so one hidden on its own stays hidden. Play and exports are
+    unchanged by hiding.
+  - **Inspector for a group:** name, what it holds, Hide or Show, **Ungroup**
+    (Ctrl+Shift+G: the folder goes, everything stays), **Duplicate** (copies
+    its models into a new group just after it; placed objects and sounds are
+    not copied, as Duplicate copies models only), **Delete** (the group and
+    everything in it, one Ctrl+Z), Paste settings onto its models, and
+    Export its models.
+  - **Exports:** the model export (.fbx and .glb) writes each group as an
+    empty parent named after it, at the middle of its models, with each
+    model under it at the same world place, so Unity's Hierarchy shows the
+    same folders. The whole-scene .glb puts grouped placed objects under a
+    node named after the group inside `Objects`. Godot, Unreal and USD
+    exports stay flat.
+  - Groups are saved in the scene file's models section (`models.json`,
+    fields `groups` and `shut_groups`); files from before have none. Code:
+    `apps/terraforge/src/scene_groups.rs` and `scene_groups/`.
 - **Tools (left):** Look around (left drag turns around the models), Select,
   Move, Turn, Resize, Knife, Paint texture and Sculpt ground. Move, Turn and
   Resize show handles on what is picked (see [GIZMOS.md](GIZMOS.md)), and
@@ -49,7 +93,9 @@ a whole prop step by step.
 - **Undo:** every step, including picking, is in the one History with the
   rest of the scene (Ctrl+Z, Ctrl+Y). One drag is one step.
 - **Copy and paste:** Ctrl+C / Ctrl+V copy whole models, or picked parts in
-  Edit shape (they land where they were, also in another model). **Copy
+  Edit shape (they land where they were, also in another model). A pasted or
+  duplicated model keeps everything the original had: shape, materials,
+  shading, modifiers, place, physics, game rules and painting. **Copy
   settings** takes the ticked modifiers, materials, shading, place, turn or
   size from one model onto every picked model.
 - **Export:** File > Export models for Unity (.fbx), or the Inspector
@@ -208,7 +254,13 @@ again, made shapes of millions of faces that took minutes to work out.
 - **Geometry**: the selected faces in world space. Pasting into another model
   (or the same one) puts them in the same place in the world.
 - **Models**: whole models with their modifiers, materials and place. Pasted
-  copies get names like "Crate 2".
+  copies get names like "Crate 2". What the scene keeps for a model by its
+  id, outside `tf_model::Model` (its Physics settings, its game rules and
+  its texture painting), is copied too, as `modeling::ModelExtras` beside
+  the clip, and put on the new model. Duplicate does the same. Both are one
+  undo step. A new part of the scene doesn't build until the test
+  `every_part_of_a_scene_is_sorted_for_copied_models` says whether it keeps
+  anything per model.
 - **Settings**: modifiers, materials, place, turn, size and shading, picked
   one by one, applied to other models (Blender's "copy attributes").
 

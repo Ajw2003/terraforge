@@ -14,6 +14,30 @@ Choices made while building Terra Forge and while writing its specs, newest firs
   - Screens match names ignoring case, spaces and punctuation, so a HUD bound to "high score" finds `highScore`, and they read a C# script's public number and bool fields as well as `Vars`.
 - Why: so the Logic graph teaches the same C# a Unity user writes, and so nothing learnt in the graph has to be unlearnt in code.
 
+## 2026-12-20 - Groups in the In the scene list
+
+- Mode: approved design, built by Claude
+- Decided by: the owner asked for "a way to organize the scene hierarchy and group together objects", approved the design, and chose "click in 3d view selects just one, shift click selects the group". Design: docs/design/2026-12-20-scene-groups-design.md. Choices made by Claude:
+  - A group is a folder that picks together, not a parent that things move with. Physics, Play, the Logic graph, the Timeline, painting and the handles all read world places, and a ball pushed by physics would fight a moving parent in Play; a folder changes none of that and old scenes open unchanged. Moving, turning and resizing together come from the handles that already move several picked things.
+  - Groups hold models, placed objects and placed sounds, not the character (one per scene, with its bones under it) or the ground.
+  - Groups live in ModelDoc, so every change is one History line and undo brings membership back with deleted things. Opening and shutting a group is kept apart (saved, not a History line).
+  - Exports keep groups as parent nodes (model .fbx and .glb; whole-scene .glb inside Objects), placed at the middle of their models in model exports and at the origin in the whole-scene file, so every object keeps its world place. Godot, Unreal and USD stay flat for now.
+- Why: tidy a scene with many objects and move sets of them together, without changing how anything moves.
+
+## 2026-12-19 - Guided tutorials for everything built so far (issue #67)
+
+- Mode: approved design, built by Claude
+- Decided by: the owner asked for "everything made thus far covered with easy to use guided tutorials for doing common things one would do when making a video game or using the engine", approved the design ("Build it") with Claude's three picks: a step that ticks moves straight on, "What do you want to make?" shows on new installs only, and the per-part check is part of this work. Design: docs/design/2026-12-19-guided-tutorials-design.md. Choices made by Claude:
+  - One short guide per job (3 to 6 steps), built on the existing Guide panel rather than a new window, so nothing pops up over the work.
+  - Steps tick from a short list of signs: mode, tool, a History change of a part with words in its line, a bottom bar line, Play, or a check. History already records every change, so features need no new hooks; exports and saves are seen by their bottom bar line.
+  - Back holds the step until Next step, so a step whose sign still shows doesn't tick again at once.
+  - Practice scenes are made by code, not shipped files, and go through File > New scene's autosave first.
+  - The buttons each step presses live in the run-through test, not the guide, so the app carries no test data. The run-throughs run in a child test program in a temporary folder, as the app tester's sessions do, because exports go next to where TerraForge runs.
+  - A step a test can't do without a window is done through the function the 3D view calls; five functions became `pub(crate)` and `scatter_dab` was split out of `scatter_input` for this. Steps that need the graphics card, .NET or a picked file are pressed past and listed in docs/GUIDES.md.
+  - No Glossary words added: guide, path and practice scene are plain words, and each Glossary word must also go in the Unity companion's Glossary.
+  - The Unity scene hand-off points to the companion's own Start here page, because no TerraForge export writes the scene.json its Import a scene page reads (docs/design/2026-12-19-guided-tutorials-audit.md).
+  - The Menus and HUD guide (pull request 88) keeps the words its author wrote; it got signs, a run-through and a place in "A small game".
+- Why: let anyone make a whole game world in TerraForge from inside the app, without hunting for buttons or out-of-date tutorials.
 ## 2026-12-19 - Rider and RustRover set-up for the engine guide
 
 - Mode: built by Claude
@@ -560,3 +584,22 @@ Design: docs/design/2026-12-19-drop-motion-logic-design.md, approved by the owne
 7. Found, not changed: two Moves of the same thing in one step keep only the last in a graph (the
    second reads where physics has it, not where the first put it), but both count in C#. The C#
    check for phones keeps to one Move a step.
+
+## 2026-12-19: Performance budgets and profiling
+Design: docs/design/2026-12-19-performance-budgets-design.md (issue #54), approved by the owner.
+1. **Advice points to Far scenery, not to "make detail levels".** Every Library model already has
+   detail levels (Balanced unless changed in Prepare models), and the counts use them. So the advice
+   for a heavy model is to switch to Far scenery, and to spread fewer copies once it is already there.
+2. **One picked target, not the strictest of several.** The bottom-bar light shows the target picked
+   with the buttons in the Performance tab. Picking several at once added a choice without making the
+   light clearer.
+3. **Placed objects are counted where they are stored.** In Play mode or while the Timeline moves
+   them, they may stand somewhere else; the counts follow the camera but not those moves.
+4. **Texture memory counts the pictures loaded for materials, plus ground layer paint and painted
+   models' maps.** A picture opened only for a material preview counts too, which errs on the safe side.
+5. **eframe gives a frame's whole time one frame late,** so each frame's parts wait a frame and are
+   recorded with it; Panels and everything else is that time minus the measured parts.
+6. **The changes to shared files are one line each where the other open work also changes them**
+   (the bottom bar, the Help menu, the help tabs, the panels a mode shows, main.rs, app.rs), and the
+   budgets sit next to the look in the undo list and the scene file, away from where the game UI work
+   adds its entries.

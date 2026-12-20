@@ -128,7 +128,7 @@ impl EditorApp {
     // ---- Previews -----------------------------------------------------------
 
     /// Show a lake filled from `spot` before adding it.
-    fn preview_lake(&mut self, spot: Vec2, ground: f32) {
+    pub(crate) fn preview_lake(&mut self, spot: Vec2, ground: f32) {
         let level = ground + self.water.lake_depth;
         let lake = Lake { level, seed: spot };
         let shape = match flood_lake(&self.terrain, &lake) {
@@ -168,7 +168,7 @@ impl EditorApp {
     }
 
     /// Show the river through the clicked points (two or more).
-    fn preview_river(&mut self) {
+    pub(crate) fn preview_river(&mut self) {
         let points = self.water.river_points.clone();
         if points.len() < 2 {
             return;
@@ -347,7 +347,7 @@ impl EditorApp {
     }
 
     /// A ring where the ray meets the water, or a skipping stone (`skip`).
-    fn make_ripples(&mut self, ray: &Ray, skip: bool) {
+    pub(crate) fn make_ripples(&mut self, ray: &Ray, skip: bool) {
         let Some(hit) = self.water_hit(ray) else {
             self.message = "Click on water to make a ripple.".into();
             return;
