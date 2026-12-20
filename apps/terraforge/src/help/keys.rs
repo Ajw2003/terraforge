@@ -162,6 +162,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     k("3", "Add a lake tool", Only(&[Terrain])),
     k("4", "Draw a river tool", Only(&[Terrain])),
     k("5", "Test ripples tool", Only(&[Terrain])),
+    k("6", "Terrain graph tool", Only(&[Terrain])),
     k(
         "Shift + drag",
         "Sculpt the other way (lower instead of raise)",
