@@ -75,8 +75,12 @@ impl Default for GameUiState {
 pub const SNAP: f32 = 8.0;
 
 /// The kinds the Add list offers, in order.
-pub const ADD: [&str; 9] = [
-    "Text", "Button", "Panel", "Bar", "Slider", "Toggle", "Row", "Column", "Grid",
+/// What the Add list adds, in three groups: things that show, things the
+/// player presses, and things that line others up.
+pub const ADD_GROUPS: [(&str, [&str; 3]); 3] = [
+    ("Show", ["Text", "Bar", "Panel"]),
+    ("Press", ["Button", "Slider", "Toggle"]),
+    ("Line up", ["Row", "Column", "Grid"]),
 ];
 
 /// What each kind is, for its hover note.
@@ -95,7 +99,7 @@ pub fn add_note(kind: &str) -> &'static str {
     }
 }
 
-/// A new element of a kind from [`ADD`], before it gets an id.
+/// A new element of a kind from [`ADD_GROUPS`], before it gets an id.
 pub fn new_element(kind: &str) -> Element {
     let at = |w: f32, h: f32| Place::at([0.5, 0.5], [0.0, 0.0], [w, h]);
     match kind {
@@ -327,7 +331,7 @@ impl GameUiState {
             .unwrap_or_default()
     }
 
-    /// Adds an element of a kind from [`ADD`]: inside the picked panel or
+    /// Adds an element of a kind from [`ADD_GROUPS`]: inside the picked panel or
     /// group, next to the picked element, or on the screen.
     pub fn add(&mut self, kind: &str) -> Option<ElementId> {
         if self.current().is_none() {
@@ -458,6 +462,29 @@ impl GameUiState {
         plist.insert(pi + 1, e);
         self.label("Took it out of its group");
         true
+    }
+
+    /// Whether Put inside would work: a panel or group just above the
+    /// picked element in its list.
+    pub fn can_put_inside(&self) -> bool {
+        let Some(id) = self.picked else { return false };
+        let Some(screen) = self.current() else {
+            return false;
+        };
+        let mut elements = screen.elements.clone();
+        let Some(path) = model::path_of(&elements, id) else {
+            return false;
+        };
+        model::list_at(&mut elements, &path)
+            .is_some_and(|(list, i)| i > 0 && list[i - 1].kind.holds())
+    }
+
+    /// Whether Take out would work: the picked element is inside a panel or group.
+    pub fn can_take_out(&self) -> bool {
+        let Some(id) = self.picked else { return false };
+        self.current()
+            .and_then(|s| model::path_of(&s.elements, id))
+            .is_some_and(|p| p.len() >= 2)
     }
 }
 

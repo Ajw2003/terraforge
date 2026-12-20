@@ -22,6 +22,74 @@ pub struct Issue {
     pub screen: usize,
     pub element: Option<ElementId>,
     pub message: String,
+    /// What sort of problem it is, so the editor can walk you to the fix.
+    pub kind: IssueKind,
+}
+
+/// What sort of problem an [`Issue`] is. The words for the player are in
+/// [`Issue::message`]; this says where the fix is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IssueKind {
+    /// No screen is shown when play starts.
+    NothingAtStart,
+    /// Text over the game with no outline, shadow or panel behind it.
+    NoBacking,
+    /// Text that doesn't stand out enough from what is behind it.
+    LowContrast,
+    /// A fill-in such as {Score}, or a bar, names a variable nothing sets.
+    NoVariable { name: String, bar: bool },
+    /// A bar, slider or toggle names no value.
+    NoValue,
+    /// A button with no action and nothing listening for it.
+    DoesNothing,
+    /// Two buttons on one screen have the same name.
+    SameName,
+    /// A Show screen action names no screen.
+    NoScreenNamed,
+    /// A Show or Hide screen action names a screen that doesn't exist.
+    MissingScreen { name: String },
+    /// Text too small on one preview screen (an index into [`PREVIEWS`]).
+    SmallText { preview: usize },
+    /// A button or other control too small to hit on one preview screen.
+    SmallButton { preview: usize },
+    /// Goes off the edge on one preview screen.
+    OffEdge { preview: usize },
+}
+
+impl IssueKind {
+    /// A few words saying what is wrong, for the list's first line.
+    pub fn title(&self, name: &str) -> String {
+        match self {
+            Self::NothingAtStart => "No screen shows when play starts".into(),
+            Self::NoBacking => format!("{name} may be hard to read over the game"),
+            Self::LowContrast => format!("{name} is hard to read"),
+            Self::NoVariable { name: v, .. } => format!("{v} has no variable yet"),
+            Self::NoValue => format!("{name} names no value"),
+            Self::DoesNothing => format!("{name} does nothing yet"),
+            Self::SameName => format!("Two buttons are called {name}"),
+            Self::NoScreenNamed => format!("{name} opens no screen"),
+            Self::MissingScreen { name: s } => format!("{name} opens {s}, which doesn't exist"),
+            Self::SmallText { preview } => {
+                format!("{name} is too small on a {}", PREVIEWS[*preview].name)
+            }
+            Self::SmallButton { preview } => {
+                format!("{name} is hard to hit on a {}", PREVIEWS[*preview].name)
+            }
+            Self::OffEdge { preview } => {
+                format!("{name} goes off the edge on a {}", PREVIEWS[*preview].name)
+            }
+        }
+    }
+
+    /// The preview screen the problem shows on, if it only shows on one.
+    pub fn preview(&self) -> Option<usize> {
+        match self {
+            Self::SmallText { preview }
+            | Self::SmallButton { preview }
+            | Self::OffEdge { preview } => Some(*preview),
+            _ => None,
+        }
+    }
 }
 
 /// How much brighter one colour is than another, from 1 (the same) to 21
@@ -73,6 +141,7 @@ pub fn check(
             message:
                 "No screen is shown when play starts. Tick Shown at start on your HUD or main menu."
                     .into(),
+            kind: IssueKind::NothingAtStart,
         });
     }
     for (si, s) in doc.screens.iter().enumerate() {
@@ -85,11 +154,12 @@ pub fn check(
                 *buttons.entry(e.name.trim().to_lowercase()).or_default() += 1;
             }
         }
-        let mut issue = |element: &Element, message: String| {
+        let mut issue = |element: &Element, kind: IssueKind, message: String| {
             out.push(Issue {
                 screen: si,
                 element: Some(element.id),
                 message,
+                kind,
             })
         };
         // Things that don't depend on the screen size.
@@ -105,6 +175,7 @@ pub fn check(
                 match bg {
                     None if !style.outline && !style.shadow && !text.trim().is_empty() => issue(
                         e,
+                        IssueKind::NoBacking,
                         format!(
                             "{name} is over the game with no outline, shadow or panel behind it. The game's colours change, so it may be hard to read. Turn on Outline."
                         ),
@@ -116,6 +187,7 @@ pub fn check(
                         if ratio + 1e-3 < need {
                             issue(
                                 e,
+                                IssueKind::LowContrast,
                                 format!(
                                     "{name} has a contrast of {ratio:.1} to 1 with what is behind it. Text this size needs at least {need} to 1. Make the text lighter or the panel darker."
                                 ),
@@ -128,6 +200,10 @@ pub fn check(
                     if !n.eq_ignore_ascii_case(UI_SCALE) && !has_value(&n) {
                         issue(
                             e,
+                            IssueKind::NoVariable {
+                                name: n.clone(),
+                                bar: false,
+                            },
                             format!(
                                 "No variable is called {n} yet, so {name} shows 0 there. Set it with a Set variable box, or check the spelling."
                             ),
@@ -140,6 +216,7 @@ pub fn check(
                 if v.is_empty() {
                     issue(
                         e,
+                        IssueKind::NoValue,
                         format!("{name} names no value. Type the variable it shows or sets."),
                     );
                 } else if !v.eq_ignore_ascii_case(UI_SCALE)
@@ -148,6 +225,10 @@ pub fn check(
                 {
                     issue(
                         e,
+                        IssueKind::NoVariable {
+                            name: v.to_owned(),
+                            bar: true,
+                        },
                         format!(
                             "No variable is called {v} yet, so the bar {name} stays empty. Set it with a Set variable box."
                         ),
@@ -158,6 +239,7 @@ pub fn check(
                 if b.actions.is_empty() && !listened(name) {
                     issue(
                         e,
+                        IssueKind::DoesNothing,
                         format!(
                             "{name} does nothing yet. Add an action under When pressed, or a When a button is pressed box named {name}."
                         ),
@@ -166,6 +248,7 @@ pub fn check(
                 if buttons.get(&name.to_lowercase()).copied().unwrap_or(0) > 1 {
                     issue(
                         e,
+                        IssueKind::SameName,
                         format!(
                             "More than one button on this screen is called {name}, so the Logic graph can't tell them apart. Rename one."
                         ),
@@ -175,10 +258,17 @@ pub fn check(
                     if let Action::ShowScreen { screen } | Action::HideScreen { screen } = a {
                         let blank = screen.trim().is_empty();
                         if blank && matches!(a, Action::ShowScreen { .. }) {
-                            issue(e, format!("{name}: Show screen names no screen yet."));
+                            issue(
+                                e,
+                                IssueKind::NoScreenNamed,
+                                format!("{name}: Show screen names no screen yet."),
+                            );
                         } else if !blank && doc.screen_index(screen).is_none() {
                             issue(
                                 e,
+                                IssueKind::MissingScreen {
+                                    name: screen.trim().to_owned(),
+                                },
                                 format!("{name}: there is no screen called {}.", screen.trim()),
                             );
                         }
@@ -190,7 +280,7 @@ pub fn check(
         let mut small_text = BTreeMap::new();
         let mut small_button = BTreeMap::new();
         let mut off = BTreeMap::new();
-        for p in PREVIEWS {
+        for (pi, p) in PREVIEWS.iter().enumerate() {
             let view = doc.scaling.safe(Rect::new(0.0, 0.0, p.size[0], p.size[1]));
             let full = Rect::new(0.0, 0.0, p.size[0], p.size[1]);
             let scale = doc.scaling.scale(p.size, 1.0);
@@ -205,13 +295,13 @@ pub fn check(
                     let f = crate::text::fit(&shown, style, r.w, r.h, scale, m);
                     let as_1080 = f.px / per_1080;
                     if as_1080 + 0.05 < SMALLEST_TEXT {
-                        small_text.entry(e.id).or_insert((e, p.name, as_1080));
+                        small_text.entry(e.id).or_insert((e, pi, as_1080));
                     }
                 }
                 if e.kind.interactive() {
                     let side = r.w.min(r.h) / per_1080;
                     if side + 0.05 < SMALLEST_BUTTON {
-                        small_button.entry(e.id).or_insert((e, p.name, side));
+                        small_button.entry(e.id).or_insert((e, pi, side));
                     }
                 }
                 let edge = 1.0;
@@ -220,31 +310,37 @@ pub fn check(
                     || r.right() > full.right() + edge
                     || r.bottom() > full.bottom() + edge
                 {
-                    off.entry(e.id).or_insert((e, p.name));
+                    off.entry(e.id).or_insert((e, pi));
                 }
             }
         }
-        for (_, (e, screen, px)) in small_text {
+        for (_, (e, pi, px)) in small_text {
+            let screen = PREVIEWS[pi].name;
             issue(
                 e,
+                IssueKind::SmallText { preview: pi },
                 format!(
                     "{} has text of {px:.0} px on a {screen} (as on a 1080p screen). Under {SMALLEST_TEXT} px is hard to read. Make it bigger, or raise Smallest under Shrink to fit.",
                     e.name.trim()
                 ),
             );
         }
-        for (_, (e, screen, side)) in small_button {
+        for (_, (e, pi, side)) in small_button {
+            let screen = PREVIEWS[pi].name;
             issue(
                 e,
+                IssueKind::SmallButton { preview: pi },
                 format!(
                     "{} is {side:.0} px across on a {screen} (as on a 1080p screen), too small to hit easily. Make it at least {SMALLEST_BUTTON} px.",
                     e.name.trim()
                 ),
             );
         }
-        for (_, (e, screen)) in off {
+        for (_, (e, pi)) in off {
+            let screen = PREVIEWS[pi].name;
             issue(
                 e,
+                IssueKind::OffEdge { preview: pi },
                 format!(
                     "{} goes off the edge on a {screen}. Pick another Sticks to point or make it smaller.",
                     e.name.trim()

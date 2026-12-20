@@ -232,6 +232,13 @@ impl<A: Target> Harness<A> {
         h
     }
 
+    /// Call something that needs egui's context (as a button press does),
+    /// then let a frame pass.
+    pub fn run_with_ctx(&mut self, f: impl FnOnce(&mut A, &egui::Context)) {
+        f(&mut self.app, &self.ctx);
+        self.run_frame(Vec::new(), egui::Modifiers::NONE);
+    }
+
     /// The controls on screen now.
     pub fn seen(&self) -> &[Seen] {
         &self.seen

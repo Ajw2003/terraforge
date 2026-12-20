@@ -126,8 +126,10 @@ impl EditorApp {
     }
 
     pub fn guide_stop(&mut self) {
-        if let Some(def) = self.guide.as_ref().and_then(RunningGuide::def) {
-            self.message = format!("Stopped the guide: {}.", def.title);
+        if let Some(g) = &self.guide
+            && let Some(def) = g.def()
+        {
+            self.message = format!("Stopped the guide: {}.", g.fill(def.title));
         }
         self.guide = None;
     }
@@ -137,7 +139,16 @@ impl EditorApp {
         let Some(g) = self.guide.take() else {
             return;
         };
-        let title = g.def().map_or("", |d| d.title);
+        let title = g.fill(g.def().map_or("", |d| d.title));
+        if g.fix.is_some() {
+            let left = self.game_ui_issues().len();
+            self.message = match left {
+                0 => format!("Finished: {title}. Nothing left to check."),
+                1 => format!("Finished: {title}. 1 thing left to check."),
+                n => format!("Finished: {title}. {n} things left to check."),
+            };
+            return;
+        }
         let Some(path) = g.path.as_deref().and_then(paths::find) else {
             self.message = format!("Finished the guide: {title}.");
             return;
@@ -181,6 +192,10 @@ impl EditorApp {
             return;
         };
         if self.playing() {
+            return;
+        }
+        if place.point.map(|p| p.spot) == Some(super::Spot::Named(super::fixes::TAKE_ME_BACK)) {
+            self.take_me_back();
             return;
         }
         self.set_mode(place.mode);

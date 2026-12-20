@@ -6,8 +6,9 @@ use eframe::egui::{self, RichText};
 use tf_ui::model::{self, Action, Axis, Element, Kind, Look, Overflow, Preset};
 use tf_ui::{Align, Arrange, Estimate, Fit, PREVIEWS, Rect, TextStyle, lay_out};
 
-use super::{ADD, RuleNames, add_note};
+use super::{ADD_GROUPS, add_note};
 use crate::app::EditorApp;
+use crate::guide::{Spot, Spotted};
 use crate::help::Note;
 use crate::ui_kit::{self, Kind as Sec};
 
@@ -25,10 +26,11 @@ impl EditorApp {
                 if s.pauses_game {
                     text.push_str("  · pauses");
                 }
-                if ui
+                let row = ui
                     .add(egui::Button::selectable(g.screen == i, text).wrap())
-                    .note("Opens this screen on the canvas. At start: shown when play starts. Pauses: the game waits while it is up.")
-                    .clicked()
+                    .note("Opens this screen on the canvas. At start: shown when play starts. Pauses: the game waits while it is up.");
+                let row = if i == 0 { row.spot(Spot::Named("game_ui.screen_row")) } else { row };
+                if row.clicked()
                 {
                     open = Some(i);
                 }
@@ -64,10 +66,19 @@ impl EditorApp {
             ui.add_space(8.0);
             ui_kit::heading(ui, Sec::Shape, "On this screen");
             let mut pick = None;
-            let mut flip = None;
+            let mut act = None;
+            let target = self
+                .guide
+                .as_ref()
+                .and_then(|r| r.fix.as_ref())
+                .and_then(|f| f.element);
+            let tools = ElementTools {
+                put_inside: g.can_put_inside(),
+                take_out: g.can_take_out(),
+            };
             if let Some(s) = g.current() {
                 for e in &s.elements {
-                    tree_row(ui, e, 0, g.picked, &mut pick, &mut flip);
+                    tree_row(ui, e, 0, g.picked, target, tools, &mut pick, &mut act);
                 }
                 if s.elements.is_empty() {
                     ui.label(RichText::new("Nothing on it yet. Add something below.").weak());
@@ -76,45 +87,49 @@ impl EditorApp {
             if let Some(id) = pick {
                 g.picked = Some(id);
             }
-            if let Some(id) = flip
-                && let Some(s) = g.current_mut()
-                && let Some(e) = s.find_mut(id)
-            {
-                e.shown = !e.shown;
-                let word = if e.shown { "Showed" } else { "Hid" };
-                let name = e.name.clone();
-                g.label(format!("{word} {name}"));
-            }
-            if g.picked.is_some() {
-                ui.horizontal_wrapped(|ui| {
-                    if ui.small_button("Up").note("Earlier in the list: drawn below the others, and first in a group.").clicked() {
-                        g.move_picked(-1);
+            match act {
+                Some(Act::Flip) => {
+                    if let Some(id) = g.picked
+                        && let Some(s) = g.current_mut()
+                        && let Some(e) = s.find_mut(id)
+                    {
+                        e.shown = !e.shown;
+                        let word = if e.shown { "Showed" } else { "Hid" };
+                        let name = e.name.clone();
+                        g.label(format!("{word} {name}"));
                     }
-                    if ui.small_button("Down").note("Later in the list: drawn on top, and later in a group.").clicked() {
-                        g.move_picked(1);
-                    }
-                    if ui.small_button("Put inside").note("Moves it into the panel, Row, Column or Grid just above it in the list.").clicked() && !g.put_inside() {
+                }
+                Some(Act::Up) => g.move_picked(-1),
+                Some(Act::Down) => g.move_picked(1),
+                Some(Act::PutInside) => {
+                    if !g.put_inside() {
                         self.message = "Put inside needs a panel, Row, Column or Grid just above it in the list.".into();
                     }
-                    if ui.small_button("Take out").note("Moves it out of the panel or group it is in.").clicked() {
-                        g.take_out();
-                    }
-                    if ui.small_button("Duplicate").note("A copy just below it. Key: Ctrl+D.").clicked() {
-                        g.duplicate_picked();
-                    }
-                    if ui.small_button("Delete").note("Removes it, with what is inside it. You can undo this. Key: Delete.").clicked() {
-                        g.delete_picked();
-                    }
-                });
+                }
+                Some(Act::TakeOut) => {
+                    g.take_out();
+                }
+                Some(Act::Duplicate) => g.duplicate_picked(),
+                Some(Act::Delete) => g.delete_picked(),
+                None => {}
             }
 
             ui.add_space(8.0);
             ui_kit::heading(ui, Sec::Start, "Add");
-            ui.horizontal_wrapped(|ui| {
-                for kind in ADD {
-                    if ui.button(kind).note(add_note(kind)).clicked() {
-                        g.add(kind);
+            let g = &mut self.game_ui;
+            egui::Grid::new("game_ui_add").spacing([6.0, 6.0]).show(ui, |ui| {
+                for (word, kinds) in ADD_GROUPS {
+                    ui.label(RichText::new(word).weak());
+                    for kind in kinds {
+                        if ui
+                            .add(egui::Button::new(kind).min_size(egui::vec2(72.0, 0.0)))
+                            .note(add_note(kind))
+                            .clicked()
+                        {
+                            g.add(kind);
+                        }
                     }
+                    ui.end_row();
                 }
             });
             ui.label(
@@ -154,7 +169,8 @@ impl EditorApp {
         ui.add(egui::TextEdit::singleline(&mut s.name).desired_width(f32::INFINITY))
             .note("The screen's name. Show screen boxes and buttons find it by this name.");
         ui.checkbox(&mut s.shown_at_start, "Shown at start")
-            .note("Up when play starts, as a main menu or a HUD is.");
+            .note("Up when play starts, as a main menu or a HUD is.")
+            .spot(Spot::Named("game_ui.shown_at_start"));
         ui.checkbox(&mut s.pauses_game, "Pauses the game")
             .note("The game waits while it is up, and the arrow keys and Enter move between its buttons. It draws on top of screens that don't pause.");
         ui.checkbox(&mut s.dim_behind, "Darkens the game behind it")
@@ -237,7 +253,8 @@ impl EditorApp {
                 "The button's name. A When a button is pressed box with this name, or WhenButtonPressed in C#, hears it."
             } else {
                 "The element's name, for the list on the left."
-            });
+            })
+            .spot(Spot::Named("game_ui.element_name"));
         // Where it is on the screen being looked at, for presets.
         let g = &self.game_ui;
         let preview = PREVIEWS[g.preview.min(PREVIEWS.len() - 1)];
@@ -278,10 +295,18 @@ impl EditorApp {
                 format!("Sticks to {}", p.word().to_lowercase())
             }),
         };
-        sections.show(ui, "where", Sec::Shape, "Where it sits", where_summary, |ui| {
-            match item {
+        sections.show(
+            ui,
+            "where",
+            Sec::Shape,
+            "Where it sits",
+            where_summary,
+            |ui| match item {
                 Some(it) if it.in_group => {
-                    ui.label(format!("Its {} places it. Up and Down in the list change its place.", parent_word.clone().unwrap_or_default()));
+                    ui.label(format!(
+                        "Its {} places it. Up and Down in the list change its place.",
+                        parent_word.clone().unwrap_or_default()
+                    ));
                     ui.checkbox(&mut e.fill[0], "Fill the space across")
                         .note("Takes the room left over across, shared with others that fill.");
                     ui.checkbox(&mut e.fill[1], "Fill the space down")
@@ -290,44 +315,31 @@ impl EditorApp {
                         if let Axis::Stick { size, .. } = e.place.axis_mut(a) {
                             ui.horizontal(|ui| {
                                 ui.label(word);
-                                ui.add(egui::DragValue::new(size).range(0.0..=8000.0).suffix(" px"));
+                                ui.add(
+                                    egui::DragValue::new(size).range(0.0..=8000.0).suffix(" px"),
+                                )
+                                .spot(Spot::Named(if a == 0 {
+                                    "game_ui.size"
+                                } else {
+                                    "game_ui.height"
+                                }));
                             });
                         }
                     }
                 }
                 _ => {
-                    ui.label(RichText::new("Pick where it sticks: it keeps that distance from that point on every screen.").weak());
-                    // Three narrow columns, so the Inspector keeps its width.
-                    let col = ((ui.available_width() - 8.0) / 3.0).max(40.0);
-                    egui::Grid::new("game_ui_presets")
-                        .spacing([4.0, 4.0])
-                        .min_col_width(col)
-                        .max_col_width(col)
-                        .show(ui, |ui| {
-                        for (n, p) in Preset::ALL.into_iter().enumerate() {
-                            let on = Preset::of(&e.place) == Some(p);
-                            if ui
-                                .add(
-                                    egui::Button::selectable(on, RichText::new(p.word()).small())
-                                        .truncate(),
-                                )
-                                .note("Sticks to this point, or stretches along this edge. It stays where it is on the screen you're looking at.")
-                                .clicked()
-                                && let Some(it) = item
-                            {
-                                e.place = p.apply(it.rect, laid.parent_rect(e.id), scale);
-                            }
-                            if n % 3 == 2 && n < 9 || n == 11 || n == 14 {
-                                ui.end_row();
-                            }
+                    if let Some(it) = item {
+                        let parent = laid.parent_rect(e.id);
+                        if let Some(p) = where_picture(ui, &e.place) {
+                            e.place = p.apply(it.rect, parent, scale);
                         }
-                    });
-                    for (a, word) in [(0, "Across"), (1, "Down")] {
-                        axis_editor(ui, a, word, e.place.axis_mut(a));
+                    }
+                    for a in 0..2 {
+                        axis_numbers(ui, a, e.place.axis_mut(a));
                     }
                 }
-            }
-        });
+            },
+        );
 
         let mut kind = e.kind.clone();
         match &mut kind {
@@ -482,123 +494,303 @@ impl EditorApp {
         }
     }
 
+    /// Things to check, as a section like the others: a short title for each
+    /// check, why it matters, and Show me how.
     fn checks_section(&mut self, ui: &mut egui::Ui) {
-        let names = RuleNames::of(&self.logic.behaviours);
+        let issues = self.game_ui_issues();
         let g = &self.game_ui;
-        let issues = tf_ui::check(
-            &g.doc,
-            &|n| names.has_variable(n),
-            &|b| names.listens(b),
-            &Estimate,
-        );
         let here: Vec<_> = issues
             .iter()
             .filter(|i| i.screen == g.screen || i.element.is_none())
+            .cloned()
             .collect();
         let others = issues.len() - here.len();
+        let name_of = |i: &tf_ui::Issue| {
+            i.element
+                .and_then(|id| g.doc.screens.get(i.screen).and_then(|s| s.find(id)))
+                .map(|e| e.name.trim().to_owned())
+                .unwrap_or_default()
+        };
+        let titles: Vec<String> = here.iter().map(|i| i.kind.title(&name_of(i))).collect();
         ui.add_space(6.0);
+        let sections = ui_kit::Sections::new("game_ui_element");
         if issues.is_empty() {
-            ui_kit::heading(ui, Sec::Play, "Checks: all clear");
-            ui.label(RichText::new("Text is big enough and clear on every preview screen, and every button does something.").weak());
+            sections.show(ui, "checks", Sec::Play, "Checks: all clear", "Readable everywhere, and every button does something", |ui| {
+                ui.label(RichText::new("Text is big enough and clear on every preview screen, and every button does something.").weak());
+            });
             return;
         }
-        ui_kit::heading(ui, Sec::Look, &format!("Things to check: {}", issues.len()));
-        let mut show = None;
-        for i in here.iter().take(8) {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(&i.message);
-                if let Some(id) = i.element
-                    && ui.small_button("Show me").note("Picks it.").clicked()
-                {
-                    show = Some(id);
+        let summary = match titles.as_slice() {
+            [] => format!("{others} on other screens"),
+            [one] => one.clone(),
+            [a, b] => format!("{a}; {b}"),
+            [a, rest @ ..] => format!("{a}, and {} more", rest.len()),
+        };
+        let mut start = None;
+        sections.show(ui, "checks", Sec::Look, &format!("Things to check: {}", issues.len()), summary, |ui| {
+            for (i, (issue, title)) in here.iter().zip(&titles).take(8).enumerate() {
+                if i > 0 {
+                    ui.add_space(4.0);
                 }
-            });
-        }
-        if others > 0 {
-            ui.label(RichText::new(format!("{others} more on other screens.")).weak());
-        }
-        if let Some(id) = show {
-            self.game_ui.picked = Some(id);
+                ui.label(RichText::new(title).strong());
+                ui.label(RichText::new(&issue.message).weak().small());
+                if ui
+                    .button("Show me how")
+                    .note("Starts a short walk in the Guide panel: it takes you to each place in turn and outlines what to press. It doesn't do the fix for you.")
+                    .clicked()
+                {
+                    start = Some(issue.clone());
+                }
+            }
+            if others > 0 {
+                ui.label(RichText::new(format!("{others} more on other screens.")).weak());
+            }
+        });
+        if let Some(issue) = start {
+            self.show_me_how(ui.ctx(), &issue);
         }
     }
 }
 
+/// What can be done to the picked element, for its row of actions.
+#[derive(Clone, Copy)]
+struct ElementTools {
+    put_inside: bool,
+    take_out: bool,
+}
+
+/// An action on the picked element.
+#[derive(Clone, Copy)]
+enum Act {
+    Flip,
+    Up,
+    Down,
+    PutInside,
+    TakeOut,
+    Duplicate,
+    Delete,
+}
+
+/// One element's row in On this screen, and its children. The picked one
+/// gets its actions right under it, tied to it by a line.
+#[allow(clippy::too_many_arguments)]
 fn tree_row(
     ui: &mut egui::Ui,
     e: &Element,
     depth: usize,
     picked: Option<model::ElementId>,
+    target: Option<model::ElementId>,
+    tools: ElementTools,
     pick: &mut Option<model::ElementId>,
-    flip: &mut Option<model::ElementId>,
+    act: &mut Option<Act>,
 ) {
     ui.horizontal(|ui| {
         ui.add_space(depth as f32 * 14.0);
-        let eye = if e.shown { "Shown" } else { "Hidden" };
-        if ui
-            .small_button(eye)
-            .note("Hides it in the game and on the canvas, without deleting it.")
-            .clicked()
-        {
-            *flip = Some(e.id);
-        }
         let mut text = RichText::new(format!("{}: {}", e.kind.word(), e.name.trim()));
         if !e.shown {
             text = text.weak();
         }
-        if ui
+        let row = ui
             .add(egui::Button::selectable(picked == Some(e.id), text))
-            .note("Picks it, to change it in the Inspector.")
-            .clicked()
-        {
+            .note("Picks it, to change it in the Inspector.");
+        let row = if target == Some(e.id) {
+            row.spot(Spot::Named("game_ui.target_row"))
+        } else {
+            row
+        };
+        if row.clicked() {
             *pick = Some(e.id);
         }
+        if !e.shown {
+            ui.label(RichText::new("hidden").weak().small()).note(
+                "Hidden in the game and on the canvas. Pick it and press Show to bring it back.",
+            );
+        }
     });
+    if picked == Some(e.id) {
+        // Its actions, indented under it with a line tying them to it, so
+        // it's clear what Delete removes.
+        let inner = ui.horizontal(|ui| {
+            ui.add_space(depth as f32 * 14.0 + 10.0);
+            ui.horizontal_wrapped(|ui| {
+                let hide = if e.shown { "Hide" } else { "Show" };
+                let buttons: [(&str, &str, Act, bool); 7] = [
+                    (
+                        hide,
+                        "Hides it in the game and on the canvas, without deleting it.",
+                        Act::Flip,
+                        true,
+                    ),
+                    (
+                        "Up",
+                        "Earlier in the list: drawn below the others, and first in a group.",
+                        Act::Up,
+                        true,
+                    ),
+                    (
+                        "Down",
+                        "Later in the list: drawn on top, and later in a group.",
+                        Act::Down,
+                        true,
+                    ),
+                    (
+                        "Put inside",
+                        "Moves it into the panel, Row, Column or Grid just above it in the list.",
+                        Act::PutInside,
+                        tools.put_inside,
+                    ),
+                    (
+                        "Take out",
+                        "Moves it out of the panel or group it is in.",
+                        Act::TakeOut,
+                        tools.take_out,
+                    ),
+                    (
+                        "Duplicate",
+                        "A copy just below it. Key: Ctrl+D.",
+                        Act::Duplicate,
+                        true,
+                    ),
+                    (
+                        "Delete",
+                        "Removes it, with what is inside it. You can undo this. Key: Delete.",
+                        Act::Delete,
+                        true,
+                    ),
+                ];
+                for (word, note, a, shown) in buttons {
+                    if shown && ui.small_button(word).note(note).clicked() {
+                        *act = Some(a);
+                    }
+                }
+            })
+            .response
+            .rect
+        });
+        let r = inner.inner;
+        let x = r.left() - 6.0;
+        ui.painter().vline(
+            x,
+            r.top()..=r.bottom(),
+            egui::Stroke::new(2.0, ui.visuals().selection.bg_fill),
+        );
+    }
     for c in &e.children {
-        tree_row(ui, c, depth + 1, picked, pick, flip);
+        tree_row(ui, c, depth + 1, picked, target, tools, pick, act);
     }
 }
 
-fn axis_editor(ui: &mut egui::Ui, a: usize, word: &str, axis: &mut Axis) {
+/// Where it sits, asked once: a small picture of the screen with nine
+/// squares to stick to, and Stretch across and Stretch down. Together they
+/// reach all 16 presets. Returns the preset picked this frame, if any.
+fn where_picture(ui: &mut egui::Ui, place: &tf_ui::Place) -> Option<Preset> {
+    let now = Preset::of(place);
+    let axes = now.map(Preset::axes);
+    // What each axis does now: Some(at) sticks there, None stretches.
+    let [x, y] = axes.unwrap_or([Some(0.5), Some(0.5)]);
+    let mut out = None;
     ui.horizontal(|ui| {
-        ui.label(RichText::new(word).strong());
-        let mut stretch = axis.is_stretch();
-        let before = stretch;
-        ui.radio_value(&mut stretch, false, "Sticks to")
-            .note("Keeps its size, and stays the same distance from one point.");
-        ui.radio_value(&mut stretch, true, "Stretches")
-            .note("Stretches between two points, keeping a gap at each end.");
-        if stretch != before {
-            *axis = if stretch {
-                Axis::stretch(0.0, 0.0)
-            } else {
-                Axis::stick(0.5, 0.0, 200.0)
-            };
-        }
-    });
-    let points = |a: usize| -> [&'static str; 3] {
-        if a == 0 {
-            ["Left", "Centre", "Right"]
-        } else {
-            ["Top", "Middle", "Bottom"]
-        }
-    };
-    match axis {
-        Axis::Stick {
-            at,
-            pivot,
-            pos,
-            size,
-        } => {
-            ui.horizontal(|ui| {
-                for (word, v) in points(a).into_iter().zip([0.0, 0.5, 1.0]) {
-                    if ui.selectable_label(*at == v && *pivot == v, word).clicked() {
-                        *at = v;
-                        *pivot = v;
-                    }
+        let size = egui::vec2(132.0, 80.0);
+        let (frame, resp) = ui.allocate_exact_size(size, egui::Sense::hover());
+        resp.note("A small picture of the screen. Click a square to stick it there.")
+            .spot(Spot::Named("game_ui.where_picture"));
+        let v = ui.visuals().clone();
+        let painter = ui.painter_at(frame);
+        painter.rect_filled(frame, 4.0, v.extreme_bg_color);
+        painter.rect_stroke(
+            frame,
+            4.0,
+            v.widgets.noninteractive.bg_stroke,
+            egui::StrokeKind::Inside,
+        );
+        for row in 0..3 {
+            for col in 0..3 {
+                let at = [col as f32 * 0.5, row as f32 * 0.5];
+                let cell = egui::Rect::from_center_size(
+                    frame.min + egui::vec2(22.0 + col as f32 * 44.0, 14.0 + row as f32 * 26.0),
+                    egui::vec2(28.0, 18.0),
+                );
+                let p = preset_for([
+                    if x.is_none() { None } else { Some(at[0]) },
+                    if y.is_none() { None } else { Some(at[1]) },
+                ]);
+                let word = preset_for([Some(at[0]), Some(at[1])]).word();
+                let on =
+                    axes.is_some() && x.is_none_or(|v| v == at[0]) && y.is_none_or(|v| v == at[1]);
+                let r = ui
+                    .interact(
+                        cell,
+                        ui.scope_id().with(("where_square", row, col)),
+                        egui::Sense::click(),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, word));
+                let r = r.note(format!(
+                    "Sticks to the {}: it keeps that distance from there on every screen.",
+                    word.to_lowercase()
+                ));
+                if on {
+                    painter.rect_filled(cell, 3.0, v.selection.bg_fill);
+                } else {
+                    let stroke = if r.hovered() {
+                        v.widgets.hovered.bg_stroke
+                    } else {
+                        v.widgets.noninteractive.bg_stroke
+                    };
+                    painter.rect_stroke(cell, 3.0, stroke, egui::StrokeKind::Inside);
                 }
-            });
+                if r.clicked() {
+                    out = Some(p);
+                }
+            }
+        }
+        ui.vertical(|ui| {
+            ui.label(RichText::new("Sticks to").weak().small());
+            ui.label(RichText::new(now.map_or("Custom", Preset::word)).strong());
+            ui.label(
+                RichText::new("Click a square to move it there.")
+                    .weak()
+                    .small(),
+            );
+        });
+    });
+    let mut across = x.is_none();
+    let mut down = y.is_none();
+    ui.checkbox(&mut across, "Stretch across")
+        .note("Stretches from one side to the other, keeping a gap at each end.");
+    ui.checkbox(&mut down, "Stretch down")
+        .note("Stretches from top to bottom, keeping a gap at each end.");
+    if across != x.is_none() || down != y.is_none() {
+        out = Some(preset_for([
+            if across { None } else { Some(x.unwrap_or(0.5)) },
+            if down { None } else { Some(y.unwrap_or(0.5)) },
+        ]));
+    }
+    out
+}
+
+/// The preset whose axes are these.
+fn preset_for(axes: [Option<f32>; 2]) -> Preset {
+    Preset::ALL
+        .into_iter()
+        .find(|p| p.axes() == axes)
+        .unwrap_or(Preset::Middle)
+}
+
+/// The numbers of one axis (0 across, 1 down), named for what they measure.
+fn axis_numbers(ui: &mut egui::Ui, a: usize, axis: &mut Axis) {
+    match axis {
+        Axis::Stick { at, pos, size, .. } => {
+            let from = match (a, *at) {
+                (0, v) if v <= 0.0 => "From the left",
+                (0, v) if v >= 1.0 => "From the right",
+                (0, _) => "From the centre",
+                (_, v) if v <= 0.0 => "From the top",
+                (_, v) if v >= 1.0 => "From the bottom",
+                _ => "From the middle",
+            };
             ui.horizontal(|ui| {
-                ui.label(if a == 0 { "Moved across" } else { "Moved down" });
+                ui.label(from);
                 ui.add(egui::DragValue::new(pos).speed(1.0).suffix(" px"))
                     .note("Pixels from that point, at the reference size. Minus goes left or up.");
                 ui.label(if a == 0 { "Width" } else { "Height" });
@@ -607,7 +799,12 @@ fn axis_editor(ui: &mut egui::Ui, a: usize, word: &str, axis: &mut Axis) {
                         .speed(1.0)
                         .range(0.0..=8000.0)
                         .suffix(" px"),
-                );
+                )
+                .spot(Spot::Named(if a == 0 {
+                    "game_ui.size"
+                } else {
+                    "game_ui.height"
+                }));
             });
         }
         Axis::Stretch {
@@ -648,9 +845,11 @@ fn text_style(ui: &mut egui::Ui, style: &mut TextStyle) {
                 .range(6.0..=400.0)
                 .suffix(" px"),
         )
-        .note("At the reference size. It grows and shrinks with the screen.");
+        .note("At the reference size. It grows and shrinks with the screen.")
+        .spot(Spot::Named("game_ui.text_size"));
         ui.label("Colour");
-        ui.color_edit_button_srgba_unmultiplied(&mut style.colour);
+        ui.color_edit_button_srgba_unmultiplied(&mut style.colour)
+            .spot(Spot::Named("game_ui.text_colour"));
     });
     align_row(ui, "Across", 0, &mut style.align[0]);
     align_row(ui, "Down", 1, &mut style.align[1]);
@@ -687,7 +886,8 @@ fn text_style(ui: &mut egui::Ui, style: &mut TextStyle) {
     }
     ui.horizontal(|ui| {
         ui.checkbox(&mut style.outline, "Outline")
-            .note("A dark edge around each letter, so it reads over any part of the game.");
+            .note("A dark edge around each letter, so it reads over any part of the game.")
+            .spot(Spot::Named("game_ui.outline"));
         ui.checkbox(&mut style.shadow, "Shadow")
             .note("A soft dark copy just below it.");
     });
@@ -725,7 +925,8 @@ fn value_name(ui: &mut egui::Ui, v: &mut String) {
     ui.horizontal(|ui| {
         ui.label("Variable");
         ui.text_edit_singleline(v)
-            .note("The variable it shows or sets, as Set variable and Variable boxes name it, or Vars[\"...\"] in C#. UiScale is the player's Menu and text size.");
+            .note("The variable it shows or sets, as Set variable and Variable boxes name it, or Vars[\"...\"] in C#. UiScale is the player's Menu and text size.")
+            .spot(Spot::Named("game_ui.value_name"));
     });
 }
 
@@ -760,7 +961,11 @@ fn actions_editor(ui: &mut egui::Ui, actions: &mut Vec<Action>, screens: &[Strin
                     } else {
                         screen.clone()
                     };
-                    egui::ComboBox::from_id_salt(("game_ui_action_screen", i))
+                    let missing = !(screen.trim().is_empty() && blank)
+                        && !screens
+                            .iter()
+                            .any(|s| s.trim().eq_ignore_ascii_case(screen.trim()));
+                    let combo = egui::ComboBox::from_id_salt(("game_ui_action_screen", i))
                         .selected_text(shown)
                         .show_ui(ui, |ui| {
                             if blank {
@@ -769,7 +974,11 @@ fn actions_editor(ui: &mut egui::Ui, actions: &mut Vec<Action>, screens: &[Strin
                             for s in screens {
                                 ui.selectable_value(screen, s.clone(), s);
                             }
-                        });
+                        })
+                        .response;
+                    if missing {
+                        combo.spot(Spot::Named("game_ui.action_screen"));
+                    }
                 }
                 Action::SendMessage { message } => {
                     ui.text_edit_singleline(message).note(
@@ -798,10 +1007,48 @@ fn actions_editor(ui: &mut egui::Ui, actions: &mut Vec<Action>, screens: &[Strin
     if ui
         .button("Add an action")
         .note("Something this button does by itself, with no Logic graph needed.")
+        .spot(Spot::Named("game_ui.add_action"))
         .clicked()
     {
         actions.push(Action::HideScreen {
             screen: String::new(),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The nine squares with Stretch across and Stretch down reach every
+    /// preset, each one once.
+    #[test]
+    fn the_picture_and_two_stretch_boxes_reach_all_16_places() {
+        let ends = [None, Some(0.0), Some(0.5), Some(1.0)];
+        let mut seen = Vec::new();
+        for x in ends {
+            for y in ends {
+                let p = preset_for([x, y]);
+                assert_eq!(p.axes(), [x, y]);
+                seen.push(p);
+            }
+        }
+        for p in Preset::ALL {
+            assert_eq!(seen.iter().filter(|s| **s == p).count(), 1, "{}", p.word());
+        }
+    }
+
+    #[test]
+    fn add_has_nine_kinds_in_three_groups_each_with_a_note() {
+        let mut kinds: Vec<&str> = ADD_GROUPS
+            .iter()
+            .flat_map(|(_, k)| k.iter().copied())
+            .collect();
+        kinds.sort();
+        kinds.dedup();
+        assert_eq!(kinds.len(), 9);
+        for k in kinds {
+            assert!(!add_note(k).is_empty(), "{k}");
+        }
     }
 }

@@ -10,11 +10,17 @@ use tf_logic::{Behaviour, Behaviours, LogicNode, Op, PinKind, SCENE, ThingRef, T
 
 use crate::app::EditorApp;
 use crate::graph_view::{Copied, GraphEvent, GraphLook, GraphView, NodeAction, PinLook};
+use crate::guide::spot;
+use crate::guide::{Spot, Spotted};
 use crate::help::Note;
 use crate::ui_kit::{self, Kind};
 
 mod box_list;
 mod fields;
+/// The Set variable button in Add a box, for a guide's outline.
+const SET_VARIABLE_SPOT: Spot = Spot::Named("logic.add.set_variable");
+/// The Set variable box that a walk asks you to link.
+const LINK_SPOT: Spot = Spot::Named("logic.link");
 
 #[derive(Default)]
 pub struct LogicState {
@@ -302,6 +308,7 @@ impl EditorApp {
                 if ui
                     .button("Add a behaviour")
                     .note("Adds a new set of rules here, starting with When play starts.")
+                    .spot(Spot::Named("logic.add_behaviour"))
                     .clicked()
                 {
                     self.add_behaviour(&current);
@@ -401,6 +408,29 @@ impl EditorApp {
             return;
         };
         let events = l.view.show(ui, &mut b.graph, &look);
+        // A walk pointing at the link to make: the Set variable box it names.
+        if spot::wants(ui.ctx(), LINK_SPOT) {
+            let name = self
+                .guide
+                .as_ref()
+                .and_then(|g| g.words.iter().find(|(k, _)| k == "name"))
+                .map(|(_, v)| v.trim().to_lowercase())
+                .unwrap_or_default();
+            let unlinked = b.graph.nodes().iter().find(|n| {
+                n.kind.op == Op::SetVariable
+                    && n.kind.name.trim().to_lowercase() == name
+                    && b.graph
+                        .source(tf_graph::InPin { node: n.id, pin: 0 })
+                        .is_none()
+            });
+            if let Some(n) = unlinked {
+                let size = crate::graph_view::node_size(&n.kind);
+                if spot::take_scroll(ui.ctx()) {
+                    l.view.show_area(n.pos, size);
+                }
+                spot::found(ui.ctx(), LINK_SPOT, l.view.screen_rect(n.pos, size));
+            }
+        }
         let mut actions = Vec::new();
         for e in events {
             match e {
@@ -500,9 +530,20 @@ impl EditorApp {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(&i.message);
                     if let Some(node) = i.node
-                        && ui.small_button("Show me").note("Picks the box.").clicked()
+                        && ui
+                            .small_button("Show me")
+                            .note("Picks the box and moves the canvas to it.")
+                            .clicked()
                     {
                         self.logic.view.selected = [node].into();
+                        let at = self
+                            .logic
+                            .current()
+                            .and_then(|b| b.graph.node(node))
+                            .map(|n| (n.pos, crate::graph_view::node_size(&n.kind)));
+                        if let Some((pos, size)) = at {
+                            self.logic.view.show_area(pos, size);
+                        }
                     }
                 });
             }
@@ -589,7 +630,13 @@ impl EditorApp {
         if let Some(what) = w.named {
             ui.horizontal(|ui| {
                 ui.label(what);
-                let r = ui.text_edit_singleline(&mut k.name).note(match what {
+                let r = ui.text_edit_singleline(&mut k.name);
+                let r = if k.op == Op::SetVariable {
+                    r.spot(Spot::Named("logic.box_name"))
+                } else {
+                    r
+                };
+                let r = r.note(match what {
                     "Key" => "The key's letter or name, such as E, Space or Up.",
                     "Message" => "Send message and When a message arrives with the same name go together.",
                     "Timer" => "Start timer and When a timer ends with the same name go together.",
