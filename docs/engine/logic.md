@@ -188,6 +188,26 @@ test `every_word_has_a_title_csharp_name_and_help` checks that every box in `Op:
 a C# name, a help line ending in a full stop and a starting value for each input, and that no two
 boxes share a title.
 
+Every box also needs a line in `crates/tf_logic/src/vocab/uses.rs` saying where to use it (the
+compiler asks for it, as that `match` lists every box), and a case in `csharp.rs` so its hover
+note can show its C# line; `crates/tf_logic/tests/types.rs` checks both.
+
+### Types, fields and local variables
+
+`crates/tf_logic/src/types.rs` works out what the C# compiler would: which variable a Variable or
+Set variable box means (a field in `Behaviour::fields`, or a local made by a Local variable box
+in scope), and what type a box with `PinKind::Same` pins works in (`int` + `float` is `float`).
+It walks each chain as a C# method, with a list of blocks like C#'s braces, so a local only
+reaches the boxes after it in its block. `check.rs` turns its findings and C#'s conversion rules
+(`PinKind::fits`) into Things to fix. `crates/tf_logic/src/run/arith.rs` does the maths in each
+type with C#'s answers, and `names.rs` holds what makes a C# name. In C# terms: `Typing` is the
+compiler's symbol table, `VarRef` is a resolved name, and `Value::fit` and `Value::cast` are
+C#'s implicit and explicit conversions.
+
+To add a type: a `PinKind` and a `Value` case (`vocab.rs`, `node.rs`), its `cast` and `fits`
+rules, its C# literal in `csharp.rs`, a pin colour and a value editor in
+`apps/terraforge/src/logic_ui.rs`.
+
 ### Give C# scripts something new to read
 
 Things a script reads (like `Position`) come in with each step. `ScriptStep` in
@@ -202,9 +222,10 @@ its zone; Wait carries on after the right number of steps; Repeat and Change var
 Repeat over the limit pauses play and names the box; timers, keys and values; the same rules give
 the same game; C# behaviours run beside the graphs (with a pretend script host); every word has a
 title, a C# name and help. `crates/tf_logic/tests/csharp.rs`: the door as C#, values, Ifs and
-Repeats. `crates/tf_csharp/tests/run.rs` builds and runs real C# (skipped without the .NET 10
+Repeats. `crates/tf_logic/tests/types.rs`: locals and their blocks, Repeat's `i`, C# division,
+casts, text, constants, an old scene carrying over, and a note and C# line for every box. `crates/tf_csharp/tests/run.rs` builds and runs real C# (skipped without the .NET 10
 SDK): a graph shown as C# runs the same, tweaks, mistakes naming the file and line, a loop that
-never ends is stopped, printing.
+never ends is stopped, printing, and typed fields and locals giving the same answers.
 
 Source of truth: `crates/tf_logic`, `crates/tf_csharp`, `scripting/TerraForge.Scripting`,
 `apps/terraforge/src/logic_ui.rs` and `apps/terraforge/src/csharp_ui.rs`. Change this page with them.

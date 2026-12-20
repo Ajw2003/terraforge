@@ -200,9 +200,10 @@ fn wait_carries_on_after_the_right_number_of_steps() {
         &scene_rules(g.behaviour("Later")),
     );
     run(&mut game, 60, &Actions::default());
+    // done is a field, as in C#: it exists from the start, at 0.
     assert_eq!(
         game.variable(SCENE, 0, "done"),
-        None,
+        Some(0.0),
         "not yet: started on step 0"
     );
     run(&mut game, 1, &Actions::default());
@@ -499,7 +500,8 @@ fn a_button_press_adds_to_the_score_and_shows_a_screen() {
         &scene_rules(g.behaviour("Shop")),
     );
     run(&mut game, 2, &Actions::default());
-    assert_eq!(game.ui_value("score"), None);
+    // The score field exists from the start, at 0, as a C# field does.
+    assert_eq!(game.ui_value("score"), Some(0.0));
     game.press_buttons(&["shop".to_string()]);
     run(&mut game, 1, &Actions::default());
     assert_eq!(game.ui_value("Score"), Some(5.0));

@@ -164,23 +164,32 @@ impl RuleNames {
         for list in behaviours.values() {
             for b in list {
                 if let Some(src) = &b.script {
-                    out.variables.extend(quoted_after(src, "Vars["));
+                    out.variables.extend(
+                        quoted_after(src, "Vars[")
+                            .iter()
+                            .map(|n| tf_logic::names::key(n)),
+                    );
+                    out.variables.extend(public_fields(src));
                     if src.contains("WhenButtonPressed") {
                         out.buttons.extend(quoted_after(src, "=="));
                         out.buttons.extend(quoted_after(src, "case "));
                     }
                     continue;
                 }
+                // Screens read a graph's public fields, with every variable
+                // its boxes name declared, as when Play starts.
+                let mut declared = b.clone();
+                declared.declare_missing();
+                out.variables.extend(
+                    declared
+                        .fields
+                        .iter()
+                        .filter(|f| f.public)
+                        .map(|f| tf_logic::names::key(&f.name)),
+                );
                 for n in b.graph.nodes() {
-                    let name = n.kind.name.trim().to_lowercase();
-                    match n.kind.op {
-                        Op::GetVariable | Op::SetVariable | Op::ChangeVariable => {
-                            out.variables.insert(name);
-                        }
-                        Op::ButtonPressed => {
-                            out.buttons.insert(name);
-                        }
-                        _ => {}
+                    if n.kind.op == Op::ButtonPressed {
+                        out.buttons.insert(n.kind.name.trim().to_lowercase());
                     }
                 }
             }
@@ -188,13 +197,29 @@ impl RuleNames {
         out
     }
 
+    /// Names match ignoring case, spaces and punctuation, as screens find
+    /// fields: "high score" is the field `highScore`.
     pub fn has_variable(&self, name: &str) -> bool {
-        self.variables.contains(&name.trim().to_lowercase())
+        self.variables.contains(&tf_logic::names::key(name))
     }
 
     pub fn listens(&self, button: &str) -> bool {
         self.buttons.contains(&button.trim().to_lowercase())
     }
+}
+
+/// The names of `public int`, `float`, `double` and `bool` fields in C#
+/// source, as screens match them.
+fn public_fields(src: &str) -> Vec<String> {
+    let words: Vec<&str> = src
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|w| !w.is_empty())
+        .collect();
+    words
+        .windows(3)
+        .filter(|w| w[0] == "public" && matches!(w[1], "int" | "float" | "double" | "bool"))
+        .map(|w| tf_logic::names::key(w[2]))
+        .collect()
 }
 
 /// Every "..." string that comes right after `marker` in C# source.
@@ -554,5 +579,22 @@ mod tests {
         assert!(names.listens("play") && names.listens("Shop"));
         assert!(names.has_variable("score") && names.has_variable("COINS"));
         assert!(!names.listens("Quit"));
+        // A C# script's public fields, and a field matched loosely.
+        let c = tf_logic::Behaviour::script(
+            "Fields",
+            "public class Fields : Behaviour { public int highScore = 0; private float hidden; }",
+        );
+        let mut f = tf_logic::Behaviour::new("Graph");
+        let mut lives = tf_logic::Field::new("lives", tf_logic::PinKind::Int);
+        lives.public = true;
+        f.fields.push(lives);
+        f.fields
+            .push(tf_logic::Field::new("secret", tf_logic::PinKind::Int));
+        let names = RuleNames::of(&Behaviours::from([(
+            tf_logic::SCENE.to_string(),
+            vec![c, f],
+        )]));
+        assert!(names.has_variable("high score") && names.has_variable("Lives"));
+        assert!(!names.has_variable("hidden") && !names.has_variable("secret"));
     }
 }

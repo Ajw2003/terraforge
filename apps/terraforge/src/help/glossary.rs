@@ -83,9 +83,19 @@ pub const GLOSSARY: &[Term] = &[
         &["brush"],
     ),
     t(
+        "C# types",
+        "What a value holds, by its C# name: int (a whole number), float (a number with a point, Unity's usual number), double (a float with more digits), bool (true or false), string (text) and char (one letter).",
+        &["int", "ints", "float", "floats", "bool", "string", "char"],
+    ),
+    t(
         "Camera cut",
         "A jump from one camera to another at a moment in the shot.",
         &["camera cut"],
+    ),
+    t(
+        "Cast",
+        "Turning a value into another type on purpose, such as (int)2.9, which gives 2. C# needs one where a value could lose something, so Logic has Convert boxes for it.",
+        &["cast", "casts"],
     ),
     t(
         "Clip",
@@ -96,6 +106,11 @@ pub const GLOSSARY: &[Term] = &[
         "Collision shape",
         "The simple shape (a box, ball or capsule, or the model itself) that stands in for a thing when other things bump into it.",
         &["collision shape", "collider"],
+    ),
+    t(
+        "Constant",
+        "A field that never changes while playing (C# const), such as a speed you only tune by hand.",
+        &["constant", "constants"],
     ),
     t(
         "Detail levels (LOD)",
@@ -136,6 +151,11 @@ pub const GLOSSARY: &[Term] = &[
         "FBX",
         "A 3D file format. TerraForge reads only the shape from it and writes models without animation.",
         &["fbx"],
+    ),
+    t(
+        "Field",
+        "A variable that belongs to a behaviour and lasts as long as the thing it is on, one for each copy. In C# it is written at the top of the class.",
+        &["field", "fields"],
     ),
     t(
         "Field of view",
@@ -207,6 +227,11 @@ pub const GLOSSARY: &[Term] = &[
         "Light bands",
         "A toon look where light falls in a few flat steps instead of a smooth fade.",
         &["light band", "toon"],
+    ),
+    t(
+        "Local variable",
+        "A variable made inside one chain, like inside a C# method. It exists from its Local variable box to the end of its block (its scope), and is gone when the chain ends.",
+        &["local variable", "local variables"],
     ),
     t(
         "Loop cut",
@@ -590,7 +615,7 @@ mod tests {
                 assert_eq!(words(s).join(" "), *s, "{s} should be plain words");
             }
         }
-        assert!((40..=90).contains(&GLOSSARY.len()));
+        assert!((40..=120).contains(&GLOSSARY.len()));
     }
 
     #[test]

@@ -2,6 +2,18 @@
 
 Choices made while building Terra Forge and while writing its specs, newest first. Each entry says who decided and why, so later work can follow or undo it on purpose. Entries marked "Documentation agent proposal - needs the user's approval" are not approved yet.
 
+## 2026-12-20 - C# types, fields and local variables in Logic
+
+- Mode: built by Claude
+- Decided by: the owner asked that Logic's variables have C# types under their C# names, that lists, arrays and all of C#'s and Unity's building blocks exist as boxes, that "a variable is not just a number, it is a temporary value declared inside a function that exists only there", that Logic never goes against normal C#, and that the box list's groups fold, can be searched and have a hover note on every box saying what it does and where to use it. The owner approved the design (docs/design/2026-12-20-logic-types-design.md) and chose to keep `Position` and `Thing` as the C# names of Terra Forge's own types rather than Unity's `Vector3` and `GameObject`. Choices made by Claude:
+  - Built in slices: this one is types, fields, locals, constants, casts and the box list; lists, arrays and more loops are slice 2; Unity's library (Mathf, Quaternion, Color, Vector2) slice 3; your own methods slice 4.
+  - Today's named variables already behaved like fields (lasting while playing, one set per copy), so they became `public float` fields, and naming an undeclared variable on Set variable or Change variable declares one, so old scenes and quick scores keep working and C# still gets its declaration.
+  - Scope is checked the way the C# compiler does it, and C#'s conversion, division and comparison rules replace Logic's own: an int divided by 0 pauses play, a float divided by 0 is Infinity (it was 0), floats compare exactly (they were within 0.0001). Where a link C# would refuse is made anyway, play turns the value into the right type so the game still runs, and Things to fix says which cast C# needs.
+  - Group names, box titles and the open-at-start groups stay as they were (When and Do open, "Decide and wait"), and Things, positions and time stay in Values, because the guided tutorials (PR 99) and the Show me walkthroughs click them by name. For the same reason a group's box count is in its hover note, not its title, and each box's C# is in its hover note rather than beside its name.
+  - A field's Show in Inspector tick from the design was left out: graph fields are per behaviour, not per copy, so it would have promised more than it did. Fields have Public and Constant.
+  - Screens match names ignoring case, spaces and punctuation, so a HUD bound to "high score" finds `highScore`, and they read a C# script's public number and bool fields as well as `Vars`.
+- Why: so the Logic graph teaches the same C# a Unity user writes, and so nothing learnt in the graph has to be unlearnt in code.
+
 ## 2026-12-19 - Rider and RustRover set-up for the engine guide
 
 - Mode: built by Claude

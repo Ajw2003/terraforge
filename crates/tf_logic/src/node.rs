@@ -21,7 +21,9 @@ pub enum ThingRef {
     Id(u64),
 }
 
-/// A value on a pin.
+/// A value on a pin, a field or a local variable. The first five keep
+/// their saved names so old scenes open: `Number` is C#'s `float`, `YesNo`
+/// its `bool`, `Text` its `string`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Value {
     Number(f32),
@@ -29,18 +31,25 @@ pub enum Value {
     Text(String),
     Position([f32; 3]),
     Thing(ThingRef),
+    Int(i32),
+    Double(f64),
+    Char(char),
 }
 
 impl Value {
-    /// What an unlinked pin of this kind starts as.
+    /// What an unlinked pin of this kind starts as: C#'s `default`, except
+    /// that a Thing pin starts as the thing the rules are on.
     pub fn default_for(kind: PinKind) -> Option<Self> {
         Some(match kind {
             PinKind::Flow => return None,
-            PinKind::Number => Self::Number(0.0),
+            PinKind::Number | PinKind::Same => Self::Number(0.0),
             PinKind::YesNo => Self::YesNo(false),
             PinKind::Text => Self::Text(String::new()),
             PinKind::Position => Self::Position([0.0; 3]),
             PinKind::Thing => Self::Thing(ThingRef::Me),
+            PinKind::Int => Self::Int(0),
+            PinKind::Double => Self::Double(0.0),
+            PinKind::Char => Self::Char('\0'),
         })
     }
 
@@ -51,36 +60,64 @@ impl Value {
             Self::Text(_) => PinKind::Text,
             Self::Position(_) => PinKind::Position,
             Self::Thing(_) => PinKind::Thing,
+            Self::Int(_) => PinKind::Int,
+            Self::Double(_) => PinKind::Double,
+            Self::Char(_) => PinKind::Char,
         }
     }
 
+    /// As a float, for anything that wants a float.
     pub fn number(&self) -> f32 {
+        self.double() as f32
+    }
+
+    /// As a double: the widest number, for maths in any number type.
+    pub fn double(&self) -> f64 {
         match self {
-            Self::Number(n) => *n,
-            Self::YesNo(b) => f32::from(u8::from(*b)),
+            Self::Number(n) => f64::from(*n),
+            Self::Int(n) => f64::from(*n),
+            Self::Double(n) => *n,
+            Self::Char(c) => f64::from(u32::from(*c)),
+            Self::YesNo(b) => f64::from(u8::from(*b)),
             _ => 0.0,
+        }
+    }
+
+    /// As an int, dropping any fraction, as C#'s `(int)` cast does.
+    pub fn int(&self) -> i32 {
+        match self {
+            Self::Int(n) => *n,
+            Self::Char(c) => u32::from(*c) as i32,
+            // `as` drops the fraction and keeps NaN and huge numbers in range.
+            v => v.double() as i32,
         }
     }
 
     pub fn yes(&self) -> bool {
         match self {
             Self::YesNo(b) => *b,
-            Self::Number(n) => *n != 0.0,
+            Self::Number(_) | Self::Int(_) | Self::Double(_) | Self::Char(_) => {
+                self.double() != 0.0
+            }
             Self::Text(t) => !t.is_empty(),
             Self::Thing(t) => *t != ThingRef::Nobody,
             Self::Position(_) => true,
         }
     }
 
+    /// The value as text, as C#'s `ToString()` writes it.
     pub fn text(&self) -> String {
         match self {
             Self::Text(t) => t.clone(),
             Self::Number(n) => trim(*n),
-            Self::YesNo(b) => if *b { "yes" } else { "no" }.into(),
+            Self::Int(n) => n.to_string(),
+            Self::Double(n) => trim_double(*n),
+            Self::Char(c) => c.to_string(),
+            Self::YesNo(b) => if *b { "True" } else { "False" }.into(),
             Self::Position([x, y, z]) => format!("{}, {}, {}", trim(*x), trim(*y), trim(*z)),
             Self::Thing(ThingRef::Me) => "this thing".into(),
             Self::Thing(ThingRef::Player) => "the player".into(),
-            Self::Thing(ThingRef::Nobody) => "nobody".into(),
+            Self::Thing(ThingRef::Nobody) => String::new(),
             Self::Thing(ThingRef::Id(id)) => format!("thing {id}"),
         }
     }
@@ -98,6 +135,59 @@ impl Value {
             _ => ThingRef::Nobody,
         }
     }
+
+    /// The value as `kind`, where C# would let it go there by itself (int
+    /// into float, float into double). None where C# needs a cast.
+    pub fn fit(&self, kind: PinKind) -> Option<Self> {
+        if kind == PinKind::Same || self.kind() == kind {
+            return Some(self.clone());
+        }
+        if !self.kind().fits(kind) {
+            return None;
+        }
+        Some(self.cast(kind))
+    }
+
+    /// The value turned into `kind` as a C# cast would: `(int)2.9` is 2,
+    /// `(float)3` is 3. Text is read as a number where it is one. What
+    /// can't be turned into `kind` becomes its default.
+    pub fn cast(&self, kind: PinKind) -> Self {
+        if self.kind() == kind || kind == PinKind::Same {
+            return self.clone();
+        }
+        match (kind, self) {
+            (PinKind::Number, Self::Text(t)) => Self::Number(t.trim().parse().unwrap_or(0.0)),
+            (PinKind::Double, Self::Text(t)) => Self::Double(t.trim().parse().unwrap_or(0.0)),
+            (PinKind::Int, Self::Text(t)) => {
+                Self::Int(t.trim().parse::<f64>().map(|n| n as i32).unwrap_or(0))
+            }
+            (PinKind::Number, v) => Self::Number(v.number()),
+            (PinKind::Double, v) => Self::Double(v.double()),
+            (PinKind::Int, v) => Self::Int(v.int()),
+            (PinKind::Char, v) if v.kind().is_number() => {
+                Self::Char(char::from_u32(v.int().max(0) as u32).unwrap_or('\0'))
+            }
+            (PinKind::Char, Self::Text(t)) => Self::Char(t.chars().next().unwrap_or('\0')),
+            (PinKind::Text, v) => Self::Text(v.text()),
+            (PinKind::YesNo, v) => Self::YesNo(v.yes()),
+            _ => Self::default_for(kind).unwrap_or(Self::Number(0.0)),
+        }
+    }
+}
+
+/// A double written without trailing zeros, like [`trim`].
+pub fn trim_double(n: f64) -> String {
+    if n.is_finite() {
+        let s = format!("{n:.6}");
+        let s = s.trim_end_matches('0').trim_end_matches('.');
+        if s == "-0" { "0".into() } else { s.into() }
+    } else if n.is_nan() {
+        "NaN".into()
+    } else if n > 0.0 {
+        "∞".into()
+    } else {
+        "-∞".into()
+    }
 }
 
 /// A number written without trailing zeros: 3, 0.5, -1.25.
@@ -107,7 +197,7 @@ pub fn trim(n: f32) -> String {
         let s = s.trim_end_matches('0').trim_end_matches('.');
         if s == "-0" { "0".into() } else { s.into() }
     } else {
-        "0".into()
+        trim_double(f64::from(n))
     }
 }
 
@@ -121,8 +211,12 @@ pub struct LogicNode {
     /// What each input pin is when nothing is linked to it, one per input
     /// (flow pins hold nothing).
     pub values: Vec<Option<Value>>,
-    /// The value of a Number, Yes or no, or Text box.
+    /// The value of an int, float, bool, string... box.
     pub constant: Option<Value>,
+    /// The type a Local variable box makes, or the type an Add, Is the same
+    /// as or other box with [`PinKind::Same`] pins is set to. None for a
+    /// box that follows its links.
+    pub ty: Option<PinKind>,
 }
 
 impl Default for LogicNode {
@@ -138,10 +232,14 @@ impl LogicNode {
             Op::Number => Some(Value::Number(0.0)),
             Op::YesNo => Some(Value::YesNo(true)),
             Op::Text => Some(Value::Text("Hello".into())),
+            Op::Int => Some(Value::Int(0)),
+            Op::Double => Some(Value::Double(0.0)),
+            Op::Char => Some(Value::Char('A')),
             _ => None,
         };
         let name = match op {
             Op::KeyPressed | Op::KeyReleased => "E".into(),
+            Op::LocalVariable => "temp".into(),
             _ if op.is_phone() && w.named.is_some() => "A".into(),
             _ if w.named.is_some() => match w.named {
                 Some("Message") => "Open".into(),
@@ -164,13 +262,17 @@ impl LogicNode {
         match op {
             Op::ShowText => start(1, Value::Text("Hello".into())),
             Op::Wait | Op::StartTimer => start(1, Value::Number(1.0)),
-            Op::Repeat => start(1, Value::Number(3.0)),
+            Op::Repeat => start(1, Value::Int(3)),
             Op::MoveBy => start(2, Value::Position([0.0, 1.0, 0.0])),
             Op::Push => {
                 start(2, Value::Position([0.0, 0.0, -1.0]));
                 start(3, Value::Number(10.0));
             }
-            Op::SetVariable | Op::ChangeVariable | Op::Random => start(1, Value::Number(1.0)),
+            Op::SetVariable | Op::ChangeVariable | Op::TakeFromVariable | Op::Random => {
+                start(1, Value::Number(1.0));
+            }
+            Op::Scale => start(1, Value::Number(1.0)),
+            Op::Join => start(0, Value::Text("Score: ".into())),
             Op::PhoneTilt | Op::PhoneStick => start(1, Value::Number(5.0)),
             Op::BuzzPhone => {
                 start(2, Value::Number(1.0));
@@ -189,28 +291,38 @@ impl LogicNode {
             name,
             values,
             constant,
+            ty: (op == Op::LocalVariable).then_some(PinKind::Number),
         }
     }
 
     /// Put things right after loading a file from another version: one
-    /// value for each input, of the right kind.
+    /// value for each input, of the right type. A value of another type is
+    /// turned into the right one where it can be (a Repeat's 3.0 times
+    /// becomes the int 3), so old scenes run the same.
     pub fn repair(&mut self) {
         let inputs = self.op.word().inputs;
         self.values.resize(inputs.len(), None);
         for (v, p) in self.values.iter_mut().zip(inputs) {
-            let fits = match v {
-                Some(v) => v.kind() == p.kind,
-                None => p.kind == PinKind::Flow,
+            *v = match (v.take(), p.kind) {
+                (_, PinKind::Flow) => None,
+                (Some(x), PinKind::Same) => Some(x),
+                (Some(x), k) if x.kind() == k => Some(x),
+                (Some(x), k) => Some(x.cast(k)),
+                (None, k) => Value::default_for(k),
             };
-            if !fits {
-                *v = Value::default_for(p.kind);
-            }
         }
-        if let Some(c) = &self.constant {
-            let want = self.op.word().outputs[0].kind;
-            if c.kind() != want {
-                self.constant = Value::default_for(want);
-            }
+        let want = self.op.word().outputs.first().map(|p| p.kind);
+        self.constant = match (self.constant.take(), want) {
+            _ if !self.op.has_constant() => None,
+            (Some(c), Some(k)) => Some(c.cast(k)),
+            (None, Some(k)) => Value::default_for(k),
+            (c, None) => c,
+        };
+        if matches!(self.ty, Some(PinKind::Flow | PinKind::Same)) {
+            self.ty = None;
+        }
+        if self.op == Op::LocalVariable && self.ty.is_none() {
+            self.ty = Some(PinKind::Number);
         }
     }
 
@@ -219,7 +331,7 @@ impl LogicNode {
         let w = self.op.word();
         match (w.named, &self.constant) {
             (Some(_), _) if !self.name.is_empty() => format!("{}: {}", w.title, self.name),
-            (_, Some(c)) => format!("{}: {}", w.title, c.text()),
+            (_, Some(c)) => format!("{}: {}", w.title, crate::csharp::literal(c)),
             _ => w.title.to_owned(),
         }
     }
@@ -249,6 +361,74 @@ pub struct Behaviour {
     pub script: Option<String>,
     /// `[Tweak]` values changed in the Inspector, by field name.
     pub tweaks: BTreeMap<String, f32>,
+    /// The graph's fields: variables that belong to these rules, one set
+    /// for each thing they run on, kept while playing. C#: the class's
+    /// fields, written above its methods.
+    pub fields: Vec<Field>,
+}
+
+/// A field of a Logic graph: a variable that lasts as long as the thing
+/// the rules are on.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Field {
+    /// A C# name: letters, digits and `_`, not starting with a digit.
+    pub name: String,
+    /// Its type: int, float, bool, string, Position...
+    pub kind: PinKind,
+    /// The value it has when play starts. A Thing field starts as null,
+    /// as C# can't start a field with `Me`.
+    pub start: Value,
+    /// Other rules and screens can read it (C# `public`). Otherwise it is
+    /// `private`, as C# advises.
+    pub public: bool,
+    /// It never changes (C# `const`).
+    pub constant: bool,
+}
+
+impl Default for Field {
+    fn default() -> Self {
+        Self::new("newField", PinKind::Number)
+    }
+}
+
+impl Field {
+    pub fn new(name: impl Into<String>, kind: PinKind) -> Self {
+        let start = if kind == PinKind::Thing {
+            Value::Thing(ThingRef::Nobody)
+        } else {
+            Value::default_for(kind).unwrap_or(Value::Number(0.0))
+        };
+        Self {
+            name: name.into(),
+            kind,
+            start,
+            public: false,
+            constant: false,
+        }
+    }
+
+    /// Change its type, turning the starting value into the new type.
+    pub fn set_kind(&mut self, kind: PinKind) {
+        self.kind = kind;
+        self.repair();
+    }
+
+    /// The starting value of the right type; a constant only where C#
+    /// allows one.
+    pub fn repair(&mut self) {
+        if !PinKind::VALUES.contains(&self.kind) {
+            self.kind = PinKind::Number;
+        }
+        self.start = if self.kind == PinKind::Thing {
+            Value::Thing(ThingRef::Nobody)
+        } else {
+            self.start.cast(self.kind)
+        };
+        if !self.kind.can_be_constant() {
+            self.constant = false;
+        }
+    }
 }
 
 impl Behaviour {
@@ -277,12 +457,65 @@ impl Behaviour {
             .unwrap_or_else(|| crate::csharp::class_name(&self.name))
     }
 
-    /// Mend links and values after loading.
+    /// Mend links and values after loading, and give every variable an
+    /// old scene's boxes name a field (see [`Behaviour::declare_missing`]).
     pub fn repair(&mut self) {
         for n in self.graph.nodes_mut() {
             n.kind.repair();
         }
         self.graph.repair();
+        for f in &mut self.fields {
+            f.repair();
+        }
+        if self.script.is_none() {
+            self.declare_missing();
+        }
+    }
+
+    /// The field with this name.
+    pub fn field(&self, name: &str) -> Option<usize> {
+        self.fields.iter().position(|f| f.name == name.trim())
+    }
+
+    /// C# needs every variable declared. A Variable, Set variable or other
+    /// box naming a variable that no field and no Local variable box has
+    /// gets a public float field of that name, starting at 0: what a named
+    /// variable was before Logic had types, so old scenes run the same. A
+    /// name that isn't a C# name becomes one ("high score" becomes
+    /// `highScore`) on the boxes too. Returns the fields it added.
+    pub fn declare_missing(&mut self) -> Vec<String> {
+        let locals: std::collections::BTreeSet<String> = self
+            .graph
+            .nodes()
+            .iter()
+            .filter(|n| n.kind.op == Op::LocalVariable)
+            .map(|n| n.kind.name.trim().to_owned())
+            .collect();
+        let mut added = Vec::new();
+        for n in self.graph.nodes_mut() {
+            let k = &mut n.kind;
+            if !k.op.uses_variable() || k.op == Op::LocalVariable {
+                continue;
+            }
+            let name = k.name.trim().to_owned();
+            if name.is_empty() || locals.contains(&name) {
+                continue;
+            }
+            if self.fields.iter().any(|f| f.name == name) {
+                continue;
+            }
+            let id = crate::names::csharp_name(&name);
+            if id != k.name {
+                k.name = id.clone();
+            }
+            if !self.fields.iter().any(|f| f.name == id) && !locals.contains(&id) {
+                let mut f = Field::new(id.clone(), PinKind::Number);
+                f.public = true;
+                self.fields.push(f);
+                added.push(id);
+            }
+        }
+        added
     }
 }
 

@@ -72,10 +72,12 @@ pressed** actions, which work with no rules at all: **Show screen**, **Hide scre
 screen), **Send message**, **Set a value** and **Stop play**. A press counts when the mouse button
 comes up over the same button.
 
-Bars, sliders and toggles name a variable. They read the scene's behaviour variable of that name
-first, then any behaviour's, then a C# behaviour's `Vars`, then values the screens set
-themselves. A slider or toggle writes back into the variables of that name, and C# `Vars` get it
-on the next step.
+Bars, sliders and toggles name a variable. They read the scene's behaviour's public field of
+that name first, then any behaviour's, then a C# behaviour's public fields and `Vars`, then
+values the screens set themselves. Names match ignoring case, spaces and punctuation, so
+"high score" finds the field `highScore`. A slider or toggle writes back into the public fields
+of that name (an `int` field drops the fraction, as C#'s cast does), and C# scripts get it on the
+next step. A private field can't be read by screens: tick Public on it (docs/LOGIC.md).
 
 ## While playing
 

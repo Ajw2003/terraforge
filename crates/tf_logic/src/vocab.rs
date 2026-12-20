@@ -4,27 +4,54 @@
 
 use serde::{Deserialize, Serialize};
 
-/// What flows along a pin: the "go on" of a chain, or a kind of value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+mod uses;
+
+/// What flows along a pin: the "go on" of a chain, or a type of value.
+/// Value types show their C# names (`float`, `bool`); the saved names of
+/// the first five stay as they were so old scenes open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum PinKind {
     /// Thick, with an arrow: what happens next.
     Flow,
+    /// C# `float`.
     Number,
+    /// C# `bool`.
     YesNo,
+    /// C# `string`.
     Text,
     Position,
     Thing,
+    /// C# `int`.
+    Int,
+    /// C# `double`.
+    Double,
+    /// C# `char`.
+    Char,
+    /// Whatever type the box works with: a variable's type, or what an Add
+    /// box adds (it follows its links, as C# does).
+    Same,
 }
 
 impl PinKind {
+    /// Every type a value, a field or a local can have, in the order the
+    /// pickers list them.
+    pub const VALUES: [Self; 8] = [
+        Self::Int,
+        Self::Number,
+        Self::Double,
+        Self::YesNo,
+        Self::Text,
+        Self::Char,
+        Self::Position,
+        Self::Thing,
+    ];
+
+    /// The name shown on pins and in lists: the C# type.
     pub fn word(self) -> &'static str {
         match self {
             Self::Flow => "What happens next",
-            Self::Number => "Number",
-            Self::YesNo => "Yes or no",
-            Self::Text => "Text",
-            Self::Position => "Position",
-            Self::Thing => "Thing",
+            Self::Same => "the box's type",
+            k => k.csharp(),
         }
     }
 
@@ -37,7 +64,68 @@ impl PinKind {
             Self::Text => "string",
             Self::Position => "Position",
             Self::Thing => "Thing",
+            Self::Int => "int",
+            Self::Double => "double",
+            Self::Char => "char",
+            Self::Same => "var",
         }
+    }
+
+    /// What a value of this type holds, in plain words, for hover notes.
+    pub fn plain(self) -> &'static str {
+        match self {
+            Self::Flow => "What happens next: link a Then to a Go.",
+            Self::Int => "A whole number, like 3, -2 or 100: counts, lives, an index.",
+            Self::Number => {
+                "A number with a decimal point, like 2.5: speed, seconds, size. Unity's usual number."
+            }
+            Self::Double => {
+                "A decimal with about twice the digits of a float. For long sums; Unity itself uses float."
+            }
+            Self::YesNo => "true or false.",
+            Self::Text => "Text, like \"Hello\".",
+            Self::Char => "One letter or symbol, like 'A'.",
+            Self::Position => "A position, direction or size in 3D: X, Y and Z, in metres.",
+            Self::Thing => "A thing in the scene, or null for none.",
+            Self::Same => "The same type as the box works with.",
+        }
+    }
+
+    /// int, float or double.
+    pub fn is_number(self) -> bool {
+        matches!(self, Self::Int | Self::Number | Self::Double)
+    }
+
+    /// C# lets a value of this type go into `to` by itself: the same type,
+    /// or a widening like int into float (C#'s implicit conversions).
+    pub fn fits(self, to: Self) -> bool {
+        self == to
+            || matches!(
+                (self, to),
+                (Self::Int, Self::Number | Self::Double)
+                    | (Self::Number, Self::Double)
+                    | (Self::Char, Self::Int | Self::Number | Self::Double)
+            )
+    }
+
+    /// The type C# gives `a op b` for two numbers: the wider one. Two chars
+    /// make an int, as in C#.
+    pub fn wider(a: Self, b: Self) -> Self {
+        let rank = |k: Self| match k {
+            Self::Double => 3,
+            Self::Number => 2,
+            _ => 1,
+        };
+        let w = if rank(a) >= rank(b) { a } else { b };
+        if w == Self::Char { Self::Int } else { w }
+    }
+
+    /// C# allows a `const` of this type.
+    pub fn can_be_constant(self) -> bool {
+        matches!(
+            self,
+            Self::Int | Self::Number | Self::Double | Self::YesNo | Self::Text | Self::Char
+        )
     }
 }
 
@@ -59,7 +147,7 @@ const fn pin(name: &'static str, kind: PinKind) -> Pin {
     Pin { name, kind }
 }
 
-/// The groups in the Tool shelf.
+/// The groups in the Add a box list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Group {
     /// Start a chain.
@@ -68,21 +156,33 @@ pub enum Group {
     Actions,
     /// Decide, repeat and wait.
     Flow,
-    /// Numbers, yes or no, text, positions and things.
-    Values,
-    /// Named values that last while playing.
+    /// Fields and local variables.
     Variables,
+    /// Typed-in values, things and positions.
+    Values,
+    /// Arithmetic: + - * / %.
+    Math,
+    /// == != < > <= >=, && || ! and ?:.
+    Compare,
+    /// Joining text.
+    Text,
+    /// Casts and parsing.
+    Convert,
     /// Phones as motion controllers, through Drop Motion.
     Phones,
 }
 
 impl Group {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 10] = [
         Self::Events,
         Self::Actions,
         Self::Flow,
-        Self::Values,
         Self::Variables,
+        Self::Values,
+        Self::Math,
+        Self::Compare,
+        Self::Text,
+        Self::Convert,
         Self::Phones,
     ];
 
@@ -91,19 +191,37 @@ impl Group {
             Self::Events => "When",
             Self::Actions => "Do",
             Self::Flow => "Decide and wait",
-            Self::Values => "Values",
             Self::Variables => "Variables",
+            Self::Values => "Values",
+            Self::Math => "Math",
+            Self::Compare => "Compare and logic",
+            Self::Text => "Text",
+            Self::Convert => "Convert",
             Self::Phones => "Phones",
         }
     }
 
     pub fn help(self) -> &'static str {
         match self {
-            Self::Events => "Boxes that start a chain when something happens.",
-            Self::Actions => "Boxes that make something happen.",
-            Self::Flow => "Boxes that choose a way, repeat, or wait before going on.",
-            Self::Values => "Boxes that give a number, a yes or no, text, a position or a thing.",
-            Self::Variables => "Named numbers that last while playing, such as a score.",
+            Self::Events => {
+                "Boxes that start a chain when something happens. Each kind is one C# method."
+            }
+            Self::Actions => "Boxes that make something happen: one C# statement each.",
+            Self::Flow => {
+                "Boxes that choose a way, repeat, or wait before going on: if, for and await."
+            }
+            Self::Variables => {
+                "Fields that belong to these rules and last while playing, local variables that live only inside one chain, and boxes that read and change them."
+            }
+            Self::Values => {
+                "Values you type in (int, float, bool, string...), positions, and things in the scene."
+            }
+            Self::Math => "Arithmetic on int, float and double: + - * / %. Add also joins text.",
+            Self::Compare => {
+                "Comparing values and combining true or false: == != < > <= >=, && || ! and ?:."
+            }
+            Self::Text => "Making text: joining it with other values.",
+            Self::Convert => "Turning one type into another: casts like (int), ToString and Parse.",
             Self::Phones => {
                 "Phones as motion controllers, through Drop Motion: tilt, twist, turn, pointer, swing, shake and throw."
             }
@@ -184,6 +302,30 @@ pub enum Op {
     PhoneButtonHeld,
     PhoneJoined,
     PhonesJoined,
+    // ---- Added with C# types (saved by name, so order here is free) ----
+    LocalVariable,
+    TakeFromVariable,
+    CountUp,
+    CountDown,
+    Int,
+    Double,
+    Char,
+    Nobody,
+    PositionParts,
+    Remainder,
+    Negate,
+    Scale,
+    IsNotEqual,
+    AtLeast,
+    AtMost,
+    PickOne,
+    Join,
+    ToInt,
+    ToFloat,
+    ToDouble,
+    ToText,
+    ReadInt,
+    ReadFloat,
 }
 
 /// Everything about one word.
@@ -208,7 +350,8 @@ const THEN: &[Pin] = &[flow("Then")];
 const GO: Pin = flow("Go");
 
 impl Op {
-    pub const ALL: [Op; 64] = [
+    /// Every box, in the order the Add a box list shows them in each group.
+    pub const ALL: [Op; 87] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::KeyPressed,
@@ -231,30 +374,53 @@ impl Op {
         Op::If,
         Op::Repeat,
         Op::Wait,
+        Op::GetVariable,
+        Op::SetVariable,
+        Op::ChangeVariable,
+        Op::TakeFromVariable,
+        Op::CountUp,
+        Op::CountDown,
+        Op::LocalVariable,
+        Op::Int,
         Op::Number,
+        Op::Double,
         Op::YesNo,
         Op::Text,
+        Op::Char,
         Op::MakePosition,
+        Op::PositionParts,
         Op::Me,
         Op::ThePlayer,
+        Op::Nobody,
         Op::PositionOf,
         Op::Distance,
         Op::IsPlayer,
+        Op::Random,
+        Op::SecondsPlayed,
         Op::Add,
         Op::Subtract,
         Op::Multiply,
         Op::Divide,
+        Op::Remainder,
+        Op::Negate,
+        Op::Scale,
+        Op::IsEqual,
+        Op::IsNotEqual,
         Op::IsMore,
         Op::IsLess,
-        Op::IsEqual,
+        Op::AtLeast,
+        Op::AtMost,
         Op::Not,
         Op::And,
         Op::Or,
-        Op::Random,
-        Op::SecondsPlayed,
-        Op::GetVariable,
-        Op::SetVariable,
-        Op::ChangeVariable,
+        Op::PickOne,
+        Op::Join,
+        Op::ToInt,
+        Op::ToFloat,
+        Op::ToDouble,
+        Op::ToText,
+        Op::ReadInt,
+        Op::ReadFloat,
         Op::PhoneJoins,
         Op::PhoneLeaves,
         Op::PhoneSwung,
@@ -478,9 +644,9 @@ impl Op {
                 "Repeat",
                 "for",
                 G::Flow,
-                "Runs Each time this many times, then goes on along Then.",
-                const { &[GO, pin("Times", Number)] },
-                const { &[flow("Each time"), flow("Then")] },
+                "Runs Each time this many times, then goes on along Then. i counts 0, 1, 2 and only exists inside Each time, like a for loop's counter.",
+                const { &[GO, pin("Times", Int)] },
+                const { &[flow("Each time"), flow("Then"), pin("i", Int)] },
                 None,
             ),
             Op::Wait => w(
@@ -493,30 +659,30 @@ impl Op {
                 None,
             ),
             Op::Number => w(
-                "Number",
+                "float",
                 "float",
                 G::Values,
-                "A number you type in.",
+                "A float you type in: a number with a decimal point, like 2.5.",
                 &[],
-                const { &[pin("Number", Number)] },
+                const { &[pin("Value", Number)] },
                 None,
             ),
             Op::YesNo => w(
-                "Yes or no",
+                "bool",
                 "bool",
                 G::Values,
-                "A yes or no you pick.",
+                "A bool you pick: true or false.",
                 &[],
-                const { &[pin("Yes or no", YesNo)] },
+                const { &[pin("Value", YesNo)] },
                 None,
             ),
             Op::Text => w(
-                "Text",
+                "string",
                 "string",
                 G::Values,
-                "Words you type in.",
+                "A string you type in: text, like \"Hello\".",
                 &[],
-                const { &[pin("Text", Text)] },
+                const { &[pin("Value", Text)] },
                 None,
             ),
             Op::MakePosition => w(
@@ -576,80 +742,80 @@ impl Op {
             Op::Add => w(
                 "Add",
                 "+",
-                G::Values,
-                "Adds two numbers.",
-                const { &[pin("A", Number), pin("B", Number)] },
-                const { &[pin("Sum", Number)] },
+                G::Math,
+                "Adds A and B: int, float, double or Position. With a string it joins text, as C# + does.",
+                const { &[pin("A", Same), pin("B", Same)] },
+                const { &[pin("Sum", Same)] },
                 None,
             ),
             Op::Subtract => w(
                 "Take away",
                 "-",
-                G::Values,
-                "Takes B away from A.",
-                const { &[pin("A", Number), pin("B", Number)] },
-                const { &[pin("Left", Number)] },
+                G::Math,
+                "Takes B away from A: int, float, double or Position.",
+                const { &[pin("A", Same), pin("B", Same)] },
+                const { &[pin("Left", Same)] },
                 None,
             ),
             Op::Multiply => w(
                 "Times",
                 "*",
-                G::Values,
-                "Multiplies two numbers.",
-                const { &[pin("A", Number), pin("B", Number)] },
-                const { &[pin("Result", Number)] },
+                G::Math,
+                "Multiplies A by B: int, float or double.",
+                const { &[pin("A", Same), pin("B", Same)] },
+                const { &[pin("Result", Same)] },
                 None,
             ),
             Op::Divide => w(
                 "Divide",
                 "/",
-                G::Values,
-                "Divides A by B. Dividing by 0 gives 0.",
-                const { &[pin("A", Number), pin("B", Number)] },
-                const { &[pin("Result", Number)] },
+                G::Math,
+                "Divides A by B, as C# does: two ints give an int and drop the rest, so 7 / 2 is 3. A float divided by 0 is Infinity; an int divided by 0 stops play with C#'s DivideByZeroException.",
+                const { &[pin("A", Same), pin("B", Same)] },
+                const { &[pin("Result", Same)] },
                 None,
             ),
             Op::IsMore => w(
                 "Is more than",
                 ">",
-                G::Values,
-                "Yes when A is more than B.",
-                const { &[pin("A", Number), pin("B", Number)] },
-                const { &[pin("Yes or no", YesNo)] },
+                G::Compare,
+                "true when A is more than B.",
+                const { &[pin("A", Same), pin("B", Same)] },
+                const { &[pin("Result", YesNo)] },
                 None,
             ),
             Op::IsLess => w(
                 "Is less than",
                 "<",
-                G::Values,
-                "Yes when A is less than B.",
-                const { &[pin("A", Number), pin("B", Number)] },
-                const { &[pin("Yes or no", YesNo)] },
+                G::Compare,
+                "true when A is less than B.",
+                const { &[pin("A", Same), pin("B", Same)] },
+                const { &[pin("Result", YesNo)] },
                 None,
             ),
             Op::IsEqual => w(
                 "Is the same as",
                 "==",
-                G::Values,
-                "Yes when A and B are the same number.",
-                const { &[pin("A", Number), pin("B", Number)] },
-                const { &[pin("Yes or no", YesNo)] },
+                G::Compare,
+                "true when A and B are the same, for any type. Floats must match exactly, as in C#.",
+                const { &[pin("A", Same), pin("B", Same)] },
+                const { &[pin("Result", YesNo)] },
                 None,
             ),
             Op::Not => w(
                 "Not",
                 "!",
-                G::Values,
-                "Turns yes into no and no into yes.",
-                const { &[pin("Yes or no", YesNo)] },
+                G::Compare,
+                "Turns true into false and false into true.",
+                const { &[pin("Value", YesNo)] },
                 const { &[pin("Opposite", YesNo)] },
                 None,
             ),
             Op::And => w(
                 "And",
                 "&&",
-                G::Values,
-                "Yes when both are yes.",
+                G::Compare,
+                "true when both are true.",
                 const { &[pin("A", YesNo), pin("B", YesNo)] },
                 const { &[pin("Both", YesNo)] },
                 None,
@@ -657,8 +823,8 @@ impl Op {
             Op::Or => w(
                 "Or",
                 "||",
-                G::Values,
-                "Yes when either is yes.",
+                G::Compare,
+                "true when either is true.",
                 const { &[pin("A", YesNo), pin("B", YesNo)] },
                 const { &[pin("Either", YesNo)] },
                 None,
@@ -683,28 +849,28 @@ impl Op {
             ),
             Op::GetVariable => w(
                 "Variable",
-                "Vars",
+                "name",
                 G::Variables,
-                "The number in the variable with this name. A new variable starts at 0.",
+                "Reads a field or a local variable by its name. Its type is the type the variable was made with.",
                 &[],
-                const { &[pin("Number", Number)] },
+                const { &[pin("Value", Same)] },
                 Some("Variable"),
             ),
             Op::SetVariable => w(
                 "Set variable",
-                "Vars",
+                "=",
                 G::Variables,
-                "Puts a number in the variable with this name.",
-                const { &[GO, pin("To", Number)] },
+                "Puts a value in the field or local variable with this name. Naming a variable that doesn't exist yet adds it as a public float field.",
+                const { &[GO, pin("To", Same)] },
                 THEN,
                 Some("Variable"),
             ),
             Op::ChangeVariable => w(
                 "Change variable",
-                "Vars",
+                "+=",
                 G::Variables,
-                "Adds to the number in the variable with this name. Use a minus number to take away.",
-                const { &[GO, pin("By", Number)] },
+                "Adds to the field or local variable with this name. Use a minus number to take away.",
+                const { &[GO, pin("By", Same)] },
                 THEN,
                 Some("Variable"),
             ),
@@ -897,6 +1063,213 @@ impl Op {
                 const { &[pin("Count", Number)] },
                 None,
             ),
+            Op::LocalVariable => w(
+                "Local variable",
+                "local",
+                G::Variables,
+                "Makes a variable that only exists inside this chain, from this box to the end of its block, starting with this value. It is gone when the chain finishes.",
+                const { &[GO, pin("Value", Same)] },
+                THEN,
+                Some("Variable"),
+            ),
+            Op::TakeFromVariable => w(
+                "Take from variable",
+                "-=",
+                G::Variables,
+                "Takes this much away from the field or local variable with this name.",
+                const { &[GO, pin("By", Same)] },
+                THEN,
+                Some("Variable"),
+            ),
+            Op::CountUp => w(
+                "Count up",
+                "++",
+                G::Variables,
+                "Adds 1 to the int, float or double variable with this name.",
+                const { &[GO] },
+                THEN,
+                Some("Variable"),
+            ),
+            Op::CountDown => w(
+                "Count down",
+                "--",
+                G::Variables,
+                "Takes 1 from the int, float or double variable with this name.",
+                const { &[GO] },
+                THEN,
+                Some("Variable"),
+            ),
+            Op::Int => w(
+                "int",
+                "int",
+                G::Values,
+                "An int you type in: a whole number, like 3 or -2.",
+                &[],
+                const { &[pin("Value", Int)] },
+                None,
+            ),
+            Op::Double => w(
+                "double",
+                "double",
+                G::Values,
+                "A double you type in: a decimal with about twice the digits of a float.",
+                &[],
+                const { &[pin("Value", Double)] },
+                None,
+            ),
+            Op::Char => w(
+                "char",
+                "char",
+                G::Values,
+                "A char you type in: one letter or symbol, like 'A'.",
+                &[],
+                const { &[pin("Value", Char)] },
+                None,
+            ),
+            Op::Nobody => w(
+                "Nobody",
+                "null",
+                G::Values,
+                "No thing at all: null in C#.",
+                &[],
+                const { &[pin("Thing", Thing)] },
+                None,
+            ),
+            Op::PositionParts => w(
+                "X, Y and Z of",
+                ".X .Y .Z",
+                G::Values,
+                "The three parts of a position, each a float.",
+                const { &[pin("Position", Position)] },
+                const { &[pin("X", Number), pin("Y", Number), pin("Z", Number)] },
+                None,
+            ),
+            Op::Remainder => w(
+                "Remainder",
+                "%",
+                G::Math,
+                "What is left over after dividing A by B: 7 % 3 is 1. An int remainder of 0 stops play, as in C#.",
+                const { &[pin("A", Same), pin("B", Same)] },
+                const { &[pin("Rest", Same)] },
+                None,
+            ),
+            Op::Negate => w(
+                "Negative",
+                "-",
+                G::Math,
+                "Minus A: 3 gives -3, -3 gives 3.",
+                const { &[pin("A", Same)] },
+                const { &[pin("Result", Same)] },
+                None,
+            ),
+            Op::Scale => w(
+                "Scale a position",
+                "*",
+                G::Math,
+                "Multiplies a position's X, Y and Z by a float: a direction times a speed.",
+                const { &[pin("Position", Position), pin("By", Number)] },
+                const { &[pin("Result", Position)] },
+                None,
+            ),
+            Op::IsNotEqual => w(
+                "Is not the same as",
+                "!=",
+                G::Compare,
+                "true when A and B are different, for any type.",
+                const { &[pin("A", Same), pin("B", Same)] },
+                const { &[pin("Result", YesNo)] },
+                None,
+            ),
+            Op::AtLeast => w(
+                "Is at least",
+                ">=",
+                G::Compare,
+                "true when A is more than B or the same.",
+                const { &[pin("A", Same), pin("B", Same)] },
+                const { &[pin("Result", YesNo)] },
+                None,
+            ),
+            Op::AtMost => w(
+                "Is at most",
+                "<=",
+                G::Compare,
+                "true when A is less than B or the same.",
+                const { &[pin("A", Same), pin("B", Same)] },
+                const { &[pin("Result", YesNo)] },
+                None,
+            ),
+            Op::PickOne => w(
+                "Pick one",
+                "?:",
+                G::Compare,
+                "Gives A when If is true and B when it is false: C#'s ?: operator.",
+                const { &[pin("If", YesNo), pin("A", Same), pin("B", Same)] },
+                const { &[pin("Result", Same)] },
+                None,
+            ),
+            Op::Join => w(
+                "Join text",
+                "+",
+                G::Text,
+                "Puts B after A as text: \"Ring \" and 3 give \"Ring 3\". B can be any type.",
+                const { &[pin("A", Text), pin("B", Same)] },
+                const { &[pin("Text", Text)] },
+                None,
+            ),
+            Op::ToInt => w(
+                "Round down to int",
+                "(int)",
+                G::Convert,
+                "Turns a float or double into an int by dropping what is after the point: 2.9 gives 2, -2.9 gives -2.",
+                const { &[pin("Value", Same)] },
+                const { &[pin("Value", Int)] },
+                None,
+            ),
+            Op::ToFloat => w(
+                "To float",
+                "(float)",
+                G::Convert,
+                "Turns an int or a double into a float. A double loses digits.",
+                const { &[pin("Value", Same)] },
+                const { &[pin("Value", Number)] },
+                None,
+            ),
+            Op::ToDouble => w(
+                "To double",
+                "(double)",
+                G::Convert,
+                "Turns an int or a float into a double.",
+                const { &[pin("Value", Same)] },
+                const { &[pin("Value", Double)] },
+                None,
+            ),
+            Op::ToText => w(
+                "To text",
+                "ToString()",
+                G::Convert,
+                "Writes any value as text: 2.5 gives \"2.5\", true gives \"True\".",
+                const { &[pin("Value", Same)] },
+                const { &[pin("Text", Text)] },
+                None,
+            ),
+            Op::ReadInt => w(
+                "Read an int from text",
+                "int.Parse",
+                G::Convert,
+                "Reads a whole number written as text: \"42\" gives 42. Text that isn't one stops play, as C# does.",
+                const { &[pin("Text", Text)] },
+                const { &[pin("Value", Int)] },
+                None,
+            ),
+            Op::ReadFloat => w(
+                "Read a float from text",
+                "float.Parse",
+                G::Convert,
+                "Reads a number written as text: \"2.5\" gives 2.5. Text that isn't one stops play, as C# does.",
+                const { &[pin("Text", Text)] },
+                const { &[pin("Value", Number)] },
+                None,
+            ),
         }
     }
 
@@ -904,6 +1277,45 @@ impl Op {
     pub fn is_event(self) -> bool {
         let w = self.word();
         !self.takes_flow() && w.outputs.first().is_some_and(|p| p.kind == PinKind::Flow)
+    }
+
+    /// A box that holds a typed-in value (int, float, bool, string...).
+    pub fn has_constant(self) -> bool {
+        matches!(
+            self,
+            Op::Int | Op::Number | Op::Double | Op::YesNo | Op::Text | Op::Char
+        )
+    }
+
+    /// A box that names a variable: it reads, sets or makes one.
+    pub fn uses_variable(self) -> bool {
+        matches!(
+            self,
+            Op::GetVariable
+                | Op::SetVariable
+                | Op::ChangeVariable
+                | Op::TakeFromVariable
+                | Op::CountUp
+                | Op::CountDown
+                | Op::LocalVariable
+        )
+    }
+
+    /// A box that changes a variable that already exists.
+    pub fn changes_variable(self) -> bool {
+        self.uses_variable() && !matches!(self, Op::GetVariable | Op::LocalVariable)
+    }
+
+    /// A box with pins of type [`PinKind::Same`] that follow what is
+    /// linked to it, like Add: int + int is int, int + float is float.
+    pub fn follows_links(self) -> bool {
+        !self.uses_variable()
+            && self
+                .word()
+                .inputs
+                .iter()
+                .chain(self.word().outputs)
+                .any(|p| p.kind == PinKind::Same)
     }
 
     /// A box on the Phones shelf.

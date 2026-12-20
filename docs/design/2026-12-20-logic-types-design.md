@@ -1,5 +1,5 @@
 # Design: Logic with real C# types, fields and locals, and a searchable box list
-Date: 2026-12-20. Mode: standard. Size: full. Status: waiting for the owner's go-ahead. Nothing is built.
+Date: 2026-12-20. Mode: standard. Size: full. Status: approved by the owner on 2026-12-20, keeping `Position` and `Thing` (choice 1). Slice 1 built; section 10 says where it differs.
 
 Builds on: `2026-12-19-logic-graph-design.md` (the Logic graph, Show as C#, C# scripting),
 the engine guide (`docs/engine/logic.md`), Menus and HUD (`docs/GAME-UI.md`, in v0.8.0).
@@ -61,7 +61,7 @@ See picture 3.
   starting value; kept until play stops. Listed under Variables, "On this behaviour", with a name, a type,
   a starting value and two ticks: **Public** (other rules and screens can read it) and **Show in
   Inspector** (each copy can have its own starting value). C#: `public float score = 0f;`,
-  `[SerializeField] float speed = 2f;`.
+  `private float speed = 2f;`.
 - **Local variable**: a box in a chain. It exists from that box to the end of its block (the chain, a
   Yes or No branch, a loop's Each time) and is gone when the chain finishes. C#:
   `float distance = Vector3.Distance(a, b);` inside the method.
@@ -235,3 +235,25 @@ Each slice is its own PR with its own tests, built one after another.
    `Position` and `Thing`.
 2. **Slice order.** Build slices 1 and 2 one after the other, each its own PR (suggested); or one PR
    with both.
+
+## 10 Slice 1 as built
+The owner chose to keep `Position` and `Thing` as the C# names (choice 1), so 3.5 is not built:
+Terra Forge's C# keeps those two names. Other differences from the sections above:
+- **Fields have Public and Constant, not Show in Inspector.** A graph's fields are per behaviour,
+  so a tick promising "each copy can differ" would have said more than it did. Private fields are
+  written `private float speed = 2f;`, the explicit form of C#'s default.
+- **Names the guides click stay.** Group names ("Decide and wait"), box titles, and When and Do
+  starting open stay as before, and This thing, The player, Position of, Distance, Random and
+  Seconds played stay in Values (no Things, Vectors or Random and time groups yet), because the
+  guided tutorials (PR 99) and the Show me walkthroughs click them by name. For the same reason a
+  group's count is in its hover note rather than its title, and a box's C# line is in its hover
+  note rather than beside its name in the list.
+- **Text with values (`$"..."`) is left for slice 3**; Join text covers `"Score: " + score`.
+- **Phones boxes keep `float` pins**, since `Phones.cs` takes `float` phone numbers.
+- **A link C# would refuse still runs**: play turns the value into the pin's type, as before,
+  and Things to fix names the cast C# needs. `Repeat`'s Times takes any number, as `i < times`
+  does in C#.
+- **Bool text is True and False**, as C#'s `ToString()` writes it (it was yes and no).
+- Screenshots of slice 1 in the app: `logic-types/app-search-float.png` (search with a hover
+  note), `app-hover-local.png`, `app-groups-folded.png` and `app-fields-and-locals.png` (a field
+  and a local in the Variables list and the Inspector).

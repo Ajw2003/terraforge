@@ -2,17 +2,22 @@
 //! fires starts its chain, and the chain runs to its end or to a Wait.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use tf_core::glam::Vec3;
 use tf_graph::{Graph, InPin, NodeId, OutPin};
 use tf_physics::{Event, STEP};
 use tf_play::{Actions, PlayWorld, Problem};
 
+use crate::names;
 use crate::node::{Behaviours, LogicNode, SCENE, ThingRef, Value};
 use crate::scripts::{
     ScriptCommand, ScriptError, ScriptEvent, ScriptInstance, ScriptStart, ScriptStep, Scripts,
 };
+use crate::types::{Typing, VarRef};
 use crate::vocab::{Op, PinKind};
+
+mod arith;
 
 mod phones;
 
@@ -102,7 +107,10 @@ struct Instance {
     name: String,
     /// The thing it belongs to; none for the scene's own behaviours.
     me: Option<u64>,
-    vars: BTreeMap<String, f32>,
+    /// The behaviour's fields on this thing, in [`crate::Behaviour::fields`] order.
+    fields: Vec<Value>,
+    /// Types and scope of its graph, worked out once when play starts.
+    typing: Arc<Typing>,
     /// Timer name to the step it ends on.
     timers: BTreeMap<String, u64>,
 }
@@ -113,6 +121,8 @@ enum Item {
     Out(OutPin),
     /// Run this box.
     Run(NodeId),
+    /// A Repeat's i is this, for the turn about to run.
+    Index(NodeId, i32),
 }
 
 /// One chain on its way: started by an event, perhaps waiting.
@@ -124,6 +134,12 @@ struct Task {
     stack: Vec<Item>,
     /// The step it carries on at, while waiting.
     wake: u64,
+    /// Local variables, by the Local variable box that made them. They
+    /// live as long as the chain, as a C# method's locals do (across a
+    /// Wait too, as in an async method).
+    locals: BTreeMap<NodeId, Value>,
+    /// Each Repeat's i, for the turn running now.
+    indices: BTreeMap<NodeId, i32>,
 }
 
 /// What a chain did when it stopped running.
@@ -166,7 +182,25 @@ impl Game {
     /// Start the behaviours on `world`: the scene's once, and a Library
     /// object's on every copy of it in the game.
     pub fn new(world: PlayWorld, behaviours: &Behaviours) -> Self {
+        // Every variable a box names is declared, as when a scene opens, so
+        // rules made in code run as they always did.
+        let mut behaviours = behaviours.clone();
+        for b in behaviours.values_mut().flatten() {
+            if b.script.is_none() {
+                b.declare_missing();
+            }
+        }
+        let behaviours = &behaviours;
         let mut instances = Vec::new();
+        let typings: BTreeMap<(String, usize), Arc<Typing>> = behaviours
+            .iter()
+            .flat_map(|(key, list)| {
+                list.iter()
+                    .enumerate()
+                    .filter(|(_, b)| b.script.is_none())
+                    .map(|(i, b)| ((key.clone(), i), Arc::new(Typing::of(b))))
+            })
+            .collect();
         for (key, list) in behaviours {
             let owners: Vec<Option<u64>> = if key == SCENE {
                 vec![None]
@@ -183,7 +217,18 @@ impl Game {
                         behaviour: b,
                         name: behaviour.name.clone(),
                         me,
-                        vars: BTreeMap::new(),
+                        fields: behaviour
+                            .fields
+                            .iter()
+                            .map(|f| {
+                                if f.kind == PinKind::Thing {
+                                    Value::Thing(ThingRef::Nobody)
+                                } else {
+                                    f.start.cast(f.kind)
+                                }
+                            })
+                            .collect(),
+                        typing: typings.get(&(key.clone(), b)).cloned().unwrap_or_default(),
                         timers: BTreeMap::new(),
                     });
                 }
@@ -389,58 +434,84 @@ impl Game {
         std::mem::take(&mut self.screens)
     }
 
-    /// The value a screen shows for `name`: the scene's own variable of that
-    /// name first, then any behaviour's, then one a C# script or a screen
-    /// set. None if nothing has it yet.
+    /// The public fields of an instance's behaviour, with their places.
+    fn public_fields<'a>(&'a self, i: &'a Instance) -> impl Iterator<Item = (usize, &'a str)> + 'a {
+        self.behaviours
+            .get(&i.key)
+            .and_then(|l| l.get(i.behaviour))
+            .map(|b| b.fields.as_slice())
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.public)
+            .map(|(n, f)| (n, f.name.as_str()))
+    }
+
+    /// The value a screen shows for `name`: the scene's own public field of
+    /// that name first, then any behaviour's, then one a C# script or a
+    /// screen set. Names match ignoring case, spaces and punctuation, so
+    /// "high score" finds `highScore`. None if nothing has it yet.
     pub fn ui_value(&self, name: &str) -> Option<f32> {
-        let name = name.trim();
         let find = |scene: bool| {
             self.instances
                 .iter()
                 .filter(|i| (i.key == SCENE) == scene)
                 .find_map(|i| {
-                    i.vars
-                        .iter()
-                        .find(|(k, _)| k.eq_ignore_ascii_case(name))
-                        .map(|(_, v)| *v)
+                    self.public_fields(i)
+                        .find(|(_, n)| names::same_name(n, name))
+                        .and_then(|(at, _)| i.fields.get(at))
+                        .filter(|v| v.kind().is_number() || v.kind() == PinKind::YesNo)
+                        .map(Value::number)
                 })
         };
         find(true)
             .or_else(|| find(false))
-            .or_else(|| self.values.get(&name.to_lowercase()).copied())
+            .or_else(|| self.values.get(&names::key(name)).copied())
     }
 
     /// A screen's slider, toggle or Set a value action set `name`: every
-    /// variable of that name takes it, and C# `Vars` do on the next step.
+    /// public field of that name takes it (an int field drops the
+    /// fraction, as C#'s cast does), and C# scripts' fields and `Vars` do on
+    /// the next step.
     pub fn set_ui_value(&mut self, name: &str, v: f32) {
         let name = name.trim();
         if name.is_empty() {
             return;
         }
-        let mut found = false;
-        for i in &mut self.instances {
-            for (k, slot) in i.vars.iter_mut() {
-                if k.eq_ignore_ascii_case(name) {
-                    *slot = v;
-                    found = true;
+        let mut hits = Vec::new();
+        for (n, i) in self.instances.iter().enumerate() {
+            for (at, field) in self.public_fields(i) {
+                if names::same_name(field, name) {
+                    hits.push((n, at));
                 }
             }
         }
-        if !found && let Some(i) = self.instances.iter_mut().find(|i| i.key == SCENE) {
-            i.vars.insert(name.to_owned(), v);
+        for (n, at) in hits {
+            if let Some(slot) = self.instances[n].fields.get_mut(at)
+                && (slot.kind().is_number() || slot.kind() == PinKind::YesNo)
+            {
+                *slot = Value::Number(v).cast(slot.kind());
+            }
         }
-        self.values.insert(name.to_lowercase(), v);
+        self.values.insert(names::key(name), v);
         self.ui_values
             .retain(|(n, _)| !n.eq_ignore_ascii_case(name));
         self.ui_values.push((name.to_owned(), v));
     }
 
-    /// A variable's value on the first copy running this behaviour.
+    /// A field's value, as a float, on the first copy running this behaviour.
     pub fn variable(&self, key: &str, behaviour: usize, name: &str) -> Option<f32> {
+        self.field_value(key, behaviour, name).map(|v| v.number())
+    }
+
+    /// A field's value on the first copy running this behaviour.
+    pub fn field_value(&self, key: &str, behaviour: usize, name: &str) -> Option<Value> {
+        let b = self.behaviours.get(key)?.get(behaviour)?;
+        let at = b.field(name)?;
         self.instances
             .iter()
             .find(|i| i.key == key && i.behaviour == behaviour)
-            .and_then(|i| i.vars.get(name).copied())
+            .and_then(|i| i.fields.get(at).cloned())
     }
 
     fn step(&mut self, actions: &Actions) -> Option<LogicError> {
@@ -601,7 +672,7 @@ impl Game {
                 ScriptCommand::ShowScreen(n) => self.screens.push(ScreenChange::Show(n)),
                 ScriptCommand::HideScreen(n) => self.screens.push(ScreenChange::Hide(n)),
                 ScriptCommand::Value(n, v) => {
-                    self.values.insert(n.trim().to_lowercase(), v);
+                    self.values.insert(names::key(&n), v);
                 }
                 ScriptCommand::Buzz(seat, strength, seconds) => {
                     self.buzz(seat, strength, seconds);
@@ -657,6 +728,8 @@ impl Game {
                         pin: 0,
                     })],
                     wake: 0,
+                    locals: BTreeMap::new(),
+                    indices: BTreeMap::new(),
                 };
                 let same = |name: &str| k.name.trim().eq_ignore_ascii_case(name.trim());
                 match k.op {
@@ -774,6 +847,9 @@ impl Game {
                         task.stack.push(Item::Run(n));
                     }
                 }
+                Item::Index(id, i) => {
+                    task.indices.insert(id, i);
+                }
                 Item::Run(id) => {
                     *runs += 1;
                     if *runs > MAX_RUNS_A_STEP {
@@ -858,15 +934,14 @@ impl Game {
                             self.stop = true;
                             task.stack.clear();
                         }
-                        Op::SetVariable | Op::ChangeVariable => {
-                            let v = self.input(graph, task, id, 1, runs)?.number();
-                            let vars = &mut self.instances[task.instance].vars;
-                            let slot = vars.entry(node.kind.name.trim().to_owned()).or_insert(0.0);
-                            if op == Op::SetVariable {
-                                *slot = v;
-                            } else {
-                                *slot += v;
-                            }
+                        Op::LocalVariable => {
+                            let kind = node.kind.ty.unwrap_or(PinKind::Number);
+                            let v = self.input(graph, task, id, 1, runs)?.cast(kind);
+                            task.locals.insert(id, v);
+                            task.stack.push(then(0));
+                        }
+                        op if op.changes_variable() => {
+                            self.change_variable(graph, task, id, runs)?;
                             task.stack.push(then(0));
                         }
                         Op::If => {
@@ -874,11 +949,13 @@ impl Game {
                             task.stack.push(then(if yes { 0 } else { 1 }));
                         }
                         Op::Repeat => {
+                            // C#'s `for (int i = 0; i < times; i++)`: 2.5
+                            // times is 3 turns (0, 1 and 2 are less than 2.5).
                             let n = self
                                 .input(graph, task, id, 1, runs)?
-                                .number()
+                                .double()
                                 .max(0.0)
-                                .floor();
+                                .ceil() as f32;
                             if n > MAX_RUNS_A_STEP as f32 {
                                 return Err(self.error_at(graph, task, id, format!("{} is too many times to repeat in one step. Use {MAX_RUNS_A_STEP} or fewer.", crate::node::trim(n))));
                             }
@@ -890,8 +967,9 @@ impl Game {
                                 )));
                             }
                             task.stack.push(then(1));
-                            for _ in 0..n as usize {
+                            for turn in (0..n as i32).rev() {
                                 task.stack.push(then(0));
+                                task.stack.push(Item::Index(id, turn));
                             }
                         }
                         Op::Wait => {
@@ -925,13 +1003,8 @@ impl Game {
         let Some(n) = graph.node(node) else {
             return Ok(Value::Number(0.0));
         };
-        let want = n
-            .kind
-            .op
-            .word()
-            .inputs
-            .get(pin)
-            .map_or(PinKind::Number, |p| p.kind);
+        let typing = self.instances[task.instance].typing.clone();
+        let want = typing.in_kind(graph, node, pin);
         let raw = match graph.source(InPin { node, pin }) {
             None => n
                 .kind
@@ -960,7 +1033,13 @@ impl Game {
                         src.kind.op.word().title
                     )));
                 }
-                Some(self.value(graph, task, from.node, from.pin, runs)?)
+                if src.kind.op == Op::Repeat {
+                    Some(Value::Int(
+                        task.indices.get(&from.node).copied().unwrap_or(0),
+                    ))
+                } else {
+                    Some(self.value(graph, task, from.node, from.pin, runs)?)
+                }
             }
         };
         let v = raw.unwrap_or(Value::Number(0.0));
@@ -971,11 +1050,62 @@ impl Game {
             }),
             v => v,
         };
-        if v.kind() == want {
-            Ok(v)
+        // As C# would take it (int into float); a link C# would refuse is
+        // shown in Things to fix, and turned into the right type here so
+        // the game still runs.
+        Ok(v.fit(want).unwrap_or_else(|| v.cast(want)))
+    }
+
+    /// Set variable, Change variable, Count up and the rest.
+    fn change_variable(
+        &mut self,
+        graph: &Graph<LogicNode>,
+        task: &mut Task,
+        id: NodeId,
+        runs: &mut usize,
+    ) -> Result<(), LogicError> {
+        let Some(node) = graph.node(id) else {
+            return Ok(());
+        };
+        let op = node.kind.op;
+        let name = node.kind.name.trim().to_owned();
+        let typing = self.instances[task.instance].typing.clone();
+        let Some(r) = typing.refs.get(&id).copied() else {
+            return Err(self.error_at(graph, task, id, format!(
+                "there is no variable called {name} here. Things to fix in the Inspector says why."
+            )));
+        };
+        let kind = typing.box_kind(id);
+        let by = if matches!(op, Op::CountUp | Op::CountDown) {
+            Value::Int(1).cast(kind)
         } else {
-            Ok(Value::default_for(want).unwrap_or(v))
+            self.input(graph, task, id, 1, runs)?
+        };
+        let old = match r {
+            VarRef::Field(at) => self.instances[task.instance].fields.get(at).cloned(),
+            VarRef::Local(d) => task.locals.get(&d).cloned(),
         }
+        .unwrap_or_else(|| Value::default_for(kind).unwrap_or(Value::Number(0.0)));
+        let new = match op {
+            Op::SetVariable => Ok(by.cast(kind)),
+            Op::ChangeVariable | Op::CountUp => arith::arith(Op::Add, kind, &old, &by),
+            _ => arith::arith(Op::Subtract, kind, &old, &by),
+        };
+        let new = match new {
+            Ok(v) => v,
+            Err(m) => return Err(self.error_at(graph, task, id, m)),
+        };
+        match r {
+            VarRef::Field(at) => {
+                if let Some(slot) = self.instances[task.instance].fields.get_mut(at) {
+                    *slot = new;
+                }
+            }
+            VarRef::Local(d) => {
+                task.locals.insert(d, new);
+            }
+        }
+        Ok(())
     }
 
     /// What a value box gives on output `pin`.
@@ -1005,7 +1135,7 @@ impl Game {
         }
         let mut num = |me: &mut Self, p| me.input(graph, task, node, p, runs).map(|v| v.number());
         let v = match k.op {
-            Op::Number | Op::YesNo | Op::Text => k.constant.clone().unwrap_or(Value::Number(0.0)),
+            op if op.has_constant() => k.constant.clone().unwrap_or(Value::Number(0.0)),
             Op::MakePosition => {
                 let x = num(self, 0)?;
                 let y = num(self, 1)?;
@@ -1044,19 +1174,65 @@ impl Game {
             | Op::Subtract
             | Op::Multiply
             | Op::Divide
+            | Op::Remainder
             | Op::IsMore
             | Op::IsLess
-            | Op::IsEqual => {
-                let a = num(self, 0)?;
-                let b = num(self, 1)?;
-                match k.op {
-                    Op::Add => Value::Number(a + b),
-                    Op::Subtract => Value::Number(a - b),
-                    Op::Multiply => Value::Number(a * b),
-                    Op::Divide => Value::Number(if b == 0.0 { 0.0 } else { a / b }),
-                    Op::IsMore => Value::YesNo(a > b),
-                    Op::IsLess => Value::YesNo(a < b),
-                    _ => Value::YesNo((a - b).abs() < 1e-4),
+            | Op::IsEqual
+            | Op::IsNotEqual
+            | Op::AtLeast
+            | Op::AtMost => {
+                let kind = self.instances[task.instance].typing.box_kind(node);
+                let a = self.input(graph, task, node, 0, runs)?;
+                let b = self.input(graph, task, node, 1, runs)?;
+                let done = if matches!(
+                    k.op,
+                    Op::Add | Op::Subtract | Op::Multiply | Op::Divide | Op::Remainder
+                ) {
+                    arith::arith(k.op, kind, &a, &b)
+                } else {
+                    Ok(Value::YesNo(arith::compare(k.op, kind, &a, &b)))
+                };
+                match done {
+                    Ok(v) => v,
+                    Err(m) => return Err(self.error_at(graph, task, node, m)),
+                }
+            }
+            Op::Negate => {
+                let kind = self.instances[task.instance].typing.box_kind(node);
+                let a = self.input(graph, task, node, 0, runs)?;
+                match arith::arith(Op::Subtract, kind, &Value::Int(0).cast(kind), &a) {
+                    Ok(v) => v,
+                    Err(m) => return Err(self.error_at(graph, task, node, m)),
+                }
+            }
+            Op::Scale => {
+                let p = Vec3::from(self.input(graph, task, node, 0, runs)?.position());
+                let by = self.input(graph, task, node, 1, runs)?.number();
+                Value::Position((p * by).to_array())
+            }
+            Op::PositionParts => {
+                let p = self.input(graph, task, node, 0, runs)?.position();
+                Value::Number(p.get(pin).copied().unwrap_or(0.0))
+            }
+            Op::Nobody => Value::Thing(ThingRef::Nobody),
+            Op::PickOne => {
+                let yes = self.input(graph, task, node, 0, runs)?.yes();
+                self.input(graph, task, node, if yes { 1 } else { 2 }, runs)?
+            }
+            Op::Join => {
+                let a = self.input(graph, task, node, 0, runs)?.text();
+                let b = self.input(graph, task, node, 1, runs)?.text();
+                Value::Text(a + &b)
+            }
+            Op::ToInt | Op::ToFloat | Op::ToDouble | Op::ToText => {
+                let want = k.op.word().outputs[0].kind;
+                self.input(graph, task, node, 0, runs)?.cast(want)
+            }
+            Op::ReadInt | Op::ReadFloat => {
+                let t = self.input(graph, task, node, 0, runs)?.text();
+                match arith::parse(k.op, &t) {
+                    Ok(v) => v,
+                    Err(m) => return Err(self.error_at(graph, task, node, m)),
                 }
             }
             Op::Not => Value::YesNo(!self.input(graph, task, node, 0, runs)?.yes()),
@@ -1076,13 +1252,16 @@ impl Game {
                 Value::Number(a + (b - a) * t)
             }
             Op::SecondsPlayed => Value::Number(self.world.clock.seconds() as f32),
-            Op::GetVariable => Value::Number(
-                self.instances[task.instance]
-                    .vars
-                    .get(k.name.trim())
-                    .copied()
-                    .unwrap_or(0.0),
-            ),
+            Op::GetVariable => {
+                let inst = &self.instances[task.instance];
+                let kind = inst.typing.box_kind(node);
+                let found = match inst.typing.refs.get(&node) {
+                    Some(VarRef::Field(at)) => inst.fields.get(*at).cloned(),
+                    Some(VarRef::Local(d)) => task.locals.get(d).cloned(),
+                    None => None,
+                };
+                found.unwrap_or_else(|| Value::default_for(kind).unwrap_or(Value::Number(0.0)))
+            }
             _ => Value::Number(0.0),
         };
         Ok(v)

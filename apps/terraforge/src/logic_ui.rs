@@ -6,12 +6,15 @@
 
 use eframe::egui::{self, Color32, RichText};
 use tf_graph::NodeId;
-use tf_logic::{Behaviour, Behaviours, Group, LogicNode, Op, PinKind, SCENE, ThingRef, Value};
+use tf_logic::{Behaviour, Behaviours, LogicNode, Op, PinKind, SCENE, ThingRef, Typing, Value};
 
 use crate::app::EditorApp;
 use crate::graph_view::{Copied, GraphEvent, GraphLook, GraphView, NodeAction, PinLook};
 use crate::help::Note;
 use crate::ui_kit::{self, Kind};
+
+mod box_list;
+mod fields;
 
 #[derive(Default)]
 pub struct LogicState {
@@ -26,6 +29,8 @@ pub struct LogicState {
     pub open: usize,
     pub view: GraphView,
     pub copied: Option<Copied<LogicNode, ()>>,
+    /// What is typed in the Add a box list's search box.
+    pub search: String,
 }
 
 impl LogicState {
@@ -87,37 +92,54 @@ pub fn pin_colour(ui: &egui::Ui, kind: PinKind) -> Color32 {
         PinKind::Text => Color32::from_rgb(195, 95, 185),
         PinKind::Position => Color32::from_rgb(70, 175, 110),
         PinKind::Thing => Color32::from_rgb(200, 170, 50),
+        PinKind::Int => Color32::from_rgb(70, 200, 205),
+        PinKind::Double => Color32::from_rgb(120, 110, 230),
+        PinKind::Char => Color32::from_rgb(230, 150, 205),
+        PinKind::Same => ui.visuals().weak_text_color(),
     }
 }
 
 struct Look {
-    colours: [Color32; 6],
+    colours: std::collections::BTreeMap<PinKind, Color32>,
+    /// Types and scope of the open graph, for the pins' types.
+    typing: Typing,
 }
 
 impl Look {
-    fn colour(&self, k: PinKind) -> Color32 {
-        self.colours[match k {
-            PinKind::Flow => 0,
-            PinKind::Number => 1,
-            PinKind::YesNo => 2,
-            PinKind::Text => 3,
-            PinKind::Position => 4,
-            PinKind::Thing => 5,
-        }]
+    fn new(ui: &egui::Ui, b: &Behaviour) -> Self {
+        Self {
+            colours: [PinKind::Flow, PinKind::Same]
+                .into_iter()
+                .chain(PinKind::VALUES)
+                .map(|k| (k, pin_colour(ui, k)))
+                .collect(),
+            typing: Typing::of(b),
+        }
     }
 
-    fn pin(&self, p: Option<&tf_logic::Pin>, flow_help: &str) -> PinLook {
+    fn colour(&self, k: PinKind) -> Color32 {
+        self.colours.get(&k).copied().unwrap_or(Color32::GRAY)
+    }
+
+    fn pin(&self, p: Option<&tf_logic::Pin>, resolved: PinKind, flow_help: &str) -> PinLook {
         match p {
-            Some(p) => PinLook {
-                name: p.name.into(),
-                help: if p.kind == PinKind::Flow {
-                    flow_help.into()
+            Some(p) => {
+                let kind = if p.kind == PinKind::Same {
+                    resolved
                 } else {
-                    format!("A {}.", p.kind.word().to_lowercase())
-                },
-                kind_word: p.kind.word().into(),
-                colour: self.colour(p.kind),
-            },
+                    p.kind
+                };
+                PinLook {
+                    name: p.name.into(),
+                    help: if kind == PinKind::Flow {
+                        flow_help.into()
+                    } else {
+                        format!("{}: {}", kind.csharp(), kind.plain())
+                    },
+                    kind_word: kind.word().into(),
+                    colour: self.colour(kind),
+                }
+            }
             None => PinLook {
                 name: String::new(),
                 help: String::new(),
@@ -134,19 +156,21 @@ impl GraphLook<LogicNode> for Look {
     }
 
     fn help(&self, _id: NodeId, kind: &LogicNode) -> String {
-        format!("{} In C#: {}.", kind.op.word().help, kind.op.word().csharp)
+        box_list::box_help(kind.op)
     }
 
-    fn input(&self, _id: NodeId, kind: &LogicNode, pin: usize) -> PinLook {
+    fn input(&self, id: NodeId, kind: &LogicNode, pin: usize) -> PinLook {
         self.pin(
             kind.op.word().inputs.get(pin),
+            self.typing.box_kind(id),
             "Link a Then here: this box runs when the chain gets to it.",
         )
     }
 
-    fn output(&self, _id: NodeId, kind: &LogicNode, pin: usize) -> PinLook {
+    fn output(&self, id: NodeId, kind: &LogicNode, pin: usize) -> PinLook {
         self.pin(
             kind.op.word().outputs.get(pin),
+            self.typing.box_kind(id),
             "Link this to the Go of the box that runs next.",
         )
     }
@@ -300,28 +324,7 @@ impl EditorApp {
             });
             if self.logic.current().is_some_and(|b| b.script.is_none()) {
                 ui.separator();
-                ui_kit::heading(ui, Kind::Shape, "Add a box");
-                ui.label(
-                    RichText::new("Click a box to add it, then drag from a pin to link it.").weak(),
-                );
-                for group in Group::ALL {
-                    egui::CollapsingHeader::new(group.word())
-                        .id_salt(("logic_group", group.word()))
-                        .default_open(matches!(group, Group::Events | Group::Actions))
-                        .show(ui, |ui| {
-                            ui.label(RichText::new(group.help()).weak());
-                            for op in Op::ALL.iter().filter(|o| o.word().group == group) {
-                                let w = op.word();
-                                if ui
-                                    .add(egui::Button::new(w.title).min_size(egui::vec2(ui.available_width(), 24.0)))
-                                    .note(format!("{} In C#: {}.", w.help, w.csharp))
-                                    .clicked()
-                                {
-                                    self.add_box(*op);
-                                }
-                            }
-                        });
-                }
+                self.logic_box_list(ui);
             }
         });
     }
@@ -361,8 +364,15 @@ impl EditorApp {
             return;
         };
         let id = b.graph.add(LogicNode::new(op), at);
+        let added = b.declare_missing();
         self.logic.view.selected = [id].into();
         self.logic.label(format!("Added {}", op.word().title));
+        if let Some(name) = added.first() {
+            self.message = format!(
+                "Added {} and the field {name} (public float) it uses. Change the field under Fields in the Inspector.",
+                op.word().title
+            );
+        }
     }
 
     /// The canvas in the middle in Logic mode.
@@ -382,16 +392,8 @@ impl EditorApp {
             self.script_editor(ui);
             return;
         }
-        let look = Look {
-            colours: [
-                PinKind::Flow,
-                PinKind::Number,
-                PinKind::YesNo,
-                PinKind::Text,
-                PinKind::Position,
-                PinKind::Thing,
-            ]
-            .map(|k| pin_colour(ui, k)),
+        let Some(look) = self.logic.current().map(|b| Look::new(ui, b)) else {
+            return;
         };
         let l = &mut self.logic;
         let Some(owner) = l.owner.clone() else { return };
@@ -489,7 +491,7 @@ impl EditorApp {
         let issues = self
             .logic
             .current()
-            .map(|b| tf_logic::check(&b.graph))
+            .map(tf_logic::check)
             .unwrap_or_default();
         if !issues.is_empty() {
             ui.add_space(6.0);
@@ -497,12 +499,17 @@ impl EditorApp {
             for i in issues.iter().take(6) {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(&i.message);
-                    if ui.small_button("Show me").note("Picks the box.").clicked() {
-                        self.logic.view.selected = [i.node].into();
+                    if let Some(node) = i.node
+                        && ui.small_button("Show me").note("Picks the box.").clicked()
+                    {
+                        self.logic.view.selected = [node].into();
                     }
                 });
             }
         }
+
+        ui.add_space(6.0);
+        self.logic_fields(ui);
 
         ui.add_space(6.0);
         let picked: Vec<NodeId> = self.logic.view.selected.iter().copied().collect();
@@ -564,6 +571,7 @@ impl EditorApp {
             return;
         };
         let Some(node) = b.graph.node(id) else { return };
+        let typing = Typing::of(b);
         let mut k = node.kind.clone();
         let linked: Vec<bool> = (0..k.values.len())
             .map(|p| {
@@ -575,24 +583,64 @@ impl EditorApp {
         let w = k.op.word();
         ui_kit::heading(ui, Kind::Shape, w.title);
         ui.label(RichText::new(w.help).weak());
-        ui.label(
-            RichText::new(format!("In C#: {}", w.csharp))
-                .monospace()
-                .weak(),
-        );
+        ui.label(RichText::new(format!("Where to use it: {}", k.op.use_when())).weak());
         let mut changed = false;
+        let mut renamed_variable = false;
         if let Some(what) = w.named {
             ui.horizontal(|ui| {
                 ui.label(what);
-                changed |= ui
-                    .text_edit_singleline(&mut k.name)
-                    .note(match what {
-                        "Key" => "The key's letter or name, such as E, Space or Up.",
-                        "Message" => "Send message and When a message arrives with the same name go together.",
-                        "Timer" => "Start timer and When a timer ends with the same name go together.",
-                        _ => "Boxes with the same variable name share one number.",
+                let r = ui.text_edit_singleline(&mut k.name).note(match what {
+                    "Key" => "The key's letter or name, such as E, Space or Up.",
+                    "Message" => "Send message and When a message arrives with the same name go together.",
+                    "Timer" => "Start timer and When a timer ends with the same name go together.",
+                    "Variable" if k.op == Op::LocalVariable => {
+                        "The local variable's C# name, used by the boxes after this one in its block. C# style is camelCase, like distanceToPlayer."
+                    }
+                    "Variable" => {
+                        "The field or local variable this box uses. A name nothing has yet becomes a public float field."
+                    }
+                    _ => "Boxes with the same name go together.",
+                });
+                if r.changed() {
+                    changed = true;
+                    renamed_variable = k.op.uses_variable();
+                }
+            });
+        }
+        if k.op == Op::LocalVariable {
+            ui.horizontal(|ui| {
+                ui.label("Type");
+                let mut t = k.ty.unwrap_or(PinKind::Number);
+                if fields::type_picker(ui, ("logic_local_type", id), &mut t) {
+                    k.ty = Some(t);
+                    changed = true;
+                }
+            });
+        }
+        if k.op.follows_links() {
+            let now = typing.box_kind(id);
+            ui.horizontal(|ui| {
+                ui.label("Works in");
+                let text = match k.ty {
+                    None => format!("{} (follows its links)", now.csharp()),
+                    Some(t) => t.csharp().to_owned(),
+                };
+                egui::ComboBox::from_id_salt(("logic_box_type", id))
+                    .selected_text(RichText::new(text).monospace())
+                    .show_ui(ui, |ui| {
+                        changed |= ui
+                            .selectable_value(&mut k.ty, None, "Follows its links")
+                            .note("Follows its links\nThe type comes from what is linked in, as in C#: int and int make int, int and float make float.")
+                            .changed();
+                        for t in PinKind::VALUES {
+                            changed |= ui
+                                .selectable_value(&mut k.ty, Some(t), RichText::new(t.csharp()).monospace())
+                                .note(format!("{}\n{}", t.csharp(), t.plain()))
+                                .changed();
+                        }
                     })
-                    .changed();
+                    .response
+                    .note("Works in\nThe type this box works with, by its C# name. Usually it follows what is linked in.");
             });
         }
         if let Some(c) = &mut k.constant {
@@ -606,8 +654,14 @@ impl EditorApp {
                 ui.label(RichText::new(format!("{}: linked", p.name)).weak());
                 continue;
             }
+            let want = typing.in_kind(&b.graph, id, pin);
             if let Some(Some(v)) = k.values.get_mut(pin) {
-                changed |= value_editor(ui, p.name, v);
+                // Shown and typed in the pin's type, as C# would write it.
+                let mut shown = v.cast(want);
+                if value_editor(ui, p.name, &mut shown) {
+                    *v = shown;
+                    changed = true;
+                }
             }
         }
         if changed
@@ -616,6 +670,14 @@ impl EditorApp {
         {
             n.kind = k;
             let title = n.kind.op.word().title;
+            if renamed_variable {
+                let added = b.declare_missing();
+                if let Some(name) = added.first() {
+                    self.message = format!(
+                        "Added the field {name} (public float). Change it under Fields in the Inspector."
+                    );
+                }
+            }
             self.logic.label(format!("Changed {title}"));
         }
     }
@@ -650,8 +712,37 @@ fn value_editor(ui: &mut egui::Ui, label: &str, v: &mut Value) -> bool {
     ui.horizontal(|ui| {
         ui.label(label);
         match v {
-            Value::Number(n) => changed |= ui.add(egui::DragValue::new(n).speed(0.1)).changed(),
-            Value::YesNo(b) => changed |= ui.checkbox(b, if *b { "Yes" } else { "No" }).changed(),
+            Value::Number(n) => {
+                changed |= ui.add(egui::DragValue::new(n).speed(0.1)).changed();
+                ui.label(RichText::new("float").monospace().weak());
+            }
+            Value::Int(n) => {
+                changed |= ui.add(egui::DragValue::new(n).speed(0.2)).changed();
+                ui.label(RichText::new("int").monospace().weak());
+            }
+            Value::Double(n) => {
+                changed |= ui.add(egui::DragValue::new(n).speed(0.1)).changed();
+                ui.label(RichText::new("double").monospace().weak());
+            }
+            Value::Char(c) => {
+                let mut t = c.to_string();
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut t)
+                            .desired_width(24.0)
+                            .char_limit(1),
+                    )
+                    .changed()
+                    && let Some(first) = t.chars().next()
+                {
+                    *c = first;
+                    changed = true;
+                }
+                ui.label(RichText::new("char").monospace().weak());
+            }
+            Value::YesNo(b) => {
+                changed |= ui.checkbox(b, if *b { "true" } else { "false" }).changed()
+            }
             Value::Text(t) => changed |= ui.text_edit_singleline(t).changed(),
             Value::Position(p) => {
                 for (axis, c) in ["X", "Y", "Z"].iter().zip(p.iter_mut()) {
