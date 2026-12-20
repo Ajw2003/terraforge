@@ -386,6 +386,13 @@ pub struct LogicNode {
     /// read from the class (`Enemy.count`), not from a thing. Kept in step
     /// by [`crate::link_scene`].
     pub shared: bool,
+    /// What a Show screen, Hide screen, When a button is pressed, Every
+    /// copy of or Find by name box points at, by its fixed key (see
+    /// [`crate::links`]): `name` follows it, so renaming the screen, button
+    /// or object never breaks the box. Empty for a box not linked yet,
+    /// such as one from 0.9.0 and before, which links by its name.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub link: String,
 }
 
 impl Default for LogicNode {
@@ -417,6 +424,8 @@ impl LogicNode {
             Op::LocalVariable => "temp".into(),
             Op::TextWithValues => "Score: {score}".into(),
             _ if op.is_phone() && w.named.is_some() => "A".into(),
+            // Picked from a list in the box's settings (see crate::links).
+            _ if crate::links::Kind::of(op).is_some() => String::new(),
             _ if w.named.is_some() => match w.named {
                 Some("Message") => "Open".into(),
                 Some("Timer") => "Timer".into(),
@@ -507,6 +516,7 @@ impl LogicNode {
             },
             member: String::new(),
             shared: false,
+            link: String::new(),
         }
     }
 

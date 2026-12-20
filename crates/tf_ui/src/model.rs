@@ -15,6 +15,11 @@ use crate::Rgba;
 
 pub type ElementId = u64;
 
+/// A screen's fixed id. Logic boxes and button actions keep it, so they
+/// still point at the screen after it is renamed. Screens and elements take
+/// ids from the same count, so no id means both.
+pub type ScreenId = u64;
+
 /// A game's whole UI.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -39,6 +44,9 @@ impl Default for UiDoc {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Screen {
+    /// Fixed for the screen's life; 0 in files from 0.9.0 and before, which
+    /// [`UiDoc::repair`] numbers.
+    pub id: ScreenId,
     pub name: String,
     /// Shown when play starts.
     pub shown_at_start: bool,
@@ -53,6 +61,7 @@ pub struct Screen {
 impl Default for Screen {
     fn default() -> Self {
         Self {
+            id: 0,
             name: "Screen".into(),
             shown_at_start: false,
             pauses_game: false,
@@ -507,12 +516,19 @@ impl Default for TextEl {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum Action {
+    /// `screen` is the screen's name, kept in step with the screen
+    /// `screen_id` points at (see [`UiDoc::follow_screen_ids`]); 0 is not
+    /// linked yet, as in files from 0.9.0 and before.
     ShowScreen {
         screen: String,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        screen_id: ScreenId,
     },
     /// An empty name hides the screen the button is on.
     HideScreen {
         screen: String,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        screen_id: ScreenId,
     },
     SendMessage {
         message: String,
@@ -547,9 +563,11 @@ impl Action {
         match i {
             0 => Self::ShowScreen {
                 screen: String::new(),
+                screen_id: 0,
             },
             1 => Self::HideScreen {
                 screen: String::new(),
+                screen_id: 0,
             },
             2 => Self::SendMessage {
                 message: String::new(),
@@ -565,14 +583,20 @@ impl Action {
     /// One plain line, as the Inspector and the play strip show it.
     pub fn sentence(&self) -> String {
         match self {
-            Self::ShowScreen { screen } => format!("Show the {} screen", or_blank(screen)),
-            Self::HideScreen { screen } if screen.trim().is_empty() => "Hide this screen".into(),
-            Self::HideScreen { screen } => format!("Hide the {} screen", screen.trim()),
+            Self::ShowScreen { screen, .. } => format!("Show the {} screen", or_blank(screen)),
+            Self::HideScreen { screen, .. } if screen.trim().is_empty() => {
+                "Hide this screen".into()
+            }
+            Self::HideScreen { screen, .. } => format!("Hide the {} screen", screen.trim()),
             Self::SendMessage { message } => format!("Send the message {}", or_blank(message)),
             Self::SetValue { value, to } => format!("Set {} to {}", or_blank(value), num(*to)),
             Self::StopPlay => "Stop play".into(),
         }
     }
+}
+
+fn is_zero(id: &ScreenId) -> bool {
+    *id == 0
 }
 
 fn or_blank(s: &str) -> &str {
@@ -942,6 +966,39 @@ fn same(a: &str, b: &str) -> bool {
     a.trim().eq_ignore_ascii_case(b.trim())
 }
 
+/// One reference to a screen, kept in step with `screens` (id and name).
+/// True when it changed.
+fn follow(screens: &[(ScreenId, String)], name: &mut String, id: &mut ScreenId) -> bool {
+    if *id != 0 {
+        match screens.iter().find(|(i, _)| i == id) {
+            Some((_, now)) if now != name => {
+                *name = now.clone();
+                true
+            }
+            Some(_) => false,
+            None => {
+                *id = 0;
+                true
+            }
+        }
+    } else if name.trim().is_empty() {
+        false
+    } else if let Some((i, now)) = screens.iter().find(|(_, n)| same(n, name)) {
+        *id = *i;
+        *name = now.clone();
+        true
+    } else {
+        false
+    }
+}
+
+fn walk_mut(list: &mut [Element], f: &mut impl FnMut(&mut Element)) {
+    for e in list {
+        f(e);
+        walk_mut(&mut e.children, f);
+    }
+}
+
 impl UiDoc {
     /// A fresh element id.
     pub fn new_id(&mut self) -> ElementId {
@@ -953,6 +1010,43 @@ impl UiDoc {
     /// The screen with this name (case and spaces at the ends don't matter).
     pub fn screen_index(&self, name: &str) -> Option<usize> {
         self.screens.iter().position(|s| same(&s.name, name))
+    }
+
+    /// The screen with this fixed id.
+    pub fn screen_by_id(&self, id: ScreenId) -> Option<usize> {
+        if id == 0 {
+            return None;
+        }
+        self.screens.iter().position(|s| s.id == id)
+    }
+
+    /// Keep every button's Show screen and Hide screen action pointing at
+    /// its screen: a linked action takes its screen's name now, so renaming
+    /// a screen never breaks a button; an action whose screen was deleted
+    /// lets go of it and keeps the name; and an action not linked yet (from
+    /// an older file, or a ready-made screen) links to the screen with its
+    /// name. True when anything changed.
+    pub fn follow_screen_ids(&mut self) -> bool {
+        let names: Vec<(ScreenId, String)> = self
+            .screens
+            .iter()
+            .map(|s| (s.id, s.name.clone()))
+            .collect();
+        let mut changed = false;
+        for s in &mut self.screens {
+            walk_mut(&mut s.elements, &mut |e| {
+                let Kind::Button(b) = &mut e.kind else { return };
+                for a in &mut b.actions {
+                    let (Action::ShowScreen { screen, screen_id }
+                    | Action::HideScreen { screen, screen_id }) = a
+                    else {
+                        continue;
+                    };
+                    changed |= follow(&names, screen, screen_id);
+                }
+            });
+        }
+        changed
     }
 
     /// The screen and element with this id.
@@ -994,6 +1088,7 @@ impl UiDoc {
 
     /// Adds a screen with fresh ids and a free name. Returns its index.
     pub fn add_screen(&mut self, mut s: Screen) -> usize {
+        s.id = self.new_id();
         s.name = self.free_screen_name(&s.name);
         for e in &mut s.elements {
             self.renumber(e);
@@ -1003,12 +1098,15 @@ impl UiDoc {
     }
 
     /// Fixes what a hand-edited or older file could get wrong: ids that
-    /// repeat or are zero, and `next_id` behind the ids in use.
+    /// repeat or are zero, and `next_id` behind the ids in use. Screens from
+    /// 0.9.0 and before have no id and get one here, and button actions link to
+    /// the screens they name.
     pub fn repair(&mut self) {
         let mut seen = BTreeSet::new();
         let mut max = 0;
         let mut redo = false;
         for s in &self.screens {
+            max = max.max(s.id);
             for e in walk(&s.elements) {
                 if e.id == 0 || !seen.insert(e.id) {
                     redo = true;
@@ -1026,6 +1124,23 @@ impl UiDoc {
             }
             self.screens = screens;
         }
+        // Screen ids: one each, never an element's.
+        let elements: BTreeSet<ElementId> = self
+            .screens
+            .iter()
+            .flat_map(|s| walk(&s.elements))
+            .map(|e| e.id)
+            .collect();
+        let mut taken = BTreeSet::new();
+        for i in 0..self.screens.len() {
+            let id = self.screens[i].id;
+            if id == 0 || elements.contains(&id) || !taken.insert(id) {
+                let id = self.new_id();
+                taken.insert(id);
+                self.screens[i].id = id;
+            }
+        }
+        self.follow_screen_ids();
     }
 
     /// Every button's name, on every screen.
@@ -1203,7 +1318,11 @@ mod tests {
     #[test]
     fn action_sentences() {
         assert_eq!(
-            Action::HideScreen { screen: " ".into() }.sentence(),
+            Action::HideScreen {
+                screen: " ".into(),
+                screen_id: 0
+            }
+            .sentence(),
             "Hide this screen"
         );
         assert_eq!(
@@ -1217,5 +1336,81 @@ mod tests {
         for i in 0..Action::KINDS.len() {
             assert_eq!(Action::of_kind(i).kind_index(), i);
         }
+    }
+
+    #[test]
+    fn screens_from_older_files_get_ids_and_buttons_follow_a_rename() {
+        // A 0.9.0 file: screens with no id, and the Main menu's Settings
+        // button naming the Settings screen in other case.
+        let mut old = UiDoc {
+            screens: vec![crate::ready::main_menu(), crate::ready::settings()],
+            next_id: 50,
+            ..UiDoc::default()
+        };
+        fn settings(d: &mut UiDoc) -> &mut Action {
+            let Some(Element {
+                kind: Kind::Button(b),
+                ..
+            }) = walk_mut_find(&mut d.screens[0].elements, "Settings")
+            else {
+                unreachable!()
+            };
+            &mut b.actions[0]
+        }
+        if let Action::ShowScreen { screen, .. } = settings(&mut old) {
+            *screen = "SETTINGS".into();
+        }
+        let mut json = serde_json::to_value(&old).unwrap();
+        for s in json["screens"].as_array_mut().unwrap() {
+            s.as_object_mut().unwrap().remove("id");
+        }
+        assert!(!json.to_string().contains("screen_id"));
+        let mut d: UiDoc = serde_json::from_value(json).unwrap();
+        d.repair();
+        let ids: Vec<ScreenId> = d.screens.iter().map(|s| s.id).collect();
+        assert!(
+            ids.iter().all(|i| *i >= 50),
+            "never an element's id: {ids:?}"
+        );
+        assert_ne!(ids[0], ids[1]);
+        assert_eq!(
+            settings(&mut d).clone(),
+            Action::ShowScreen {
+                screen: "Settings".into(),
+                screen_id: ids[1]
+            },
+            "links by name, and takes the screen's own spelling"
+        );
+        d.screens[1].name = "Options".into();
+        assert!(d.follow_screen_ids());
+        assert!(
+            matches!(settings(&mut d), Action::ShowScreen { screen, .. } if screen == "Options")
+        );
+        assert!(!d.follow_screen_ids());
+        // Saved and read back, the link stays.
+        let mut back: UiDoc = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
+        assert_eq!(settings(&mut back).clone(), settings(&mut d).clone());
+    }
+
+    fn walk_mut_find<'a>(list: &'a mut [Element], name: &str) -> Option<&'a mut Element> {
+        for e in list {
+            if e.name == name {
+                return Some(e);
+            }
+            if let Some(f) = walk_mut_find(&mut e.children, name) {
+                return Some(f);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn an_added_screen_gets_its_own_id() {
+        let mut d = UiDoc::default();
+        let a = d.add_screen(crate::ready::pause());
+        let b = d.add_screen(crate::ready::pause());
+        assert_ne!(d.screens[a].id, 0);
+        assert_ne!(d.screens[a].id, d.screens[b].id);
+        assert_eq!(d.screen_by_id(d.screens[b].id), Some(b));
     }
 }

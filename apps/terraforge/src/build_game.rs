@@ -573,12 +573,13 @@ const UNSIGNED_NOTE: &str = "The game isn't signed with a developer certificate 
 /// How many things Logic's Things to fix lists, over every set of rules
 /// made of boxes.
 pub fn rules_to_fix(a: &EditorApp) -> usize {
+    let targets = a.link_targets();
     a.logic
         .behaviours
         .values()
         .flatten()
         .filter(|b| b.script.is_none())
-        .map(|b| tf_logic::check(b).len())
+        .map(|b| tf_logic::check(b).len() + tf_logic::links::issues(b, &targets).len())
         .sum()
 }
 

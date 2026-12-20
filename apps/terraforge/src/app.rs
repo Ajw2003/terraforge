@@ -1316,6 +1316,8 @@ impl eframe::App for EditorApp {
         self.handle_dropped_models(ui.ctx());
 
         self.poll_scripts(ui.ctx());
+        // Boxes and buttons follow renamed screens, buttons and objects.
+        self.follow_links();
         self.spot_begin(ui.ctx());
         self.layout(ui, frame);
         self.spot_paint(ui.ctx());

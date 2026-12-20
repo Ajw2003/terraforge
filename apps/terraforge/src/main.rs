@@ -37,6 +37,7 @@ mod performance_ui;
 mod phones_ui;
 mod physics_export;
 mod physics_ui;
+mod pick_list;
 mod plants_ui;
 mod play;
 mod project;
