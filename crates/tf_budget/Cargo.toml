@@ -1,0 +1,13 @@
+[package]
+name = "tf_budget"
+description = "Performance budgets for target devices (counts, traffic lights and advice) and a frame-time profiler. No window or GPU code."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tf_core.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

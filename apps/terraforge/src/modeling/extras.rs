@@ -301,6 +301,7 @@ mod tests {
             biomes: _,
             sound: _,
             terrain_graph: _,
+            budgets: _,
         } = Snapshot::default();
     }
 }

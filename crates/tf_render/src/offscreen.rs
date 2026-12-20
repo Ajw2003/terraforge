@@ -118,7 +118,7 @@ impl ViewportRenderer {
             self.bind_water_to(device, &target);
         }
         let isolated = only_objects.map(|_| &self.isolated);
-        self.draw_into(&target, device, queue, frame, parts, isolated);
+        self.draw_into(&target, device, queue, frame, parts, isolated, None);
         let rgba = read_back(device, queue, &target.color, size);
         self.export_target = Some(target);
         if water && let Some(view) = self.target.take() {

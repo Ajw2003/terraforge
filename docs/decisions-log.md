@@ -548,3 +548,22 @@ Design: docs/design/2026-12-19-drop-motion-logic-design.md, approved by the owne
 7. Found, not changed: two Moves of the same thing in one step keep only the last in a graph (the
    second reads where physics has it, not where the first put it), but both count in C#. The C#
    check for phones keeps to one Move a step.
+
+## 2026-12-19: Performance budgets and profiling
+Design: docs/design/2026-12-19-performance-budgets-design.md (issue #54), approved by the owner.
+1. **Advice points to Far scenery, not to "make detail levels".** Every Library model already has
+   detail levels (Balanced unless changed in Prepare models), and the counts use them. So the advice
+   for a heavy model is to switch to Far scenery, and to spread fewer copies once it is already there.
+2. **One picked target, not the strictest of several.** The bottom-bar light shows the target picked
+   with the buttons in the Performance tab. Picking several at once added a choice without making the
+   light clearer.
+3. **Placed objects are counted where they are stored.** In Play mode or while the Timeline moves
+   them, they may stand somewhere else; the counts follow the camera but not those moves.
+4. **Texture memory counts the pictures loaded for materials, plus ground layer paint and painted
+   models' maps.** A picture opened only for a material preview counts too, which errs on the safe side.
+5. **eframe gives a frame's whole time one frame late,** so each frame's parts wait a frame and are
+   recorded with it; Panels and everything else is that time minus the measured parts.
+6. **The changes to shared files are one line each where the other open work also changes them**
+   (the bottom bar, the Help menu, the help tabs, the panels a mode shows, main.rs, app.rs), and the
+   budgets sit next to the look in the undo list and the scene file, away from where the game UI work
+   adds its entries.

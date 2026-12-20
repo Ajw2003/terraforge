@@ -146,6 +146,7 @@ impl EditorApp {
             || self.help.glossary_open
             || self.help.keys_open
             || self.help.whats_new_open
+            || self.help.performance_open
         {
             panels.guide = true;
         }

@@ -143,6 +143,8 @@ pub struct Settings {
     pub notes_seen: Option<String>,
     /// Where Drop Motion is installed, so Start phones can start it.
     pub drop_motion_folder: Option<std::path::PathBuf>,
+    /// The performance light in the bottom bar (performance_ui.rs).
+    pub show_performance_light: bool,
 }
 
 impl Settings {
@@ -174,6 +176,7 @@ impl Default for Settings {
             master_volume: 0.7,
             notes_seen: None,
             drop_motion_folder: None,
+            show_performance_light: true,
         }
     }
 }

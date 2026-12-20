@@ -255,6 +255,8 @@ pub struct EditorApp {
     pub weather_clock: f32,
     /// The whole-scene style (Ink on paper, Soft toon...).
     pub look: LookSettings,
+    /// Performance budgets (saved with the scene) and the profiler.
+    pub perf: crate::performance_ui::PerformanceState,
     /// Look as last recorded in the history, to spot new changes.
     look_committed: LookSettings,
     /// A ready-made look under the mouse, shown in the view before it is used.
@@ -435,6 +437,7 @@ impl EditorApp {
             weather_committed: WeatherSettings::default(),
             weather_clock: 0.0,
             look: LookSettings::default(),
+            perf: Default::default(),
             look_committed: LookSettings::default(),
             look_hover: None,
             look_before: false,
@@ -589,6 +592,7 @@ impl EditorApp {
             character_view: &mut view,
             weather: &mut self.weather,
             look: &mut self.look,
+            budgets: &mut self.perf.budgets,
             plants: &mut self.foliage,
             plant_tiles: &mut self.foliage_cache,
             materials: &mut self.materials.library,
@@ -681,6 +685,9 @@ impl EditorApp {
         // Weather is already in the history, so don't record it a second time.
         self.weather_committed = self.weather;
         self.look_committed = self.look.clone();
+        if changed.budgets {
+            self.perf.after_undo();
+        }
         if changed.look {
             self.look_before = false;
         }
