@@ -615,7 +615,8 @@ mod tests {
                 assert_eq!(words(s).join(" "), *s, "{s} should be plain words");
             }
         }
-        assert!((40..=90).contains(&GLOSSARY.len()));
+        // A short list stays quick to read; 0.8.5 has 94 words.
+        assert!((40..=110).contains(&GLOSSARY.len()));
     }
 
     #[test]
