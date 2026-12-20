@@ -1,5 +1,7 @@
 # Design: custom joint markers (any creature)
-Date: 2026-12-20. Mode: standard. Size: medium. Waiting for the owner's okay.
+Date: 2026-12-20. Mode: standard. Size: medium. Approved by the owner on 2026-12-20 ("Build it with your picks": 1A, 2A, 3A).
+
+Built as designed, with these differences: no "Start again from" row in step 3 (go Back to Pick the body type instead); a branch hangs from the bone that ends at its dot (`Start::ParentEnd`) so turning one neck never turns another; joints move with the move handles from PR 110.
 
 Pictures (in `custom-joint-markers/`):
 1. [The screen with a custom layout](custom-joint-markers/1-custom-screen.png)

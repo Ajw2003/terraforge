@@ -95,7 +95,10 @@ legs). Design: docs/design/2026-12-20-custom-joint-markers-design.md.
 In the editor: the Add joints tool (key 4) in Characters mode: click a dot to pick it, click the
 model to add a joint after it (`characters/joints.rs`). Delete or Backspace removes the picked joint
 in Move joint markers and Add joints. Step 3's Inspector has a Picked joint box: Name, Joined to,
-Side, Add a joint after it, Remove this joint. Each change is one History line.
+Side, Add a joint after it, Remove this joint. Each change is one History line; when the skeleton is
+already made, it is made again to fit (`Character::refit`), as when a dot is moved.
+
+![Two side necks added to the practice person with Add joints](custom-joint-markers.png)
 
 ## Export
 
