@@ -414,6 +414,19 @@ impl Player {
         }
     }
 
+    /// The walking player's velocity, metres a second: across the ground
+    /// and up. None for the free camera.
+    pub fn velocity(&self) -> Option<Vec3> {
+        let Body::Walking(w) = &self.body else {
+            return None;
+        };
+        Some(Vec3::new(
+            w.velocity.x,
+            w.walker.vertical_speed(),
+            w.velocity.y,
+        ))
+    }
+
     /// How the walking player moves, `t` of the way from the last step.
     pub fn motion(&self, t: f32) -> Option<Motion> {
         let Body::Walking(w) = &self.body else {

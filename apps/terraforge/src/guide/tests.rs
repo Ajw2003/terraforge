@@ -180,7 +180,9 @@ fn paths_are_short_and_name_real_guides() {
     let mut ids = HashSet::new();
     for p in PATHS {
         assert!(ids.insert(p.id));
-        assert!((2..=6).contains(&p.guides.len()), "{}", p.title);
+        // A path is one goal; A small game takes ten short guides to a game
+        // anyone can play.
+        assert!((2..=10).contains(&p.guides.len()), "{}", p.title);
         for g in p.guides {
             assert!(
                 find(g.id).is_some(),
@@ -190,5 +192,123 @@ fn paths_are_short_and_name_real_guides() {
             );
         }
         assert!(paths::find(p.id).is_some());
+    }
+}
+
+/// Terra Forge is the engine: every guide but those in Take it to another
+/// engine shows how to do the job inside it, so none of them names another
+/// engine or a file meant for one.
+#[test]
+fn only_the_engine_guides_name_other_engines() {
+    const OTHERS: [&str; 5] = ["Unity", "Godot", "Unreal", "Blender", "USD"];
+    for g in ALL.into_iter().filter(|g| g.group != Group::Engines) {
+        let mut words = vec![g.title, g.result];
+        for s in g.steps {
+            words.push(s.name);
+            words.push(s.how);
+        }
+        for w in words {
+            for e in OTHERS {
+                assert!(!w.contains(e), "{}: \"{w}\" names {e}", g.title);
+            }
+        }
+    }
+    for p in PATHS {
+        for e in OTHERS {
+            assert!(!p.summary.contains(e), "{}: names {e}", p.title);
+        }
+        assert!(
+            p.guides.iter().all(|g| g.group != Group::Engines),
+            "{} sends work to another engine; paths make things in Terra Forge",
+            p.title
+        );
+    }
+}
+
+/// The engine guides come last in Help > Guides, so they are found when
+/// wanted and never mistaken for how to make a game.
+#[test]
+fn the_engine_guides_are_listed_last() {
+    assert_eq!(Group::ALL.last(), Some(&Group::Engines));
+    let first_engine = ALL.iter().position(|g| g.group == Group::Engines).unwrap();
+    assert!(
+        ALL[first_engine..]
+            .iter()
+            .all(|g| g.group == Group::Engines)
+    );
+}
+
+/// Every step of every guide has a picture, and every control, menu item
+/// and key the picture shows is named in the step's words, so the picture
+/// and the words never disagree.
+#[test]
+fn every_step_has_a_picture_that_matches_its_words() {
+    for g in ALL {
+        let pics = super::pictures::pictures(g.id)
+            .unwrap_or_else(|| panic!("{} has no pictures in guide/pictures.rs", g.title));
+        assert_eq!(
+            pics.len(),
+            g.steps.len(),
+            "{}: one picture for each step",
+            g.title
+        );
+        for (pic, s) in pics.iter().zip(g.steps) {
+            assert!(
+                !pic.areas.is_empty() && !pic.does.is_empty(),
+                "{} / {}",
+                g.title,
+                s.name
+            );
+            assert!(
+                pic.does.len() <= 3,
+                "{} / {}: at most 3 things a picture",
+                g.title,
+                s.name
+            );
+            let words = format!("{} {}", s.name, s.how);
+            for d in pic.does {
+                for n in d.names() {
+                    assert!(
+                        words.contains(n),
+                        "{} / {}: the picture shows \"{n}\", which the step's words don't name",
+                        g.title,
+                        s.name
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Every step's picture, and every Show me how walk's, draws in a narrow and
+/// a wide Guide panel, in dark and light.
+#[test]
+fn every_picture_draws() {
+    use eframe::egui;
+    for dark in [true, false] {
+        for width in [220.0, 420.0] {
+            let ctx = egui::Context::default();
+            ctx.set_visuals(if dark {
+                egui::Visuals::dark()
+            } else {
+                egui::Visuals::light()
+            });
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 4000.0),
+                )),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                for g in ALL.into_iter().chain(super::fixes::FIXES) {
+                    for (i, s) in g.steps.iter().enumerate() {
+                        super::pictures::show(ui, g, i, s, &|t| t.to_owned());
+                    }
+                }
+            });
+            out.textures_delta.clear();
+            assert!(!out.shapes.is_empty());
+        }
     }
 }

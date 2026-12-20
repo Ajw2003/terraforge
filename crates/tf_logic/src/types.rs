@@ -213,6 +213,8 @@ fn box_kind(
                         .map(|from| out_kind(b, refs, from, memo))
                 };
                 match k.op {
+                    // Until it is linked to a field: see link_scene.
+                    Op::FieldOf | Op::SetFieldOf => PinKind::Number,
                     Op::NewList => PinKind::List(crate::vocab::Elem::Float),
                     Op::NewArray => PinKind::Array(crate::vocab::Elem::Float),
                     op if container_pin(op).is_some() => {
@@ -467,7 +469,7 @@ impl Walk<'_> {
                 }
                 loops.pop();
             }
-            Op::Call => {
+            Op::Call | Op::CallOn | Op::MakeCopy | Op::CastRay => {
                 self.record(id, scopes);
                 // Its Result is like a local: the boxes after it can use it.
                 if let Some(s) = scopes.last_mut() {
@@ -553,6 +555,34 @@ impl Walk<'_> {
                     "Result of Call {} only exists after that Call box, in its block, as a C# local does.",
                     k.name.trim()
                 ));
+            }
+            return;
+        }
+        if k.op == Op::CallOn {
+            if from.pin == 1 && !scopes.iter().flatten().any(|d| *d == from.node) {
+                self.issue(user, format!(
+                    "Result of Call on {}.{} only exists after that box, in its block, as a C# local does.",
+                    k.name.trim(),
+                    k.member.trim()
+                ));
+            }
+            return;
+        }
+        if k.op == Op::CastRay {
+            if from.pin >= 1 && !scopes.iter().flatten().any(|d| *d == from.node) {
+                self.issue(
+                    user,
+                    "What a Ray found only exists after that Ray box, in its block, as C#'s out RaycastHit does. Keep it in a field to use it later.".into(),
+                );
+            }
+            return;
+        }
+        if k.op == Op::MakeCopy {
+            if from.pin == 1 && !scopes.iter().flatten().any(|d| *d == from.node) {
+                self.issue(
+                    user,
+                    "Copy from Make a copy only exists after that box, in its block, as a C# local does. Keep it in a field to use it later.".into(),
+                );
             }
             return;
         }
@@ -822,6 +852,10 @@ fn def_issues(b: &Behaviour, t: &Typing) -> Vec<Issue> {
             "Debug",
             "Vector2",
             "Color",
+            "Rotation",
+            "ForwardOf",
+            "RightOf",
+            "UpOf",
             "Thing",
             "Behaviour",
             "List",

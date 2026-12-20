@@ -375,3 +375,99 @@ fn walking_into_a_ball_pushes_it() {
         "the ball rolls ahead of the player: {before} to {after}"
     );
 }
+
+#[test]
+fn destroy_frees_a_thing_for_good_and_hide_and_show_put_it_back() {
+    let rock = thing(
+        3,
+        Shape::Box,
+        Moves::PushedByPhysics,
+        Vec3::new(20.0, 0.0, 20.0),
+    );
+    let mut coin = thing(4, Shape::Box, Moves::StaysStill, Vec3::new(32.0, 0.0, 32.0));
+    coin.settings.trigger_zone = true;
+    let ball = thing(
+        5,
+        Shape::Ball,
+        Moves::PushedByPhysics,
+        Vec3::new(40.0, 0.0, 40.0),
+    );
+    let mut w = PlayWorld::new(
+        &scene(ground(0.0), vec![rock, coin, ball]),
+        PlayerKind::FirstPerson,
+        PlayerSettings::default(),
+    );
+    run(&mut w, 0.2, &Actions::default());
+
+    // Destroy: gone for good, and nothing about it is kept but its id.
+    assert!(w.destroy(4));
+    assert!(!w.destroy(4), "already gone");
+    assert!(w.pose(4).is_none());
+    assert!(!w.is_active(4));
+    assert!(!w.set_active(4, true), "a destroyed thing can't come back");
+    assert!(!w.set_position(4, Vec3::ONE));
+    assert_eq!(w.things_with_key("test:box").count(), 2);
+    assert!(w.gone().any(|id| id == 4));
+    // The player stands where the coin's zone was and nothing comes in.
+    run(&mut w, 0.5, &Actions::default());
+    assert!(
+        w.take_events()
+            .iter()
+            .all(|e| !format!("{e:?}").contains("ThingId(4)"))
+    );
+
+    // Hide: not drawn, not pushed, not moved; Show puts it back where it was.
+    let before = w.pose(5).unwrap().position;
+    assert!(w.set_active(5, false));
+    assert!(!w.is_active(5));
+    assert!(w.moving().all(|(id, _, _)| id != 5));
+    assert!(!w.push(5, Vec3::X * 50.0));
+    assert!(w.gone().any(|id| id == 5));
+    run(&mut w, 0.5, &Actions::default());
+    assert!(w.set_active(5, true));
+    assert!(w.is_active(5));
+    assert!(w.gone().all(|id| id != 5));
+    assert!((w.pose(5).unwrap().position - before).length() < 1e-3);
+    assert!(w.push(5, Vec3::X * 50.0), "back in physics");
+    run(&mut w, 0.5, &Actions::default());
+    assert!(w.pose(5).unwrap().position.x > before.x + 1.0);
+}
+
+#[test]
+fn the_walker_slides_off_a_hill_too_steep_to_climb() {
+    // 60 degrees: steeper than the walker's 45. The start is on the hill.
+    let mut w = PlayWorld::new(
+        &scene(ground(60.0), vec![]),
+        PlayerKind::FirstPerson,
+        PlayerSettings::default(),
+    );
+    let start = w.feet().unwrap();
+    // Face uphill (-X), walk and press jump all the way.
+    w.frame(
+        0.0,
+        &Actions {
+            look: Vec2::new(-std::f32::consts::FRAC_PI_2, 0.0),
+            ..Default::default()
+        },
+    );
+    let climb = Actions {
+        moving: Vec2::Y,
+        jump: true,
+        ..Default::default()
+    };
+    // One jump from where play starts is allowed, as on any ground; after
+    // that it can't get any higher.
+    let mut highest = start.y;
+    for _ in 0..120 {
+        w.frame(1.0 / 60.0, &climb);
+        highest = highest.max(w.feet().unwrap().y);
+    }
+    let after = w.feet().unwrap();
+    assert!(highest < start.y + 1.3, "climbed to {highest} from {start}");
+    assert!(
+        start.y - after.y > 2.0,
+        "slid down: from {start} to {after}"
+    );
+    assert!(after.x > start.x, "went downhill: from {start} to {after}");
+    assert!(!w.on_ground(), "sliding isn't standing");
+}

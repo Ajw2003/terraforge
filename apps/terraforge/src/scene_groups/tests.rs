@@ -4,6 +4,7 @@ use crate::layout::{LayoutState, Mode};
 use crate::left_off::LeftOff;
 use crate::settings::Settings;
 use crate::things::Thing;
+use eframe::egui;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use tf_core::glam::Vec3;
@@ -578,4 +579,222 @@ fn a_scene_without_groups_opens_with_none() {
     let mut b = editor("none_load");
     assert!(b.open_scene(&path));
     assert!(b.models.doc.groups.is_empty());
+}
+
+// ---- Picking several rows ---------------------------------------------------
+
+fn picked_models(a: &EditorApp) -> Vec<u64> {
+    let mut v: Vec<u64> = a
+        .picked_things()
+        .into_iter()
+        .filter_map(|t| match t {
+            Thing::Model(id) => Some(id),
+            _ => None,
+        })
+        .collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn ctrl_click_adds_a_row_and_a_second_ctrl_click_takes_it_out() {
+    let mut a = editor("ctrl");
+    let ids = balls(&mut a, 3);
+    a.pick_row(Member::Model(ids[0]), Click::Only);
+    a.pick_row(Member::Model(ids[2]), Click::Toggle);
+    assert_eq!(picked_models(&a), vec![ids[0], ids[2]]);
+    assert_eq!(
+        a.active_thing(),
+        Some(Thing::Model(ids[2])),
+        "the one added shows in the Inspector"
+    );
+    a.pick_row(Member::Model(ids[0]), Click::Toggle);
+    assert_eq!(picked_models(&a), vec![ids[2]]);
+    a.undo();
+    assert_eq!(
+        picked_models(&a),
+        vec![ids[0], ids[2]],
+        "each click is one undo step"
+    );
+}
+
+#[test]
+fn shift_click_picks_the_run_of_rows_from_the_last_click() {
+    let mut a = editor("range");
+    let ids = balls(&mut a, 5);
+    a.pick_row(Member::Model(ids[1]), Click::Only);
+    a.pick_row(Member::Model(ids[3]), Click::Range);
+    assert_eq!(picked_models(&a), ids[1..=3].to_vec());
+    // The run starts at the row clicked last without Shift, up or down.
+    a.pick_row(Member::Model(ids[0]), Click::Range);
+    assert_eq!(picked_models(&a), ids[0..=1].to_vec());
+    // Ctrl+click moves where the next run starts.
+    a.pick_row(Member::Model(ids[4]), Click::Toggle);
+    a.pick_row(Member::Model(ids[2]), Click::Range);
+    assert_eq!(picked_models(&a), ids[2..=4].to_vec());
+}
+
+#[test]
+fn a_run_of_rows_brings_what_a_group_row_holds() {
+    let mut a = editor("range_group");
+    let ids = balls(&mut a, 4);
+    pick_models(&mut a, &ids[..2]);
+    a.group_picked();
+    let g = a.models.doc.groups.top[0];
+    a.models.groups_view.shut.insert(g);
+    // Rows: the group (shut), then ids[2], ids[3].
+    assert_eq!(
+        a.list_order(),
+        vec![
+            Member::Group(g),
+            Member::Model(ids[2]),
+            Member::Model(ids[3])
+        ]
+    );
+    a.pick_row(Member::Group(g), Click::Only);
+    a.pick_row(Member::Model(ids[2]), Click::Range);
+    assert_eq!(picked_models(&a), ids[..3].to_vec());
+}
+
+#[test]
+fn ctrl_click_on_a_group_row_adds_it_and_again_takes_it_out() {
+    let mut a = editor("ctrl_group");
+    let ids = balls(&mut a, 3);
+    pick_models(&mut a, &ids[..2]);
+    a.group_picked();
+    let g = a.models.doc.groups.top[0];
+    a.pick_row(Member::Model(ids[2]), Click::Only);
+    a.pick_row(Member::Group(g), Click::Toggle);
+    assert_eq!(picked_models(&a), ids.clone());
+    a.pick_row(Member::Group(g), Click::Toggle);
+    assert_eq!(picked_models(&a), vec![ids[2]]);
+}
+
+#[test]
+fn ctrl_click_picks_one_thing_inside_a_group() {
+    let mut a = editor("ctrl_in_group");
+    let ids = balls(&mut a, 3);
+    pick_models(&mut a, &ids[..2]);
+    a.group_picked();
+    a.pick_row(Member::Model(ids[2]), Click::Only);
+    a.pick_row(Member::Model(ids[0]), Click::Toggle);
+    assert_eq!(
+        picked_models(&a),
+        vec![ids[0], ids[2]],
+        "not the whole group"
+    );
+}
+
+// ---- Hiding with the eye ----------------------------------------------------
+
+#[test]
+fn the_eye_hides_a_model_while_editing_and_play_still_has_it() {
+    let mut a = editor("eye_model");
+    let ids = balls(&mut a, 2);
+    a.set_thing_shown(Thing::Model(ids[0]), false);
+    assert!(!a.thing_shown(Thing::Model(ids[0])));
+    let drawn: Vec<u64> = a.models.world_meshes().iter().map(|(id, _)| *id).collect();
+    assert_eq!(drawn, vec![ids[1]], "left out of the 3D view");
+    assert_eq!(a.models.play_meshes().len(), 2, "Play still has it");
+    a.undo();
+    assert!(a.thing_shown(Thing::Model(ids[0])));
+}
+
+#[test]
+fn the_eye_hides_a_placed_object_and_its_clicks() {
+    let mut a = editor("eye_object");
+    let tree = place_tree(&mut a, 20.0);
+    let top = Vec3::new(20.0, 30.0, 12.0);
+    assert!(
+        a.object_or_character_hit(top, -Vec3::Y).is_some(),
+        "the ray finds the tree"
+    );
+    a.set_thing_shown(Thing::Object(tree), false);
+    a.sync_group_hiding();
+    assert!(a.scatter.hidden_by_groups.contains(&tree));
+    assert!(!a.thing_shown(Thing::Object(tree)));
+    assert!(
+        a.object_or_character_hit(top, -Vec3::Y).is_none(),
+        "a hidden object can't be clicked"
+    );
+    a.set_thing_shown(Thing::Object(tree), true);
+    a.sync_group_hiding();
+    assert!(a.object_or_character_hit(top, -Vec3::Y).is_some());
+}
+
+#[test]
+fn showing_a_group_leaves_things_hidden_on_their_own_hidden() {
+    let mut a = editor("eye_both");
+    let trees = [place_tree(&mut a, 20.0), place_tree(&mut a, 30.0)];
+    a.pick_thing(Some(Thing::Object(trees[0])), false, false);
+    a.pick_thing(Some(Thing::Object(trees[1])), true, false);
+    a.group_picked();
+    let g = a.models.doc.groups.top[0];
+    a.set_thing_shown(Thing::Object(trees[0]), false);
+    a.set_group_shown(g, false);
+    a.set_group_shown(g, true);
+    assert!(!a.thing_shown(Thing::Object(trees[0])));
+    assert!(a.thing_shown(Thing::Object(trees[1])));
+}
+
+#[test]
+fn h_hides_what_is_picked_and_alt_h_shows_everything() {
+    let mut a = editor("h_key");
+    let ids = balls(&mut a, 3);
+    let tree = place_tree(&mut a, 20.0);
+    pick_models(&mut a, &ids[..2]);
+    a.pick_thing(Some(Thing::Object(tree)), true, false);
+    a.hide_picked();
+    assert!(!a.thing_shown(Thing::Model(ids[0])));
+    assert!(!a.thing_shown(Thing::Object(tree)));
+    assert!(a.thing_shown(Thing::Model(ids[2])));
+    assert_eq!(a.history.recent().next(), Some("Hid 2 models and 1 object"));
+    let g = {
+        a.pick_row(Member::Model(ids[2]), Click::Only);
+        a.group_picked();
+        a.models.doc.groups.top[0]
+    };
+    a.set_group_shown(g, false);
+    a.show_everything();
+    for id in &ids {
+        assert!(a.thing_shown(Thing::Model(*id)));
+    }
+    assert!(a.thing_shown(Thing::Object(tree)));
+    a.undo();
+    assert!(
+        !a.thing_shown(Thing::Model(ids[2])),
+        "one undo step brings it all back"
+    );
+}
+
+#[test]
+fn hidden_things_are_saved_with_the_scene() {
+    let mut a = editor("eye_save");
+    balls(&mut a, 1);
+    let tree = place_tree(&mut a, 20.0);
+    a.set_thing_shown(Thing::Object(tree), false);
+    let path = temp_dir("eye_save_file").join("hidden.tfscene");
+    assert!(a.save_scene_to(&path));
+    let mut b = editor("eye_load");
+    assert!(b.open_scene(&path));
+    assert!(!b.thing_shown(Thing::Object(tree)));
+}
+
+#[test]
+fn a_hidden_object_is_not_in_a_box_pick() {
+    let mut a = editor("eye_box");
+    let trees = [place_tree(&mut a, 20.0), place_tree(&mut a, 22.0)];
+    a.set_thing_shown(Thing::Object(trees[0]), false);
+    a.sync_group_hiding();
+    a.camera.yaw = 0.0;
+    a.camera.pitch = -1.2;
+    a.camera.position = Vec3::new(21.0, 40.0, 30.0);
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+    a.box_pick(rect, rect, 800.0 / 600.0, false, false);
+    let objects: Vec<Thing> = a
+        .picked_things()
+        .into_iter()
+        .filter(|t| matches!(t, Thing::Object(_)))
+        .collect();
+    assert_eq!(objects, vec![Thing::Object(trees[1])]);
 }

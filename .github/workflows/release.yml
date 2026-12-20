@@ -140,6 +140,22 @@ jobs:
           "TerraForge was still running after 20 seconds"
           Stop-Process -Id $p.Id -Force
 
+      - name: Check a built game
+        # Build your game: Coin hunt built with the installed TerraForge,
+        # then played for ten seconds with no window (docs/BUILD-GAME.md).
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\TerraForge\terraforge.exe'
+          $out = Join-Path $env:RUNNER_TEMP 'coin-hunt'
+          $p = Start-Process $exe -ArgumentList '--build-sample-game', "`"$out`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Building Coin hunt exited with $($p.ExitCode)" }
+          $game = Join-Path $out 'Coin hunt.exe'
+          if (-not (Test-Path $game)) { throw "No Coin hunt.exe in $out" }
+          if (-not (Test-Path (Join-Path $out 'game.tfgame'))) { throw "No game.tfgame in $out" }
+          $p = Start-Process $game -ArgumentList '--check-game', "`"$out`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Coin hunt's check exited with $($p.ExitCode)" }
+          "Coin hunt was built and played"
+
       - name: Check the in-app updater's relaunch
         # The updater runs the installer with /SILENT /RELAUNCH; it should
         # install over the top and open TerraForge again.
@@ -292,6 +308,21 @@ jobs:
           codesign --verify --strict "$old"
           echo "The updater swapped TerraForge 0.0.1 for $VERSION"
 
+      - name: Check a built game
+        # Build your game: Coin hunt built from the app, signed for this Mac
+        # and played for ten seconds with no window (docs/BUILD-GAME.md).
+        run: |
+          app="$RUNNER_TEMP/Applications/TerraForge.app"
+          out="$RUNNER_TEMP/coin-hunt"
+          "$app/Contents/MacOS/terraforge" --build-sample-game "$out"
+          game="$out/Coin hunt.app"
+          test -f "$game/Contents/Resources/game.tfgame" || { echo "::error::No game file in the built app"; exit 1; }
+          name=$(/usr/libexec/PlistBuddy -c 'Print CFBundleName' "$game/Contents/Info.plist")
+          test "$name" = "Coin hunt" || { echo "::error::The built app is called '$name'"; exit 1; }
+          codesign --verify --strict "$game"
+          "$game/Contents/MacOS/terraforge" --check-game "$out"
+          echo "Coin hunt was built, signed for this Mac and played"
+
       - name: Check the app starts
         # Opened the way Finder opens it. The build machine's graphics are
         # limited, so this only checks it gets far enough not to crash.
@@ -303,6 +334,28 @@ jobs:
           test -d "$HOME/Documents/TerraForge" || { echo "::error::It did not start in Documents/TerraForge"; exit 1; }
           echo "TerraForge was still running after 20 seconds, in Documents/TerraForge"
           pkill -x terraforge
+
+      - name: Check a built game
+        # Build your game: Coin hunt built from the AppImage, played for ten
+        # seconds with no window, then opened on a virtual screen, where it
+        # should start straight into the game (docs/BUILD-GAME.md).
+        run: |
+          image="$PWD/target/appimage/TerraForge-$VERSION-linux-x64.AppImage"
+          out="$RUNNER_TEMP/coin-hunt"
+          "$image" --appimage-extract-and-run --build-sample-game "$out"
+          game="$out/Coin hunt.AppImage"
+          test -x "$game" || { echo "::error::No runnable Coin hunt.AppImage"; exit 1; }
+          test -f "$out/game.tfgame" || { echo "::error::No game.tfgame"; exit 1; }
+          "$game" --appimage-extract-and-run --check-game "$out"
+          set +e
+          HOME="$RUNNER_TEMP/game-home" WGPU_BACKEND=vulkan xvfb-run -a timeout 20 "$game" --appimage-extract-and-run
+          code=$?
+          set -e
+          if [ "$code" != 124 ]; then
+            echo "::error::Coin hunt closed by itself with exit code $code"
+            exit 1
+          fi
+          echo "Coin hunt was built, played, and was still running after 20 seconds"
 
       - name: Check the updater can read GitHub Releases
         continue-on-error: true

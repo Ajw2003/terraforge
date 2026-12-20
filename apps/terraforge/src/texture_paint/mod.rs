@@ -666,7 +666,9 @@ impl EditorApp {
         let generation = self.models.generation;
         let mut matrices = HashMap::new();
         for id in self.texpaint.live.keys() {
-            if let Some(m) = self.models.doc.list.get(*id).filter(|m| m.visible) {
+            // Hidden for editing, drawn while playing.
+            let shown = self.playing() || self.thing_shown(crate::things::Thing::Model(*id));
+            if let Some(m) = self.models.doc.list.get(*id).filter(|_| shown) {
                 matrices.insert(*id, m.transform.matrix());
             }
         }

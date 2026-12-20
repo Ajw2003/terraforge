@@ -26,7 +26,7 @@ fn model_base(mesh: &tf_model::Mesh) -> Vec3 {
 const LOOK_RADIANS_PER_POINT: f32 = 0.0035;
 
 /// Model-mode models are told apart from placed objects by this bit.
-const MODEL_BIT: u64 = 1 << 62;
+pub(crate) const MODEL_BIT: u64 = 1 << 62;
 
 pub const STOP_HINT: &str = "F5 or Esc stops. Your scene is unchanged.";
 
@@ -61,6 +61,10 @@ pub struct Session {
     pub ui: tf_ui::UiRun,
     /// Where the shown screens were laid out this frame, for drawing.
     pub ui_laid: Vec<(usize, tf_ui::Laid)>,
+    /// Mouse buttons the game saw go down, so each gets its let go.
+    buttons_down: [bool; 3],
+    /// Shift, Control and Alt last frame.
+    mods: egui::Modifiers,
 }
 
 /// The character third-person play walks as.
@@ -191,7 +195,7 @@ impl EditorApp {
             .iter()
             .map(|m| (m.id, m.name.clone()))
             .collect();
-        for (id, mesh) in self.models.world_meshes().to_vec() {
+        for (id, mesh) in self.models.play_meshes().to_vec() {
             let key = crate::physics_ui::model_key(id);
             let settings = self.physics.get(&key, None);
             if !settings.is_active() && !self.logic.behaviours.contains_key(&key) {
@@ -264,6 +268,25 @@ impl EditorApp {
         if self.playing() || !self.can_play() {
             return;
         }
+        let host = match scripts {
+            None => None,
+            Some(ready) => match tf_csharp::ScriptHost::start(&ready.dotnet, &ready.dll) {
+                Ok(h) => Some(h),
+                Err(e) => {
+                    self.message = format!("{e}. Play didn't start.");
+                    return;
+                }
+            },
+        };
+        self.begin_play_with(host);
+    }
+
+    /// Start the running game, with C# scripts already running in `host`
+    /// (a built game's scripts program, or ones Play just built).
+    pub fn begin_play_with(&mut self, host: Option<tf_csharp::ScriptHost>) {
+        if self.playing() || !self.can_play() {
+            return;
+        }
         let scene = self.play_scene();
         self.flush_logic_edits();
         self.flush_game_ui_edits();
@@ -273,16 +296,9 @@ impl EditorApp {
             self.notices.push(p.message());
         }
         self.scripts.run_error = None;
-        let game = match scripts {
+        let game = match host {
             None => tf_logic::Game::new(world, &self.logic.behaviours),
-            Some(ready) => {
-                let host = match tf_csharp::ScriptHost::start(&ready.dotnet, &ready.dll) {
-                    Ok(h) => h,
-                    Err(e) => {
-                        self.message = format!("{e}. Play didn't start.");
-                        return;
-                    }
-                };
+            Some(host) => {
                 match tf_logic::Game::with_scripts(world, &self.logic.behaviours, Box::new(host)) {
                     Ok(g) => g,
                     Err(e) => {
@@ -295,6 +311,7 @@ impl EditorApp {
         };
         let mut game = game;
         game.set_phones(self.play.phones.hub.clone());
+        game.set_controls(&self.logic.controls);
         let scripts = game.running_scripts();
         let walker = (self.play.kind == PlayerKind::ThirdPerson).then(|| self.walking_character());
         self.play.session = Some(Session {
@@ -302,6 +319,8 @@ impl EditorApp {
             logic_error: None,
             editor_camera: self.camera.clone(),
             mouse_held: false,
+            buttons_down: [false; 3],
+            mods: egui::Modifiers::NONE,
             note,
             told_slow: false,
             printed: None,
@@ -310,6 +329,10 @@ impl EditorApp {
             ui_laid: Vec::new(),
         });
         self.show_walking_character(0.0);
+        // Things hidden for editing are drawn while playing.
+        self.models.redraw();
+        self.scatter.play_poses = Some(Default::default());
+        self.scatter.objects_dirty = true;
         self.message = match scripts {
             0 => format!("Playing as {}. {STOP_HINT}", self.play.kind.word()),
             n => format!(
@@ -325,11 +348,13 @@ impl EditorApp {
             return;
         };
         self.camera = s.editor_camera;
-        if self.models.play_poses.take().is_some() {
-            self.models.redraw();
-        }
+        // Things hidden for editing were drawn while playing: draw again.
+        self.models.play_poses = None;
+        self.models.play_copies.clear();
+        self.models.redraw();
         self.chars.play = None;
         self.scatter.play_poses = None;
+        self.scatter.play_copies.clear();
         self.scatter.objects_dirty = true;
         if let Some(ctx) = ctx {
             free_mouse(ctx);
@@ -391,7 +416,8 @@ impl EditorApp {
             self.message = "A Quit button stopped playing. Your scene is as it was.".into();
             return;
         }
-        let focused = ctx.input(|i| i.focused);
+        // A built game pauses under its own Paused box (game_mode.rs).
+        let focused = ctx.input(|i| i.focused) || self.game.is_some();
         let look_speed = self.settings.look_speed;
         let invert = self.settings.invert_y;
         let Some(s) = &mut self.play.session else {
@@ -414,6 +440,7 @@ impl EditorApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(false));
         }
         let mut look = Vec2::ZERO;
+        let mut moved = Vec2::ZERO;
         if s.mouse_held {
             ctx.input(|i| {
                 for e in &i.raw.events {
@@ -422,10 +449,36 @@ impl EditorApp {
                     }
                 }
             });
-        } else if response.dragged_by(PointerButton::Secondary) {
-            let d = response.drag_delta();
-            look = Vec2::new(d.x, d.y);
+            moved = look;
+        } else if response.hovered() {
+            moved = ctx.input(|i| {
+                let d = i.pointer.delta();
+                Vec2::new(d.x, d.y)
+            });
+            if response.dragged_by(PointerButton::Secondary) {
+                let d = response.drag_delta();
+                look = Vec2::new(d.x, d.y);
+            }
         }
+        // The mouse for the game's Keys and mouse boxes and C#'s Input: in
+        // pixels from the view's bottom left, up positive, as Unity's.
+        let ppp = ctx.pixels_per_point();
+        let rect = response.rect;
+        s.game.point(tf_logic::input::Pointer {
+            position: if s.mouse_held {
+                None
+            } else {
+                response
+                    .hover_pos()
+                    .map(|p| tf_core::glam::Vec2::new(p.x - rect.left(), rect.bottom() - p.y) * ppp)
+            },
+            moved: tf_core::glam::Vec2::new(moved.x, -moved.y) * ppp,
+            wheel: if response.hovered() {
+                ctx.input(|i| i.smooth_scroll_delta.y) / 50.0
+            } else {
+                0.0
+            },
+        });
         look *= LOOK_RADIANS_PER_POINT * look_speed;
         if invert {
             look.y = -look.y;
@@ -450,6 +503,48 @@ impl EditorApp {
             });
         }
         let mut keys = Vec::new();
+        // Mouse buttons are keys Mouse0, Mouse1 and Mouse2, as Unity's
+        // KeyCode; a press counts over the view, a release anywhere.
+        let over = response.hovered() || s.mouse_held;
+        ctx.input(|i| {
+            for e in &i.events {
+                if let egui::Event::PointerButton {
+                    button, pressed, ..
+                } = e
+                {
+                    let n = match button {
+                        PointerButton::Primary => 0,
+                        PointerButton::Secondary => 1,
+                        PointerButton::Middle => 2,
+                        _ => continue,
+                    };
+                    let name = format!("Mouse{n}");
+                    if *pressed && over && !screens.used_mouse {
+                        s.buttons_down[n] = true;
+                        keys.push(tf_logic::KeyChange::Pressed(name));
+                    } else if !*pressed && s.buttons_down[n] {
+                        s.buttons_down[n] = false;
+                        keys.push(tf_logic::KeyChange::Released(name));
+                    }
+                }
+            }
+        });
+        // Shift, Control and Alt come as changes of the modifiers.
+        let mods = ctx.input(|i| i.modifiers);
+        for (name, now, before) in [
+            ("Shift", mods.shift, s.mods.shift),
+            ("Control", mods.ctrl, s.mods.ctrl),
+            ("Alt", mods.alt, s.mods.alt),
+        ] {
+            if now != before {
+                keys.push(if now {
+                    tf_logic::KeyChange::Pressed(name.into())
+                } else {
+                    tf_logic::KeyChange::Released(name.into())
+                });
+            }
+        }
+        s.mods = mods;
         if !ctx.egui_wants_keyboard_input() {
             ctx.input(|i| {
                 for e in &i.events {
@@ -483,6 +578,7 @@ impl EditorApp {
         if let Some(line) = s.game.take_printed().pop() {
             s.printed = Some(line);
         }
+        let sounds = s.game.take_sounds();
         if let Some(e) = frame.error {
             self.notices.push(e.line());
             if let Some(f) = &e.file {
@@ -512,19 +608,72 @@ impl EditorApp {
         self.camera.position = view.eye;
         self.camera.yaw = view.yaw;
         self.camera.pitch = view.pitch;
-        let poses: std::collections::HashMap<u64, (Pose, f32)> = s
+        let mut poses: std::collections::HashMap<u64, (Pose, f32)> = s
             .game
             .world
             .moving()
-            .filter(|(id, _, _)| id & MODEL_BIT == 0)
+            .filter(|(id, _, _)| id & (MODEL_BIT | tf_play::COPY_BIT) == 0)
             .map(|(id, pose, scale)| (id, (pose, scale)))
             .collect();
+        // Hidden and destroyed things are drawn at size 0, which draws nothing.
+        poses.extend(
+            s.game
+                .world
+                .gone()
+                .filter(|id| id & MODEL_BIT == 0)
+                .map(|id| (id, (Pose::at(tf_core::glam::Vec3::ZERO), 0.0))),
+        );
+        let copies: Vec<(u64, Pose, f32)> = s
+            .game
+            .world
+            .copies()
+            .filter(|(_, original, _, _)| original & MODEL_BIT == 0)
+            .map(|(_, original, pose, scale)| (original, pose, scale))
+            .collect();
         self.show_play_models();
-        if !poses.is_empty() {
+        if (!poses.is_empty() || !copies.is_empty() || !self.scatter.play_copies.is_empty())
+            && (self.scatter.play_poses.as_ref() != Some(&poses)
+                || self.scatter.play_copies != copies)
+        {
             self.scatter.play_poses = Some(poses);
+            self.scatter.play_copies = copies;
             self.scatter.objects_dirty = true;
         }
+        self.play_rule_sounds(sounds);
         ctx.request_repaint();
+    }
+
+    /// Play a sound boxes and C# PlaySound: each plays the scene's sound of
+    /// that name once, from where its thing is. A name the scene has no
+    /// sound for is told once in Notices.
+    fn play_rule_sounds(&mut self, sounds: Vec<tf_logic::SoundPlay>) {
+        for p in sounds {
+            let names: Vec<String> = self.sound.store.names().map(str::to_owned).collect();
+            let Some(file) = tf_logic::find_sound(&p.name, names.iter().map(String::as_str)) else {
+                let text = format!(
+                    "A Play a sound box asked for {}, and this scene has no sound of that name. Pick one in the box's settings.",
+                    if p.name.trim().is_empty() {
+                        "no sound"
+                    } else {
+                        p.name.trim()
+                    }
+                );
+                self.sound.tell(&mut self.notices, text);
+                continue;
+            };
+            let Ok(data) = self.sound.store.sound(file) else {
+                continue;
+            };
+            let place = match p.at {
+                Some(at) => tf_sound::Place::At(at, tf_sound::Falloff::default()),
+                None => tf_sound::Place::Everywhere,
+            };
+            let play = tf_sound::Play {
+                volume: 1.0,
+                ..tf_sound::Play::once(place)
+            };
+            self.sound.with_mixer(|m| m.play(data, play));
+        }
     }
 
     /// Draw Model-mode models where play has moved them.
@@ -532,29 +681,58 @@ impl EditorApp {
         let Some(s) = &self.play.session else {
             return;
         };
-        let poses: Vec<(u64, Pose)> = s
+        let poses: Vec<(u64, Pose, f32)> = s
             .game
             .world
             .moving()
-            .filter(|(id, _, _)| id & MODEL_BIT != 0)
-            .map(|(id, pose, _)| (id & !MODEL_BIT, pose))
+            .filter(|(id, _, _)| id & MODEL_BIT != 0 && id & tf_play::COPY_BIT == 0)
+            .map(|(id, pose, scale)| (id & !MODEL_BIT, pose, scale))
             .collect();
-        if poses.is_empty() {
+        let copies: Vec<(u64, Pose, f32)> = s
+            .game
+            .world
+            .copies()
+            .filter(|(_, original, _, _)| original & MODEL_BIT != 0)
+            .map(|(_, original, pose, scale)| (original & !MODEL_BIT, pose, scale))
+            .collect();
+        let gone: Vec<u64> = s
+            .game
+            .world
+            .gone()
+            .filter(|id| id & MODEL_BIT != 0 && id & tf_play::COPY_BIT == 0)
+            .map(|id| id & !MODEL_BIT)
+            .collect();
+        if poses.is_empty()
+            && copies.is_empty()
+            && gone.is_empty()
+            && self.models.play_copies.is_empty()
+        {
             return;
         }
-        let meshes = self.models.world_meshes();
+        let meshes = self.models.play_meshes();
+        let matrix = |id: u64, pose: Pose, scale: f32| {
+            let (_, mesh) = meshes.iter().find(|(m, _)| *m == id)?;
+            let base = model_base(mesh);
+            // Set size grows a model around its base, where it stands.
+            Some(
+                tf_core::glam::Mat4::from_scale_rotation_translation(
+                    Vec3::splat(scale),
+                    pose.rotation,
+                    pose.position,
+                ) * tf_core::glam::Mat4::from_translation(-base),
+            )
+        };
         let moved: std::collections::HashMap<u64, tf_core::glam::Mat4> = poses
             .into_iter()
-            .filter_map(|(id, pose)| {
-                let (_, mesh) = meshes.iter().find(|(m, _)| *m == id)?;
-                let base = model_base(mesh);
-                let m =
-                    tf_core::glam::Mat4::from_rotation_translation(pose.rotation, pose.position)
-                        * tf_core::glam::Mat4::from_translation(-base);
-                Some((id, m))
-            })
+            .filter_map(|(id, pose, scale)| Some((id, matrix(id, pose, scale)?)))
+            .chain(gone.into_iter().map(|id| (id, tf_core::glam::Mat4::ZERO)))
             .collect();
-        if self.models.play_poses.as_ref() != Some(&moved) {
+        let copied: Vec<(u64, tf_core::glam::Mat4)> = copies
+            .into_iter()
+            .filter_map(|(id, pose, scale)| Some((id, matrix(id, pose, scale)?)))
+            .collect();
+        if self.models.play_poses.as_ref() != Some(&moved) || self.models.play_copies != copied {
+            self.models.play_copies = copied;
             self.models.play_poses = Some(moved);
             // Send the models to the GPU again, in their new places.
             self.models.redraw();
@@ -790,7 +968,7 @@ impl EditorApp {
     }
 }
 
-fn free_mouse(ctx: &egui::Context) {
+pub fn free_mouse(ctx: &egui::Context) {
     ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(egui::CursorGrab::None));
     ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(true));
 }
@@ -930,6 +1108,30 @@ mod tests {
         assert!(a.playing());
         a.toggle_play_mode(None);
         assert!(!a.playing());
+    }
+
+    #[test]
+    fn a_model_hidden_for_editing_still_plays() {
+        let mut a = editor();
+        a.add_shape("Crate", tf_model::Primitive::Cube { size: 1.0 });
+        let id = a.models.doc.active.unwrap();
+        a.physics.by_key.insert(
+            crate::physics_ui::model_key(id),
+            tf_physics::Settings {
+                moves: tf_physics::Moves::PushedByPhysics,
+                ..Default::default()
+            },
+        );
+        a.set_thing_shown(crate::things::Thing::Model(id), false);
+        assert!(a.models.world_meshes().is_empty(), "hidden in the 3D view");
+        a.start_play();
+        let s = a.play.session.as_ref().expect("playing");
+        assert!(s.game.world.pose(MODEL_BIT | id).is_some(), "but in Play");
+        a.stop_play(None);
+        assert!(
+            !a.thing_shown(crate::things::Thing::Model(id)),
+            "still hidden after"
+        );
     }
 
     #[test]

@@ -126,6 +126,8 @@ impl EditorApp {
         }
         self.biomes_follow(&mut before);
         self.history.push(&p.label, before);
+        // Removing a layer can take away the one the brush had chosen.
+        self.keep_paint_layer_in_range();
         self.terrain_changed_shape();
         if resized {
             crate::app::frame_camera(&mut self.camera, &self.terrain);
@@ -1366,7 +1368,10 @@ impl EditorApp {
                 "Enter: apply the preview   Esc: cancel   Right mouse + W A S D: fly"
             }
             Tool::Markers => {
-                "Left mouse: drag a dot   Right mouse + W A S D: fly   F: whole character"
+                "Left mouse: drag a dot, or click it for handles   X: World or Local   Right mouse + W A S D: fly   F: whole character"
+            }
+            Tool::AddJoints => {
+                "Click a dot: pick it   Click the model: add a joint after it   Delete: remove it   Right mouse + W A S D: fly"
             }
             Tool::Pose => {
                 "Left mouse: pick or drag a bone   Right mouse + W A S D: fly   Space: play"

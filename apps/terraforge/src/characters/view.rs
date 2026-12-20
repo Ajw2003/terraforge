@@ -10,6 +10,8 @@ use crate::layout::Mode;
 use crate::things::{Thing, change_bone};
 use eframe::egui::{self, Align2, Color32, FontId, PointerButton, Pos2, Rect, Stroke};
 use tf_anim::controls;
+use tf_anim::rig::MarkerId;
+use tf_anim::weights::WeightOptions;
 use tf_anim::{Character, Pose, Skeleton, ik};
 use tf_core::FlyCamera;
 use tf_core::glam::{Mat4, Quat, Vec2, Vec3};
@@ -256,6 +258,16 @@ impl ViewMath {
         ))
     }
 
+    /// The line from the camera through the mouse: (start, direction).
+    fn ray(&self, pointer: Pos2) -> (Vec3, Vec3) {
+        let uv = Vec2::new(
+            (pointer.x - self.rect.min.x) / self.rect.width(),
+            (pointer.y - self.rect.min.y) / self.rect.height(),
+        );
+        let ray = self.camera.screen_ray(uv, self.aspect);
+        (ray.origin, ray.dir)
+    }
+
     /// Where the mouse points, on the flat plane that faces the camera and
     /// passes through `through`. Used to drag things in 3D with a 2D mouse.
     fn on_facing_plane(&self, pointer: Pos2, through: Vec3) -> Option<Vec3> {
@@ -381,8 +393,15 @@ impl EditorApp {
         self.chars.hovered = None;
         self.chars.hovered_handle = None;
         self.refresh_joint_rings();
-        let active = self.mode == Mode::Characters && self.chars.preview.is_none();
-        if !active || !matches!(self.tool, Tool::Markers | Tool::Pose) {
+        // Markers move while the ghost markers or the ghost skeleton show
+        // too, so the dots can be set right before they are kept.
+        let preview_ok = match &self.chars.preview {
+            None => true,
+            Some(Preview::Markers(_) | Preview::Skeleton(_)) => self.tool == Tool::Markers,
+            Some(_) => false,
+        };
+        let active = self.mode == Mode::Characters && preview_ok;
+        if !active || !matches!(self.tool, Tool::Markers | Tool::AddJoints | Tool::Pose) {
             // A slider drag in the Inspector is not this view's to end.
             if self
                 .chars
@@ -398,13 +417,32 @@ impl EditorApp {
         let view = ViewMath::new(&self.camera, response.rect);
         let placement = self.character_placement();
         match self.tool {
-            Tool::Markers => self.marker_input(ui, response, &view, placement),
+            Tool::Markers | Tool::AddJoints => self.marker_input(ui, response, &view, placement),
             Tool::Pose => self.bone_input(ui, response, &view, placement),
             _ => {}
         }
         if response.drag_stopped_by(PointerButton::Primary) {
             self.finish_drag();
         }
+    }
+
+    /// The Add joints tool's click on the model (not on a dot or a handle).
+    fn add_joint_click(&mut self, view: &ViewMath, placement: Mat4, pointer: Pos2) {
+        let to_model = placement.inverse();
+        let (origin, dir) = view.ray(pointer);
+        let fallback = self
+            .chars
+            .selected_marker
+            .zip(self.chars.doc.markers.as_ref())
+            .and_then(|(id, m)| {
+                view.on_facing_plane(pointer, placement.transform_point3(m.get(m.resolve(id))))
+            })
+            .map(|p| to_model.transform_point3(p));
+        self.add_joint_at(
+            to_model.transform_point3(origin),
+            to_model.transform_vector3(dir),
+            fallback,
+        );
     }
 
     fn marker_input(
@@ -414,16 +452,23 @@ impl EditorApp {
         view: &ViewMath,
         placement: Mat4,
     ) {
-        let to_model = placement.inverse();
-        let Some(markers) = &self.chars.doc.markers else {
+        let Some(markers) = self.chars.shown_markers() else {
             if response.clicked_by(PointerButton::Primary) {
-                self.message =
+                self.message = if self.chars.doc.is_rigged() {
+                    "This skeleton came in the model file, so it has no joint markers. Use Pose bones to move its bones.".into()
+                } else {
                     "There are no joint markers yet. Pick the body type in the Inspector first."
-                        .into();
+                        .into()
+                };
             }
             return;
         };
-        let nearest = pick_point(ui, response).and_then(|p| {
+        let screen = self.model_screen(view.rect, view.aspect);
+        let at = pick_point(ui, response);
+        // The picked dot's handles come before the dots, as in Model mode.
+        let on_gizmo = at.and_then(|p| self.marker_gizmo_hit(&screen, view.aspect, p));
+        let dragging = self.chars.drag.is_some();
+        let dot_under = at.filter(|_| !dragging).and_then(|p| {
             markers
                 .handles()
                 .into_iter()
@@ -433,40 +478,266 @@ impl EditorApp {
                 })
                 .min_by(|a, b| a.0.total_cmp(&b.0))
         });
+        // A drag on a handle wins over a dot under it; a click picks the dot.
+        let nearest = dot_under.clone().filter(|_| on_gizmo.is_none());
         if let Some((_, _, label)) = &nearest {
             self.chars.hovered = Some(label.clone());
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
         }
-
-        if response.drag_started_by(PointerButton::Primary) {
-            if let Some((_, id, label)) = &nearest {
-                self.chars.selected_marker = Some(*id);
-                self.chars.drag = Some(Drag {
-                    before: self.chars.doc.clone(),
-                    label: marker_history_line(label),
-                    what: DragWhat::Marker(*id),
-                    moved: false,
-                });
+        if self.chars.drag.is_none() {
+            if on_gizmo != self.gizmo.hovered
+                && let Some(h) = on_gizmo
+            {
+                self.message = format!(
+                    "{}: drag it. Ctrl: steps, Shift: fine, Esc: put back.",
+                    h.name()
+                );
             }
-        } else if response.clicked_by(PointerButton::Primary) {
-            self.chars.selected_marker = nearest.map(|(_, id, _)| id);
+            self.gizmo.hovered = on_gizmo;
+            if on_gizmo.is_some() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+            }
         }
 
-        let mirror = self.chars.mirror;
-        if let (Some(drag), Some(markers), Some(pointer)) = (
-            &mut self.chars.drag,
-            &mut self.chars.doc.markers,
-            response.interact_pointer_pos(),
-        ) && let DragWhat::Marker(id) = drag.what
-            && response.dragged_by(PointerButton::Primary)
-        {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-            if let Some(hit) =
-                view.on_facing_plane(pointer, placement.transform_point3(markers.get(id)))
+        if response.drag_started_by(PointerButton::Primary) {
+            if let Some(handle) = on_gizmo
+                && let Some(id) = self.chars.selected_marker
             {
-                markers.set(id, to_model.transform_point3(hit), mirror);
-                drag.moved = true;
+                self.marker_drag_begin(id, handle, at.unwrap_or_default());
+            } else if let Some((_, id, _)) = nearest {
+                // Dragging the dot itself moves it freely, like the centre
+                // handle, from where it was grabbed.
+                self.chars.selected_marker = Some(id);
+                self.marker_drag_begin(id, Handle::MoveFree, at.unwrap_or_default());
             }
+        } else if response.clicked_by(PointerButton::Primary) {
+            match (dot_under, on_gizmo) {
+                (Some((_, id, _)), _) => self.chars.selected_marker = Some(id),
+                (None, Some(_)) => {} // a click on a handle keeps the dot picked
+                (None, None) if self.tool == Tool::AddJoints && self.chars.preview.is_none() => {
+                    if let Some(pointer) = response.interact_pointer_pos() {
+                        self.add_joint_click(view, placement, pointer);
+                    }
+                }
+                (None, None) => self.chars.selected_marker = None,
+            }
+        }
+        if self.chars.selected_marker.is_some()
+            && self.chars.drag.is_none()
+            && self.chars.preview.is_none()
+            && !ui.ctx().egui_wants_keyboard_input()
+            && ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace))
+        {
+            self.remove_picked_joint();
+        }
+
+        // egui drops a drag on Esc without saying it stopped, so look for
+        // Esc and a right click whenever a drag runs.
+        let running = matches!(
+            self.chars.drag.as_ref().map(|d| d.what),
+            Some(DragWhat::Marker(_))
+        );
+        if !running {
+            return;
+        }
+        let keys = gizmo::drag_keys(ui.ctx());
+        if keys.cancel {
+            self.cancel_marker_drag();
+            return;
+        }
+        let Some(pointer) = response.interact_pointer_pos() else {
+            return;
+        };
+        if !response.dragged_by(PointerButton::Primary) {
+            return;
+        }
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        if let Some((axis, plane)) = keys.axis {
+            self.marker_gizmo_switch(axis, plane);
+        }
+        let point = self.gizmo.steer(pointer, keys.fine);
+        self.marker_drag_update(point, keys.snap, &screen, view.aspect);
+    }
+
+    /// What a joint marker's handles may do: move along an axis, across a
+    /// plane or freely. A joint is a point, so it has no turn or size.
+    pub(crate) fn marker_gizmo_allowed() -> Allowed {
+        Allowed {
+            move_axes: true,
+            move_planes: true,
+            move_free: true,
+            ..Default::default()
+        }
+    }
+
+    /// The handles on the picked joint marker: the marker, its place in the
+    /// world and the handles' turn. None when they are not shown.
+    pub(crate) fn marker_gizmo(&self) -> Option<(MarkerId, Vec3, Quat)> {
+        if self.mode != Mode::Characters || !matches!(self.tool, Tool::Markers | Tool::AddJoints) {
+            return None;
+        }
+        let id = self.chars.selected_marker?;
+        let markers = self.chars.shown_markers()?;
+        let pos = markers
+            .handles()
+            .into_iter()
+            .find(|(h, _, _)| *h == id)
+            .map(|(_, p, _)| p)?;
+        let placement = self.character_placement();
+        let orientation = match self.gizmo.space {
+            Space::World => Quat::IDENTITY,
+            Space::Local => placement.to_scale_rotation_translation().1,
+        };
+        Some((id, placement.transform_point3(pos), orientation))
+    }
+
+    /// The picked marker's handle under `at`, if its handles show.
+    pub(crate) fn marker_gizmo_hit(
+        &self,
+        screen: &Screen,
+        aspect: f32,
+        at: Pos2,
+    ) -> Option<Handle> {
+        let (_, pivot, orientation) = self.marker_gizmo()?;
+        let view = gizmo::View {
+            screen,
+            camera: &self.camera,
+            aspect,
+            pivot,
+            orientation,
+            allowed: Self::marker_gizmo_allowed(),
+        };
+        gizmo::hit(&view, at)
+    }
+
+    /// Start moving marker `id` on `handle`, pressed at `at`.
+    pub(crate) fn marker_drag_begin(&mut self, id: MarkerId, handle: Handle, at: Pos2) {
+        let Some(markers) = self.chars.shown_markers() else {
+            return;
+        };
+        let Some((_, pos, label)) = markers.handles().into_iter().find(|(h, _, _)| *h == id) else {
+            return;
+        };
+        let placement = self.character_placement();
+        let orientation = match self.gizmo.space {
+            Space::World => Quat::IDENTITY,
+            Space::Local => placement.to_scale_rotation_translation().1,
+        };
+        self.chars.marker_drag_start = Some(markers.clone());
+        self.chars.selected_marker = Some(id);
+        self.chars.drag = Some(Drag {
+            before: self.chars.doc.clone(),
+            label: marker_history_line(&label),
+            what: DragWhat::Marker(id),
+            moved: false,
+        });
+        self.chars.pose_gizmo = Some(PoseGizmoDrag {
+            start: DragStart {
+                handle,
+                pivot: placement.transform_point3(pos),
+                orientation,
+                at,
+            },
+            first: handle,
+            placement,
+        });
+        // The handle stays under the mouse, so letting go doesn't swap the
+        // drag's result in the status bar for the handle's name.
+        self.gizmo.hovered = Some(handle);
+        self.gizmo.begin_steer(at);
+    }
+
+    /// Carry on a marker drag with the drag point at `at`. `ctrl` snaps.
+    pub(crate) fn marker_drag_update(
+        &mut self,
+        at: Pos2,
+        ctrl: bool,
+        screen: &Screen,
+        aspect: f32,
+    ) {
+        let Some(g) = self.chars.pose_gizmo else {
+            return;
+        };
+        let view = gizmo::View {
+            screen,
+            camera: &self.camera,
+            aspect,
+            pivot: g.start.pivot,
+            orientation: g.start.orientation,
+            allowed: Self::marker_gizmo_allowed(),
+        };
+        let change = gizmo::drag(&view, &g.start, at, ctrl);
+        self.marker_drag_apply(change);
+    }
+
+    /// Put `change` onto the dragged marker, from where it was when the
+    /// drag began, and say it in the status bar.
+    pub(crate) fn marker_drag_apply(&mut self, change: Change) {
+        let (Some(g), Some(drag)) = (self.chars.pose_gizmo, &self.chars.drag) else {
+            return;
+        };
+        let DragWhat::Marker(id) = drag.what else {
+            return;
+        };
+        let Change::Move(d) = change else { return };
+        let Some(start) = self.chars.marker_drag_start.clone() else {
+            return;
+        };
+        let to_model = g.placement.inverse();
+        let target = to_model.transform_point3(g.start.pivot + d);
+        let mirror = self.chars.mirror;
+        let Some(markers) = self.chars.shown_markers_mut() else {
+            return;
+        };
+        // From the start each time, so a mirrored dot ends where it should.
+        *markers = start;
+        markers.set(id, target, mirror);
+        let moved = d != Vec3::ZERO;
+        // The ghost skeleton follows the dots it is made from.
+        if let Some(Preview::Skeleton(_)) = &self.chars.preview
+            && let Some(m) = &self.chars.doc.markers
+        {
+            self.chars.preview = Some(Preview::Skeleton(tf_anim::rig::build_skeleton(m)));
+        }
+        if let Some(drag) = &mut self.chars.drag {
+            drag.moved |= moved;
+        }
+        self.message = change.readout_on(Some(g.start.handle));
+    }
+
+    /// X, Y or Z during a marker drag: keep to that axis (with Shift, the
+    /// flat plane across it), from the press.
+    fn marker_gizmo_switch(&mut self, axis: gizmo::Axis3, plane: bool) {
+        let allowed = Self::marker_gizmo_allowed();
+        let Some(g) = &mut self.chars.pose_gizmo else {
+            return;
+        };
+        let now = g.start.handle;
+        let first = (g.first != Handle::MoveFree).then_some(g.first);
+        if let Some(to) =
+            gizmo::switch_handle(gizmo::Kind::Move, Some(now), first, axis, plane, &allowed)
+        {
+            g.start.handle = to.unwrap_or(Handle::MoveFree);
+            self.gizmo.hovered = None;
+        }
+    }
+
+    /// Esc or a right click during a marker drag: the dots go back.
+    pub(crate) fn cancel_marker_drag(&mut self) {
+        self.chars.pose_gizmo = None;
+        self.gizmo.steer = None;
+        let start = self.chars.marker_drag_start.take();
+        if let Some(drag) = self.chars.drag.take() {
+            self.chars.doc = drag.before;
+            if let (Some(Preview::Markers(m)), Some(start)) = (&mut self.chars.preview, start) {
+                *m = start;
+            }
+            if let Some(Preview::Skeleton(_)) = &self.chars.preview
+                && let Some(m) = &self.chars.doc.markers
+            {
+                self.chars.preview = Some(Preview::Skeleton(tf_anim::rig::build_skeleton(m)));
+            }
+            self.message = "Put it back as it was. Nothing changed.".into();
         }
     }
 
@@ -1070,16 +1341,66 @@ impl EditorApp {
     pub fn finish_drag(&mut self) {
         self.chars.pose_gizmo = None;
         self.gizmo.steer = None;
-        let Some(drag) = self.chars.drag.take() else {
+        self.chars.marker_drag_start = None;
+        let Some(mut drag) = self.chars.drag.take() else {
             return;
         };
         if !drag.moved {
             return;
         }
+        if let DragWhat::Marker(_) = drag.what {
+            if matches!(self.chars.preview, Some(Preview::Markers(_))) {
+                // Only the ghost markers moved: nothing changes until kept.
+                self.message =
+                    "Moved the dot. Press Place these markers to keep the markers.".into();
+                return;
+            }
+            // A skeleton made from these markers is made again to fit them.
+            if self.chars.doc.is_rigged()
+                && !self.chars.doc.skeleton_from_file
+                && let Some(markers) = self.chars.doc.markers.clone()
+            {
+                let options = WeightOptions {
+                    softness: self.chars.softness,
+                };
+                if let Some(ch) = self.chars.doc.character_mut() {
+                    ch.refit(&markers, options);
+                }
+                self.chars.doc.pose = self
+                    .chars
+                    .doc
+                    .character
+                    .as_ref()
+                    .and_then(|c| c.rest_pose());
+                drag.label.push_str(" and made the skeleton again");
+            }
+        }
         self.history
             .push(drag.label.clone(), Snapshot::characters(drag.before));
         self.chars.touched();
         self.message = format!("{}. Ctrl+Z undoes it.", drag.label);
+    }
+
+    /// The move handles on the picked joint marker, with Move joint markers.
+    fn draw_marker_gizmo(&self, painter: &egui::Painter, rect: Rect, aspect: f32) {
+        let Some((_, pivot, orientation)) = self.marker_gizmo() else {
+            return;
+        };
+        let running = matches!(
+            self.chars.drag.as_ref().map(|d| d.what),
+            Some(DragWhat::Marker(_))
+        );
+        let start = self.chars.pose_gizmo.filter(|_| running).map(|g| g.start);
+        let screen = self.model_screen(rect, aspect);
+        let view = gizmo::View {
+            screen: &screen,
+            camera: &self.camera,
+            aspect,
+            pivot,
+            orientation: start.map_or(orientation, |s| s.orientation),
+            allowed: Self::marker_gizmo_allowed(),
+        };
+        gizmo::draw(painter, &view, self.gizmo.hovered, start.map(|s| s.handle));
     }
 
     /// Markers, bones and previews drawn over the 3D view.
@@ -1111,11 +1432,16 @@ impl EditorApp {
                 for i in 0..m.bones.len() {
                     line(m.heads[i], m.tip_of(i), Stroke::new(1.0, weak));
                 }
-                for (_, pos, _) in m.handles() {
+                for (id, pos, _) in m.handles() {
                     if let Some(p) = screen(pos) {
-                        painter.circle_stroke(p, 6.0, Stroke::new(2.0, strong));
+                        if self.tool == Tool::Markers && self.chars.selected_marker == Some(id) {
+                            painter.circle(p, 8.0, accent, Stroke::new(1.5, outline));
+                        } else {
+                            painter.circle_stroke(p, 6.0, Stroke::new(2.0, strong));
+                        }
                     }
                 }
+                self.draw_marker_gizmo(&painter, rect, view.aspect);
             }
             Some(Preview::Skeleton(s)) => {
                 for (a, b) in Pose::rest(s).bone_segments(s) {
@@ -1123,6 +1449,23 @@ impl EditorApp {
                     if let Some(p) = screen(a) {
                         painter.circle_stroke(p, 4.0, Stroke::new(1.5, strong));
                     }
+                }
+                // With Move joint markers, the dots the skeleton is made from.
+                if self.tool == Tool::Markers
+                    && let Some(m) = &self.chars.doc.markers
+                {
+                    for (id, pos, _) in m.handles() {
+                        let Some(p) = screen(pos) else { continue };
+                        let picked = self.chars.selected_marker == Some(id);
+                        let r = if picked { 8.0 } else { 6.0 };
+                        painter.circle(
+                            p,
+                            r,
+                            if picked { accent } else { strong },
+                            Stroke::new(1.5, outline),
+                        );
+                    }
+                    self.draw_marker_gizmo(&painter, rect, view.aspect);
                 }
             }
             Some(Preview::Pose { pose, .. }) => {
@@ -1133,14 +1476,24 @@ impl EditorApp {
                 }
             }
             None | Some(Preview::Clip { .. }) => {
-                let editing_markers = self.tool == Tool::Markers
-                    || matches!(self.chars.doc.step, RigStep::Body | RigStep::Markers);
+                let marker_tool = matches!(self.tool, Tool::Markers | Tool::AddJoints);
+                let editing_markers =
+                    marker_tool || matches!(self.chars.doc.step, RigStep::Body | RigStep::Markers);
                 if let Some(m) = &self.chars.doc.markers
                     && editing_markers
-                    && !(ch.is_rigged() && self.tool != Tool::Markers)
+                    && !(ch.is_rigged() && !marker_tool)
                 {
                     for i in 0..m.bones.len() {
                         line(m.heads[i], m.tip_of(i), Stroke::new(1.5, weak));
+                        // A thin line to what a joint hangs from, when no
+                        // bone runs between them.
+                        if let Some(from) = m.joined_from(i) {
+                            line(
+                                from,
+                                m.heads[i],
+                                Stroke::new(0.75, weak.gamma_multiply(0.7)),
+                            );
+                        }
                     }
                     for (id, pos, _) in m.handles() {
                         let Some(p) = screen(pos) else { continue };
@@ -1153,6 +1506,7 @@ impl EditorApp {
                             Stroke::new(1.5, outline),
                         );
                     }
+                    self.draw_marker_gizmo(&painter, rect, view.aspect);
                 }
                 let show_bones = ch.is_rigged()
                     && (self.tool == Tool::Pose || self.chars.doc.step >= RigStep::Skin);

@@ -735,6 +735,29 @@ impl EditorApp {
         });
     }
 
+    /// Ctrl+click: add `t` to what is picked, or take it out if it is
+    /// picked already. A bone is always picked alone.
+    pub fn toggle_thing(&mut self, t: Thing) {
+        if matches!(t, Thing::Bone(_)) {
+            return self.pick_thing(Some(t), false, false);
+        }
+        self.things_pick_step(None, |doc, items| {
+            if doc.picked_bone.take().is_some() {
+                doc.picked_character = false;
+            }
+            doc.picked_ground = false;
+            if is_picked(doc, items, t) {
+                set_picked(doc, items, t, false);
+                if doc.active_thing == Some(t) {
+                    doc.active_thing = None;
+                }
+            } else {
+                set_picked(doc, items, t, true);
+                doc.active_thing = Some(t);
+            }
+        });
+    }
+
     /// Characters mode's Pose tool picked bone `b` (None: no bone). Model
     /// mode's bone pick follows it, as picking it there would, so undo keeps
     /// the two in step. Not a History line.
@@ -1985,6 +2008,51 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_click_in_the_view_adds_one_thing_from_a_group() {
+        let mut a = editor("ctrl_view");
+        let cube = tf_model::Primitive::Cube { size: 2.0 };
+        a.add_shape("Left", cube);
+        let left = a.models.doc.active.unwrap();
+        a.add_shape("Right", cube);
+        let right = a.models.doc.active.unwrap();
+        a.models
+            .doc
+            .list
+            .get_mut(right)
+            .unwrap()
+            .transform
+            .translation += Vec3::X * 6.0;
+        a.models.touch();
+        a.pick_thing(Some(Thing::Model(left)), false, false);
+        a.pick_thing(Some(Thing::Model(right)), true, false);
+        a.group_picked();
+        a.pick_nothing();
+        let at = a.models.doc.list.get(right).unwrap().transform.translation + Vec3::Y;
+        a.camera.yaw = 0.0;
+        a.camera.pitch = 0.0;
+        a.camera.position = at - a.camera.forward() * 12.0;
+        let rect = egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let click = a.model_screen(rect, 800.0 / 600.0).project(at).unwrap();
+        a.click_pick(click, rect, 800.0 / 600.0, false, true);
+        assert_eq!(
+            a.picked_things(),
+            vec![Thing::Model(right)],
+            "just the one, not its group"
+        );
+        a.click_pick(click, rect, 800.0 / 600.0, false, true);
+        assert!(
+            a.picked_things().is_empty(),
+            "Ctrl+click again takes it out"
+        );
+        a.click_pick(click, rect, 800.0 / 600.0, true, false);
+        assert_eq!(
+            a.picked_things().len(),
+            2,
+            "Shift+click still takes the group"
+        );
+    }
+
+    #[test]
     fn models_are_not_picked_in_animate() {
         let mut a = editor("animate_models");
         a.add_shape("Cube", tf_model::Primitive::Cube { size: 2.0 });
@@ -1997,7 +2065,7 @@ mod tests {
         a.camera.position = at - a.camera.forward() * 10.0;
         let rect = egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
         let click = a.model_screen(rect, 800.0 / 600.0).project(at).unwrap();
-        a.click_pick(click, rect, 800.0 / 600.0, false);
+        a.click_pick(click, rect, 800.0 / 600.0, false, false);
         assert_eq!(a.message, "Models don't move on the Timeline yet.");
         assert!(a.picked_things().is_empty());
     }

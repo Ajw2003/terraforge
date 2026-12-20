@@ -149,7 +149,7 @@ fn event_params(op: Op) -> (&'static str, Option<&'static str>) {
         Op::KeyPressed | Op::KeyReleased => ("string key", Some("key")),
         Op::SomethingEnters | Op::SomethingLeaves | Op::SomethingTouches => ("Thing other", None),
         Op::TimerEnds => ("string timer", Some("timer")),
-        Op::MessageArrives => ("string message", Some("message")),
+        Op::MessageArrives => ("string message, float value", Some("message")),
         Op::ButtonPressed => ("string button", Some("button")),
         op if op.is_phone() => phones::params(op),
         _ => ("", None),
@@ -315,6 +315,146 @@ impl<'a> Writer<'a> {
                 self.line(Some(id), s);
                 self.chain(event, then);
             }
+            Op::SetRotation | Op::LookAt | Op::SetSize => {
+                let s = format!(
+                    "{}({}, {});",
+                    k.op.word().csharp,
+                    arg(self, 1),
+                    arg(self, 2)
+                );
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::MakeCopy => {
+                let call = format!(
+                    "Instantiate({}, {}, {})",
+                    arg(self, 1),
+                    arg(self, 2),
+                    arg(self, 3)
+                );
+                let used = self
+                    .graph
+                    .links()
+                    .iter()
+                    .any(|l| l.from == OutPin { node: id, pin: 1 });
+                if used {
+                    let taken = self
+                        .calls
+                        .values()
+                        .filter(|v| v.starts_with("copy"))
+                        .count();
+                    let v = if taken == 0 {
+                        "copy".to_string()
+                    } else {
+                        format!("copy{}", taken + 1)
+                    };
+                    self.calls.insert(id, v.clone());
+                    self.line(Some(id), format!("Thing {v} = {call};"));
+                } else {
+                    self.line(Some(id), format!("{call};"));
+                }
+                self.chain(event, then);
+            }
+            Op::CallOn => {
+                let args: Vec<String> = (2..k.inputs().len()).map(|p| arg(self, p)).collect();
+                let (class, method) = (k.name.trim(), k.member.trim());
+                let call = if class.is_empty() || method.is_empty() {
+                    "default /* pick a behaviour and a method */".to_owned()
+                } else {
+                    format!(
+                        "{}.Get<{class}>().{method}({})",
+                        arg(self, 1),
+                        args.join(", ")
+                    )
+                };
+                let used = self
+                    .graph
+                    .links()
+                    .iter()
+                    .any(|l| l.from == OutPin { node: id, pin: 1 });
+                match k.returns {
+                    Some(r) if used => {
+                        let base = format!("{}Result", crate::names::lower_first(method));
+                        let taken = self.calls.values().filter(|v| v.starts_with(&base)).count();
+                        let v = if taken == 0 {
+                            base
+                        } else {
+                            format!("{base}{}", taken + 1)
+                        };
+                        self.calls.insert(id, v.clone());
+                        let s = format!("{} {v} = {call};", self.b.type_name(r));
+                        self.line(Some(id), s);
+                    }
+                    _ => self.line(Some(id), format!("{call};")),
+                }
+                self.chain(event, then);
+            }
+            Op::SetVelocity | Op::SetSpin | Op::UseGravity => {
+                let field = match k.op {
+                    Op::SetVelocity => "linearVelocity",
+                    Op::SetSpin => "angularVelocity",
+                    _ => "useGravity",
+                };
+                let s = format!("{}.Rigidbody.{field} = {};", arg(self, 1), arg(self, 2));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::AddForce => {
+                let mode = tf_physics::ForceMode::named(&k.name).map_or_else(
+                    || "default /* pick a mode */".to_owned(),
+                    |m| format!("ForceMode.{}", m.name()),
+                );
+                let s = format!(
+                    "{}.Rigidbody.AddForce({}, {mode});",
+                    arg(self, 1),
+                    arg(self, 2)
+                );
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::CastRay => {
+                let taken = self.calls.values().filter(|v| v.starts_with("ray")).count();
+                let base = if taken == 0 {
+                    "ray".to_string()
+                } else {
+                    format!("ray{}", taken + 1)
+                };
+                self.calls.insert(id, base.clone());
+                let s = format!(
+                    "bool {base}Hit = Physics.Raycast({}, {}, out RaycastHit {base}Info, {});",
+                    arg(self, 1),
+                    arg(self, 2),
+                    arg(self, 3)
+                );
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::SetFieldOf => {
+                let s = format!("{} = {};", reach(k, || arg(self, 1)), arg(self, 2));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::AttachTo => {
+                let s = format!("AttachTo({}, {});", arg(self, 1), arg(self, 2));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::Detach => {
+                let s = format!("Detach({});", arg(self, 1));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::Turn => {
+                let s = format!(
+                    "Turn({}, {}, {}, {});",
+                    arg(self, 1),
+                    arg(self, 2),
+                    arg(self, 3),
+                    arg(self, 4)
+                );
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
             Op::Push => {
                 let s = format!(
                     "Push({}, {}, {});",
@@ -334,6 +474,16 @@ impl<'a> Writer<'a> {
                 self.line(Some(id), format!("SendMessage({});", string(k.name.trim())));
                 self.chain(event, then);
             }
+            Op::SendMessageTo => {
+                let s = format!(
+                    "{}.SendMessage({}, {});",
+                    arg(self, 1),
+                    string(k.name.trim()),
+                    arg(self, 2)
+                );
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
             Op::ShowScreen | Op::HideScreen => {
                 let call = k.op.word().csharp;
                 self.line(Some(id), format!("{call}({});", string(k.name.trim())));
@@ -345,6 +495,19 @@ impl<'a> Writer<'a> {
                 self.chain(event, then);
             }
             Op::StopPlay => self.line(Some(id), "StopPlay();".into()),
+            Op::Destroy => {
+                self.line(Some(id), format!("Destroy({});", arg(self, 1)));
+                self.chain(event, then);
+            }
+            Op::Hide | Op::Show => {
+                let on = if k.op == Op::Show { "true" } else { "false" };
+                self.line(Some(id), format!("SetActive({}, {on});", arg(self, 1)));
+                self.chain(event, then);
+            }
+            Op::PlaySound => {
+                self.line(Some(id), format!("PlaySound({});", string(k.name.trim())));
+                self.chain(event, then);
+            }
             Op::LocalVariable => {
                 let ty = self.b.type_name(k.ty.unwrap_or(PinKind::Number));
                 let s = format!("{ty} {} = {};", k.name.trim(), arg(self, 1));
@@ -605,6 +768,7 @@ impl<'a> Writer<'a> {
                     .get(from.pin.wrapping_sub(1))
                     .map_or_else(|| "default".into(), |p| p.name.trim().to_owned()),
                 Op::EveryStep => "seconds".into(),
+                Op::MessageArrives => "value".into(),
                 op if op.is_phone() => phones::event_value(op, from.pin),
                 _ => "other".into(),
             };
@@ -678,6 +842,30 @@ impl<'a> Writer<'a> {
                 .get(&from.node)
                 .cloned()
                 .unwrap_or_else(|| "default /* only after its Call */".into()),
+            Op::CastRay => match self.calls.get(&from.node) {
+                Some(base) => match from.pin {
+                    1 => format!("{base}Hit"),
+                    2 => format!("{base}Info.thing"),
+                    3 => format!("{base}Info.point"),
+                    4 => format!("{base}Info.normal"),
+                    _ => format!("{base}Info.distance"),
+                },
+                None => "default /* only after its Ray */".into(),
+            },
+            Op::VelocityOf => format!("{}.Rigidbody.linearVelocity", a(0)),
+            Op::SpinOf => format!("{}.Rigidbody.angularVelocity", a(0)),
+            Op::MassOf => format!("{}.Rigidbody.mass", a(0)),
+            Op::ThingsNear => format!("Physics.OverlapSphere({}, {})", a(0), a(1)),
+            Op::CallOn => self
+                .calls
+                .get(&from.node)
+                .cloned()
+                .unwrap_or_else(|| "default /* only after its Call on */".into()),
+            Op::MakeCopy => self
+                .calls
+                .get(&from.node)
+                .cloned()
+                .unwrap_or_else(|| "null /* only after its Make a copy */".into()),
             Op::EnumValue => k
                 .constant
                 .as_ref()
@@ -711,6 +899,24 @@ impl<'a> Writer<'a> {
             Op::ThePlayer => "Player".into(),
             Op::Nobody => "null".into(),
             Op::PositionOf => format!("PositionOf({})", a(0)),
+            Op::FieldOf => reach(k, || a(0)),
+            Op::RotationOf | Op::SizeOf | Op::NameOf | Op::ParentOf => {
+                format!("{}({})", k.op.word().csharp, a(0))
+            }
+            Op::Directions => {
+                let f = ["ForwardOf", "RightOf", "UpOf"]
+                    .get(from.pin)
+                    .copied()
+                    .unwrap_or("ForwardOf");
+                format!("{f}({})", a(0))
+            }
+            Op::EveryCopyOf | Op::FindByName => {
+                format!("{}({})", k.op.word().csharp, string(k.name.trim()))
+            }
+            Op::MakeRotation => format!("Rotation.Euler({}, {}, {})", a(0), a(1), a(2)),
+            Op::RotationAngles => format!("{}.EulerAngles", a(0)),
+            Op::TurnPosition | Op::CombineRotations => format!("({} * {})", a(0), a(1)),
+            Op::LookRotation => format!("Rotation.LookRotation({})", a(0)),
             Op::Distance => format!("Distance({}, {})", a(0), a(1)),
             Op::IsPlayer => format!("IsPlayer({})", a(0)),
             // Position has Equals, not ==.
@@ -745,6 +951,23 @@ impl<'a> Writer<'a> {
             Op::ReadInt | Op::ReadFloat => format!("{}({})", k.op.word().csharp, a(0)),
             Op::Random => format!("Random({}, {})", a(0), a(1)),
             Op::SecondsPlayed => "SecondsPlayed".into(),
+            Op::IsKeyHeld | Op::KeyWentDown | Op::KeyWentUp => {
+                let key = crate::input::key_code(&k.name)
+                    .map_or_else(|| string(k.name.trim()), |c| format!("KeyCode.{c}"));
+                format!("{}({key})", k.op.word().csharp)
+            }
+            Op::IsMouseButtonHeld => format!("Input.GetMouseButton({})", a(0)),
+            Op::MousePosition | Op::MouseMovement => {
+                format!("((Vector2){})", k.op.word().csharp)
+            }
+            Op::MouseWheel | Op::MoveInput => k.op.word().csharp.into(),
+            Op::Axis
+            | Op::AxisRaw
+            | Op::IsInputButtonHeld
+            | Op::InputButtonWentDown
+            | Op::InputButtonWentUp => {
+                format!("{}({})", k.op.word().csharp, string(k.name.trim()))
+            }
             Op::GetVariable => self.var_name(from.node, &k.name),
             op if op.is_phone() => phones::value(self, event, from),
             _ => "default".into(),
@@ -774,15 +997,37 @@ fn template(t: &str) -> String {
     }
 }
 
+/// Where Field of and Set field of reach: `enemy.Get<Enemy>().health`, or
+/// `Enemy.count` for a shared (static) field, which needs no thing.
+fn reach(k: &LogicNode, thing: impl FnOnce() -> String) -> String {
+    let class = k.name.trim();
+    let field = k.member.trim();
+    if class.is_empty() || field.is_empty() {
+        return "default /* pick a behaviour and a field */".into();
+    }
+    if k.shared {
+        format!("{class}.{field}")
+    } else {
+        format!("{}.Get<{class}>().{field}", thing())
+    }
+}
+
 /// A field as one C# line: `public float score = 0f;`.
 pub fn field_line(b: &Behaviour, f: &Field) -> String {
     let access = if f.public { "public" } else { "private" };
-    let konst = if f.constant { "const " } else { "" };
+    // A const is already static in C#, so a shared constant is just const.
+    let konst = if f.constant {
+        "const "
+    } else if f.shared {
+        "static "
+    } else {
+        ""
+    };
     let name = f.name.trim();
     let ty = b.type_name(f.kind);
     if f.kind == PinKind::Thing {
         // C# can't start a field with Me or Player: set it in WhenPlayStarts.
-        return format!("{access} {ty} {name};");
+        return format!("{access} {konst}{ty} {name};");
     }
     format!(
         "{access} {konst}{ty} {name} = {};",
@@ -800,6 +1045,7 @@ pub fn example(op: Op) -> String {
     b.fields.push(f);
     // Your own method, enum and struct, for the boxes that use them.
     b.methods.push(crate::defs::MethodDef {
+        public: false,
         name: "Bonus".into(),
         params: vec![
             crate::defs::Param {
@@ -842,6 +1088,22 @@ pub fn example(op: Op) -> String {
     }
     if matches!(op, Op::Method | Op::Call | Op::Return) {
         node.name = "Bonus".into();
+    }
+    // Another behaviour's method: an enemy's TakeDamage(int amount).
+    if op == Op::CallOn {
+        node.name = "Enemy".into();
+        node.member = "TakeDamage".into();
+        node.pins = vec![crate::defs::Param {
+            name: "amount".into(),
+            kind: PinKind::Int,
+        }];
+        node.repair();
+    }
+    // Another behaviour's field: an enemy's health.
+    if crate::others::reaches_out(op) {
+        node.name = "Enemy".into();
+        node.member = "health".into();
+        node.ty = Some(PinKind::Int);
     }
     let w = op.word();
     if op == Op::Method {
@@ -912,7 +1174,8 @@ pub fn method_line(b: &Behaviour, m: &crate::MethodDef) -> String {
         .iter()
         .map(|p| format!("{} {}", b.type_name(p.kind), p.name.trim()))
         .collect();
-    format!("{ret} {}({})", m.name.trim(), params.join(", "))
+    let access = if m.public { "public " } else { "" };
+    format!("{access}{ret} {}({})", m.name.trim(), params.join(", "))
 }
 
 pub fn literal_in(b: Option<&Behaviour>, v: &Value) -> String {
@@ -968,6 +1231,14 @@ pub fn literal_in(b: Option<&Behaviour>, v: &Value) -> String {
             number(*z)
         ),
         Value::Vector2([x, y]) => format!("new Vector2({}, {})", number(*x), number(*y)),
+        Value::Rotation([0.0, 0.0, 0.0, 1.0]) => "Rotation.Identity".into(),
+        Value::Rotation([x, y, z, w]) => format!(
+            "new Rotation({}, {}, {}, {})",
+            number(*x),
+            number(*y),
+            number(*z),
+            number(*w)
+        ),
         Value::Color([r, g, b, a]) => format!(
             "new Color({}, {}, {}, {})",
             number(*r),

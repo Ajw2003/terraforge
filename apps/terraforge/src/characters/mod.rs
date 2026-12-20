@@ -4,12 +4,16 @@
 //!
 //! - `panels.rs`: the Guide, the Inspector and the tool options strip.
 //! - `view.rs`: the character in the 3D view, markers, bones and dragging.
+//! - `joints.rs`: custom joint layouts: the Add joints tool and the Picked joint box.
 //! - `clip_edit.rs`: editing clips: keys, shapes, layers, loop, travel,
 //!   foot lock, mirroring and copying clips from another character.
 //! - `clip_sheet.rs`: the keys and curves of a clip in the bottom panel.
 
 mod clip_edit;
 mod clip_sheet;
+mod joints;
+#[cfg(test)]
+mod marker_tests;
 mod panels;
 mod rig_controls;
 mod view;
@@ -91,7 +95,7 @@ impl RigStep {
                 "Pick the kind of body in the Inspector, then press Place joint markers to see where the joints would go."
             }
             Self::Markers => {
-                "Each dot is a joint. Pick Move joint markers in the Tool shelf and drag any dot that is in the wrong place."
+                "Each dot is a joint. Pick Move joint markers in the Tool shelf and drag any dot that is in the wrong place. For more heads, wings or tails, pick Add joints and click the model."
             }
             Self::Skin => {
                 "Press Make skeleton and skin. It joins the bones to the model so the model bends with them."
@@ -302,6 +306,8 @@ pub struct CharacterState {
     pub show_labels: bool,
     pub show_weights: bool,
     pub selected_marker: Option<MarkerId>,
+    /// The picked joint's name while it is being typed.
+    pub name_edit: Option<joints::NameEdit>,
     pub selected_bone: Option<usize>,
     /// Name of the marker or bone under the mouse.
     pub hovered: Option<String>,
@@ -310,8 +316,11 @@ pub struct CharacterState {
     pub time: f32,
     pub speed: f32,
     pub drag: Option<Drag>,
-    /// Some while the Pose tool's drag runs on a gizmo handle.
+    /// Some while a Pose or Move joint markers drag runs on a gizmo handle
+    /// (for a marker, a drag on the dot itself runs on the centre handle).
     pub pose_gizmo: Option<PoseGizmoDrag>,
+    /// The markers shown when a marker drag began, for Esc to put back.
+    pub marker_drag_start: Option<Markers>,
     pub new_pose_name: String,
     /// Notes from the last import, such as "Textures are not shown yet."
     pub notes: Vec<String>,
@@ -382,6 +391,7 @@ impl Default for CharacterState {
             show_labels: true,
             show_weights: false,
             selected_marker: None,
+            name_edit: None,
             selected_bone: None,
             hovered: None,
             clip: None,
@@ -390,6 +400,7 @@ impl Default for CharacterState {
             speed: 1.0,
             drag: None,
             pose_gizmo: None,
+            marker_drag_start: None,
             new_pose_name: String::new(),
             notes: Vec::new(),
             uploaded: None,
@@ -422,6 +433,22 @@ impl CharacterState {
         self.playing = v.playing;
         self.time = v.time;
         self.notes = v.notes;
+    }
+
+    /// The joint markers Move joint markers works on: the ghost markers
+    /// while their preview shows, else the kept ones.
+    pub fn shown_markers(&self) -> Option<&Markers> {
+        match &self.preview {
+            Some(Preview::Markers(m)) => Some(m),
+            _ => self.doc.markers.as_ref(),
+        }
+    }
+
+    pub fn shown_markers_mut(&mut self) -> Option<&mut Markers> {
+        match &mut self.preview {
+            Some(Preview::Markers(m)) => Some(m),
+            _ => self.doc.markers.as_mut(),
+        }
     }
 
     /// Call after `doc` was replaced or edited.

@@ -47,6 +47,8 @@ pub enum Tool {
     Biomes,
     /// Drag the joint markers before the skeleton is made.
     Markers,
+    /// Click the model to add joint markers, for any creature shape.
+    AddJoints,
     /// Click and drag bones to pose a character.
     Pose,
     /// Drag a box to pick things and ground, then copy and paste them.
@@ -84,6 +86,7 @@ impl Tool {
             Self::Sculpt => "Sculpt ground",
             Self::Paint => "Paint ground",
             Self::Markers => "Move joint markers",
+            Self::AddJoints => "Add joints",
             Self::Pose => "Pose bones",
             Self::Scatter => "Scatter objects",
             Self::Erase => "Erase objects",
@@ -113,6 +116,9 @@ impl Tool {
                 "Paint grass, dirt, rock or sand onto the terrain with the left mouse button."
             }
             Self::Markers => "Drag the dots that mark where the character's joints are.",
+            Self::AddJoints => {
+                "Click a dot to pick it, then click the model to add a joint joined to it. Delete removes the picked joint."
+            }
             Self::Pose => {
                 "Click a bone to pick it and show its handles. Drag a hand or foot to make it reach."
             }
@@ -163,7 +169,7 @@ impl Tool {
             Self::Look => "1",
             Self::Sculpt | Self::Markers | Self::Select => "2",
             Self::Paint | Self::Pose | Self::Lake | Self::Move | Self::Prepare => "3",
-            Self::Scatter | Self::River | Self::Turn | Self::RenderImages => "4",
+            Self::Scatter | Self::River | Self::Turn | Self::RenderImages | Self::AddJoints => "4",
             Self::Erase | Self::Ripple | Self::Resize => "5",
             Self::Plants | Self::Knife | Self::TerrainGraph => "6",
             Self::Transform => "T",
@@ -224,7 +230,7 @@ pub struct Stroke {
 
 pub struct EditorApp {
     pub settings: Settings,
-    applied_settings: Option<Settings>,
+    pub applied_settings: Option<Settings>,
     /// The theme file (`theme.json`), read again whenever it is saved.
     pub theme_watch: theme::ThemeWatch,
     pub camera: FlyCamera,
@@ -257,6 +263,10 @@ pub struct EditorApp {
     pub look: LookSettings,
     /// Performance budgets (saved with the scene) and the profiler.
     pub perf: crate::performance_ui::PerformanceState,
+    /// Build your game: the Build tab's settings and a build under way.
+    pub build: crate::build_game::BuildState,
+    /// Set when this program runs a built game instead of the editor.
+    pub game: Option<crate::game_mode::GameMode>,
     /// Look as last recorded in the history, to spot new changes.
     look_committed: LookSettings,
     /// A ready-made look under the mouse, shown in the view before it is used.
@@ -447,6 +457,8 @@ impl EditorApp {
             weather_clock: 0.0,
             look: LookSettings::default(),
             perf: Default::default(),
+            build: Default::default(),
+            game: None,
             look_committed: LookSettings::default(),
             look_hover: None,
             look_before: false,
@@ -598,6 +610,7 @@ impl EditorApp {
             weather: &mut self.weather,
             look: &mut self.look,
             budgets: &mut self.perf.budgets,
+            build: &mut self.build.settings,
             plants: &mut self.foliage,
             plant_tiles: &mut self.foliage_cache,
             materials: &mut self.materials.library,
@@ -613,6 +626,7 @@ impl EditorApp {
             painting: &mut self.texpaint.doc,
             physics: &mut self.physics.by_key,
             logic: &mut self.logic.behaviours,
+            controls: &mut self.logic.controls,
             ui: &mut self.game_ui.doc,
             biomes: &mut self.biomes,
             sound: &mut self.sound.doc,
@@ -692,6 +706,9 @@ impl EditorApp {
         self.look_committed = self.look.clone();
         if changed.budgets {
             self.perf.after_undo();
+        }
+        if changed.build {
+            self.build.after_undo();
         }
         if changed.look {
             self.look_before = false;
@@ -1178,7 +1195,7 @@ impl EditorApp {
             }
         }
         if self.mode == Mode::Characters
-            && self.tool == Tool::Pose
+            && matches!(self.tool, Tool::Pose | Tool::Markers)
             && self.chars.drag.is_none()
             && ctx.input(|i| i.key_pressed(Key::X) && i.modifiers.is_none())
         {
@@ -1271,6 +1288,11 @@ impl eframe::App for EditorApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if self.game.is_some() {
+            // A built game: only the game, never the editor.
+            self.game_frame(ui, frame);
+            return;
+        }
         match self.theme_watch.poll() {
             Some(Ok(())) => self.applied_settings = None,
             Some(Err(problem)) => self.notices.push(problem),
@@ -1311,6 +1333,8 @@ impl eframe::App for EditorApp {
         self.commit_model_edits(ui.ctx());
         self.commit_paint_edits(ui.ctx());
         self.commit_sound_change(ui.ctx());
+        self.commit_build_change(ui.ctx());
+        self.poll_build(ui.ctx());
         self.maker_live_preview(ui.ctx());
         self.sound_frame();
         self.guide_tick();
@@ -1319,6 +1343,10 @@ impl eframe::App for EditorApp {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        if self.game.is_some() {
+            // A game keeps nothing of the editor's.
+            return;
+        }
         eframe::set_value(storage, eframe::APP_KEY, &self.settings);
         eframe::set_value(storage, LEFT_OFF_KEY, &self.left_off_now());
         eframe::set_value(storage, LAYOUT_KEY, &self.layout_state);
@@ -1328,6 +1356,9 @@ impl eframe::App for EditorApp {
     /// Closing keeps unsaved changes in the autosave, and "Where you left
     /// off" offers to open them next time.
     fn on_exit(&mut self) {
+        if self.game.is_some() {
+            return;
+        }
         self.flush_material_edits();
         self.flush_texture_edits();
         self.flush_paint_edits();

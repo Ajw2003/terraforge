@@ -1,0 +1,7 @@
+# Removing the brush's chosen paint layer, the last one, then Enter:
+# the status bar read a layer that was gone. Found by the app tester (MONKEY_SEED=1).
+setup "Paint and Scatter mode"
+click Button "Sand"
+click DisclosureTriangle "Chosen layer: Sand"
+click Button "Remove…"
+key Enter

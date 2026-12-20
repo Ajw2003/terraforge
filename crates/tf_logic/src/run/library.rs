@@ -199,6 +199,7 @@ pub(super) fn near(kind: PinKind, a: &Value, b: &Value) -> Option<bool> {
         PinKind::Color => {
             Some((Vec4::from(a.color()) - Vec4::from(b.color())).length_squared() < 9.999_999_4e-11)
         }
+        PinKind::Rotation => Some(crate::rotation::same(a.rotation(), b.rotation())),
         _ => None,
     }
 }

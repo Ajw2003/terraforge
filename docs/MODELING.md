@@ -13,12 +13,25 @@ Pick **Model** at the top. Help > Guides > **Make a game prop** walks through
 a whole prop step by step.
 
 - **In the scene list (left):** everything you can change here, under
-  **Groups** (your own folders, see "Groups" below), **Models** (Shown/Hidden
-  hides one), **Objects** (trees, rocks and buildings placed from the
-  Library or by scattering), **Character** (a rigged character's bones show
-  under it while it or a bone is picked), **Sounds** and **Ground**. Click a
-  row to pick it, Shift+click to add. A bone row and the Ground row are
-  always picked on their own. Picking anything other than the Ground row
+  **Groups** (your own folders, see "Groups" below), **Models**, **Objects**
+  (trees, rocks and buildings placed from the Library or by scattering),
+  **Character** (a rigged character's bones show under it while it or a bone
+  is picked), **Sounds** and **Ground**. Click a row to pick just it,
+  **Ctrl+click** (Cmd on a Mac) to add it or take it out, and **Shift+click**
+  to pick every row from the last one clicked down or up to it (a group's
+  row in that run brings what it holds). A bone row and the Ground row are
+  always picked on their own.
+- **Hiding:** the eye at the start of every model, object, sound and group
+  row hides it in the 3D view while you work, so it is out of the way and
+  can't be clicked or box-picked. A hidden row is greyed out, and so is
+  everything in a hidden group. **H** hides everything picked; **Alt+H**
+  shows everything again (one Ctrl+Z each). Hiding is for editing only:
+  hidden things still play, still have physics and still go out in every
+  export. A thing hidden with its own eye stays hidden when its group is
+  shown again. Hidden objects and sounds are saved in models.json
+  (`groups.hidden`); a model keeps its own `visible` flag.
+  - ![The In the scene list with eyes: Ball 3 and Pine tree 2 hidden and greyed, three balls picked with Ctrl+click](scene-list-eyes.png)
+    (Drawn by `cargo test -p terraforge scene_groups::picture -- --ignored`.) Picking anything other than the Ground row
   drops the ground pick.
 - **Groups:** folders in the In the scene list that hold models, placed
   objects, placed sounds and other groups (up to 8 deep). A thing in a group
@@ -34,9 +47,11 @@ a whole prop step by step.
     empty group** makes one to fill later.
   - **Pick it:** click its row to pick everything in it, so Move, Turn and
     Resize change it as one, around its middle (one Ctrl+Z). Click a thing
-    in the 3D view to pick just that thing; **Shift+click** a thing in a
+    in the 3D view to pick just that thing; **Ctrl+click** adds just that
+    thing or takes it out, also inside a group; **Shift+click** a thing in a
     group to add its whole group, and Shift+click again for the group
-    around that one. The Inspector shows "In the group ..." with **Pick the
+    around that one. With the Select tool (Q), drag a box to pick everything
+    in it (Shift adds, Ctrl takes out). The Inspector shows "In the group ..." with **Pick the
     whole group** for a thing in a group.
   - **Organise:** drag a row onto a group's row to put it in, between rows to
     put it there, or onto **Drop here to take it out of its group** (shown

@@ -60,7 +60,45 @@ let bones = pose.bone_segments(skel);          // (start, tip) per bone, model s
 3. `Character::rig(&markers, WeightOptions { softness })` builds the skeleton (`rig::build_skeleton`)
    and the skin (`weights::auto_weights`). `unrig()` takes it off.
 4. Body types: `TwoLegs` (21 Humanoid bones), `FourLegs` (body, four legs, tail), `Chain` (snake,
-   tail, plant), `OnePiece` (one bone).
+   tail, plant), `OnePiece` (one bone), `Custom` (one bone up the middle to grow from).
+
+## Custom joint layouts (`joint_edit`)
+
+Any layout can be changed by hand, for creatures no body type fits (three heads, wings, six
+legs). Design: docs/design/2026-12-20-custom-joint-markers-design.md.
+
+- A dot is the start of a bone, or the end of a bone with nothing after it (`Markers::handles`).
+- `Markers::add_after(dot, pos, model_width, mirror)` adds a joint. After an end dot, the end becomes
+  the start of a new bone (a chain). After any other dot, the new bone is a branch that starts at
+  that dot: `TemplateBone::start` is `ParentEnd` (hangs from the bone that ends there, so turning
+  one neck never turns another) or `ParentStart` (a dot nothing ends at, like the first joint).
+  A branch's start is not a dot of its own; `sync_starts` keeps it on its parent's dot.
+- With mirror, a joint further than 2% of the model's width from the middle gets a twin
+  (`Left ...` and `Right ...`), and a middle joint stays on the middle line.
+- `remove(dot, mirror)`: the joints after it join to the one before it; branches at a removed dot
+  move to the dot before. The first joint goes only when one chain follows it; an end with
+  branches at its bone's start stays (`EditError`).
+- `rejoin(bone, to)` (no loops; keeps where the bone starts), `rename` (unique, number added),
+  `set_side`, `join_choices`, `joined_from` (the thin line to what a free joint hangs from).
+- Names: carrying a chain on counts up (`Left neck 2` → `Left neck 3`); a new branch starts at
+  `Joint 1` / `Left joint 1`.
+- `TemplateBone::added` marks joints the user added. Adding keeps the body type, so Two legs and
+  Four legs clips and poses still move the bones they name; removing, renaming or re-joining a
+  body type's own bone makes the layout `Custom`. Kept bones keep their `unity` names, added ones
+  have none, so Unity reads a custom creature as a Generic rig.
+- `inside_point(mesh, origin, dir)`: half way between where a line goes into the mesh and where it
+  first comes out, so a clicked joint lands inside the neck or wing.
+- `library::starter_clips(skel, Custom)` gives one clip, Sway: every bone turns a few degrees, bones
+  further from the first moving later.
+- Older files have no `added` or `start` and load as before (`#[serde(default)]`).
+
+In the editor: the Add joints tool (key 4) in Characters mode: click a dot to pick it, click the
+model to add a joint after it (`characters/joints.rs`). Delete or Backspace removes the picked joint
+in Move joint markers and Add joints. Step 3's Inspector has a Picked joint box: Name, Joined to,
+Side, Add a joint after it, Remove this joint. Each change is one History line; when the skeleton is
+already made, it is made again to fit (`Character::refit`), as when a dot is moved.
+
+![Two side necks added to the practice person with Add joints](custom-joint-markers.png)
 
 ## Export
 
@@ -79,6 +117,23 @@ skeleton and every clip (`extras.loop`, `extras.length`), plus a clip named `exp
   in the scene. `character_placement()` is the matrix every mode draws and picks with; with no
   place it is the old move to the terrain centre (`character_offset()`).
 - One character at a time for now. Several characters in a scene are later work.
+
+### Moving joint markers with handles
+
+With **Move joint markers**, click a dot to pick it: the same move handles as Model mode show on
+it ([GIZMOS.md](GIZMOS.md)): arrows keep to X, Y or Z, the squares to a flat plane, and the centre
+dot moves freely. Dragging a dot itself moves it freely from where it was grabbed. Ctrl snaps to
+0.1 m, Shift is fine control, X, Y or Z during a drag keep to that axis and Esc or a right click
+puts it back. **Space: World / Local** (or X) turns the handles with the character. Mirror left
+and right still moves the matching dot.
+
+The tool works in every step that has markers: on the ghost markers before Place these markers
+(only the preview changes), on the ghost skeleton before Make this skeleton (it follows the
+dots), and after the skeleton is made, when letting go makes the skeleton and skin again to fit
+(`Character::refit`, one History line). Refit keeps the clips; a starter clip that was never
+changed is made again for the new bones. A skeleton that came in the model file has no markers.
+
+![The knee marker's up arrow being dragged on the preview markers](joint-marker-handles.png)
 
 ### Posing with handles
 

@@ -16,6 +16,7 @@ use crate::help::Note;
 use crate::ui_kit::{self, Kind};
 
 mod box_list;
+mod controls;
 mod defs;
 mod fields;
 /// The Set variable button in Add a box, for a guide's outline.
@@ -29,6 +30,10 @@ pub struct LogicState {
     pub behaviours: Behaviours,
     /// What History last recorded, to tell when something changed.
     pub committed: Behaviours,
+    /// The game's own controls (Unity's Input Manager). Saved, and undoable
+    /// with the rules.
+    pub controls: tf_logic::input::Controls,
+    pub committed_controls: tf_logic::input::Controls,
     pub edit_label: Option<String>,
     /// What the rules being edited are on: [`SCENE`] or a Library or model key.
     pub owner: Option<String>,
@@ -38,9 +43,65 @@ pub struct LogicState {
     pub copied: Option<Copied<LogicNode, ()>>,
     /// What is typed in the Add a box list's search box.
     pub search: String,
+    /// Fields that naming a box added by itself, by owner and behaviour.
+    /// Renaming the box takes them away again once nothing uses them.
+    pub auto_fields:
+        std::collections::BTreeMap<(String, usize), std::collections::BTreeSet<String>>,
 }
 
 impl LogicState {
+    /// After a box's variable name changed: declare the fields its name
+    /// needs, and take away fields that naming boxes added by themselves
+    /// and nothing uses now. Returns the fields added.
+    pub fn declare_and_tidy(&mut self) -> Vec<String> {
+        let key = (self.owner.clone().unwrap_or_default(), self.open);
+        let mut auto = self.auto_fields.remove(&key).unwrap_or_default();
+        let Some(b) = self.current_mut() else {
+            return Vec::new();
+        };
+        let added = b.declare_missing();
+        auto.extend(added.iter().cloned());
+        let gone = b.drop_unused_fields(&auto);
+        auto.retain(|f| !gone.contains(f));
+        if !auto.is_empty() {
+            self.auto_fields.insert(key, auto);
+        }
+        added
+    }
+
+    /// Remember fields that adding or naming a box added by itself.
+    fn note_auto_fields(&mut self, added: &[String]) {
+        if added.is_empty() {
+            return;
+        }
+        let key = (self.owner.clone().unwrap_or_default(), self.open);
+        self.auto_fields
+            .entry(key)
+            .or_default()
+            .extend(added.iter().cloned());
+    }
+
+    /// The sound names every Play a sound box and every C# `PlaySound("...")`
+    /// asks for, so the scene keeps those sound files.
+    pub fn sounds_played(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for b in self.behaviours.values().flatten() {
+            for n in b.graph.nodes() {
+                if n.kind.op == Op::PlaySound && !n.kind.name.trim().is_empty() {
+                    out.push(n.kind.name.trim().to_owned());
+                }
+            }
+            if let Some(script) = &b.script {
+                for part in script.split("PlaySound(\"").skip(1) {
+                    if let Some(end) = part.find('"') {
+                        out.push(part[..end].to_owned());
+                    }
+                }
+            }
+        }
+        out
+    }
+
     pub fn label(&mut self, label: impl Into<String>) {
         self.edit_label = Some(label.into());
     }
@@ -59,6 +120,7 @@ impl LogicState {
     /// After undo or opening a scene: keep what is open where it still exists.
     pub fn after_undo(&mut self) {
         self.committed = self.behaviours.clone();
+        self.committed_controls = self.controls.clone();
         if self.current().is_none() {
             self.open = 0;
         }
@@ -82,8 +144,10 @@ impl LogicState {
                 b.repair();
             }
         }
+        tf_logic::link_scene(&mut self.behaviours);
         self.behaviours.retain(|_, l| !l.is_empty());
         self.committed = self.behaviours.clone();
+        self.committed_controls = self.controls.clone();
         self.owner = None;
         self.open = 0;
         self.view = GraphView::default();
@@ -104,6 +168,7 @@ pub fn pin_colour(ui: &egui::Ui, kind: PinKind) -> Color32 {
         PinKind::Char => Color32::from_rgb(230, 150, 205),
         PinKind::Vector2 => Color32::from_rgb(130, 200, 90),
         PinKind::Color => Color32::from_rgb(235, 95, 95),
+        PinKind::Rotation => Color32::from_rgb(160, 205, 235),
         // A list's pins wear its items' colour.
         PinKind::List(e) | PinKind::Array(e) => pin_colour(ui, e.kind()),
         // Your own types: one colour each, enums warm and structs cool.
@@ -223,6 +288,15 @@ impl GraphLook<LogicNode> for Look {
             Op::SetStructField if !kind.member.is_empty() => {
                 format!("Set field: {}.{}", kind.name.trim(), kind.member)
             }
+            Op::SendMessageTo if !kind.name.trim().is_empty() => {
+                format!("Send message to: {}", kind.name.trim())
+            }
+            Op::FieldOf | Op::SetFieldOf | Op::CallOn if !kind.member.trim().is_empty() => format!(
+                "{}: {}.{}",
+                kind.op.word().title,
+                kind.name.trim(),
+                kind.member.trim()
+            ),
             _ => kind.title(),
         }
     }
@@ -264,6 +338,91 @@ impl GraphLook<LogicNode> for Look {
 pub struct Owner {
     pub key: String,
     pub name: String,
+}
+
+impl EditorApp {
+    /// The sound file names in the scene, and the Library's that aren't in
+    /// it yet, for Play a sound's settings.
+    fn sound_choices(&self) -> (Vec<String>, Vec<String>) {
+        let scene: Vec<String> = self.sound.store.names().map(str::to_owned).collect();
+        let library = self
+            .sound
+            .library
+            .iter()
+            .map(|l| l.file.clone())
+            .filter(|f| {
+                tf_logic::find_sound(&sound_stem(f), scene.iter().map(String::as_str)).is_none()
+            })
+            .collect();
+        (scene, library)
+    }
+
+    /// Play a sound's settings: which of the scene's sounds it plays. A
+    /// Library sound picked here goes in `bring`, to be copied into the
+    /// scene, so the scene file and a built game have it.
+    fn sound_picker(
+        ui: &mut egui::Ui,
+        id: NodeId,
+        name: &mut String,
+        (scene, library): &(Vec<String>, Vec<String>),
+        bring: &mut Option<String>,
+    ) -> bool {
+        let mut changed = false;
+        ui.horizontal(|ui| {
+            ui.label("Sound");
+            let now = if name.trim().is_empty() { "pick one".to_owned() } else { name.clone() };
+            egui::ComboBox::from_id_salt(("logic_box_sound", id))
+                .selected_text(now)
+                .show_ui(ui, |ui| {
+                    for f in scene {
+                        let n = sound_stem(f);
+                        if ui.selectable_label(name.as_str() == n, &n).note(format!("{n}\nIn this scene: {f}.")).clicked() {
+                            *name = n;
+                            changed = true;
+                        }
+                    }
+                    if !library.is_empty() {
+                        ui.separator();
+                        ui.label(RichText::new("From the Library").weak());
+                        for f in library {
+                            let n = sound_stem(f);
+                            if ui.selectable_label(false, &n).note(format!("{n}\nCopies {f} from the Library into this scene.")).clicked() {
+                                *bring = Some(f.clone());
+                            }
+                        }
+                    }
+                    if scene.is_empty() && library.is_empty() {
+                        ui.label(RichText::new("No sounds yet. Make one in Sound mode and save it to the Library.").weak());
+                    }
+                })
+                .response
+                .spot(Spot::Named("logic.box_sound"))
+                .note("Sound\nWhich of the scene's sounds this box plays. Make one in Sound mode, or bring a file into the Library.");
+        });
+        if bring.is_none()
+            && !name.trim().is_empty()
+            && tf_logic::find_sound(name, scene.iter().map(String::as_str)).is_none()
+        {
+            ui.label(
+                RichText::new(format!(
+                    "There is no sound called {} in this scene yet. Pick one above.",
+                    name.trim()
+                ))
+                .color(ui.visuals().warn_fg_color),
+            );
+        }
+        changed
+    }
+}
+
+/// "big_coin.wav" to "Big coin", as a Play a sound box names it.
+fn sound_stem(file: &str) -> String {
+    crate::sound::nice_name(
+        std::path::Path::new(file)
+            .file_stem()
+            .and_then(|x| x.to_str())
+            .unwrap_or(file),
+    )
 }
 
 impl EditorApp {
@@ -449,6 +608,7 @@ impl EditorApp {
         let id = b.graph.add(node, at);
         let added = b.declare_missing();
         b.sync_boxes();
+        self.logic.note_auto_fields(&added);
         self.logic.view.selected = [id].into();
         self.logic.label(format!("Added {}", op.word().title));
         if let Some(name) = added.first() {
@@ -604,10 +764,15 @@ impl EditorApp {
             return;
         }
 
-        let issues = self
+        let issues: Vec<tf_logic::Issue> = self
             .logic
             .current()
-            .map(tf_logic::check)
+            .map(|b| {
+                let mut all = tf_logic::check(b);
+                all.extend(tf_logic::scene_issues(&self.logic.behaviours, b));
+                all.extend(tf_logic::input::control_issues(b, &self.logic.controls));
+                all
+            })
             .unwrap_or_default();
         if !issues.is_empty() {
             ui.add_space(6.0);
@@ -638,6 +803,7 @@ impl EditorApp {
         ui.add_space(6.0);
         self.logic_fields(ui);
         self.logic_defs(ui);
+        self.logic_controls(ui);
 
         ui.add_space(6.0);
         let picked: Vec<NodeId> = self.logic.view.selected.iter().copied().collect();
@@ -695,6 +861,8 @@ impl EditorApp {
     }
 
     fn logic_box_settings(&mut self, ui: &mut egui::Ui, id: NodeId) {
+        let sounds = self.sound_choices();
+        let mut bring: Option<String> = None;
         let Some(b) = self.logic.current() else {
             return;
         };
@@ -737,6 +905,8 @@ impl EditorApp {
                     RichText::new("Add a method under Methods in the Inspector first.").weak(),
                 );
             }
+        } else if w.named == Some("Sound") {
+            changed |= Self::sound_picker(ui, id, &mut k.name, &sounds, &mut bring);
         } else if let Some(what) = w.named {
             ui.horizontal(|ui| {
                 ui.label(what);
@@ -747,7 +917,10 @@ impl EditorApp {
                     r
                 };
                 let r = r.note(match what {
-                    "Key" => "The key's letter or name, such as E, Space or Up.",
+                    "Key" => "The key's letter or name, such as E, Space or Up. Mouse0, Mouse1 and Mouse2 are the mouse buttons. Unity's KeyCode names work too.",
+                    "Mode" => "How the force acts, as Unity's ForceMode: Force or Acceleration over one step, Impulse or VelocityChange at once.",
+                    "Axis" => "One of Unity's axes (Horizontal, Vertical, Mouse X, Mouse Y or Mouse ScrollWheel), or one of your own controls with negative keys.",
+                    "Input button" => "One of Unity's input buttons (Jump, Fire1, Fire2, Fire3, Submit or Cancel), or one of your own under Controls.",
                     "Message" => "Send message and When a message arrives with the same name go together.",
                     "Timer" => "Start timer and When a timer ends with the same name go together.",
                     "Variable" if k.op == Op::LocalVariable => {
@@ -762,6 +935,29 @@ impl EditorApp {
                     changed = true;
                     renamed_variable = k.op.uses_variable();
                 }
+                // Keys, axes and input buttons have names to pick from.
+                let names: Vec<String> = match what {
+                    "Key" => tf_logic::input::KEYS.iter().map(|k| (*k).to_owned()).collect(),
+                    "Axis" => tf_logic::input::axis_names(&self.logic.controls),
+                    "Input button" => tf_logic::input::button_names(&self.logic.controls),
+                    "Mode" => tf_logic::ForceMode::ALL.iter().map(|m| m.name().to_owned()).collect(),
+                    _ => Vec::new(),
+                };
+                if !names.is_empty() {
+                    egui::ComboBox::from_id_salt(("logic_pick_name", id))
+                        .selected_text("Pick")
+                        .width(60.0)
+                        .show_ui(ui, |ui| {
+                            for n in &names {
+                                if ui.selectable_label(k.name.trim() == n, n).clicked() {
+                                    k.name = n.clone();
+                                    changed = true;
+                                }
+                            }
+                        })
+                        .response
+                        .note(format!("Pick a {}\nThe names this box knows.", what.to_lowercase()));
+                }
             });
         }
         if k.op == Op::LocalVariable {
@@ -774,7 +970,12 @@ impl EditorApp {
                 }
             });
         }
-        if k.op.follows_links() {
+        let mut reached = false;
+        if tf_logic::others::reaches_out(k.op) || k.op == Op::CallOn {
+            reached = reach_settings(ui, id, &self.logic.behaviours, &mut k);
+            changed |= reached;
+        }
+        if k.op.follows_links() && !tf_logic::others::reaches_out(k.op) {
             let now = typing.box_kind(id);
             ui.horizontal(|ui| {
                 ui.label("Works in");
@@ -839,6 +1040,15 @@ impl EditorApp {
                 }
             }
         }
+        if let Some(f) = bring {
+            match self.library_sound_to_scene(&f) {
+                Ok(file) => {
+                    k.name = sound_stem(&file);
+                    changed = true;
+                }
+                Err(e) => self.notices.push(format!("Couldn't use that sound: {e}")),
+            }
+        }
         if changed
             && let Some(b) = self.logic.current_mut()
             && let Some(n) = b.graph.node_mut(id)
@@ -846,15 +1056,15 @@ impl EditorApp {
             n.kind = k;
             let title = n.kind.op.word().title;
             b.sync_boxes();
-            if renamed_variable {
-                let added = b.declare_missing();
-                if let Some(name) = added.first() {
-                    self.message = format!(
-                        "Added the field {name} (public float). Change it under Fields in the Inspector."
-                    );
-                }
+            if renamed_variable && let Some(name) = self.logic.declare_and_tidy().first() {
+                self.message = format!(
+                    "Added the field {name} (public float). Change it under Fields in the Inspector."
+                );
             }
             self.logic.label(format!("Changed {title}"));
+        }
+        if reached {
+            tf_logic::link_scene(&mut self.logic.behaviours);
         }
     }
 
@@ -869,17 +1079,142 @@ impl EditorApp {
 
     pub fn flush_logic_edits(&mut self) {
         let l = &mut self.logic;
-        if l.behaviours == l.committed {
+        if l.behaviours == l.committed && l.controls == l.committed_controls {
             return;
         }
+        // A field's type or sharing may have changed: the Field of boxes in
+        // other behaviours follow it.
+        tf_logic::link_scene(&mut l.behaviours);
         let label = l
             .edit_label
             .take()
             .unwrap_or_else(|| "Changed game rules".into());
         let before = std::mem::replace(&mut l.committed, l.behaviours.clone());
+        let controls = std::mem::replace(&mut l.committed_controls, l.controls.clone());
         self.history
-            .push(label, crate::history::Snapshot::logic(before));
+            .push(label, crate::history::Snapshot::logic(before, controls));
     }
+}
+
+/// Field of, Set field of and Call on: which behaviour (by its C# class) and
+/// which of its public fields or methods. True when one changed.
+fn reach_settings(
+    ui: &mut egui::Ui,
+    id: NodeId,
+    all: &tf_logic::Behaviours,
+    k: &mut LogicNode,
+) -> bool {
+    let mut changed = false;
+    let calls = k.op == Op::CallOn;
+    let (member, what) = if calls {
+        ("Method", "methods")
+    } else {
+        ("Field", "fields")
+    };
+    // Graph behaviours with public fields (or methods) of built-in types, by class.
+    let mut classes: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    for b in all.values().flatten().filter(|b| b.script.is_none()) {
+        let class = b.class();
+        if classes.iter().any(|(c, _)| *c == class) {
+            continue;
+        }
+        let own = |t: PinKind| matches!(t, PinKind::Enum(_) | PinKind::Struct(_));
+        let fields: Vec<(String, String)> = if calls {
+            b.methods
+                .iter()
+                .filter(|m| m.public && !m.params.iter().any(|p| own(p.kind)))
+                .filter(|m| !m.returns.is_some_and(own))
+                .map(|m| {
+                    (
+                        m.name.trim().to_owned(),
+                        tf_logic::csharp::method_line(b, m),
+                    )
+                })
+                .collect()
+        } else {
+            b.fields
+                .iter()
+                .filter(|f| f.public && !own(f.kind))
+                .filter(|f| !(k.op == Op::SetFieldOf && f.constant))
+                .map(|f| (f.name.trim().to_owned(), tf_logic::csharp::field_line(b, f)))
+                .collect()
+        };
+        if !fields.is_empty() {
+            classes.push((class, fields));
+        }
+    }
+    if classes.is_empty() {
+        ui.label(
+            RichText::new(format!(
+                "Tick Public on a {} of another behaviour first: only public {what} can be reached, as in C#.",
+                member.to_lowercase()
+            ))
+            .weak(),
+        );
+        return false;
+    }
+    ui.horizontal(|ui| {
+        ui.label("Behaviour");
+        let now = if k.name.trim().is_empty() { "pick one".to_owned() } else { k.name.clone() };
+        egui::ComboBox::from_id_salt(("logic_reach_class", id))
+            .selected_text(RichText::new(now).monospace())
+            .show_ui(ui, |ui| {
+                for (class, _) in &classes {
+                    if ui
+                        .selectable_value(&mut k.name, class.clone(), RichText::new(class).monospace())
+                        .changed()
+                    {
+                        k.member.clear();
+                        changed = true;
+                    }
+                }
+            })
+            .response
+            .note(format!("Behaviour\nWhose {}: the behaviour's C# class name, as in Get<Enemy>(). The Thing must have this behaviour when it runs.", member.to_lowercase()));
+    });
+    let fields = classes
+        .iter()
+        .find(|(c, _)| *c == k.name.trim())
+        .map(|(_, f)| f.clone())
+        .unwrap_or_default();
+    if fields.is_empty() {
+        return changed;
+    }
+    ui.horizontal(|ui| {
+        ui.label(member);
+        let now = if k.member.trim().is_empty() {
+            "pick one".to_owned()
+        } else {
+            k.member.clone()
+        };
+        egui::ComboBox::from_id_salt(("logic_reach_field", id))
+            .selected_text(RichText::new(now).monospace())
+            .show_ui(ui, |ui| {
+                for (name, line) in &fields {
+                    changed |= ui
+                        .selectable_value(
+                            &mut k.member,
+                            name.clone(),
+                            RichText::new(name).monospace(),
+                        )
+                        .note(line)
+                        .changed();
+                }
+            })
+            .response
+            .note(if calls {
+                "Method\nWhich of its public methods. Its inputs and Result follow the method."
+            } else {
+                "Field\nWhich of its public fields. A shared (static) field needs no Thing."
+            });
+    });
+    if k.shared {
+        ui.label(
+            RichText::new("A shared field: one value for every thing, so no Thing is needed.")
+                .weak(),
+        );
+    }
+    changed
 }
 
 /// The settings boxes for your own types have: which enum or struct, which
@@ -1229,6 +1564,24 @@ fn value_editor(ui: &mut egui::Ui, label: &str, v: &mut Value, defs: &Behaviour)
                     changed |= ui.add(egui::DragValue::new(c).speed(0.1)).changed();
                 }
             }
+            Value::Rotation(q) => {
+                // Edited as angles in degrees, as Unity's Inspector shows a rotation.
+                let mut a = tf_logic::rotation::angles(*q);
+                let mut moved = false;
+                for (axis, c) in ["X", "Y", "Z"].iter().zip(a.iter_mut()) {
+                    ui.label(*axis);
+                    moved |= ui
+                        .add(egui::DragValue::new(c).speed(1.0).suffix("°"))
+                        .note(format!(
+                            "{axis}\nDegrees around {axis}. Y turns left and right, X tips forward and back, Z leans to the side."
+                        ))
+                        .changed();
+                }
+                if moved {
+                    *q = tf_logic::rotation::euler(a[0], a[1], a[2]);
+                    changed = true;
+                }
+            }
             Value::Color(c) => {
                 changed |= ui
                     .color_edit_button_rgba_unmultiplied(c)
@@ -1287,6 +1640,74 @@ mod tests {
             LayoutState::default(),
             None,
         )
+    }
+
+    /// Typing Score over a new box's "score", a letter at a time, leaves
+    /// one field: Score. Two fields that differ only in capitals read as
+    /// one variable to a HUD, so the second one hid the score.
+    #[test]
+    fn renaming_a_box_leaves_no_fields_behind() {
+        let mut a = editor();
+        a.add_behaviour(SCENE);
+        a.add_box(Op::ChangeVariable);
+        let id = a.logic.current().unwrap().graph.nodes()[1].id;
+        for typed in ["", "S", "Sc", "Sco", "Scor", "Score"] {
+            let b = a.logic.current_mut().unwrap();
+            b.graph.node_mut(id).unwrap().kind.name = typed.into();
+            a.logic.declare_and_tidy();
+        }
+        let names: Vec<_> = a
+            .logic
+            .current()
+            .unwrap()
+            .fields
+            .iter()
+            .map(|f| f.name.clone())
+            .collect();
+        assert_eq!(names, ["Score"]);
+    }
+
+    /// A field you made yourself stays, even when no box uses it.
+    #[test]
+    fn your_own_fields_stay_when_a_box_is_renamed() {
+        let mut a = editor();
+        a.add_behaviour(SCENE);
+        a.logic
+            .current_mut()
+            .unwrap()
+            .fields
+            .push(tf_logic::Field::new("lives", PinKind::Number));
+        a.add_box(Op::SetVariable);
+        let id = a.logic.current().unwrap().graph.nodes()[1].id;
+        let b = a.logic.current_mut().unwrap();
+        b.graph.node_mut(id).unwrap().kind.name = "Score".into();
+        a.logic.declare_and_tidy();
+        let names: Vec<_> = a
+            .logic
+            .current()
+            .unwrap()
+            .fields
+            .iter()
+            .map(|f| f.name.clone())
+            .collect();
+        assert_eq!(names, ["lives", "Score"]);
+    }
+
+    #[test]
+    fn changing_the_controls_is_one_undo_step() {
+        let mut a = editor();
+        a.logic.controls.push(tf_logic::input::Control {
+            name: "Shoot".into(),
+            keys: vec!["F".into()],
+            negative: Vec::new(),
+        });
+        a.logic.label("Added the control Shoot");
+        a.flush_logic_edits();
+        assert_eq!(a.logic.controls.len(), 1);
+        a.undo();
+        assert!(a.logic.controls.is_empty(), "undo takes the control out");
+        a.redo();
+        assert_eq!(a.logic.controls[0].name, "Shoot");
     }
 
     #[test]

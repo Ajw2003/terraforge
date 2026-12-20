@@ -12,9 +12,11 @@ use crate::app::EditorApp;
 /// The play strip's height in points; the game's screen starts below it.
 const STRIP: f32 = 40.0;
 
-/// The part of the 3D view that is the game's screen.
-pub fn game_rect(view: egui::Rect) -> egui::Rect {
-    egui::Rect::from_min_max(view.min + egui::vec2(0.0, STRIP), view.max)
+/// The part of the 3D view that is the game's screen: under the play
+/// strip, or all of it in a built game, which has no strip.
+pub fn game_rect(view: egui::Rect, strip: bool) -> egui::Rect {
+    let top = if strip { STRIP } else { 0.0 };
+    egui::Rect::from_min_max(view.min + egui::vec2(0.0, top), view.max)
 }
 
 fn lay(
@@ -71,7 +73,7 @@ impl EditorApp {
         }
         let ctx = ui.ctx().clone();
         let ppp = ctx.pixels_per_point();
-        let r = game_rect(response.rect);
+        let r = game_rect(response.rect, self.game.is_none());
         let to = To {
             origin: r.min,
             k: 1.0 / ppp,
@@ -149,7 +151,7 @@ impl EditorApp {
             return;
         }
         let doc = &self.game_ui.doc;
-        let r = game_rect(view);
+        let r = game_rect(view, self.game.is_none());
         let ctx = ui.ctx().clone();
         let to = To {
             origin: r.min,

@@ -14,7 +14,7 @@ use crate::layout::Mode;
 pub const NEW_TERRAIN: GuideDef = GuideDef {
     id: "new_terrain",
     title: "Make a new terrain",
-    result: "A shaped terrain, saved as a heightmap that Unity can read.",
+    result: "Ground with hills and valleys, saved in a scene of its own.",
     group: Group::World,
     practice: None,
     steps: &[
@@ -37,10 +37,10 @@ pub const NEW_TERRAIN: GuideDef = GuideDef {
             place: with(Mode::Terrain, Tool::Sculpt),
         },
         Step {
-            name: "Export for Unity",
-            how: "Open Heightmap files in the Inspector and press Export terrain for Unity, or use the File menu. The bottom bar says where the files went; unity-import.txt there has the Unity settings.",
-            sign: Sign::Said("Saved the terrain to"),
-            place: at(Mode::Terrain),
+            name: "Save the scene",
+            how: "Press File > Save scene (Ctrl+S) and give it a name, such as Coin hunt. Everything you make from here on is kept in this one file.",
+            sign: Sign::Said("Saved the scene to"),
+            place: None,
         },
     ],
 };
@@ -88,7 +88,7 @@ pub const PAINT_GROUND: GuideDef = GuideDef {
 pub const BRING_IN_HEIGHTMAP: GuideDef = GuideDef {
     id: "bring_in_heightmap",
     title: "Bring in a heightmap",
-    result: "Ground shaped from a heightmap picture made in another program, ready to paint and export.",
+    result: "Ground shaped from a heightmap picture made in another program, ready to paint and walk on.",
     group: Group::World,
     practice: Some(&practice::HEIGHTMAP),
     steps: &[
@@ -117,10 +117,10 @@ pub const BRING_IN_HEIGHTMAP: GuideDef = GuideDef {
             place: at(Mode::Terrain),
         },
         Step {
-            name: "Export for Unity",
-            how: "Under Heightmap files, press Export terrain for Unity. The bottom bar says where the files went.",
-            sign: Sign::Said("Saved the terrain to"),
-            place: at(Mode::Terrain),
+            name: "Walk on it",
+            how: "Press Play (F5) and walk with W A S D. Press F5 again to stop. Nothing you do while playing changes the ground.",
+            sign: Sign::Playing,
+            place: None,
         },
     ],
 };
@@ -312,7 +312,7 @@ pub const COPY_THE_WORLD: GuideDef = GuideDef {
 pub const GAME_PROP: GuideDef = GuideDef {
     id: "game_prop",
     title: "Make a game prop",
-    result: "A low-poly model with a UV map and materials, saved as an .fbx file that Unity opens on its own.",
+    result: "A low-poly model with a UV map and materials, checked for problems and ready to use in your game.",
     group: Group::Models,
     practice: None,
     steps: &[
@@ -347,9 +347,9 @@ pub const GAME_PROP: GuideDef = GuideDef {
             place: at(Mode::Model),
         },
         Step {
-            name: "Check and export",
-            how: "Open Check for problems, press Check this model and fix what it finds. Then open Export and press Export for Unity (.fbx). Drag the file into Unity's Assets.",
-            sign: Sign::Said("Saved"),
+            name: "Check it for problems",
+            how: "Open Check for problems and press Check this model. It finds holes, flipped faces and doubled points, and says how to fix each one. No problems found means it is ready.",
+            sign: Sign::When("Check this model has run", |a| a.models.findings.is_some()),
             place: at(Mode::Model),
         },
     ],
@@ -358,7 +358,7 @@ pub const GAME_PROP: GuideDef = GuideDef {
 pub const GAME_READY: GuideDef = GuideDef {
     id: "game_ready",
     title: "Get your own model game-ready",
-    result: "A Library model with detail levels and a clean mesh, sent to your Unity project.",
+    result: "A Library model with detail levels and a clean mesh, placed in your world.",
     group: Group::Models,
     practice: None,
     steps: &[
@@ -387,10 +387,10 @@ pub const GAME_READY: GuideDef = GuideDef {
             place: with(Mode::Scene, Tool::Prepare),
         },
         Step {
-            name: "Send it to Unity",
-            how: "Open Send to Unity and press Pick the Unity project. Then press Check what will be written, read the list, and press Send to Unity.",
-            sign: Sign::You,
-            place: with(Mode::Scene, Tool::Prepare),
+            name: "Place it in the world",
+            how: "Press Paint and Scatter in the top bar, then Scatter objects (key 4). Click the model in the Library on the left and drag over the ground.",
+            sign: Sign::Change(Part::Objects, "Scattered"),
+            place: with(Mode::PaintScatter, Tool::Scatter),
         },
     ],
 };
@@ -398,7 +398,7 @@ pub const GAME_READY: GuideDef = GuideDef {
 pub const PAINT_A_TEXTURE: GuideDef = GuideDef {
     id: "paint_a_texture",
     title: "Paint a texture on a model",
-    result: "A model painted by hand, with a smart material layer, saved as a texture set for Unity.",
+    result: "A model painted by hand, with a smart material layer, kept in your scene.",
     group: Group::Models,
     practice: Some(&practice::CUBE),
     steps: &[
@@ -427,10 +427,10 @@ pub const PAINT_A_TEXTURE: GuideDef = GuideDef {
             place: with(Mode::Model, Tool::PaintTexture),
         },
         Step {
-            name: "Save it for Unity",
-            how: "Open Save for Unity and press Save texture set for Unity. The bottom bar says where the pictures went.",
-            sign: Sign::You,
-            place: with(Mode::Model, Tool::PaintTexture),
+            name: "Save the scene",
+            how: "Press File > Save scene (Ctrl+S). The painting is kept in the scene, so the model looks painted in Play and in your built game.",
+            sign: Sign::Said("Saved the scene to"),
+            place: None,
         },
     ],
 };
@@ -438,7 +438,7 @@ pub const PAINT_A_TEXTURE: GuideDef = GuideDef {
 pub const TEXTURE_FROM_BOXES: GuideDef = GuideDef {
     id: "texture_from_boxes",
     title: "Make a texture from boxes",
-    result: "A seamless texture built from linked boxes, turned into a material or exported for Unity.",
+    result: "A seamless texture built from linked boxes, turned into a material you can use.",
     group: Group::Models,
     practice: None,
     steps: &[
@@ -470,7 +470,7 @@ pub const TEXTURE_FROM_BOXES: GuideDef = GuideDef {
         },
         Step {
             name: "Use it",
-            how: "Open Use it and press Make a material from this. Export for Unity there saves the pictures instead.",
+            how: "Open Use it and press Make a material from this. The new material is in Materials mode, ready to put on a model or a ground layer.",
             sign: Sign::Change(Part::Materials, "from a texture"),
             place: at(Mode::Materials),
         },
@@ -480,7 +480,7 @@ pub const TEXTURE_FROM_BOXES: GuideDef = GuideDef {
 pub const MAKE_A_MATERIAL: GuideDef = GuideDef {
     id: "make_a_material",
     title: "Make a material",
-    result: "A material of your own, used on a Library object or a ground layer, and saved for Unity.",
+    result: "A material of your own, used on a Library object or a ground layer.",
     group: Group::Models,
     practice: None,
     steps: &[
@@ -510,12 +510,6 @@ pub const MAKE_A_MATERIAL: GuideDef = GuideDef {
             sign: Sign::Change(Part::MaterialUses, "Used"),
             place: at(Mode::Materials),
         },
-        Step {
-            name: "Save it for Unity",
-            how: "Press Export for Unity. The bottom bar says where it went.",
-            sign: Sign::You,
-            place: at(Mode::Materials),
-        },
     ],
 };
 
@@ -542,7 +536,7 @@ pub const RIG_A_CHARACTER: GuideDef = GuideDef {
         },
         Step {
             name: "Place the joint markers",
-            how: "Press Place joint markers, check them, then press Place these markers. Drag any that sit wrong with Move joint markers.",
+            how: "Press Place joint markers, check them, then press Place these markers. Drag any that sit wrong with Move joint markers. For extra heads, wings or legs, Add joints adds a joint where you click.",
             sign: Sign::Change(Part::Characters, "joint markers"),
             place: with(Mode::Characters, Tool::Markers),
         },
@@ -560,7 +554,7 @@ pub const RIG_A_CHARACTER: GuideDef = GuideDef {
         },
         Step {
             name: "Make a clip",
-            how: "Press Next step, then New clip from the pose. Play shows it moving. Export character for Unity in the File menu saves it.",
+            how: "Press Next step, then New clip from the pose. Play shows it moving. Pick Third-person next to Play in the top bar to walk as this character.",
             sign: Sign::Change(Part::Characters, "clip"),
             place: at(Mode::Characters),
         },
@@ -570,7 +564,7 @@ pub const RIG_A_CHARACTER: GuideDef = GuideDef {
 pub const SHORT_SHOT: GuideDef = GuideDef {
     id: "short_shot",
     title: "Make a short shot",
-    result: "A video of the shot, and a timeline file Unity can rebuild as a Timeline.",
+    result: "A video of a camera shot over your scene, saved as a movie file.",
     group: Group::Characters,
     practice: Some(&practice::HILLS),
     steps: &[
@@ -604,16 +598,10 @@ pub const SHORT_SHOT: GuideDef = GuideDef {
             sign: Sign::You,
             place: at(Mode::Animate),
         },
-        Step {
-            name: "Export for Unity",
-            how: "Open Unity in the Inspector and press Export timeline for Unity. The folder holds timeline.json and the character.",
-            sign: Sign::Said("Saved"),
-            place: at(Mode::Animate),
-        },
     ],
 };
 
-// ---- Play and game rules --------------------------------------------------------
+// ---- Make a game ----------------------------------------------------------------
 
 pub const WALK_AROUND: GuideDef = GuideDef {
     id: "walk_around",
@@ -677,40 +665,235 @@ pub const FALL_AND_ROLL: GuideDef = GuideDef {
     ],
 };
 
-pub const COIN_AND_SCORE: GuideDef = GuideDef {
-    id: "coin_and_score",
-    title: "Make a coin that adds to a score",
-    result: "A coin the player can walk through, with game rules that add 1 to a Score each time.",
+pub const CHOOSE_PLAYER: GuideDef = GuideDef {
+    id: "choose_player",
+    title: "Choose your player",
+    result: "A character with a skeleton that you walk as, standing where your game starts.",
     group: Group::Game,
     practice: Some(&practice::HILLS),
     steps: &[
         Step {
-            name: "Make the coin",
-            how: "In Model mode with Look around picked, add a Cylinder. Open Physics and tick Trigger zone, so the player passes through it and the rules hear about it.",
-            sign: Sign::Change(Part::Physics, ""),
+            name: "Pick Third-person",
+            how: "Next to Play in the top bar, pick Third-person: you walk as your character, with the camera behind it. First-person and Free camera are the other ways to play.",
+            sign: Sign::When("Third-person is picked", |a| {
+                a.play.kind == tf_play::PlayerKind::ThirdPerson
+            }),
+            place: None,
+        },
+        Step {
+            name: "Bring in a character",
+            how: "Press Characters and Rigging in the top bar, then Practice person, or Open a model file... for your own. A scene has one character, and it is the player.",
+            sign: Sign::Change(Part::Characters, "Brought in"),
+            place: at(Mode::Characters),
+        },
+        Step {
+            name: "Give it a skeleton",
+            how: "Press Next step in the Rigging steps until Place joint markers, press it, then Place these markers. Press Next step, Make skeleton and skin, then Make this skeleton. Now its legs walk.",
+            sign: Sign::Change(Part::Characters, "skeleton"),
+            place: at(Mode::Characters),
+        },
+        Step {
+            name: "Move it to the start",
+            how: "Press Model in the top bar and click the character, or pick it in the In the scene list. Pick Move (W) and drag the arrows to where the game starts.",
+            sign: Sign::Change(Part::Characters, "Moved"),
+            place: with(Mode::Model, Tool::Move),
+        },
+        Step {
+            name: "Walk around",
+            how: "Press Play (F5). Walk with W A S D, turn with the mouse and jump with Space. Whatever moves while you play is put back when you stop.",
+            sign: Sign::Playing,
+            place: None,
+        },
+        Step {
+            name: "Stop playing",
+            how: "Press F5 or Esc, or Stop in the top bar. Everything is back as it was.",
+            sign: Sign::When("Play stops", |a| !a.playing()),
+            place: None,
+        },
+    ],
+};
+
+pub const MAKE_A_COIN: GuideDef = GuideDef {
+    id: "make_a_coin",
+    title: "Make a coin",
+    result: "A flat gold coin called Coin that the player can walk through.",
+    group: Group::Game,
+    practice: Some(&practice::HILLS),
+    steps: &[
+        Step {
+            name: "Add a cylinder",
+            how: "Press Model in the top bar, then Look around (key 1). Under Add a shape in the Inspector, pick Cylinder and press Add. It lands on the ground in the middle of the view.",
+            sign: Sign::Change(Part::Models, "Added"),
             place: with(Mode::Model, Tool::Look),
         },
         Step {
-            name: "Give it game rules",
-            how: "Press Logic in the top bar. Under Game rules on, pick Model: Cylinder, then press Add a behaviour. You can undo this.",
+            name: "Squash it into a coin",
+            how: "Pick Resize (R) and drag the green handle down until the cylinder is thin, like a coin. Pick Move (W) and lift it a little off the ground.",
+            sign: Sign::Change(Part::Models, ""),
+            place: with(Mode::Model, Tool::Resize),
+        },
+        Step {
+            name: "Make it gold",
+            how: "Open Materials in the Inspector, click the colour box beside Material and pick a gold yellow. The coin changes colour straight away.",
+            sign: Sign::When("the coin has a colour of its own", |a| {
+                a.models.doc.active_model().is_some_and(|m| {
+                    m.mesh
+                        .materials
+                        .iter()
+                        .any(|s| s.color != tf_model::MaterialSlot::default().color)
+                })
+            }),
+            place: at(Mode::Model),
+        },
+        Step {
+            name: "Name it Coin",
+            how: "Type Coin in the Name box at the top of the Inspector. Logic mode lists it as Model: Coin, so you can find it to give it rules.",
+            sign: Sign::When("a model is called Coin", |a| {
+                a.models.doc.list.models.iter().any(|m| m.name == "Coin")
+            }),
+            place: at(Mode::Model),
+        },
+        Step {
+            name: "Let the player pass through",
+            how: "Open Physics and tick Trigger zone. The player walks through it instead of bumping into it, and its rules hear when something enters.",
+            sign: Sign::Change(Part::Physics, ""),
+            place: at(Mode::Model),
+        },
+    ],
+};
+
+pub const COIN_AND_SCORE: GuideDef = GuideDef {
+    id: "coin_and_score",
+    title: "Make the coin count",
+    result: "Game rules on the coin that notice the player, play a sound, tell the scene and destroy the coin, and scene rules that add 1 to the score.",
+    group: Group::Game,
+    practice: Some(&practice::COIN),
+    steps: &[
+        Step {
+            name: "Give the coin rules",
+            how: "Press Logic in the top bar. Under Game rules on, pick Model: Coin, then press Add a behaviour. Rules on a model go with it, so copies of the coin get them too.",
             sign: Sign::Change(Part::Logic, "Added Rules"),
             place: at(Mode::Logic),
         },
         Step {
             name: "Notice the player",
-            how: "On the left, press When something enters, then If and Is the player. Link them: drag from a box's right dot to the next box's left dot.",
-            sign: Sign::Change(Part::Logic, "Added When something enters"),
+            how: "On the left, press When something enters, then If and Is the player. Link them: drag from a box's right dot to the next box's left dot, so only the player picks the coin up.",
+            sign: Sign::Change(Part::Logic, "Added Is the player"),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Add to the score",
-            how: "Open Variables and press Change variable. In the Inspector, name it Score and set By to 1. Link it to Yes on If.",
+            name: "Play the Coin sound",
+            how: "Open Do and press Play a sound. Link Yes on If to it. In the Inspector, pick Coin, the sound from Make a sound. It plays where the coin is.",
+            sign: Sign::Change(Part::Logic, "Added Play a sound"),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Tell the scene, then go",
+            how: "Press Send message and name it Coin, then press Destroy. Link them after Play a sound. Destroy with nothing on its Thing dot removes this coin and frees it from memory.",
+            sign: Sign::Change(Part::Logic, "Added Destroy"),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Count coins in the scene",
+            how: "Pick The whole scene under Game rules on and press Add a behaviour. Add When a message arrives named Coin and Change variable named Score with By 1, and link them. One score for every coin.",
             sign: Sign::Change(Part::Logic, "Added Change variable"),
             place: at(Mode::Logic),
         },
         Step {
             name: "Try it",
-            how: "Press Play (F5) and walk into the coin. If nothing happens, Things to fix in the Inspector names the missing link.",
+            how: "Press Play (F5) and walk into the coin. You hear it, it goes, and the score goes up. If nothing happens, Things to fix in the Inspector names the missing link.",
+            sign: Sign::Playing,
+            place: None,
+        },
+    ],
+};
+
+pub const WIN_AND_LOSE: GuideDef = GuideDef {
+    id: "win_and_lose",
+    title: "Win and lose",
+    result: "A You win screen at five coins, and a Time's up screen when a 60 second clock runs out.",
+    group: Group::Game,
+    practice: Some(&practice::COIN_GAME),
+    steps: &[
+        Step {
+            name: "Make the win and lose screens",
+            how: "In Menus and HUD, press Add a ready-made screen and pick Message, twice. Name one You win and the other Time's up in the Inspector, and click each one's text to change what it says.",
+            sign: Sign::When("there are screens called You win and Time's up", |a| {
+                let has = |n: &str| a.game_ui.doc.screens.iter().any(|s| s.name == n);
+                has("You win") && has("Time's up")
+            }),
+            place: at(Mode::GameUi),
+        },
+        Step {
+            name: "Win at 5 coins",
+            how: "In Logic, open The whole scene's rules. After Change variable, add If. Add Variable named Score and Is at least with 5, link them into If, and link Yes to Show screen named You win.",
+            sign: Sign::Change(Part::Logic, "Added Show screen"),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Start a 60 second clock",
+            how: "After Set variable on the Play button, add Start timer. Name it Clock and set Seconds to 60. The clock starts when the player presses Play on the main menu.",
+            sign: Sign::Change(Part::Logic, "Added Start timer"),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Lose when the clock ends",
+            how: "Add When a timer ends named Clock, then Show screen named Time's up, and link them. A Message screen pauses the game while it is up.",
+            sign: Sign::Change(Part::Logic, "Added When a timer ends"),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Try both",
+            how: "Press Play (F5) and Play on the menu. Pick up every coin to win. Play again and wait for the clock to lose. Esc stops playing.",
+            sign: Sign::Playing,
+            place: None,
+        },
+    ],
+};
+
+pub const PLACE_COINS: GuideDef = GuideDef {
+    id: "place_coins",
+    title: "Place more coins",
+    result: "Five coins around the world, each with the first coin's rules, sound and physics.",
+    group: Group::Game,
+    practice: Some(&practice::COIN_GAME),
+    steps: &[
+        Step {
+            name: "Pick the coin",
+            how: "Press Model in the top bar, pick Look around (key 1) and click the coin, or Coin in the In the scene list.",
+            sign: Sign::When("the coin is picked in Model mode", |a| {
+                a.mode == Mode::Model
+                    && a.models
+                        .doc
+                        .active_model()
+                        .is_some_and(|m| m.name == "Coin")
+            }),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Duplicate it",
+            how: "Press Duplicate (Shift+D). The copy has the coin's rules, physics and colour, and Move is picked so you can place it.",
+            sign: Sign::Change(Part::Models, "Duplicated"),
+            place: at(Mode::Model),
+        },
+        Step {
+            name: "Spread them out",
+            how: "Drag the arrows to move the copy somewhere else. Duplicate and move again until there are five coins, some easy to find and some hidden.",
+            sign: Sign::When("there are five coins", |a| {
+                a.models
+                    .doc
+                    .list
+                    .models
+                    .iter()
+                    .filter(|m| m.name.starts_with("Coin"))
+                    .count()
+                    >= 5
+            }),
+            place: with(Mode::Model, Tool::Move),
+        },
+        Step {
+            name: "Check all five count",
+            how: "Press Play (F5), then Play on the menu, and walk through each coin. Each one plays its sound and goes, and the score goes up by 1.",
             sign: Sign::Playing,
             place: None,
         },
@@ -760,7 +943,7 @@ pub const RULE_IN_CSHARP: GuideDef = GuideDef {
 pub const GAME_UI: GuideDef = GuideDef {
     id: "game_ui",
     title: "Make a main menu and a HUD",
-    result: "A main menu that waits for Play, and a score in the corner that a Logic graph keeps up to date, on every screen size.",
+    result: "A main menu that waits for Play, and a score in the corner that starts at 0, on every screen size.",
     group: Group::Game,
     practice: Some(&practice::HILLS),
     steps: &[
@@ -783,22 +966,16 @@ pub const GAME_UI: GuideDef = GuideDef {
             place: at(Mode::GameUi),
         },
         Step {
-            name: "Keep the score",
-            how: "In Logic mode, add When play starts, then Set variable named Score. Add a When a button is pressed box named Play to start your game's rules if you like. The HUD's Score: {Score} shows it.",
-            sign: Sign::Change(Part::Logic, "Set variable"),
+            name: "Start the score at 0",
+            how: "In Logic mode, pick The whole scene and open its rules, or press Add a behaviour. Add When a button is pressed named Play, then Set variable named Score with To 0, and link them.",
+            sign: Sign::Change(Part::Logic, "Added Set variable"),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Play it",
-            how: "Press Play (F5). The main menu shows over the waiting game: press Play on it, or use the arrow keys and Enter. Quit stops playing.",
+            name: "Play it from the menu",
+            how: "Press Play (F5). The main menu shows over the waiting game: press Play on it, or use the arrow keys and Enter. The HUD's Score: {Score} shows the score. Quit stops playing.",
             sign: Sign::Playing,
             place: None,
-        },
-        Step {
-            name: "Export it",
-            how: "File > Export game UI for Godot and Unity writes Godot scenes and the files the Unity companion builds a Canvas from, in exports/game_ui.",
-            sign: Sign::Said("Exported"),
-            place: at(Mode::GameUi),
         },
     ],
 };
@@ -808,7 +985,7 @@ pub const GAME_UI: GuideDef = GuideDef {
 pub const PAINTED_LOOK: GuideDef = GuideDef {
     id: "painted_look",
     title: "Give the scene a painted look",
-    result: "The whole scene drawn in a style such as ink on paper or soft toon, saved for Unity.",
+    result: "The whole scene drawn in a style such as ink on paper or soft toon, in the editor and while you play.",
     group: Group::Pictures,
     practice: Some(&practice::HILLS),
     steps: &[
@@ -839,10 +1016,10 @@ pub const PAINTED_LOOK: GuideDef = GuideDef {
             place: at(Mode::Scene),
         },
         Step {
-            name: "Save it for Unity",
-            how: "Press File > Export look for Unity (look.json). The bottom bar says where it went.",
-            sign: Sign::You,
-            place: at(Mode::Scene),
+            name: "See it while you play",
+            how: "Press Play (F5). The game is drawn in the same style, and so is a game you build. Press F5 again to stop.",
+            sign: Sign::Playing,
+            place: None,
         },
     ],
 };
@@ -850,7 +1027,7 @@ pub const PAINTED_LOOK: GuideDef = GuideDef {
 pub const MAKE_AN_EFFECT: GuideDef = GuideDef {
     id: "make_an_effect",
     title: "Make an effect",
-    result: "A particle effect such as sparks or smoke, changed to suit you and saved for Unity.",
+    result: "A particle effect such as sparks or smoke, changed to suit you and saved as a file.",
     group: Group::Pictures,
     practice: None,
     steps: &[
@@ -873,8 +1050,8 @@ pub const MAKE_AN_EFFECT: GuideDef = GuideDef {
             place: at(Mode::Effects),
         },
         Step {
-            name: "Save it for Unity",
-            how: "Open Files and press Export for Unity. The bottom bar says where it went.",
+            name: "Save the effect",
+            how: "Open Files and press Save effect... Give it a name: it is saved as a .tfx.json file, and Open effect... brings it back.",
             sign: Sign::You,
             place: at(Mode::Effects),
         },
@@ -924,14 +1101,14 @@ pub const SCENE_SOUND: GuideDef = GuideDef {
 pub const MAKE_A_SOUND: GuideDef = GuideDef {
     id: "make_a_sound",
     title: "Make a sound",
-    result: "A short game sound saved as a WAV file in the Library, ready for a placed sound or the Timeline.",
+    result: "A short game sound such as a coin pickup, saved in the Library, for a Play a sound box or a placed sound.",
     group: Group::Pictures,
     practice: None,
     steps: &[
         Step {
             name: "Pick a preset",
-            how: "Press Sound in the top bar, then a preset such as Jump or Pickup in the Inspector. It plays straight away. You can undo it.",
-            sign: Sign::Change(Part::Sound, ""),
+            how: "Press Sound in the top bar, then a preset in the Inspector: Pickup suits a coin, Jump a jump. It plays straight away. You can undo it.",
+            sign: Sign::Mode(Mode::Sound),
             place: at(Mode::Sound),
         },
         Step {
@@ -948,15 +1125,15 @@ pub const MAKE_A_SOUND: GuideDef = GuideDef {
         },
         Step {
             name: "Save it to the Library",
-            how: "Type a name under Save and press Save to Library. It is listed in the Library on the left.",
+            how: "Type a name under Save, such as Coin, and press Save to Library (or Save over the Library sound, if you made one before). Play a sound boxes find it by this name.",
             sign: Sign::Said("Saved"),
             place: at(Mode::Sound),
         },
         Step {
             name: "Use it in the scene",
-            how: "In Model mode, press Add a Library sound in the Inspector, or add it to a Sound track in Animate mode.",
+            how: "In Logic mode, a Play a sound box plays it when something happens. In Model mode, Add a Library sound places it in the world, and Animate mode puts it on a Sound track.",
             sign: Sign::You,
-            place: at(Mode::Model),
+            place: None,
         },
     ],
 };
@@ -1001,7 +1178,7 @@ pub const RENDER_PICTURES: GuideDef = GuideDef {
     ],
 };
 
-// ---- Files and game engines -------------------------------------------------------
+// ---- Save and check your game -------------------------------------------------------
 
 pub const SAVE_AND_OPEN: GuideDef = GuideDef {
     id: "save_and_open",
@@ -1041,7 +1218,7 @@ pub const SEND_TO_ENGINE: GuideDef = GuideDef {
     id: "send_to_engine",
     title: "Send your scene to a game engine",
     result: "Your scene as a .glb file, or as a ready folder for Godot, Unreal or USD. Unity has its own companion.",
-    group: Group::Files,
+    group: Group::Engines,
     practice: Some(&practice::HILLS),
     steps: &[
         Step {
@@ -1113,8 +1290,290 @@ pub const CHECK_PERFORMANCE: GuideDef = GuideDef {
     ],
 };
 
+pub const PLAYTEST: GuideDef = GuideDef {
+    id: "playtest",
+    title: "Play-test and save your game",
+    result: "A game with nothing to fix, played from start to end, running smoothly and saved.",
+    group: Group::Files,
+    practice: None,
+    steps: &[
+        Step {
+            name: "Check the rules",
+            how: "Press Logic in the top bar. Things to fix in the Inspector names any box with a missing link or name. Pick each set of rules under Game rules on and fix what it lists.",
+            sign: Sign::When("the game rules have nothing to fix", |a| {
+                a.mode == Mode::Logic && crate::build_game::rules_to_fix(a) == 0
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Play it start to end",
+            how: "Press Play (F5), start from the main menu and play as a player would: win once and lose once. Anything that goes wrong is listed in Notices.",
+            sign: Sign::Playing,
+            place: None,
+        },
+        Step {
+            name: "Check it runs smoothly",
+            how: "Press Ctrl+Shift+P for Performance. Each count says Fine, Close or Over for the computer you pick. Fix anything that says Over: the box under it says how.",
+            sign: Sign::Said("Performance is open"),
+            place: None,
+        },
+        Step {
+            name: "Save the scene",
+            how: "Press File > Save scene (Ctrl+S). The top bar says Saved.",
+            sign: Sign::Said("Saved the scene to"),
+            place: None,
+        },
+    ],
+};
+
+pub const BUILD_GAME: GuideDef = GuideDef {
+    id: "build_game",
+    title: "Build your game",
+    result: "A folder with your game in it that anyone can run on a computer like this one, with no Terra Forge needed.",
+    group: Group::Files,
+    practice: None,
+    steps: &[
+        Step {
+            name: "Open Build your game",
+            how: "Press File > Build your game... It opens as a tab beside Guide at the top of the right column. Press Guide to see these steps again.",
+            sign: Sign::When("Build your game is open", |a| a.build.open),
+            place: None,
+        },
+        Step {
+            name: "Name it and pick an icon",
+            how: "Type your game's name, such as Coin hunt. Press Choose... beside Icon for a square PNG picture, or keep Terra Forge's. Pick Full screen or In a window.",
+            sign: Sign::Change(Part::Build, ""),
+            place: None,
+        },
+        Step {
+            name: "Read Before you build",
+            how: "Each line says Fine, Close or Over: the game rules, a screen shown at start, the sounds and scripts it needs, and how heavy the scene is. Fix anything that says Over first.",
+            sign: Sign::You,
+            place: None,
+        },
+        Step {
+            name: "Press Build game",
+            how: "Press Build game. It makes a folder in builds, beside your scene, with the player program and your game in it. The bottom bar says where it went and how big it is.",
+            sign: Sign::Said("Built"),
+            place: None,
+        },
+        Step {
+            name: "Play the built game",
+            how: "Press Play the built game. It opens like any program, at your main menu. Give the whole folder to a friend: they need nothing else to play it.",
+            sign: Sign::Said("Started"),
+            place: None,
+        },
+    ],
+};
+
+// ---- Take it to another engine --------------------------------------------------
+
+pub const SEND_TERRAIN_UNITY: GuideDef = GuideDef {
+    id: "send_terrain_unity",
+    title: "Send terrain to Unity",
+    result: "The ground as a heightmap and paint pictures that a Unity Terrain can read.",
+    group: Group::Engines,
+    practice: Some(&practice::HILLS),
+    steps: &[
+        Step {
+            name: "Go to Terrain mode",
+            how: "Press Terrain in the top bar.",
+            sign: Sign::Mode(Mode::Terrain),
+            place: at(Mode::Terrain),
+        },
+        Step {
+            name: "Export for Unity",
+            how: "Open Heightmap files in the Inspector and press Export terrain for Unity, or use the File menu. The bottom bar says where the files went.",
+            sign: Sign::Said("Saved the terrain to"),
+            place: at(Mode::Terrain),
+        },
+        Step {
+            name: "Bring it into Unity",
+            how: "In that folder, unity-import.txt has the settings for Unity's terrain import: the size, the height and how the bytes are laid out. The TerraForge companion package in Unity reads them for you.",
+            sign: Sign::You,
+            place: None,
+        },
+    ],
+};
+
+pub const SEND_MODEL_UNITY: GuideDef = GuideDef {
+    id: "send_model_unity",
+    title: "Send a model to Unity",
+    result: "A model as an .fbx file Unity opens on its own, or a Library model sent straight to your Unity project.",
+    group: Group::Engines,
+    practice: Some(&practice::CUBE),
+    steps: &[
+        Step {
+            name: "Go to Model mode",
+            how: "Press Model in the top bar and pick the model to send.",
+            sign: Sign::Mode(Mode::Model),
+            place: at(Mode::Model),
+        },
+        Step {
+            name: "Export it as .fbx",
+            how: "Open Export in the Inspector and press Export for Unity (.fbx). Drag the file into Unity's Assets.",
+            sign: Sign::Said("Saved"),
+            place: at(Mode::Model),
+        },
+        Step {
+            name: "Or send a Library model",
+            how: "Press Scene in the top bar, then Prepare models in the Tool shelf (key 3), and click a model in the Library.",
+            sign: Sign::Tool(Tool::Prepare),
+            place: with(Mode::Scene, Tool::Prepare),
+        },
+        Step {
+            name: "Send it to the project",
+            how: "Open Send to Unity and press Pick the Unity project. Then press Check what will be written, read the list, and press Send to Unity.",
+            sign: Sign::You,
+            place: with(Mode::Scene, Tool::Prepare),
+        },
+    ],
+};
+
+pub const SEND_LOOKS_UNITY: GuideDef = GuideDef {
+    id: "send_looks_unity",
+    title: "Send textures and materials to Unity",
+    result: "A material as a URP shader with its pictures, and a texture's pictures, for a Unity project.",
+    group: Group::Engines,
+    practice: None,
+    steps: &[
+        Step {
+            name: "Go to Materials",
+            how: "Press Materials in the top bar. If the texture maker shows, press Materials at the top of the list on the left.",
+            sign: Sign::When("the Materials page is open", |a| {
+                a.mode == Mode::Materials && !a.textures.open
+            }),
+            place: at(Mode::Materials),
+        },
+        Step {
+            name: "Make or pick a material",
+            how: "Press New material in the list on the left, or click one you made. You can undo this.",
+            sign: Sign::Change(Part::Materials, "Made material"),
+            place: at(Mode::Materials),
+        },
+        Step {
+            name: "Export the material",
+            how: "Open Export for Unity and press Export for Unity. The README in exports/unity_materials says how to set it up; it needs Unity's URP.",
+            sign: Sign::You,
+            place: at(Mode::Materials),
+        },
+        Step {
+            name: "Export a texture",
+            how: "Press Textures at the top of the list, open Use it and press Export for Unity. A painted model's texture set is in Model mode, under Paint texture's Save for Unity.",
+            sign: Sign::When("the Textures page is open", |a| {
+                a.mode == Mode::Materials && a.textures.open
+            }),
+            place: at(Mode::Materials),
+        },
+    ],
+};
+
+pub const SEND_LOOK_AND_EFFECT_UNITY: GuideDef = GuideDef {
+    id: "send_look_effect_unity",
+    title: "Send a look and an effect to Unity",
+    result: "The scene's painted look as look.json and a particle effect as Unity Particle Systems.",
+    group: Group::Engines,
+    practice: Some(&practice::HILLS),
+    steps: &[
+        Step {
+            name: "Open the look",
+            how: "Press Scene in the top bar, then Look in the Scene list on the left.",
+            sign: Sign::When("Look is picked in the Scene list", |a| {
+                a.selected == SceneItem::Look
+            }),
+            place: at(Mode::Scene),
+        },
+        Step {
+            name: "Pick a style",
+            how: "In the Inspector, press Ink on paper or Soft toon. You can undo this.",
+            sign: Sign::Change(Part::Look, "Look:"),
+            place: at(Mode::Scene),
+        },
+        Step {
+            name: "Export the look",
+            how: "Press File > Export look for Unity (look.json). The TerraForge package in Unity draws the same style.",
+            sign: Sign::You,
+            place: at(Mode::Scene),
+        },
+        Step {
+            name: "Go to Effects",
+            how: "Press Effects in the top bar and start from a preset, such as Sparks.",
+            sign: Sign::Mode(Mode::Effects),
+            place: at(Mode::Effects),
+        },
+        Step {
+            name: "Export the effect",
+            how: "Open Files and press Export for Unity. It writes Unity Particle Systems with their pictures and shapes. The bottom bar says where it went.",
+            sign: Sign::You,
+            place: at(Mode::Effects),
+        },
+    ],
+};
+
+pub const SEND_SHOT_UNITY: GuideDef = GuideDef {
+    id: "send_shot_unity",
+    title: "Send a character and a shot to Unity",
+    result: "A timeline file Unity rebuilds as a Timeline, and the character with its skeleton and clips as a .glb file.",
+    group: Group::Engines,
+    practice: Some(&practice::HILLS),
+    steps: &[
+        Step {
+            name: "Go to Animate mode",
+            how: "Press Animate in the top bar.",
+            sign: Sign::Mode(Mode::Animate),
+            place: at(Mode::Animate),
+        },
+        Step {
+            name: "Start with a preset",
+            how: "In the Inspector, press Slow push in, or use a shot you made. You can undo it.",
+            sign: Sign::Change(Part::Timeline, ""),
+            place: at(Mode::Animate),
+        },
+        Step {
+            name: "Export the timeline",
+            how: "Open Unity in the Inspector and press Export timeline for Unity. The folder holds timeline.json and the character.",
+            sign: Sign::Said("Saved"),
+            place: at(Mode::Animate),
+        },
+        Step {
+            name: "Export the character alone",
+            how: "In Characters and Rigging or Animate mode, press File > Export character for Unity (.glb). It holds the model, skeleton and clips.",
+            sign: Sign::You,
+            place: None,
+        },
+    ],
+};
+
+pub const SEND_SCREENS: GuideDef = GuideDef {
+    id: "send_screens",
+    title: "Send menus and HUD to Godot and Unity",
+    result: "Your game's screens as Godot scenes and as files the Unity companion builds a Canvas from.",
+    group: Group::Engines,
+    practice: Some(&practice::HILLS),
+    steps: &[
+        Step {
+            name: "Make or open a screen",
+            how: "Press Menus and HUD in the top bar. Press Add a ready-made screen and pick Main menu, or use the screens you made.",
+            sign: Sign::Change(Part::Screens, "Added the"),
+            place: at(Mode::GameUi),
+        },
+        Step {
+            name: "Export them",
+            how: "Press File > Export game UI for Godot and Unity. It writes every screen to exports/game_ui.",
+            sign: Sign::Said("Exported"),
+            place: at(Mode::GameUi),
+        },
+        Step {
+            name: "Open them in your engine",
+            how: "In Godot, open the .tscn scenes in that folder. In Unity, the TerraForge companion's window builds a Canvas from them.",
+            sign: Sign::You,
+            place: None,
+        },
+    ],
+};
+
 /// Every guide, in the order the Help > Guides list shows them within a group.
-pub const ALL: [&GuideDef; 28] = [
+pub const ALL: [&GuideDef; 40] = [
     &NEW_TERRAIN,
     &PAINT_GROUND,
     &BRING_IN_HEIGHTMAP,
@@ -1132,15 +1591,27 @@ pub const ALL: [&GuideDef; 28] = [
     &SHORT_SHOT,
     &WALK_AROUND,
     &FALL_AND_ROLL,
+    &CHOOSE_PLAYER,
+    &MAKE_A_COIN,
     &COIN_AND_SCORE,
-    &RULE_IN_CSHARP,
     &GAME_UI,
+    &WIN_AND_LOSE,
+    &PLACE_COINS,
+    &RULE_IN_CSHARP,
     &PAINTED_LOOK,
     &MAKE_AN_EFFECT,
     &SCENE_SOUND,
     &MAKE_A_SOUND,
     &RENDER_PICTURES,
     &SAVE_AND_OPEN,
-    &SEND_TO_ENGINE,
     &CHECK_PERFORMANCE,
+    &PLAYTEST,
+    &BUILD_GAME,
+    &SEND_TO_ENGINE,
+    &SEND_TERRAIN_UNITY,
+    &SEND_MODEL_UNITY,
+    &SEND_LOOKS_UNITY,
+    &SEND_LOOK_AND_EFFECT_UNITY,
+    &SEND_SHOT_UNITY,
+    &SEND_SCREENS,
 ];

@@ -9,6 +9,7 @@ use tf_assets::Catalog;
 use tf_foliage::{FoliageCache, FoliageDiff, FoliageMap};
 use tf_fx::Effect;
 use tf_logic::Behaviours;
+use tf_logic::input::Controls;
 use tf_look::LookSettings;
 use tf_paint::{PaintDoc, PaintUndo};
 use tf_scatter::{Placements, Pool};
@@ -50,6 +51,8 @@ pub struct Snapshot {
     pub look: Option<LookSettings>,
     /// Performance budgets: the targets and which one is picked.
     pub budgets: Option<tf_budget::Budgets>,
+    /// The Build tab's settings.
+    pub build: Option<crate::build_game::BuildSettings>,
     /// Painted plants: only the cells a stroke changed, with their old values.
     pub plants: Option<FoliageDiff>,
     /// The whole material library (materials are small).
@@ -77,8 +80,8 @@ pub struct Snapshot {
     pub painting: Option<PaintUndo>,
     /// Physics settings of objects and models.
     pub physics: Option<PhysicsMap>,
-    /// Game rules: every behaviour in the scene.
-    pub logic: Option<Behaviours>,
+    /// Game rules: every behaviour in the scene, and the game's own controls.
+    pub logic: Option<(Behaviours, Controls)>,
     /// Game UI: the screens made in Menus and HUD.
     pub ui: Option<Box<tf_ui::UiDoc>>,
     /// Biomes: their rules (when they changed) and the record of what the
@@ -155,6 +158,13 @@ impl Snapshot {
     pub fn budgets(b: tf_budget::Budgets) -> Self {
         Self {
             budgets: Some(b),
+            ..Default::default()
+        }
+    }
+
+    pub fn build(b: crate::build_game::BuildSettings) -> Self {
+        Self {
+            build: Some(b),
             ..Default::default()
         }
     }
@@ -236,9 +246,9 @@ impl Snapshot {
         }
     }
 
-    pub fn logic(b: Behaviours) -> Self {
+    pub fn logic(b: Behaviours, c: Controls) -> Self {
         Self {
-            logic: Some(b),
+            logic: Some((b, c)),
             ..Default::default()
         }
     }
@@ -312,6 +322,7 @@ impl Snapshot {
             weather: self.weather.is_some(),
             look: self.look.is_some(),
             budgets: self.budgets.is_some(),
+            build: self.build.is_some(),
             plants: self.plants.is_some(),
             materials: self.materials.is_some(),
             library: self.library.is_some(),
@@ -355,6 +366,7 @@ impl Snapshot {
             weather: self.weather.map(|w| std::mem::replace(scene.weather, w)),
             look: self.look.map(|l| std::mem::replace(scene.look, l)),
             budgets: self.budgets.map(|b| std::mem::replace(scene.budgets, b)),
+            build: self.build.map(|b| std::mem::replace(scene.build, b)),
             plants: self.plants.map(|diff| {
                 if let Some((lo, hi)) = diff.bounds() {
                     scene.plant_tiles.mark_rect(lo, hi);
@@ -392,7 +404,12 @@ impl Snapshot {
                 .map(|m| Box::new(std::mem::replace(scene.models, *m))),
             painting: self.painting.map(|u| u.swap(scene.painting)),
             physics: self.physics.map(|p| std::mem::replace(scene.physics, p)),
-            logic: self.logic.map(|b| std::mem::replace(scene.logic, b)),
+            logic: self.logic.map(|(b, c)| {
+                (
+                    std::mem::replace(scene.logic, b),
+                    std::mem::replace(scene.controls, c),
+                )
+            }),
             ui: self.ui.map(|d| Box::new(std::mem::replace(scene.ui, *d))),
             biomes: self.biomes.map(|b| b.swap(scene.biomes)),
             sound: self
@@ -416,6 +433,7 @@ pub struct SceneParts<'a> {
     pub weather: &'a mut WeatherSettings,
     pub look: &'a mut LookSettings,
     pub budgets: &'a mut tf_budget::Budgets,
+    pub build: &'a mut crate::build_game::BuildSettings,
     pub plants: &'a mut FoliageMap,
     /// Plants worked out from `plants`; undo marks the tiles it changed.
     pub plant_tiles: &'a mut FoliageCache,
@@ -432,6 +450,7 @@ pub struct SceneParts<'a> {
     pub painting: &'a mut PaintDoc,
     pub physics: &'a mut PhysicsMap,
     pub logic: &'a mut Behaviours,
+    pub controls: &'a mut Controls,
     pub ui: &'a mut tf_ui::UiDoc,
     pub biomes: &'a mut BiomeState,
     pub sound: &'a mut SceneSound,
@@ -458,6 +477,8 @@ pub struct Changed {
     pub look: bool,
     /// Performance budgets changed.
     pub budgets: bool,
+    /// The Build tab's settings changed.
+    pub build: bool,
     /// Painted plants changed (their tiles are already marked for rebuilding).
     pub plants: bool,
     /// The material library changed.
@@ -509,6 +530,7 @@ impl Changed {
             weather: true,
             look: true,
             budgets: true,
+            build: true,
             plants: true,
             materials: true,
             // Library folders and tags are not part of a scene.
@@ -693,6 +715,7 @@ mod tests {
         w: WeatherSettings,
         look: LookSettings,
         budgets: tf_budget::Budgets,
+        build: crate::build_game::BuildSettings,
         plants: FoliageMap,
         tiles: FoliageCache,
         m: Vec<MaterialEntry>,
@@ -708,6 +731,7 @@ mod tests {
         painting: PaintDoc,
         physics: PhysicsMap,
         logic: Behaviours,
+        controls: Controls,
         ui: tf_ui::UiDoc,
         biomes: BiomeState,
         sound: SceneSound,
@@ -726,6 +750,7 @@ mod tests {
                 w: WeatherSettings::default(),
                 look: LookSettings::default(),
                 budgets: tf_budget::Budgets::default(),
+                build: Default::default(),
                 plants: FoliageMap::default(),
                 tiles: FoliageCache::default(),
                 m: vec![MaterialEntry::new_in(std::path::Path::new("m"), "Bark")],
@@ -741,6 +766,7 @@ mod tests {
                 painting: PaintDoc::default(),
                 physics: PhysicsMap::new(),
                 logic: Behaviours::new(),
+                controls: Controls::new(),
                 ui: tf_ui::UiDoc::default(),
                 biomes: BiomeState::default(),
                 sound: SceneSound::default(),
@@ -759,6 +785,7 @@ mod tests {
                 weather: &mut self.w,
                 look: &mut self.look,
                 budgets: &mut self.budgets,
+                build: &mut self.build,
                 plants: &mut self.plants,
                 plant_tiles: &mut self.tiles,
                 materials: &mut self.m,
@@ -774,6 +801,7 @@ mod tests {
                 painting: &mut self.painting,
                 physics: &mut self.physics,
                 logic: &mut self.logic,
+                controls: &mut self.controls,
                 ui: &mut self.ui,
                 biomes: &mut self.biomes,
                 sound: &mut self.sound,

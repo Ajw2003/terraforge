@@ -140,6 +140,32 @@ impl Character {
         self.skeleton_from_file = false;
     }
 
+    /// Make the skeleton and skin again from moved joint markers, keeping
+    /// the clips. A ready-made clip that was never changed is made again
+    /// for the new skeleton, since its keys hold the old bone positions;
+    /// a clip that was changed keeps its keys as they are.
+    pub fn refit(&mut self, markers: &Markers, options: WeightOptions) {
+        let body = self.body.unwrap_or(markers.body);
+        let old = self
+            .skeleton
+            .as_ref()
+            .map(|s| library::starter_clips(s, body))
+            .unwrap_or_default();
+        let skeleton = rig::build_skeleton(markers);
+        let new = library::starter_clips(&skeleton, body);
+        for clip in &mut self.clips {
+            if old.contains(clip)
+                && let Some(fresh) = new.iter().find(|n| n.name == clip.name)
+            {
+                *clip = fresh.clone();
+            }
+        }
+        self.skin = Some(weights::auto_weights(&self.mesh, &skeleton, options));
+        self.body = Some(markers.body);
+        self.skeleton = Some(skeleton);
+        self.skeleton_from_file = false;
+    }
+
     /// Remove the skeleton and skin, keeping the model.
     pub fn unrig(&mut self) {
         self.skeleton = None;

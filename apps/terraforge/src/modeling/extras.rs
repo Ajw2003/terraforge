@@ -63,7 +63,7 @@ impl EditorApp {
             before.physics = Some(self.physics.by_key.clone());
         }
         if extras.iter().any(ModelExtras::has_logic) {
-            before.logic = Some(self.logic.behaviours.clone());
+            before.logic = Some((self.logic.behaviours.clone(), self.logic.controls.clone()));
         }
         if extras.iter().any(ModelExtras::has_painting) {
             before.painting = Some(PaintUndo::Whole(Box::new(self.texpaint.doc.clone())));
@@ -302,6 +302,7 @@ mod tests {
             sound: _,
             terrain_graph: _,
             budgets: _,
+            build: _,
         } = Snapshot::default();
     }
 }

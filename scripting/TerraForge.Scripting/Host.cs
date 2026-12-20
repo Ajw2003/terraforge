@@ -22,8 +22,26 @@ namespace TerraForge
         internal static ulong PlayerId;
 
         static readonly Dictionary<ulong, Position> positions = new Dictionary<ulong, Position>();
+        static readonly Dictionary<ulong, Rotation> rotations = new Dictionary<ulong, Rotation>();
+        static readonly Dictionary<ulong, float> sizes = new Dictionary<ulong, float>();
+        /// <summary>Every thing's name and what it is a copy of, in the order they were placed.</summary>
+        static readonly List<(ulong id, string name, string kind)> names = new List<(ulong, string, string)>();
+        /// <summary>Copies made while playing have ids with this bit; a script's copies have <see cref="ScriptCopyBit"/> too.</summary>
+        const ulong CopyBit = 1UL << 61;
+        const ulong ScriptCopyBit = 1UL << 60;
+        const int MaxCopies = 10_000;
+        static ulong scriptCopies;
+        /// <summary>A copy to the placed thing it was copied from.</summary>
+        static readonly Dictionary<ulong, ulong> copyOf = new Dictionary<ulong, ulong>();
+        /// <summary>An attached thing to what carries it.</summary>
+        static readonly Dictionary<ulong, ulong> parents = new Dictionary<ulong, ulong>();
+        /// <summary>Behaviours on copies made this step: they join at the start of the next one, with WhenPlayStarts.</summary>
+        static readonly List<Behaviour> fresh = new List<Behaviour>();
         static Position playerPosition;
+        static float playerYaw;
         static readonly List<Behaviour> running = new List<Behaviour>();
+        /// <summary>Things hidden or destroyed now: their behaviours wait or have stopped.</summary>
+        static readonly HashSet<ulong> gone = new HashSet<ulong>();
         static readonly List<(ulong wake, Action carryOn, Behaviour owner)> later = new List<(ulong, Action, Behaviour)>();
         static readonly List<Action<Utf8JsonWriter>> commands = new List<Action<Utf8JsonWriter>>();
         static readonly HostContext context = new HostContext();
@@ -46,6 +64,168 @@ namespace TerraForge
             Command("set", id, to);
         }
 
+        /// <summary>Which way a thing faces; the player faces the way it looks.</summary>
+        internal static Rotation RotationOf(ulong id)
+        {
+            if (id == PlayerId) return Rotation.Euler(0f, playerYaw * (180f / MathF.PI), 0f);
+            return rotations.TryGetValue(id, out var r) ? r : Rotation.Identity;
+        }
+
+        internal static void SetRotation(ulong id, Rotation to)
+        {
+            to = to.Normalized;
+            rotations[id] = to;
+            commands.Add(w =>
+            {
+                w.WriteStartArray("turn");
+                w.WriteNumberValue(id);
+                w.WriteNumberValue(to.X);
+                w.WriteNumberValue(to.Y);
+                w.WriteNumberValue(to.Z);
+                w.WriteNumberValue(to.W);
+                w.WriteEndArray();
+            });
+        }
+
+        internal static float SizeOf(ulong id) =>
+            id == PlayerId ? 1f : sizes.TryGetValue(id, out var s) ? s : 1f;
+
+        internal static void SetSize(ulong id, float size)
+        {
+            sizes[id] = size;
+            commands.Add(w =>
+            {
+                w.WriteStartArray("size");
+                w.WriteNumberValue(id);
+                w.WriteNumberValue(size);
+                w.WriteEndArray();
+            });
+        }
+
+        internal static string NameOf(ulong id)
+        {
+            if (id == PlayerId) return "the player";
+            foreach (var n in names) if (n.id == id) return n.name;
+            return "";
+        }
+
+        /// <summary>Every thing that is a copy of the object with this name, as the FindAll box.</summary>
+        internal static IEnumerable<ulong> Named(string kind)
+        {
+            kind = (kind ?? "").Trim();
+            return names.Where(n => string.Equals(n.kind.Trim(), kind, StringComparison.OrdinalIgnoreCase)).Select(n => n.id);
+        }
+
+        /// <summary>The thing with this name, or else the first copy of the object with this name.</summary>
+        internal static ulong? Find(string name)
+        {
+            name = (name ?? "").Trim();
+            foreach (var n in names)
+                if (string.Equals(n.name.Trim(), name, StringComparison.OrdinalIgnoreCase)) return n.id;
+            foreach (var id in Named(name)) return id;
+            return null;
+        }
+
+        /// <summary>A copy of a thing, as Unity's Instantiate: TerraForge makes it in the world when the step ends.</summary>
+        internal static ulong Copy(ulong original, Position at, Rotation rotation)
+        {
+            int index = names.FindIndex(n => n.id == original);
+            if (index < 0) throw new InvalidOperationException("There is no thing to copy: it may have fallen out of the world.");
+            if (copyOf.Count >= MaxCopies)
+                throw new InvalidOperationException("10,000 copies are in play, so play paused. Make copies when something happens, like a key or a timer, rather than every step.");
+            ulong id = CopyBit | ScriptCopyBit | ++scriptCopies;
+            rotation = rotation.Normalized;
+            Made(id, original, at, rotation, SizeOf(original), null, names[index].kind);
+            commands.Add(w =>
+            {
+                w.WriteStartArray("copy");
+                w.WriteNumberValue(id);
+                w.WriteNumberValue(original);
+                w.WriteNumberValue(at.X);
+                w.WriteNumberValue(at.Y);
+                w.WriteNumberValue(at.Z);
+                w.WriteNumberValue(rotation.X);
+                w.WriteNumberValue(rotation.Y);
+                w.WriteNumberValue(rotation.Z);
+                w.WriteNumberValue(rotation.W);
+                w.WriteEndArray();
+            });
+            return id;
+        }
+
+        /// <summary>
+        /// A new copy: where it is, its name, and copies of the original's behaviours with their fields as
+        /// they are now. A name of null is worked out as TerraForge does ("Coin copy 2").
+        /// </summary>
+        static void Made(ulong id, ulong original, Position at, Rotation rotation, float size, string name, string kind)
+        {
+            positions[id] = at;
+            rotations[id] = rotation;
+            sizes[id] = size;
+            ulong root = copyOf.TryGetValue(original, out var r) ? r : original;
+            name ??= $"{kind} copy {1 + copyOf.Values.Count(v => v == root)}";
+            copyOf[id] = root;
+            names.Add((id, name, kind));
+            foreach (var b in running.Concat(fresh).Where(b => b.me == original).ToList()) fresh.Add(CloneOf(b, id));
+        }
+
+        /// <summary>A behaviour like this one on another thing, with the same fields; lists and arrays are its own.</summary>
+        static Behaviour CloneOf(Behaviour b, ulong me)
+        {
+            var type = b.GetType();
+            var c = (Behaviour)Activator.CreateInstance(type);
+            for (var t = type; t != null && t != typeof(Behaviour); t = t.BaseType)
+            {
+                foreach (var f in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                {
+                    object v = f.GetValue(b);
+                    if (v is Array a) v = a.Clone();
+                    else if (v != null && v.GetType().IsGenericType && v.GetType().GetGenericTypeDefinition() == typeof(List<>))
+                        v = Activator.CreateInstance(v.GetType(), v);
+                    f.SetValue(c, v);
+                }
+            }
+            c.me = me;
+            return c;
+        }
+
+        internal static void Attach(ulong child, ulong? parent)
+        {
+            if (parent is ulong p)
+            {
+                for (ulong? up = p; up is ulong u; up = parents.TryGetValue(u, out var q) ? q : null)
+                {
+                    if (u == child) throw new InvalidOperationException("A thing can't be attached to itself, or to something attached to it.");
+                }
+                parents[child] = p;
+            }
+            else parents.Remove(child);
+            commands.Add(w =>
+            {
+                w.WriteStartArray("attach");
+                w.WriteNumberValue(child);
+                if (parent is ulong to) w.WriteNumberValue(to);
+                w.WriteEndArray();
+            });
+        }
+
+        internal static ulong? ParentOf(ulong id) => parents.TryGetValue(id, out var p) ? p : null;
+
+        /// <summary>The thing's behaviour of this class, made at the start or since: Unity's GetComponent.</summary>
+        internal static T Get<T>(ulong id) where T : Behaviour =>
+            running.Concat(fresh).OfType<T>().FirstOrDefault(b => b.me == id);
+
+        /// <summary>A thing's place, facing and size, from a line's [id, x, y, z, qx, qy, qz, qw, size, ...].</summary>
+        static void ReadThing(JsonElement t)
+        {
+            ulong id = t[0].GetUInt64();
+            positions[id] = Pos(t, 1);
+            int n = t.GetArrayLength();
+            if (n >= 8) rotations[id] = new Rotation(t[4].GetSingle(), t[5].GetSingle(), t[6].GetSingle(), t[7].GetSingle());
+            if (n >= 9) sizes[id] = t[8].GetSingle();
+            if (n >= 11) names.Add((id, t[9].GetString() ?? "", t[10].GetString() ?? ""));
+        }
+
         internal static void Command(string what, ulong id, Position p) => commands.Add(w =>
         {
             w.WriteStartArray(what);
@@ -57,8 +237,186 @@ namespace TerraForge
         });
 
         internal static void Text(string text) => commands.Add(w => w.WriteString("text", text));
+
+        // ---- Physics: questions asked in the middle of a step, and the
+        // Rigidbody's commands. Values set this step are read back at once,
+        // as Unity's are.
+        static StreamWriter output;
+        static readonly Dictionary<ulong, (Position velocity, Position spin)> setThisStep = new Dictionary<ulong, (Position, Position)>();
+
+        static JsonElement? Ask(Action<Utf8JsonWriter> question)
+        {
+            using (var buffer = new MemoryStream())
+            {
+                using (var w = new Utf8JsonWriter(buffer))
+                {
+                    w.WriteStartObject();
+                    w.WriteStartObject("ask");
+                    question(w);
+                    w.WriteEndObject();
+                    w.WriteEndObject();
+                }
+                output.WriteLine(Encoding.UTF8.GetString(buffer.ToArray()));
+            }
+            output.Flush();
+            string line = Console.In.ReadLine() ?? throw new InvalidOperationException("TerraForge stopped answering.");
+            using var doc = JsonDocument.Parse(line);
+            var a = doc.RootElement.GetProperty("answer");
+            return a.ValueKind == JsonValueKind.Null ? null : a.Clone();
+        }
+
+        static Thing ThingOrNull(JsonElement e) => e.ValueKind == JsonValueKind.Number ? new Thing(e.GetUInt64()) : null;
+
+        internal static bool Raycast(Position from, Position dir, out RaycastHit hit, float max)
+        {
+            var a = Ask(w =>
+            {
+                w.WriteStartArray("ray");
+                foreach (var f in new[] { from.X, from.Y, from.Z, dir.X, dir.Y, dir.Z }) w.WriteNumberValue(f);
+                if (float.IsFinite(max)) w.WriteNumberValue(max); else w.WriteNullValue();
+                w.WriteEndArray();
+            });
+            if (a is not JsonElement r)
+            {
+                hit = default;
+                return false;
+            }
+            hit = new RaycastHit
+            {
+                thing = ThingOrNull(r[0]),
+                point = new Position(r[1].GetSingle(), r[2].GetSingle(), r[3].GetSingle()),
+                normal = new Position(r[4].GetSingle(), r[5].GetSingle(), r[6].GetSingle()),
+                distance = r[7].GetSingle(),
+            };
+            return true;
+        }
+
+        internal static List<Thing> OverlapSphere(Position centre, float radius)
+        {
+            var a = Ask(w =>
+            {
+                w.WriteStartArray("near");
+                foreach (var f in new[] { centre.X, centre.Y, centre.Z, radius }) w.WriteNumberValue(f);
+                w.WriteEndArray();
+            });
+            var found = new List<Thing>();
+            if (a is JsonElement ids)
+                foreach (var id in ids.EnumerateArray()) found.Add(new Thing(id.GetUInt64()));
+            return found;
+        }
+
+        /// <summary>[vx, vy, vz, sx, sy, sz, mass, pushed, gravity], or null for a thing that isn't there.</summary>
+        static JsonElement Body(ulong id, string what)
+        {
+            var a = Ask(w => w.WriteNumber("body", id));
+            if (a is not JsonElement b)
+                throw new NullReferenceException($"There is no thing to read the {what} of: the Thing is gone.");
+            return b;
+        }
+
+        internal static Position Velocity(ulong id)
+        {
+            if (setThisStep.TryGetValue(id, out var set)) return set.velocity;
+            var b = Body(id, "velocity");
+            return new Position(b[0].GetSingle(), b[1].GetSingle(), b[2].GetSingle());
+        }
+
+        internal static Position Spin(ulong id)
+        {
+            if (setThisStep.TryGetValue(id, out var set)) return set.spin;
+            var b = Body(id, "spin");
+            return new Position(b[3].GetSingle(), b[4].GetSingle(), b[5].GetSingle());
+        }
+
+        internal static float Mass(ulong id) => Body(id, "mass")[6].GetSingle();
+
+        internal static bool Gravity(ulong id) =>
+            gravitySet.TryGetValue(id, out var on) ? on : Body(id, "gravity")[8].GetBoolean();
+
+        static readonly Dictionary<ulong, bool> gravitySet = new Dictionary<ulong, bool>();
+
+        /// <summary>Only things physics pushes have a velocity, forces and gravity, as only a Rigidbody does.</summary>
+        static void MustBePushed(ulong id)
+        {
+            if (id == PlayerId)
+                throw new InvalidOperationException("The player walks by its own rules, not by physics. Use it on a thing whose Moves is Pushed by physics.");
+            if (!Body(id, "physics")[7].GetBoolean())
+                throw new InvalidOperationException("Only things set to Pushed by physics have a velocity, forces and gravity, as only a Rigidbody does in Unity. Change its Moves in the Physics section.");
+        }
+
+        internal static void SetVelocity(ulong id, Position v)
+        {
+            MustBePushed(id);
+            setThisStep[id] = (v, setThisStep.TryGetValue(id, out var s) ? s.spin : Spin(id));
+            Command("velocity", id, v);
+        }
+
+        internal static void SetSpin(ulong id, Position v)
+        {
+            MustBePushed(id);
+            setThisStep[id] = (setThisStep.TryGetValue(id, out var s) ? s.velocity : Velocity(id), v);
+            Command("spin", id, v);
+        }
+
+        internal static void AddForce(ulong id, Position f, ForceMode mode)
+        {
+            MustBePushed(id);
+            setThisStep.Remove(id);
+            commands.Add(w =>
+            {
+                w.WriteStartArray("force");
+                w.WriteNumberValue(id);
+                w.WriteNumberValue(f.X);
+                w.WriteNumberValue(f.Y);
+                w.WriteNumberValue(f.Z);
+                w.WriteStringValue(mode.ToString());
+                w.WriteEndArray();
+            });
+        }
+
+        internal static void SetGravity(ulong id, bool on)
+        {
+            MustBePushed(id);
+            gravitySet[id] = on;
+            commands.Add(w =>
+            {
+                w.WriteStartArray("gravity");
+                w.WriteNumberValue(id);
+                w.WriteBooleanValue(on);
+                w.WriteEndArray();
+            });
+        }
+
+        /// <summary>A message to one thing's behaviours, with a number.</summary>
+        internal static void MessageTo(ulong to, string message, float value) => commands.Add(w =>
+        {
+            w.WriteStartArray("message_to");
+            w.WriteNumberValue(to);
+            w.WriteStringValue(message ?? "");
+            w.WriteNumberValue(value);
+            w.WriteEndArray();
+        });
         internal static void Message(string message) => commands.Add(w => w.WriteString("message", message));
         internal static void Stop() => commands.Add(w => w.WriteBoolean("stop", true));
+        internal static void Destroy(ulong id)
+        {
+            gone.Add(id);
+            commands.Add(w => w.WriteNumber("destroy", id));
+        }
+        internal static void SetActive(ulong id, bool on) => commands.Add(w =>
+        {
+            w.WriteStartArray("active");
+            w.WriteNumberValue(id);
+            w.WriteBooleanValue(on);
+            w.WriteEndArray();
+        });
+        internal static void Sound(string name, ulong? at) => commands.Add(w =>
+        {
+            w.WriteStartArray("sound");
+            w.WriteStringValue(name);
+            if (at.HasValue) w.WriteNumberValue(at.Value); else w.WriteNullValue();
+            w.WriteEndArray();
+        });
         internal static void Screen(string what, string name) => commands.Add(w => w.WriteString(what, name));
         /// <summary>A name with only its letters and digits, lower case, as screens match names.</summary>
         static string NameKey(string name) =>
@@ -128,6 +486,7 @@ namespace TerraForge
             // TerraForge reads this program's output one line per step, so
             // anything a script prints goes to the other output instead.
             var lines = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = false };
+            output = lines;
             Console.SetOut(Console.Error);
             if (args.Contains("--describe"))
             {
@@ -164,7 +523,7 @@ namespace TerraForge
         static string Start(JsonElement start)
         {
             PlayerId = start.GetProperty("player").GetUInt64();
-            foreach (var t in start.GetProperty("things").EnumerateArray()) positions[t[0].GetUInt64()] = Pos(t, 1);
+            foreach (var t in start.GetProperty("things").EnumerateArray()) ReadThing(t);
             var kinds = Kinds().ToDictionary(t => t.Name);
             foreach (var b in start.GetProperty("behaviours").EnumerateArray())
             {
@@ -196,15 +555,74 @@ namespace TerraForge
             if (value != null) f.SetValue(b, value);
         }
 
+        // Keys and the mouse for Input: the keys that went down or up, and
+        // "mouse": [x, y, moved x, moved y, wheel] (x and y are null while the mouse looks around).
+        static void ReadInput(JsonElement step)
+        {
+            var changes = new List<(bool, string)>();
+            if (step.TryGetProperty("keys", out var keys))
+                foreach (var k in keys.EnumerateArray()) changes.Add((k[0].GetString() == "down", k[1].GetString()));
+            Vector2? at = null;
+            Vector2 moved = default;
+            float wheel = 0f;
+            if (step.TryGetProperty("mouse", out var m) && m.ValueKind == JsonValueKind.Array)
+            {
+                if (m[0].ValueKind == JsonValueKind.Number) at = new Vector2(m[0].GetSingle(), m[1].GetSingle());
+                moved = new Vector2(m[2].GetSingle(), m[3].GetSingle());
+                wheel = m[4].GetSingle();
+            }
+            if (step.TryGetProperty("controls", out var cs) && cs.ValueKind == JsonValueKind.Array)
+            {
+                var own = new List<(string, string[], string[])>();
+                foreach (var c in cs.EnumerateArray())
+                    own.Add((c[0].GetString(),
+                        c[1].EnumerateArray().Select(k => k.GetString()).ToArray(),
+                        c[2].EnumerateArray().Select(k => k.GetString()).ToArray()));
+                Input.SetControls(own);
+            }
+            Input.BeginStep(changes, at, moved, wheel);
+        }
+
         static string RunStep(JsonElement step)
         {
             Step = step.GetProperty("n").GetUInt64();
             playerPosition = Pos(step.GetProperty("player"), 0);
-            foreach (var t in step.GetProperty("moved").EnumerateArray()) positions[t[0].GetUInt64()] = Pos(t, 1);
+            if (step.TryGetProperty("yaw", out var yaw)) playerYaw = yaw.GetSingle();
+            foreach (var t in step.GetProperty("moved").EnumerateArray()) ReadThing(t);
+            gone.Clear();
+            if (step.TryGetProperty("gone", out var away))
+                foreach (var g in away.EnumerateArray()) gone.Add(g.GetUInt64());
             ReadPhones(step);
+            ReadInput(step);
             commands.Clear();
+            setThisStep.Clear();
+            gravitySet.Clear();
+            // Copies made last step start now, before anything else runs.
+            var starting = fresh.ToList();
+            fresh.Clear();
+            running.AddRange(starting);
+            if (step.TryGetProperty("made", out var made))
+            {
+                // [id, original, x, y, z, qx, qy, qz, qw, size, name, kind]
+                foreach (var m in made.EnumerateArray())
+                {
+                    ulong id = m[0].GetUInt64();
+                    string name = m[10].GetString() ?? "", kind = m[11].GetString() ?? "";
+                    int known = names.FindIndex(n => n.id == id);
+                    if (known >= 0) names[known] = (id, name, kind);
+                    else Made(id, m[1].GetUInt64(), Pos(m, 2),
+                        new Rotation(m[5].GetSingle(), m[6].GetSingle(), m[7].GetSingle(), m[8].GetSingle()),
+                        m[9].GetSingle(), name, kind);
+                }
+            }
+            if (step.TryGetProperty("attached", out var attached))
+            {
+                parents.Clear();
+                foreach (var a in attached.EnumerateArray()) parents[a[0].GetUInt64()] = a[1].GetUInt64();
+            }
             try
             {
+                foreach (var b in starting) Call(b, "WhenPlayStarts");
                 // Waiting methods carry on first, in the order they waited.
                 var ready = later.Where(l => l.wake <= Step).ToList();
                 later.RemoveAll(l => l.wake <= Step);
@@ -248,7 +666,15 @@ namespace TerraForge
                 }
                 foreach (var m in step.GetProperty("messages").EnumerateArray())
                 {
-                    foreach (var b in running) Call(b, "WhenMessageArrives", m.GetString());
+                    // [name, the thing it is for or null, number]; older lines sent just the name.
+                    string name = m.ValueKind == JsonValueKind.String ? m.GetString() : m[0].GetString();
+                    ulong? to = m.ValueKind == JsonValueKind.Array && m[1].ValueKind == JsonValueKind.Number ? m[1].GetUInt64() : null;
+                    float value = m.ValueKind == JsonValueKind.Array ? m[2].GetSingle() : 0f;
+                    foreach (var b in running.Where(b => to == null || b.me == to))
+                    {
+                        // WhenMessageArrives(string message, float value), or the older (string message).
+                        if (!Call(b, "WhenMessageArrives", name, value)) Call(b, "WhenMessageArrives", name);
+                    }
                 }
                 if (step.TryGetProperty("buttons", out var buttons))
                 {
@@ -290,17 +716,22 @@ namespace TerraForge
             public ScriptFailed(string reply) { Reply = reply; }
         }
 
-        static void Call(Behaviour b, string name, params object[] args)
+        /// <summary>Run an event method that takes these values; false when the class has none.</summary>
+        static bool Call(Behaviour b, string name, params object[] args)
         {
+            // A hidden or destroyed thing's rules wait: nothing more to call.
+            if (b.me.HasValue && gone.Contains(b.me.Value)) return true;
             var type = b.GetType();
-            if (!methods.TryGetValue((type, name), out var m))
+            var key = (type, name + "/" + args.Length);
+            if (!methods.TryGetValue(key, out var m))
             {
-                m = type.GetMethod(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                if (m != null && m.GetParameters().Length != args.Length) m = null;
-                methods[(type, name)] = m;
+                m = type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                    .FirstOrDefault(x => x.Name == name && x.GetParameters().Length == args.Length);
+                methods[key] = m;
             }
-            if (m == null) return;
+            if (m == null) return false;
             Run(b, () => m.Invoke(b, args));
+            return true;
         }
 
         /// <summary>Run script code; a mistake stops the step and is sent to TerraForge.</summary>

@@ -29,7 +29,7 @@ pub struct PerformanceState {
     /// The budgets as the last undo step left them.
     committed: Budgets,
     pub profiler: Profiler,
-    counts: Option<Counts>,
+    pub counts: Option<Counts>,
     /// The model kinds the last count used, for advice.
     models: Vec<ModelKind>,
     counted_at: Option<f64>,

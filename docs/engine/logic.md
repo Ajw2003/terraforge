@@ -39,7 +39,22 @@ docs/CSHARP.md. This page is how the code does it and how to change it. Read
 5. `PlayWorld::end_step`: the player moves and physics steps (see [Play mode](play.md)).
 
 A mistake in a box or a script pauses play and names where it happened (`LogicError`). More than
-`MAX_RUNS_A_STEP` box runs in one step also pauses, so a huge Repeat can't freeze TerraForge.
+`MAX_RUNS_A_STEP` box runs in one chain in one step also pauses, so a huge Repeat can't freeze
+TerraForge. Each chain has its own count, so many things each running a small chain never reach it.
+
+### Worked out once: the plan
+
+A graph can't change while playing, so `Game::new` works out a `Plan` for each one
+(`crates/tf_logic/src/plan.rs`): each box gets a number (its place in the graph's list), and its
+flow links, what feeds each input pin, each pin's C# type and each variable box's variable go into
+tables by that number. Running reads the tables instead of searching the graph's lists on every
+pin, the way a C# compiler works out names and types once instead of on every run.
+
+Number and bool maths goes one step further (`crates/tf_logic/src/fast.rs` and `run/fast.rs`):
+the boxes feeding an `int`, `float`, `double` or `bool` pin become a small tree of plain numbers
+(`N`), so `i * 2` is worked out without making, copying and dropping `Value`s. A box the tree
+can't do is read the usual way inside it. `tests/fast.rs` runs hundreds of made-up graphs both
+ways and checks they end the same, errors and all.
 
 ### How a chain runs
 
@@ -51,10 +66,9 @@ idea as a C# `async` method that `await`s, written out by hand:
 // crates/tf_logic/src/run.rs (shortened)
 while let Some(item) = task.stack.pop() {
     match item {
-        Item::Out(out) => { /* push every box linked to this Then pin */ }
+        Item::Out(out) => { /* push the boxes linked to this Then pin */ }
         Item::Run(id) => {
             let Some(node) = graph.node(id) else { continue };
-            let then = |pin| Item::Out(OutPin { node: id, pin });
             let op = node.kind.op;
             match op {
                 Op::MoveBy | Op::SetPosition => {
@@ -64,7 +78,7 @@ while let Some(item) = task.stack.pop() {
                     let from = self.world.pose(target).map_or(Vec3::ZERO, |p| p.position);
                     let to = if op == Op::MoveBy { from + v } else { v };
                     self.world.set_position(target, to);
-                    task.stack.push(then(0));      // carry on along Then
+                    go(&mut task.stack, graph.plan, id, 0); // push the boxes on Then
                 }
                 // ... one case for every action box ...
             }
@@ -89,7 +103,7 @@ while (task.Stack.TryPop(out var item))
                     var from = world.Pose(target)?.Position ?? Vector3.Zero;
                     var to = node.Op == Op.MoveBy ? from + v : v;
                     world.SetPosition(target, to);
-                    task.Stack.Push(new Out(r.Id, 0));
+                    Go(task.Stack, plan, r.Id, 0); // push the boxes on Then
                     break;
                 // ...
             }

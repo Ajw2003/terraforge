@@ -105,6 +105,28 @@ pub const SECTIONS: &[Section] = &[
         },
     },
     Section {
+        key: "build",
+        what: "the Build tab's settings",
+        save: |app, out| {
+            out.json("settings.json", &app.build.settings)?;
+            if let Some(icon) = &app.build.settings.icon {
+                out.put("icon.png", icon.clone());
+            }
+            Ok(())
+        },
+        load: |app, i| {
+            let mut s: crate::build_game::BuildSettings = i.json("settings.json")?;
+            s.icon = i.get("icon.png").map(<[u8]>::to_vec);
+            app.build.settings = s;
+            app.build.after_undo();
+            Ok(())
+        },
+        reset: |app| {
+            app.build.settings = Default::default();
+            app.build.after_undo();
+        },
+    },
+    Section {
         key: "water",
         what: "lakes and rivers",
         save: |app, out| out.json("water.json", &app.water.doc),
@@ -197,9 +219,17 @@ pub const SECTIONS: &[Section] = &[
     Section {
         key: "logic",
         what: "game rules",
-        save: |app, out| out.json("behaviours.json", &app.logic.behaviours),
+        save: |app, out| {
+            out.json("behaviours.json", &app.logic.behaviours)?;
+            out.json("controls.json", &app.logic.controls)
+        },
         load: |app, i| {
             app.logic.behaviours = i.json("behaviours.json")?;
+            // Scenes saved before controls existed have none.
+            app.logic.controls = match i.get("controls.json") {
+                Some(_) => i.json("controls.json")?,
+                None => Vec::new(),
+            };
             app.logic.after_load();
             // Scripts from a file run only once the user says so.
             app.scripts = crate::csharp_ui::ScriptsState {
@@ -210,6 +240,7 @@ pub const SECTIONS: &[Section] = &[
         },
         reset: |app| {
             app.logic.behaviours.clear();
+            app.logic.controls.clear();
             app.logic.after_load();
             app.scripts = Default::default();
         },
@@ -815,6 +846,7 @@ mod models {
         app.models.groups_view = GroupsView {
             shut: s.shut_groups.into_iter().collect(),
             renaming: None,
+            anchor: None,
         };
         Ok(())
     }

@@ -162,7 +162,7 @@ impl Mode {
                 Tool::Plants,
                 Tool::Biomes,
             ],
-            Self::Characters => &[Tool::Look, Tool::Markers, Tool::Pose],
+            Self::Characters => &[Tool::Look, Tool::Markers, Tool::Pose, Tool::AddJoints],
             Self::Animate => &[
                 Tool::Look,
                 Tool::Select,
@@ -488,6 +488,15 @@ impl EditorApp {
                     .clicked()
                 {
                     self.open_autosave_dialog();
+                }
+                ui.separator();
+                if ui
+                    .button("Build your game...")
+                    .spot(Spot::Named("file.build"))
+                    .note("Makes a folder with your game in it that anyone can run, with no Terra Forge needed. Opens the Build tab at the top of the right column.")
+                    .clicked()
+                {
+                    self.open_build();
                 }
                 ui.separator();
                 if ui
@@ -973,7 +982,7 @@ impl EditorApp {
                         "Paints {layer} under the circle. Hold Shift to remove it."
                     ));
                 }
-                Tool::Markers | Tool::Pose => self.character_tool_options(ui),
+                Tool::Markers | Tool::AddJoints | Tool::Pose => self.character_tool_options(ui),
                 Tool::Scatter => {
                     ui.label("Places Library objects under the circle. Hold Shift to erase.");
                 }
@@ -1074,6 +1083,7 @@ impl EditorApp {
                 HelpTab::Keys => self.keys_panel(ui),
                 HelpTab::WhatsNew => self.whats_new_panel(ui),
                 HelpTab::Performance => self.performance_panel(ui),
+                HelpTab::Build => self.build_panel(ui),
             });
     }
 

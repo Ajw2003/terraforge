@@ -184,11 +184,20 @@ impl EditorApp {
         } else if response.clicked_by(PointerButton::Primary)
             && let Some(at) = response.interact_pointer_pos()
         {
-            self.click_pick(at, rect, aspect, shift);
+            self.click_pick(at, rect, aspect, shift, ctrl);
         }
     }
 
-    pub(crate) fn click_pick(&mut self, at: Pos2, rect: Rect, aspect: f32, shift: bool) {
+    /// A click in the 3D view. Shift adds (a thing in a group brings its
+    /// whole group); Ctrl adds the one thing clicked or takes it out.
+    pub(crate) fn click_pick(
+        &mut self,
+        at: Pos2,
+        rect: Rect,
+        aspect: f32,
+        shift: bool,
+        ctrl: bool,
+    ) {
         let screen = self.model_screen(rect, aspect);
         let (o, d) = self.model_ray(rect, aspect, at);
         let animate = self.mode == Mode::Animate;
@@ -219,6 +228,15 @@ impl EditorApp {
                 self.message = "Models don't move on the Timeline yet.".into();
                 return;
             }
+            // Ctrl+click adds or takes out just the thing under the mouse,
+            // also when it is in a group; on empty ground it changes nothing.
+            if ctrl {
+                if let Some(t) = hit {
+                    self.toggle_thing(t);
+                    self.models.groups_view.anchor = crate::scene_groups::member_of(t);
+                }
+                return;
+            }
             // Shift+click on a thing in a group adds its whole group.
             if shift
                 && let Some(t) = hit
@@ -227,6 +245,9 @@ impl EditorApp {
                 return;
             }
             self.pick_thing(hit, shift, true);
+            if !shift {
+                self.models.groups_view.anchor = hit.and_then(crate::scene_groups::member_of);
+            }
             return;
         }
         let Some(model) = doc.active_model() else {
@@ -291,7 +312,14 @@ impl EditorApp {
         });
     }
 
-    fn box_pick(&mut self, area: Rect, rect: Rect, aspect: f32, add: bool, remove: bool) {
+    pub(crate) fn box_pick(
+        &mut self,
+        area: Rect,
+        rect: Rect,
+        aspect: f32,
+        add: bool,
+        remove: bool,
+    ) {
         let screen = self.model_screen(rect, aspect);
         if !self.editing_shape() {
             let in_box = |p: Vec3| screen.project(p).is_some_and(|s| area.contains(s));
@@ -306,10 +334,12 @@ impl EditorApp {
                     .map(|(id, _)| *id)
                     .collect()
             };
+            let hidden = &self.scatter.hidden_by_groups;
             let objects: BTreeSet<u64> = self
                 .scatter
                 .placements
                 .iter()
+                .filter(|i| !hidden.contains(&i.id))
                 .filter(|i| in_box(self.shown_instance(i).position(&self.terrain)))
                 .map(|i| i.id)
                 .collect();
@@ -421,8 +451,8 @@ impl EditorApp {
             && let Some(at) = response.interact_pointer_pos()
             && self.model_gizmo_hit(&screen, aspect, at).is_none()
         {
-            let shift = ui.input(|i| i.modifiers.shift);
-            self.click_pick(at, response.rect, aspect, shift);
+            let (shift, ctrl) = ui.input(|i| (i.modifiers.shift, i.modifiers.command));
+            self.click_pick(at, response.rect, aspect, shift, ctrl);
         }
         if self.models.drag.is_none() {
             let hovered = response
@@ -847,13 +877,38 @@ impl EditorApp {
         let mut indices: Vec<u32> = Vec::new();
         let painted = self.texpaint.shown().clone();
         let play_poses = self.models.play_poses.clone();
-        for (id, mesh) in self.models.world_meshes() {
-            if painted.contains(id) {
-                // Drawn with its painted pictures instead.
+        let play_copies = self.models.play_copies.clone();
+        // Hiding is for editing: while playing, hidden models are drawn too.
+        let playing = self.play.session.is_some();
+        // Each model as placed or moved by play, then the copies play made.
+        let shapes: Vec<(u64, Option<tf_core::glam::Mat4>, bool)> = if playing {
+            self.models.play_meshes()
+        } else {
+            self.models.world_meshes()
+        }
+        .iter()
+        .map(|(id, _)| {
+            let moved = play_poses.as_ref().and_then(|p| p.get(id)).copied();
+            (*id, moved, false)
+        })
+        .chain(play_copies.iter().map(|(id, m)| (*id, Some(*m), true)))
+        .collect();
+        let meshes = if playing {
+            self.models.play_meshes()
+        } else {
+            self.models.world_meshes()
+        };
+        for (id, moved_by, copy) in &shapes {
+            if painted.contains(id) && !copy {
+                // Drawn with its painted pictures instead. Copies made
+                // while playing are drawn in their plain colours.
                 continue;
             }
+            let Some((_, mesh)) = meshes.iter().find(|(m, _)| m == id) else {
+                continue;
+            };
             let moved;
-            let mesh = match play_poses.as_ref().and_then(|p| p.get(id)) {
+            let mesh = match moved_by {
                 Some(m) => {
                     let mut copy = mesh.clone();
                     copy.transform(*m);

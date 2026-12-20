@@ -215,7 +215,7 @@ impl SoundState {
     }
 
     /// Says `problem` in Notices, once.
-    fn tell(&mut self, notices: &mut Vec<String>, problem: String) {
+    pub fn tell(&mut self, notices: &mut Vec<String>, problem: String) {
         if !self.told.contains(&problem) {
             self.told.push(problem.clone());
             notices.push(problem);
@@ -674,6 +674,13 @@ impl EditorApp {
         for t in &self.tl.seq.tracks {
             if let TrackKind::Sound { strips } = &t.kind {
                 names.extend(strips.iter().map(|s| s.sound.clone()));
+            }
+        }
+        // Sounds the game rules play, by box or by C# PlaySound("...").
+        let store: Vec<String> = self.sound.store.names().map(str::to_owned).collect();
+        for wanted in self.logic.sounds_played() {
+            if let Some(f) = tf_logic::find_sound(&wanted, store.iter().map(String::as_str)) {
+                names.push(f.to_owned());
             }
         }
         names.sort();
