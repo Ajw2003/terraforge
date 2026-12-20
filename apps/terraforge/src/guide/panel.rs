@@ -2,7 +2,7 @@
 //! grouped list of guides (Help > Guides) and "What do you want to make?".
 
 use super::paths::{self, PATHS};
-use super::{ALL, Group, RunningGuide, StepState};
+use super::{ALL, Group, RunningGuide, Spotted, StepState};
 use crate::app::EditorApp;
 use crate::help::Note;
 use crate::layout::Mode;
@@ -147,8 +147,11 @@ impl EditorApp {
                 .small(),
             );
         }
-        ui.label(RichText::new(def.title).heading());
-        ui.label(RichText::new(def.result).weak());
+        if running.fix.is_some() {
+            ui.label(RichText::new("Show me how").small());
+        }
+        ui.label(RichText::new(running.fill(def.title)).heading());
+        ui.label(RichText::new(running.fill(def.result)).weak());
         ui.add_space(4.0);
         self.guide_buttons(ui, &running);
         ui.add_space(4.0);
@@ -162,7 +165,7 @@ impl EditorApp {
             let text = format!(
                 "{}. {}   ({})",
                 i + 1,
-                as_shown(ui.ctx(), step.name),
+                as_shown(ui.ctx(), &running.fill(step.name)),
                 state.word()
             );
             let text = match state {
@@ -173,8 +176,12 @@ impl EditorApp {
             ui.label(text);
             if state == StepState::Current {
                 ui.indent(("guide_how", i), |ui| {
-                    ui.label(as_shown(ui.ctx(), step.how));
-                    let ticks = match step.sign.when().map(|w| as_shown(ui.ctx(), &w)) {
+                    ui.label(as_shown(ui.ctx(), &running.fill(step.how)));
+                    let ticks = match step
+                        .sign
+                        .when()
+                        .map(|w| as_shown(ui.ctx(), &running.fill(&w)))
+                    {
                         Some(when) if running.held => format!(
                             "TerraForge ticks this when {when}. You went back, so press Next step when it's done."
                         ),
@@ -239,6 +246,15 @@ impl EditorApp {
             {
                 self.show_me_where();
             }
+            if running.fix.is_some()
+                && ui
+                    .button("Take me back")
+                    .note("Back to Menus and HUD, on the same screen with the same element picked.")
+                    .spot(super::Spot::Named(super::fixes::TAKE_ME_BACK))
+                    .clicked()
+            {
+                self.take_me_back();
+            }
             if ui
                 .button("Stop guide")
                 .note("Closes the guide. Nothing you made is changed.")
@@ -261,14 +277,14 @@ impl EditorApp {
         ui.label(
             RichText::new(format!(
                 "Guide: {}, step {} of {}: {}",
-                def.title,
+                running.fill(def.title),
                 running.step + 1,
                 def.steps.len(),
-                as_shown(ui.ctx(), step.name)
+                as_shown(ui.ctx(), &running.fill(step.name))
             ))
             .strong(),
         );
-        ui.label(RichText::new(as_shown(ui.ctx(), step.how)).small());
+        ui.label(RichText::new(as_shown(ui.ctx(), &running.fill(step.how))).small());
         ui.horizontal(|ui| {
             let next_label = if running.is_last_step() {
                 "Finish guide"
