@@ -182,8 +182,17 @@ impl EditorApp {
                 StepState::Current => RichText::new(text).strong().color(accent),
                 StepState::Next => RichText::new(text),
             };
-            ui.label(text);
+            let shown = ui.label(text);
             if state == StepState::Current {
+                // Scroll the step that just became current, with its picture,
+                // to the top of the help slot once, so it is never left
+                // below the visible part.
+                let mark = format!("{}#{i}", def.id);
+                let key = egui::Id::unique("guide_step_scrolled");
+                if ui.data(|d| d.get_temp::<String>(key)).as_deref() != Some(mark.as_str()) {
+                    shown.scroll_to_me(Some(egui::Align::TOP));
+                    ui.data_mut(|d| d.insert_temp(key, mark));
+                }
                 ui.indent(("guide_how", i), |ui| {
                     ui.label(as_shown(ui.ctx(), &running.fill(step.how)));
                     let ctx = ui.ctx().clone();

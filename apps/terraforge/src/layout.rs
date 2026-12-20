@@ -11,7 +11,8 @@
 //!
 //! Changing mode changes what is inside the Tool shelf and the Inspector,
 //! never where the regions are. Only the user resizes a region, by dragging
-//! its edge, and View > Reset layout puts every size back.
+//! its edge, and Layout > Reset layout puts every size back. Window hides
+//! and shows regions; Layout saves and brings back arrangements.
 //! Focus mode (F11) draws only one region besides the Top bar, the tool
 //! options strip, the Viewport and the Status bar; see help/mod.rs.
 //! The rules behind this are in docs/UI-RULES.md.
@@ -212,6 +213,83 @@ pub struct LayoutState {
     pub generation: u32,
     /// The Timeline shrunk to one row.
     pub timeline_small: bool,
+    /// The starting sizes and hidden regions, from Layout menu (Unity's
+    /// Layout menu and Unreal's saved layouts).
+    pub sizes: LayoutSizes,
+    /// The arrangement saved with Layout > Save my layout.
+    pub saved: Option<LayoutSizes>,
+    /// Which tab the right column shows.
+    pub right_tab: RightTab,
+    /// The sizes of the regions as drawn last frame, for Save my layout.
+    #[serde(skip)]
+    pub drawn: LayoutSizes,
+}
+
+/// Region widths and the regions hidden from Window menu.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LayoutSizes {
+    pub left: f32,
+    pub right: f32,
+    pub timeline: f32,
+    /// Window > Tool shelf unticked.
+    pub hide_tool_shelf: bool,
+    /// Window > Lists and Library unticked.
+    pub hide_left: bool,
+    /// Window > Timeline unticked.
+    pub hide_timeline: bool,
+}
+
+impl Default for LayoutSizes {
+    fn default() -> Self {
+        Self {
+            left: 260.0,
+            right: 320.0,
+            timeline: 190.0,
+            hide_tool_shelf: false,
+            hide_left: false,
+            hide_timeline: false,
+        }
+    }
+}
+
+impl LayoutSizes {
+    /// Layout menu's ready-made arrangements: name, hover note, sizes.
+    pub fn presets() -> [(&'static str, &'static str, LayoutSizes); 3] {
+        let d = LayoutSizes::default();
+        [
+            ("Default", "Every region at its starting size.", d),
+            (
+                "Wide graph and view",
+                "Narrower side columns and no Tool shelf, for more room in the middle. Number keys still pick tools.",
+                LayoutSizes {
+                    left: 210.0,
+                    right: 270.0,
+                    hide_tool_shelf: true,
+                    ..d
+                },
+            ),
+            (
+                "Small screen",
+                "The narrowest columns, no Tool shelf and a short Timeline, for a laptop.",
+                LayoutSizes {
+                    left: 190.0,
+                    right: 260.0,
+                    timeline: 110.0,
+                    hide_tool_shelf: true,
+                    ..d
+                },
+            ),
+        ]
+    }
+}
+
+/// The tabs of the right column: the Inspector, and History once opened.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RightTab {
+    #[default]
+    Inspector,
+    History,
 }
 
 const TOP_BAR_HEIGHT: f32 = 40.0;
@@ -246,13 +324,14 @@ impl EditorApp {
             } else {
                 timeline
                     .resizable(true)
-                    .default_size(190.0)
+                    .default_size(self.layout_state.sizes.timeline)
                     .size_range(80.0..=400.0)
             };
             let editing = !self.playing();
             let r = timeline.show(ui, |ui| {
                 ui.add_enabled_ui(editing, |ui| self.timeline(ui));
             });
+            self.layout_state.drawn.timeline = r.response.rect.height();
             self.help.drawn(Some(Region::Timeline), r.response.rect);
         }
 
@@ -265,26 +344,30 @@ impl EditorApp {
                 });
             self.help.drawn(Some(Region::ToolShelf), r.response.rect);
         }
-        if shown.left_column() {
+        // The left column holds the lists and Library, and the Guide (with
+        // the Glossary and the other help tabs) at its foot, so the right
+        // column is only for changing what is picked.
+        if shown.left_column() || shown.guide {
             let r = egui::Panel::left(format!("left_column_{g}"))
                 .resizable(true)
-                .default_size(230.0)
-                .size_range(180.0..=420.0)
-                .show(ui, |ui| {
-                    let editing = !self.playing();
-                    ui.add_enabled_ui(editing, |ui| self.left_column(ui));
-                });
-            self.help.drawn(Some(Region::LeftColumn), r.response.rect);
+                .default_size(self.layout_state.sizes.left)
+                .size_range(180.0..=480.0)
+                .show(ui, |ui| self.left_column(ui));
+            self.layout_state.drawn.left = r.response.rect.width();
+            if shown.left_column() {
+                self.help.drawn(Some(Region::LeftColumn), r.response.rect);
+            }
         }
-        if shown.guide || visible.inspector {
-            egui::Panel::right(format!("right_column_{g}"))
+        if visible.inspector {
+            let r = egui::Panel::right(format!("right_column_{g}"))
                 .resizable(true)
-                .default_size(320.0)
-                .size_range(260.0..=520.0)
+                .default_size(self.layout_state.sizes.right)
+                .size_range(240.0..=520.0)
                 .show(ui, |ui| {
                     let editing = !self.playing();
                     ui.add_enabled_ui(editing, |ui| self.right_column(ui, frame));
                 });
+            self.layout_state.drawn.right = r.response.rect.width();
         }
 
         egui::CentralPanel::no_frame().show(ui, |ui| {
@@ -371,6 +454,15 @@ impl EditorApp {
             }
             ui.separator();
             self.play_buttons(ui);
+            // Phones sit with Play: they test the game on a phone.
+            if self.playing() || self.mode == Mode::Logic {
+                ui.menu_button("Phones", |ui| {
+                    ui.set_min_width(320.0);
+                    self.phones_section(ui);
+                })
+                .response
+                .note("Phones\nPlay on a phone and use its tilt and touch in Logic. Opens the phone settings.");
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
                     .button("Settings")
@@ -398,9 +490,10 @@ impl EditorApp {
                 {
                     self.redo();
                 }
+                self.undo_list_button(ui);
                 if ui
                     .add_enabled(self.history.can_undo(), egui::Button::new("Undo"))
-                    .note("Take back the last change. Ctrl+Z")
+                    .note("Take back the last change. Ctrl+Z. The arrow beside it lists the last changes.")
                     .clicked()
                 {
                     self.undo();
@@ -787,18 +880,9 @@ impl EditorApp {
                 if ui.button("Where you left off").clicked() {
                     self.left_off_open = true;
                 }
-                if ui
-                    .button("Reset layout")
-                    .note("Puts every panel back to its starting size.")
-                    .clicked()
-                {
-                    self.layout_state = LayoutState {
-                        generation: self.layout_state.generation.wrapping_add(1),
-                        timeline_small: false,
-                    };
-                    self.message = "Panels are back to their starting sizes.".into();
-                }
             });
+            ui.menu_button("Window", |ui| self.window_menu(ui));
+            ui.menu_button("Layout", |ui| self.layout_menu(ui));
             ui.menu_button("Help", |ui| {
                 if ui
                     .button("What do you want to make?")
@@ -857,6 +941,119 @@ impl EditorApp {
         }
     }
 
+    /// Window menu: show or hide regions, and open the panels that have
+    /// no region of their own.
+    fn window_menu(&mut self, ui: &mut egui::Ui) {
+        let mut changed = false;
+        let sizes = &mut self.layout_state.sizes;
+        let mut shelf = !sizes.hide_tool_shelf;
+        let mut left = !sizes.hide_left;
+        let mut timeline = !sizes.hide_timeline;
+        changed |= ui
+            .checkbox(&mut shelf, "Tool shelf")
+            .note("The tools at the left edge. Number keys still pick tools when it is hidden.")
+            .changed();
+        changed |= ui
+            .checkbox(&mut left, "Lists and Library")
+            .note("The left column: the Scene list, the Library and Logic's lists. The Guide still shows there when one is open.")
+            .changed();
+        changed |= ui
+            .checkbox(&mut timeline, "Timeline")
+            .note("The Timeline at the bottom, in Animate mode.")
+            .changed();
+        if changed {
+            sizes.hide_tool_shelf = !shelf;
+            sizes.hide_left = !left;
+            sizes.hide_timeline = !timeline;
+        }
+        ui.separator();
+        if ui
+            .button("History")
+            .note("Every change you can undo, as a tab beside the Inspector.")
+            .clicked()
+        {
+            self.layout_state.right_tab = RightTab::History;
+            ui.close();
+        }
+        if ui.button("Guides").note("Every step-by-step guide, at the foot of the left column.").clicked() {
+            self.open_guides(false);
+            ui.close();
+        }
+        if ui.button("Glossary   F1").clicked() {
+            self.open_glossary(Vec::new());
+            ui.close();
+        }
+        if ui.button("Keyboard shortcuts   Ctrl+/").clicked() {
+            self.open_keys();
+            ui.close();
+        }
+        if ui.button("Performance   Ctrl+Shift+P").clicked() {
+            self.open_performance();
+            ui.close();
+        }
+    }
+
+    /// Layout menu: ready-made arrangements, your own, and Reset.
+    fn layout_menu(&mut self, ui: &mut egui::Ui) {
+        let mut pick: Option<(String, LayoutSizes)> = None;
+        for (name, note, sizes) in LayoutSizes::presets() {
+            if ui
+                .add(egui::Button::selectable(self.layout_state.sizes == sizes, name))
+                .note(note)
+                .clicked()
+            {
+                pick = Some((name.to_owned(), sizes));
+            }
+        }
+        if let Some(saved) = self.layout_state.saved
+            && ui
+                .add(egui::Button::selectable(self.layout_state.sizes == saved, "My layout"))
+                .note("The arrangement you saved with Save my layout.")
+                .clicked()
+        {
+            pick = Some(("My layout".to_owned(), saved));
+        }
+        ui.separator();
+        if ui
+            .button("Save my layout")
+            .note("Keeps the column widths and the regions you hid now, as My layout in this menu.")
+            .clicked()
+        {
+            let mut mine = self.layout_state.drawn;
+            let s = self.layout_state.sizes;
+            mine.hide_tool_shelf = s.hide_tool_shelf;
+            mine.hide_left = s.hide_left;
+            mine.hide_timeline = s.hide_timeline;
+            if mine.left <= 0.0 {
+                mine.left = s.left;
+            }
+            if mine.right <= 0.0 {
+                mine.right = s.right;
+            }
+            if mine.timeline <= 0.0 {
+                mine.timeline = s.timeline;
+            }
+            self.layout_state.saved = Some(mine);
+            self.layout_state.sizes = mine;
+            self.message = "Saved your layout. Layout > My layout brings it back.".into();
+            ui.close();
+        }
+        if ui
+            .button("Reset layout")
+            .note("Puts every panel back to its starting size and shows every region again.")
+            .clicked()
+        {
+            pick = Some(("Default".to_owned(), LayoutSizes::default()));
+        }
+        if let Some((name, sizes)) = pick {
+            self.layout_state.sizes = sizes;
+            self.layout_state.generation = self.layout_state.generation.wrapping_add(1);
+            self.layout_state.timeline_small = sizes.timeline < 120.0;
+            self.message = format!("Layout: {name}.");
+            ui.close();
+        }
+    }
+
     // ---- Tool shelf -------------------------------------------------------
 
     fn tool_shelf(&mut self, ui: &mut egui::Ui) {
@@ -894,11 +1091,31 @@ impl EditorApp {
 
     fn left_column(&mut self, ui: &mut egui::Ui) {
         let g = self.layout_state.generation;
-        let shown = self.shown_panels();
+        let shown = self.visible_regions().panels;
+        let editing = !self.playing();
+        if shown.guide {
+            if !shown.left_column() {
+                // Only the help: it has the whole column.
+                let r = egui::CentralPanel::default_margins().show(ui, |ui| self.help_slot(ui));
+                self.help.drawn(Some(Region::HelpSlot), r.response.rect);
+                return;
+            }
+            let running = self.help_slot_running();
+            let guide = egui::Panel::bottom(format!("guide_{g}_{running}"));
+            let guide = if running {
+                guide.resizable(true).default_size(GUIDE_RUNNING).size_range(120.0..=760.0)
+            } else {
+                guide.exact_size(GUIDE_IDLE)
+            };
+            let r = guide.show(ui, |ui| self.help_slot(ui));
+            self.help.drawn(Some(Region::HelpSlot), r.response.rect);
+        }
         if !shown.library {
-            // The Scene list has the whole column.
+            // The Scene list has the rest of the column.
             egui::CentralPanel::default_margins().show(ui, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| self.scene_list(ui));
+                ui.add_enabled_ui(editing, |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| self.scene_list(ui));
+                });
             });
             return;
         }
@@ -907,23 +1124,37 @@ impl EditorApp {
                 .resizable(true)
                 .default_size(220.0)
                 .size_range(120.0..=600.0)
-                .show(ui, |ui| self.scene_list(ui));
+                .show(ui, |ui| ui.add_enabled_ui(editing, |ui| self.scene_list(ui)));
         }
         egui::CentralPanel::default_margins().show(ui, |ui| {
-            if self.mode == Mode::Materials && self.textures.open {
-                self.texture_library(ui);
-            } else if self.mode == Mode::Materials {
-                self.material_library(ui);
-            } else if self.mode == Mode::Sound {
-                self.sound_library_panel(ui);
-            } else if self.mode == Mode::Logic {
-                self.logic_library(ui);
-            } else if self.mode == Mode::GameUi {
-                self.game_ui_library(ui);
-            } else {
-                self.library_drawer(ui);
-            }
+            ui.add_enabled_ui(editing, |ui| {
+                if self.mode == Mode::Materials && self.textures.open {
+                    self.texture_library(ui);
+                } else if self.mode == Mode::Materials {
+                    self.material_library(ui);
+                } else if self.mode == Mode::Sound {
+                    self.sound_library_panel(ui);
+                } else if self.mode == Mode::Logic {
+                    self.logic_library(ui);
+                } else if self.mode == Mode::GameUi {
+                    self.game_ui_library(ui);
+                } else {
+                    self.library_drawer(ui);
+                }
+            });
         });
+    }
+
+    /// Whether the help slot has steps or a list open, so it needs room.
+    fn help_slot_running(&self) -> bool {
+        self.guide.is_some()
+            || self.guides.picker_open
+            || self.guides.list_open
+            || self.mode == Mode::Characters
+            || self.help.glossary_open
+            || self.help.keys_open
+            || self.help.whats_new_open
+            || self.help.performance_open
     }
 
     /// The Scene list, or the model list in Model mode.
@@ -1025,39 +1256,40 @@ impl EditorApp {
     // ---- Right column: Guide and Inspector ----------------------------------
 
     fn right_column(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        // The Guide keeps its place in both states: one line when idle,
-        // room for the steps while a guide, the Glossary or the Keyboard
-        // shortcuts list is open.
-        let guide_height = if self.guide.is_some()
-            || self.guides.picker_open
-            || self.guides.list_open
-            || self.mode == Mode::Characters
-            || self.help.glossary_open
-            || self.help.keys_open
-            || self.help.whats_new_open
-            || self.help.performance_open
-        {
-            GUIDE_RUNNING
-        } else {
-            GUIDE_IDLE
-        };
-        let visible = self.visible_regions();
-        if visible.panels.guide && !visible.inspector {
-            // Focus mode keeps the Help slot: it takes the whole column.
-            let r = egui::CentralPanel::default_margins().show(ui, |ui| self.help_slot(ui));
-            self.help.drawn(Some(Region::HelpSlot), r.response.rect);
-            return;
-        }
-        if visible.panels.guide {
-            let r = egui::Panel::top("guide")
-                .exact_size(guide_height)
-                .show(ui, |ui| self.help_slot(ui));
-            self.help.drawn(Some(Region::HelpSlot), r.response.rect);
+        // Tabs only when History is open beside the Inspector.
+        let history_open = self.layout_state.right_tab == RightTab::History;
+        if history_open {
+            ui.horizontal(|ui| {
+                if ui
+                    .add(egui::Button::selectable(false, "Inspector"))
+                    .note("Inspector\nThe settings of what you picked.")
+                    .clicked()
+                {
+                    self.layout_state.right_tab = RightTab::Inspector;
+                }
+                ui.add(egui::Button::selectable(true, "History"))
+                    .note("History\nEvery change you can undo, newest first.");
+                if ui
+                    .small_button("x")
+                    .note("Close\nCloses History and shows the Inspector. Window > History opens it again.")
+                    .clicked()
+                {
+                    self.layout_state.right_tab = RightTab::Inspector;
+                }
+            });
+            ui.separator();
         }
         let r = egui::CentralPanel::default_margins().show(ui, |ui| {
             egui::ScrollArea::vertical()
+                .id_salt(("right_column", history_open))
                 .auto_shrink(false)
-                .show(ui, |ui| self.inspector(ui, frame));
+                .show(ui, |ui| {
+                    if history_open {
+                        self.history_list(ui);
+                    } else {
+                        self.inspector(ui, frame);
+                    }
+                });
         });
         self.help.drawn(Some(Region::Inspector), r.response.rect);
     }
@@ -1131,34 +1363,86 @@ impl EditorApp {
             Mode::Logic => self.logic_inspector(ui),
             Mode::GameUi => self.game_ui_inspector(ui),
         }
-        if self.playing() || self.mode == Mode::Logic {
-            ui.separator();
-            self.phones_section(ui);
-        }
-        ui.separator();
-        self.history_section(ui);
     }
 
-    fn history_section(&mut self, ui: &mut egui::Ui) {
-        egui::CollapsingHeader::new("History")
-            .default_open(true)
-            .show(ui, |ui| {
-                let upcoming: Vec<_> = self.history.upcoming().take(3).map(String::from).collect();
-                let recent: Vec<_> = self.history.recent().take(6).map(String::from).collect();
-                if recent.is_empty() && upcoming.is_empty() {
-                    ui.label(RichText::new("No changes yet.").weak());
-                }
-                for label in upcoming.iter().rev() {
-                    ui.label(RichText::new(format!("{label} (undone)")).weak());
-                }
+    /// The History tab: every change, newest first. Clicking one goes back
+    /// to just after it, as Unity's Undo History window does; clicking an
+    /// undone one does it again.
+    fn history_list(&mut self, ui: &mut egui::Ui) {
+        let upcoming: Vec<String> = self.history.upcoming().map(String::from).collect();
+        let recent: Vec<String> = self.history.recent().map(String::from).collect();
+        if recent.is_empty() && upcoming.is_empty() {
+            ui.label(RichText::new("No changes yet.").weak());
+            return;
+        }
+        ui.label(RichText::new("Click a change to go back to just after it. Undone changes are grey: click one to do it again.").weak());
+        let mut redo = 0;
+        let mut undo = 0;
+        for (i, label) in upcoming.iter().enumerate().rev() {
+            if ui
+                .add(egui::Button::new(RichText::new(format!("{label} (undone)")).weak()).frame(false))
+                .note("Does the changes up to this one again.")
+                .clicked()
+            {
+                redo = upcoming.len() - i;
+            }
+        }
+        for (i, label) in recent.iter().enumerate() {
+            let text = if i == 0 {
+                RichText::new(format!("{label} (last change)")).strong()
+            } else {
+                RichText::new(label)
+            };
+            if ui
+                .add(egui::Button::new(text).frame(false))
+                .note("Undoes every change after this one.")
+                .clicked()
+            {
+                undo = i;
+            }
+        }
+        for _ in 0..undo {
+            self.undo();
+        }
+        for _ in 0..redo {
+            self.redo();
+        }
+    }
+
+    /// The arrow beside Undo: the last changes, to undo several at once.
+    fn undo_list_button(&mut self, ui: &mut egui::Ui) {
+        let recent: Vec<String> = self.history.recent().take(10).map(String::from).collect();
+        let mut undo = None;
+        let mut open_all = false;
+        ui.add_enabled_ui(!recent.is_empty(), |ui| {
+            ui.menu_button("v", |ui| {
                 for (i, label) in recent.iter().enumerate() {
-                    if i == 0 {
-                        ui.label(RichText::new(format!("{label} (last change)")).strong());
-                    } else {
-                        ui.label(label);
+                    if ui
+                        .button(label)
+                        .note(format!("Undoes {} change{}, back to before this one.", i + 1, if i == 0 { "" } else { "s" }))
+                        .clicked()
+                    {
+                        undo = Some(i + 1);
+                        ui.close();
                     }
                 }
-            });
+                ui.separator();
+                if ui.button("Show the whole history").clicked() {
+                    open_all = true;
+                    ui.close();
+                }
+            })
+            .response
+            .note("History\nThe last changes, to undo several at once. Window > History shows them all.");
+        });
+        if let Some(n) = undo {
+            for _ in 0..n {
+                self.undo();
+            }
+        }
+        if open_all {
+            self.layout_state.right_tab = RightTab::History;
+        }
     }
 
     // ---- Timeline -----------------------------------------------------------
