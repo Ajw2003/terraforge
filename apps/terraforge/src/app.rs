@@ -1178,7 +1178,7 @@ impl EditorApp {
             }
         }
         if self.mode == Mode::Characters
-            && self.tool == Tool::Pose
+            && matches!(self.tool, Tool::Pose | Tool::Markers)
             && self.chars.drag.is_none()
             && ctx.input(|i| i.key_pressed(Key::X) && i.modifiers.is_none())
         {

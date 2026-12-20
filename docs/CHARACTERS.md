@@ -80,6 +80,23 @@ skeleton and every clip (`extras.loop`, `extras.length`), plus a clip named `exp
   place it is the old move to the terrain centre (`character_offset()`).
 - One character at a time for now. Several characters in a scene are later work.
 
+### Moving joint markers with handles
+
+With **Move joint markers**, click a dot to pick it: the same move handles as Model mode show on
+it ([GIZMOS.md](GIZMOS.md)): arrows keep to X, Y or Z, the squares to a flat plane, and the centre
+dot moves freely. Dragging a dot itself moves it freely from where it was grabbed. Ctrl snaps to
+0.1 m, Shift is fine control, X, Y or Z during a drag keep to that axis and Esc or a right click
+puts it back. **Space: World / Local** (or X) turns the handles with the character. Mirror left
+and right still moves the matching dot.
+
+The tool works in every step that has markers: on the ghost markers before Place these markers
+(only the preview changes), on the ghost skeleton before Make this skeleton (it follows the
+dots), and after the skeleton is made, when letting go makes the skeleton and skin again to fit
+(`Character::refit`, one History line). Refit keeps the clips; a starter clip that was never
+changed is made again for the new bones. A skeleton that came in the model file has no markers.
+
+![The knee marker's up arrow being dragged on the preview markers](joint-marker-handles.png)
+
 ### Posing with handles
 
 In Characters mode's **Pose** tool, click a bone to pick it (this is not a History line). It is the

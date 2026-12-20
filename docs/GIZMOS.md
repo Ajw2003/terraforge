@@ -22,7 +22,7 @@ docs/design/2026-12-18-shared-gizmos-design.md.
 | Hold **Shift** while dragging | Fine control: the drag goes a tenth as far as the mouse. Let go of Shift and it carries on from there. |
 | Press **X**, **Y** or **Z** while dragging | Keeps the drag to that axis, from where you pressed, even on a drag anywhere. **Shift+X / Y / Z** keeps a move or resize to the flat plane across that axis. The same key again goes back to the handle you began on. |
 | **Esc** or a **right click** while dragging | Puts everything back as it was. Nothing goes into History. |
-| **X** when not dragging | Swaps World and Local (Model, Animate, and Characters with the Pose tool). |
+| **X** when not dragging | Swaps World and Local (Model, Animate, and Characters with the Pose or Move joint markers tool). |
 | **Z** when not dragging | Swaps where the handles sit with several things picked: the **Middle** of them all, or the **Origin** of the thing picked last (Unity's Pivot / Center). Turns and resizes go around that point. |
 | Drag anywhere that is not a handle | Works as before: Move, Turn or Resize, kept to X, Y or Z if you chose one in **Keep to**. |
 | **Point: World / Local** and **Sit: Middle / Origin** in the strip above the view | World lines the handles up with the scene. Local lines them up with the picked thing's own turn. Both start at World and Middle each time you open the editor. Sit is not shown in Edit shape, where the handles stay in the middle of the picked points. |
@@ -53,6 +53,7 @@ without dragging keeps the bone picked.
 | Model (Model mode) | yes | around any axis | along any axis or evenly (evenly only in World space once it is turned) |
 | Placed object | yes; moving up or down sets how far it sits above or in the ground | around up (Y) only | evenly only |
 | The character | yes | around up (Y) only | evenly only |
+| A joint marker (Move joint markers) | yes, along an axis, across a flat plane or freely | no | no |
 | A bone | only the root (moves the whole skeleton) and hands and feet (the arm or leg follows) | around any axis | no |
 
 Placed objects and the character turn only around up and resize only evenly,

@@ -116,7 +116,14 @@ impl EditorApp {
                 ui.checkbox(&mut self.chars.mirror, "Mirror left and right")
                     .note("Moving a dot on one side moves the matching dot on the other side too.");
                 ui.separator();
-                ui.label("Drag a dot to move that joint.");
+                ui.label("Drag a dot, or click it for handles.")
+                    .note("Arrows keep to X, Y or Z, squares to a flat plane, and the centre dot moves freely. Ctrl: steps, Shift: fine, Esc: put back.");
+                ui.separator();
+                ui.label("Space");
+                ui.selectable_value(&mut self.gizmo.space, Space::World, Space::World.label())
+                    .note("The handles point along the world's X, Y and Z.");
+                ui.selectable_value(&mut self.gizmo.space, Space::Local, Space::Local.label())
+                    .note("Local turns the handles with the character.");
             }
             Tool::Pose => {
                 ui.label("Drag a hand or foot and the arm or leg follows. Drag any other bone to point it. Click a bone for handles: rings turn it.");

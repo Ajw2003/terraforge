@@ -10,6 +10,8 @@
 
 mod clip_edit;
 mod clip_sheet;
+#[cfg(test)]
+mod marker_tests;
 mod panels;
 mod rig_controls;
 mod view;
@@ -310,8 +312,11 @@ pub struct CharacterState {
     pub time: f32,
     pub speed: f32,
     pub drag: Option<Drag>,
-    /// Some while the Pose tool's drag runs on a gizmo handle.
+    /// Some while a Pose or Move joint markers drag runs on a gizmo handle
+    /// (for a marker, a drag on the dot itself runs on the centre handle).
     pub pose_gizmo: Option<PoseGizmoDrag>,
+    /// The markers shown when a marker drag began, for Esc to put back.
+    pub marker_drag_start: Option<Markers>,
     pub new_pose_name: String,
     /// Notes from the last import, such as "Textures are not shown yet."
     pub notes: Vec<String>,
@@ -390,6 +395,7 @@ impl Default for CharacterState {
             speed: 1.0,
             drag: None,
             pose_gizmo: None,
+            marker_drag_start: None,
             new_pose_name: String::new(),
             notes: Vec::new(),
             uploaded: None,
@@ -422,6 +428,22 @@ impl CharacterState {
         self.playing = v.playing;
         self.time = v.time;
         self.notes = v.notes;
+    }
+
+    /// The joint markers Move joint markers works on: the ghost markers
+    /// while their preview shows, else the kept ones.
+    pub fn shown_markers(&self) -> Option<&Markers> {
+        match &self.preview {
+            Some(Preview::Markers(m)) => Some(m),
+            _ => self.doc.markers.as_ref(),
+        }
+    }
+
+    pub fn shown_markers_mut(&mut self) -> Option<&mut Markers> {
+        match &mut self.preview {
+            Some(Preview::Markers(m)) => Some(m),
+            _ => self.doc.markers.as_mut(),
+        }
     }
 
     /// Call after `doc` was replaced or edited.
