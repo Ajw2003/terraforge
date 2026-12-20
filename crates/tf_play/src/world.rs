@@ -355,7 +355,8 @@ impl PlayWorld {
     /// Put a thing somewhere, keeping its turn. Physics carries it there on
     /// the next step: smoothly for Moved by logic, at once for the others.
     pub fn set_position(&mut self, id: u64, position: Vec3) -> bool {
-        let Some(rotation) = self.find(id).map(|t| t.now.rotation) else {
+        // From where rules last put it, so Move then Turn in one step keeps both.
+        let Some(rotation) = self.pose(id).map(|p| p.rotation) else {
             return false;
         };
         self.set_pose(id, Pose { position, rotation })
@@ -363,7 +364,7 @@ impl PlayWorld {
 
     /// Turn a thing to face `rotation`, keeping where it is.
     pub fn set_rotation(&mut self, id: u64, rotation: Quat) -> bool {
-        let Some(position) = self.find(id).map(|t| t.now.position) else {
+        let Some(position) = self.pose(id).map(|p| p.position) else {
             return false;
         };
         self.set_pose(

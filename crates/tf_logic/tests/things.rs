@@ -199,6 +199,37 @@ fn two_turns_in_one_chain_both_count() {
 }
 
 #[test]
+fn move_then_turn_in_one_step_keeps_both() {
+    // MoveBy(Me, (0.1, 0, 0)); Turn(Me, 0, 1, 0); every step, as a car drives.
+    let mut g = G::new();
+    let every = g.add(Op::EveryStep);
+    let mv = g.add(Op::MoveBy);
+    g.set(mv, 2, Value::Position([0.1, 0.0, 0.0]));
+    let turn = g.add(Op::Turn);
+    g.set(turn, 3, Value::Number(1.0));
+    g.link(every, 0, mv, 0);
+    g.link(mv, 0, turn, 0);
+    let mut game = Game::new(
+        world(
+            vec![named(
+                5,
+                "Car",
+                "test:car",
+                moved_by_logic(),
+                Vec3::new(20.0, 0.0, 30.0),
+            )],
+            PlayerKind::FreeCamera,
+        ),
+        &Behaviours::from([("test:car".to_string(), vec![g.behaviour("Drive")])]),
+    );
+    run(&mut game, 30, &Actions::default());
+    let p = game.world.pose(5).unwrap().position;
+    assert!((p.x - 23.0).abs() < 0.01, "{p}");
+    let [_, y, _] = facing(&game, 5);
+    assert!((y - 30.0).abs() < 0.05, "{y}");
+}
+
+#[test]
 fn look_at_points_the_front_at_the_target() {
     let mut g = G::new();
     let every = g.add(Op::EveryStep);
