@@ -2,7 +2,7 @@
 //! downhill. docs/engine/physics.md.
 
 use tf_physics::glam::{Quat, Vec2, Vec3};
-use tf_physics::{Pose, Resolved, Settings, ThingId, Walker, WalkerSettings, World};
+use tf_physics::{Event, Pose, Resolved, Settings, ThingId, Walker, WalkerSettings, World};
 
 fn world() -> World {
     let mut w = World::new();
@@ -192,4 +192,195 @@ fn stands_still_on_a_slope_it_could_climb() {
             "{degrees} degrees: crept {crept} in 30 s of standing still"
         );
     }
+}
+
+#[test]
+fn slides_off_ground_too_steep_to_climb() {
+    // Default walkers climb up to 45 degrees.
+    for degrees in [55.0, 60.0, 70.0] {
+        let (mut w, height) = slope(degrees);
+        w.step();
+        let mut p = Walker::new(
+            &mut w,
+            ThingId(1),
+            Vec3::new(32.0, height(32.0), 32.0),
+            WalkerSettings::default(),
+        );
+        let start = p.feet();
+        walk(&mut w, &mut p, Vec2::ZERO, 1.5);
+        let dropped = start.y - p.feet().y;
+        // Sliding freely it would drop g sin² a t² / 2: about 8 m at 60 degrees.
+        assert!(
+            dropped > 3.0,
+            "{degrees} degrees: dropped only {dropped:.2} m in 1.5 s, feet {:?}",
+            p.feet()
+        );
+        assert!(
+            p.feet().x > start.x,
+            "{degrees} degrees: slid downhill, feet {:?}",
+            p.feet()
+        );
+    }
+}
+
+#[test]
+fn cant_jump_or_walk_up_ground_too_steep_to_climb() {
+    let (mut w, height) = slope(60.0);
+    w.step();
+    let mut p = Walker::new(
+        &mut w,
+        ThingId(1),
+        Vec3::new(40.0, height(40.0), 32.0),
+        WalkerSettings::default(),
+    );
+    let start = p.feet();
+    // Walk uphill (-X) and press jump every step for 3 s.
+    for _ in 0..180 {
+        p.step(&mut w, Vec2::NEG_X, true);
+        w.step();
+    }
+    assert!(
+        p.feet().y < start.y + 0.5,
+        "climbed a 60 degree slope from {start:?} to {:?}",
+        p.feet()
+    );
+}
+
+#[test]
+fn slides_off_a_steep_ramp_it_stood_on() {
+    let mut w = world();
+    ramp(&mut w, 60.0);
+    w.step();
+    // Stand it on the ramp's slope, 6 m along (about 5.2 m up).
+    let a = 60f32.to_radians();
+    let on = Vec3::new(10.0 + a.cos() * 6.0, a.sin() * 6.0 + 0.05, 32.0);
+    let mut p = Walker::new(&mut w, ThingId(1), on, WalkerSettings::default());
+    walk(&mut w, &mut p, Vec2::ZERO, 3.0);
+    assert!(
+        p.feet().y < 0.5,
+        "should slide down to the ground: feet {:?}",
+        p.feet()
+    );
+    assert!(p.on_ground(), "standing on the flat ground at the bottom");
+}
+
+fn touches(events: &[Event], a: ThingId, b: ThingId) -> usize {
+    events
+        .iter()
+        .filter(|e| {
+            matches!(e, Event::Touched { a: x, b: y }
+                if (*x == Some(a) && *y == Some(b)) || (*x == Some(b) && *y == Some(a)))
+        })
+        .count()
+}
+
+#[test]
+fn walking_into_a_thing_touches_it_once() {
+    let mut w = world();
+    add_box(
+        &mut w,
+        100,
+        Vec3::new(20.0, 1.0, 32.0),
+        Vec3::new(1.0, 1.0, 3.0),
+        Quat::IDENTITY,
+    );
+    w.step();
+    let me = ThingId(1);
+    let mut p = Walker::new(
+        &mut w,
+        me,
+        Vec3::new(14.0, 0.0, 32.0),
+        WalkerSettings::default(),
+    );
+    let mut events = Vec::new();
+    // Walk into the box and keep pressing against it.
+    for _ in 0..(4.0 * 60.0) as usize {
+        p.step(&mut w, Vec2::X, false);
+        w.step();
+        events.extend(w.events());
+    }
+    assert_eq!(touches(&events, me, ThingId(100)), 1, "{events:?}");
+    // Nothing else, and not the ground over and over.
+    assert!(
+        events.iter().all(|e| matches!(
+            e,
+            Event::Touched {
+                b: Some(_),
+                a: Some(_)
+            }
+        )),
+        "{events:?}"
+    );
+    // Back off, then walk in again: a second touch.
+    let mut events = Vec::new();
+    walk(&mut w, &mut p, Vec2::NEG_X, 1.0);
+    events.extend(w.events());
+    walk(&mut w, &mut p, Vec2::X, 2.0);
+    events.extend(w.events());
+    assert_eq!(touches(&events, me, ThingId(100)), 1, "{events:?}");
+}
+
+#[test]
+fn standing_beside_a_thing_doesnt_touch_it_again() {
+    let mut w = world();
+    add_box(
+        &mut w,
+        100,
+        Vec3::new(20.0, 1.0, 32.0),
+        Vec3::new(1.0, 1.0, 3.0),
+        Quat::IDENTITY,
+    );
+    w.step();
+    let me = ThingId(1);
+    let mut p = Walker::new(
+        &mut w,
+        me,
+        Vec3::new(16.0, 0.0, 32.0),
+        WalkerSettings::default(),
+    );
+    walk(&mut w, &mut p, Vec2::X, 2.0);
+    let _ = w.events();
+    // Stop against it and stand there.
+    walk(&mut w, &mut p, Vec2::ZERO, 3.0);
+    assert_eq!(touches(&w.events(), me, ThingId(100)), 0);
+}
+
+#[test]
+fn a_ball_rolling_into_the_walker_touches_it_once() {
+    let mut w = world();
+    let ball = Settings {
+        shape: tf_physics::Shape::Ball,
+        moves: tf_physics::Moves::PushedByPhysics,
+        ..Settings::default()
+    };
+    let shape = Resolved::Ball {
+        center: Vec3::ZERO,
+        radius: 0.3,
+    };
+    w.add(
+        ThingId(100),
+        &ball,
+        &shape,
+        Pose::at(Vec3::new(26.0, 0.3, 32.0)),
+        1.0,
+    )
+    .unwrap();
+    w.step();
+    let me = ThingId(1);
+    let mut p = Walker::new(
+        &mut w,
+        me,
+        Vec3::new(32.0, 0.0, 32.0),
+        WalkerSettings::default(),
+    );
+    walk(&mut w, &mut p, Vec2::ZERO, 0.5);
+    let _ = w.events();
+    w.push(ThingId(100), Vec3::X * 4.0 * ball.weight_kg);
+    let mut events = Vec::new();
+    for _ in 0..180 {
+        p.step(&mut w, Vec2::ZERO, false);
+        w.step();
+        events.extend(w.events());
+    }
+    assert_eq!(touches(&events, me, ThingId(100)), 1, "{events:?}");
 }
