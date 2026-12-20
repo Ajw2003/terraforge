@@ -1,12 +1,12 @@
 # Plan: everything Unity's C# gives a game, in Terra Forge's Logic
-Date: 2026-12-20. Status: waiting for the owner's okay. Nothing here is built yet.
+Date: 2026-12-20. Status: approved by the owner on 2026-12-20 with all four picks (Rotation, Every frame and After every step, inheritance and interfaces as boxes, speed first). Slice 1 built; section 8 says how it came out.
 
 Builds on: `2026-12-20-logic-types-design.md` (C# types, scope, lists, Unity's library, methods,
 enums and structs, all in v0.9.0) and `2026-12-19-logic-graph-design.md` (Logic, Show as C#,
 C# scripts). Works beside the guides task, which is adding **Destroy**, **Hide** and **Show**
 (`SetActive`) and **Play a sound** for the Coin hunt guide.
 
-Pictures: `docs/design/unity-csharp/1-coverage-map.png`, `2-slices.png`, `3-faster-runner.png`.
+Pictures: `docs/design/unity-csharp/1-coverage-map.png`, `2-slices.png`, `3-faster-runner.png` (the plan; section 8 has how slice 1 came out).
 
 ## 1 What the owner asked
 "I want to be able to have all the functionality of unity c# here so I can build a game properly
@@ -191,3 +191,28 @@ games easier to build and fix.
 - The app is run, the new boxes used on a small scene, and screenshots added to the PR.
 - Slice 1 adds a speed test: a fixed graph must stay under a time per box, and 300 things running
   100 boxes each must play without pausing.
+
+## 8 How slice 1 came out
+Measured on this cloud computer in an optimised build, one Repeat turn of `sum += i * 2` (two
+boxes):
+
+| Runner | Time a turn | Against 0.9.0 |
+|---|---|---|
+| 0.9.0 | 417 ns | 1x |
+| With the tables worked out at Play | 153 ns | 2.7x |
+| And number and bool maths on plain numbers | 67 ns | 6.2x |
+
+- The aim was 10 times. Number and bool maths got 6 times; every other box (positions, text,
+  lists, things) gets the tables, which made the same chain 2.7 times faster on their own. The
+  rest of the time now goes on the chain's stack and on `Value`s for the boxes the plain-number
+  maths doesn't cover. Positions, `Vector2` and Mathf can join the plain-number maths when later
+  slices touch them.
+- What was built is the "worked out once" idea in section 3, as tables rather than one flat list
+  of steps: each box has a number, and its links, pin types and variable are read from tables by
+  that number. The chain's stack still runs the boxes, so Wait, Break, Continue, Return and Call
+  behave exactly as before.
+- The 10,000 limit is for each chain in one step. 300 things each running about 100 boxes a step
+  pause play in 0.9.0 and play on now.
+- A speed test fails if the turn above takes more than 250 ns (Checks runs it in an optimised
+  build), and 600 made-up graphs of number and bool maths, some dividing ints by 0, end with the
+  same fields and the same mistakes with the plain-number maths on and off.
