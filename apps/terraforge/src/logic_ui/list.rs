@@ -110,33 +110,40 @@ impl EditorApp {
             .logic
             .behaviours
             .get(&current)
-            .map(|l| l.iter().map(|b| (b.name.clone(), b.script.is_some())).collect())
+            .map(|l| {
+                l.iter()
+                    .map(|b| (b.name.clone(), b.script.is_some()))
+                    .collect()
+            })
             .unwrap_or_default();
-        list_header(ui, "Behaviours", |ui| {
+        ui.label(RichText::new("Behaviours").strong());
+        ui.horizontal_wrapped(|ui| {
             if ui
-                .small_button("+ C#")
-                .note("Add a C# script\nAdds rules written in C# instead of boxes. Running them needs the free .NET 10 SDK.")
-                .clicked()
-            {
-                self.add_script(&current);
-            }
-            if ui
-                .small_button("+")
+                .small_button("Add a behaviour")
                 .note("Add a behaviour\nAdds a new set of rules here, starting with When play starts.")
                 .spot(Spot::Named("logic.add_behaviour"))
                 .clicked()
             {
                 self.add_behaviour(&current);
             }
+            if ui
+                .small_button("Add a C# script")
+                .note("Add a C# script\nAdds rules written in C# instead of boxes. Running them needs the free .NET 10 SDK.")
+                .clicked()
+            {
+                self.add_script(&current);
+            }
         });
         if names.is_empty() {
-            ui.label(RichText::new("No behaviours here yet. Press + to add one.").weak());
+            ui.label(RichText::new("No behaviours here yet. Press Add a behaviour.").weak());
         }
-        let f2 = !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::F2));
+        let f2 =
+            !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::F2));
         for (i, (name, script)) in names.iter().enumerate() {
             if self.logic.renaming == Some(i) {
                 let mut new = name.clone();
-                let (r, changed) = ui_kit::commit_text(ui, ("logic_rename", i), &mut new, ui.available_width());
+                let (r, changed) =
+                    ui_kit::commit_text(ui, ("logic_rename", i), &mut new, ui.available_width());
                 r.request_focus();
                 let r = r.note("Name\nEnter keeps the new name, Esc puts back the old one. Show as C# uses it for the class name.");
                 if changed && !new.trim().is_empty() {
@@ -155,7 +162,11 @@ impl EditorApp {
                 }
                 continue;
             }
-            let text = if *script { format!("{name} (C#)") } else { name.clone() };
+            let text = if *script {
+                format!("{name} (C#)")
+            } else {
+                name.clone()
+            };
             let row = egui::Button::selectable(self.logic.open == i, text)
                 .min_size(egui::vec2(ui.available_width(), 26.0));
             let r = ui
@@ -201,7 +212,13 @@ impl EditorApp {
         let fields: Vec<(String, String, bool)> = b
             .fields
             .iter()
-            .map(|f| (f.name.clone(), defs.type_name(f.kind).to_string(), !f.constant))
+            .map(|f| {
+                (
+                    f.name.clone(),
+                    defs.type_name(f.kind).to_string(),
+                    !f.constant,
+                )
+            })
             .collect();
         let methods: Vec<String> = b.methods.iter().map(|m| m.name.clone()).collect();
         let enums: Vec<String> = b.enums.iter().map(|d| d.name.clone()).collect();
@@ -211,7 +228,7 @@ impl EditorApp {
         ui.add_space(8.0);
         list_header(ui, "Fields", |ui| {
             if ui
-                .small_button("+")
+                .small_button("Add")
                 .note("Add a field\nA new float field, starting at 0. Drag a field onto the canvas for Get or Set.")
                 .clicked()
             {
@@ -261,17 +278,37 @@ impl EditorApp {
         if fields.is_empty() {
             ui.label(RichText::new("None yet.").weak());
         }
-        let parts: [(&str, &str, &Vec<String>, fn(usize) -> DefPick); 4] = [
-            ("Methods", "Add a method\nA new void method with no parameters, and its Method box on the canvas.", &methods, DefPick::Method),
-            ("Enums", "Add an enum\nA new enum with three values to rename.", &enums, DefPick::Enum),
-            ("Structs", "Add a struct\nA new struct with a name and a number to start with.", &structs, DefPick::Struct),
-            ("Controls", "Add a control\nA new button on the F key, to rename and give its own keys. Controls are shared by every behaviour in the scene.", &controls, DefPick::Control),
+        let parts: [Part<'_>; 4] = [
+            (
+                "Methods",
+                "Add a method\nA new void method with no parameters, and its Method box on the canvas.",
+                &methods,
+                DefPick::Method,
+            ),
+            (
+                "Enums",
+                "Add an enum\nA new enum with three values to rename.",
+                &enums,
+                DefPick::Enum,
+            ),
+            (
+                "Structs",
+                "Add a struct\nA new struct with a name and a number to start with.",
+                &structs,
+                DefPick::Struct,
+            ),
+            (
+                "Controls",
+                "Add a control\nA new button on the F key, to rename and give its own keys. Controls are shared by every behaviour in the scene.",
+                &controls,
+                DefPick::Control,
+            ),
         ];
         for (title, add_note, names, make) in parts {
             ui.add_space(6.0);
             let mut add = false;
             list_header(ui, title, |ui| {
-                add = ui.small_button("+").note(add_note).clicked();
+                add = ui.small_button("Add").note(add_note).clicked();
             });
             if add {
                 let n = names.len();
@@ -312,6 +349,10 @@ impl EditorApp {
         self.logic.locked = None;
     }
 }
+
+/// One list in the Logic list: title, hover note of its +, names, and
+/// what picking a row picks.
+type Part<'a> = (&'a str, &'a str, &'a Vec<String>, fn(usize) -> DefPick);
 
 /// A list's title with its buttons at the right end.
 fn list_header(ui: &mut egui::Ui, title: &str, buttons: impl FnOnce(&mut egui::Ui)) {

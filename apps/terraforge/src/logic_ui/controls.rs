@@ -15,7 +15,13 @@ impl EditorApp {
         let mut controls = self.logic.controls.clone();
         let mut label = None;
         let plain = only.is_some();
-        crate::ui_kit::part(ui, plain, format!("Controls ({})", controls.len()), "logic_controls", false, |ui| {
+        crate::ui_kit::part(
+            ui,
+            plain,
+            format!("Controls ({})", controls.len()),
+            "logic_controls",
+            false,
+            |ui| {
                 ui.label(
                     RichText::new("The game's own controls, shared by all its rules, as in Unity's Input Manager. Read one with Is input button held, or with Axis when it has negative keys. One called Jump or Fire1 takes the place of Unity's.")
                         .weak(),
@@ -107,7 +113,8 @@ impl EditorApp {
                         negative: Vec::new(),
                     });
                 }
-            });
+            },
+        );
         if let Some(label) = label {
             self.logic.controls = controls;
             self.logic.label(label);

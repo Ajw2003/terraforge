@@ -15,15 +15,15 @@ use crate::guide::{Spot, Spotted};
 use crate::help::Note;
 use crate::ui_kit::{self, Kind};
 
-pub use list::FieldDrag;
 pub use adder::Adder;
+pub use list::FieldDrag;
 
 mod adder;
 mod box_list;
 mod controls;
-mod list;
 mod defs;
 mod fields;
+mod list;
 /// The Set variable button in Add a box, for a guide's outline.
 const SET_VARIABLE_SPOT: Spot = Spot::Named("logic.add.set_variable");
 /// The Set variable box that a walk asks you to link.
@@ -738,7 +738,13 @@ impl EditorApp {
             .map(|b| b.name.clone())
             .unwrap_or_default();
         if self.logic.current().is_some_and(|b| b.script.is_some()) {
-            ui_kit::editing_header(ui, Kind::Parts, "C# script", &behaviour, &format!("on {owner_name}"));
+            ui_kit::editing_header(
+                ui,
+                Kind::Parts,
+                "C# script",
+                &behaviour,
+                &format!("on {owner_name}"),
+            );
             self.behaviour_name_row(ui);
             self.script_inspector(ui);
             return;
@@ -750,26 +756,42 @@ impl EditorApp {
             self.logic.picked_def = None;
         }
         if let Some(id) = self.logic.locked
-            && self.logic.current().is_none_or(|b| b.graph.node(id).is_none())
+            && self
+                .logic
+                .current()
+                .is_none_or(|b| b.graph.node(id).is_none())
         {
             self.logic.locked = None;
         }
         let place = format!("in {behaviour}, on {owner_name}");
-        let shown = self
-            .logic
-            .locked
-            .or(if picked.len() == 1 { Some(picked[0]) } else { None });
+        let shown = self.logic.locked.or(if picked.len() == 1 {
+            Some(picked[0])
+        } else {
+            None
+        });
         if let Some(id) = shown {
             self.lock_row(ui, id);
             self.logic_box_settings(ui, id, &place);
         } else if picked.len() > 1 {
-            ui_kit::editing_header(ui, Kind::Shape, "Boxes", &format!("{} picked", picked.len()), &place);
+            ui_kit::editing_header(
+                ui,
+                Kind::Shape,
+                "Boxes",
+                &format!("{} picked", picked.len()),
+                &place,
+            );
             ui.label("Delete removes them. Ctrl+C copies them, Ctrl+D duplicates them.");
         } else if let Some(def) = self.logic.picked_def.filter(|d| self.def_exists(*d)) {
             self.def_inspector(ui, def, &place);
         } else {
             self.logic.picked_def = None;
-            ui_kit::editing_header(ui, Kind::Parts, "Behaviour", &behaviour, &format!("on {owner_name}"));
+            ui_kit::editing_header(
+                ui,
+                Kind::Parts,
+                "Behaviour",
+                &behaviour,
+                &format!("on {owner_name}"),
+            );
             self.behaviour_name_row(ui);
             if let Some(b) = self.logic.current() {
                 ui.label(
@@ -888,7 +910,9 @@ impl EditorApp {
 
     /// A field, method, enum, struct or control on its own, under a header.
     fn def_inspector(&mut self, ui: &mut egui::Ui, def: DefPick, place: &str) {
-        let Some(b) = self.logic.current() else { return };
+        let Some(b) = self.logic.current() else {
+            return;
+        };
         let (what, kind, name) = match def {
             DefPick::Field(i) => ("Field", Kind::Amount, b.fields[i].name.clone()),
             DefPick::Method(i) => ("Method", Kind::Motion, b.methods[i].name.clone()),

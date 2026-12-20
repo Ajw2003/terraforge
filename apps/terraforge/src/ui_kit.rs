@@ -228,8 +228,15 @@ pub fn editing_header(ui: &mut egui::Ui, kind: Kind, what: &str, name: &str, pla
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
                 kind.paint_icon(ui.painter(), rect, colour);
-                ui.label(egui::RichText::new(format!("{what} \u{b7} {name}")).strong().color(colour))
-                    .note(format!("{what}\nThe Inspector is showing this {}. Pick something else to change it.", what.to_lowercase()));
+                ui.label(
+                    egui::RichText::new(format!("{what} \u{b7} {name}"))
+                        .strong()
+                        .color(colour),
+                )
+                .note(format!(
+                    "{what}\nThe Inspector is showing this {}. Pick something else to change it.",
+                    what.to_lowercase()
+                ));
             });
             if !place.is_empty() {
                 ui.label(egui::RichText::new(place).weak());

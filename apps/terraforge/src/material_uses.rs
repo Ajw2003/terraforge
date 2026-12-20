@@ -573,7 +573,10 @@ impl EditorApp {
                 .note(format!("Material\nWhat {part} is drawn with in the 3D view and the Unity exports. Make materials in Materials mode; they show in this list. You can undo this."));
         });
         if names.is_empty() {
-            ui.label(RichText::new("No materials yet. Make one in Materials mode and it shows here.").weak());
+            ui.label(
+                RichText::new("No materials yet. Make one in Materials mode and it shows here.")
+                    .weak(),
+            );
         }
         match pick {
             Some(Some((material, name))) => self.use_material_on(key, part, material, &name),
@@ -585,8 +588,12 @@ impl EditorApp {
                 if let Err(e) = uses.save() {
                     self.notices.push(e);
                 }
-                self.history.push(format!("{part}: own look again"), Snapshot::material_uses(before));
-                self.message = format!("{part} has its own look again. Ctrl+Z puts the material back.");
+                self.history.push(
+                    format!("{part}: own look again"),
+                    Snapshot::material_uses(before),
+                );
+                self.message =
+                    format!("{part} has its own look again. Ctrl+Z puts the material back.");
             }
             _ => {}
         }

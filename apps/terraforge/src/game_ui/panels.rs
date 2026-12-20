@@ -248,8 +248,20 @@ impl EditorApp {
 
     fn element_inspector(&mut self, ui: &mut egui::Ui, before: Element) {
         let mut e = before.clone();
-        let screen = self.game_ui.doc.screens.get(self.game_ui.screen).map(|s| s.name.clone()).unwrap_or_default();
-        ui_kit::editing_header(ui, Sec::Parts, e.kind.word(), &e.name, &format!("on the screen {screen}"));
+        let screen = self
+            .game_ui
+            .doc
+            .screens
+            .get(self.game_ui.screen)
+            .map(|s| s.name.clone())
+            .unwrap_or_default();
+        ui_kit::editing_header(
+            ui,
+            Sec::Parts,
+            e.kind.word(),
+            &e.name,
+            &format!("on the screen {screen}"),
+        );
         ui_kit::commit_text(ui, ("game_ui_element_name", e.id), &mut e.name, f32::INFINITY)
             .0
             .note(if matches!(e.kind, Kind::Button(_)) {

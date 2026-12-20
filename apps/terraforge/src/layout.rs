@@ -975,7 +975,11 @@ impl EditorApp {
             self.layout_state.right_tab = RightTab::History;
             ui.close();
         }
-        if ui.button("Guides").note("Every step-by-step guide, at the foot of the left column.").clicked() {
+        if ui
+            .button("Guides")
+            .note("Every step-by-step guide, at the foot of the left column.")
+            .clicked()
+        {
             self.open_guides(false);
             ui.close();
         }
@@ -998,7 +1002,10 @@ impl EditorApp {
         let mut pick: Option<(String, LayoutSizes)> = None;
         for (name, note, sizes) in LayoutSizes::presets() {
             if ui
-                .add(egui::Button::selectable(self.layout_state.sizes == sizes, name))
+                .add(egui::Button::selectable(
+                    self.layout_state.sizes == sizes,
+                    name,
+                ))
                 .note(note)
                 .clicked()
             {
@@ -1007,7 +1014,10 @@ impl EditorApp {
         }
         if let Some(saved) = self.layout_state.saved
             && ui
-                .add(egui::Button::selectable(self.layout_state.sizes == saved, "My layout"))
+                .add(egui::Button::selectable(
+                    self.layout_state.sizes == saved,
+                    "My layout",
+                ))
                 .note("The arrangement you saved with Save my layout.")
                 .clicked()
         {
@@ -1103,7 +1113,10 @@ impl EditorApp {
             let running = self.help_slot_running();
             let guide = egui::Panel::bottom(format!("guide_{g}_{running}"));
             let guide = if running {
-                guide.resizable(true).default_size(GUIDE_RUNNING).size_range(120.0..=760.0)
+                guide
+                    .resizable(true)
+                    .default_size(GUIDE_RUNNING)
+                    .size_range(120.0..=760.0)
             } else {
                 guide.exact_size(GUIDE_IDLE)
             };
@@ -1124,7 +1137,9 @@ impl EditorApp {
                 .resizable(true)
                 .default_size(220.0)
                 .size_range(120.0..=600.0)
-                .show(ui, |ui| ui.add_enabled_ui(editing, |ui| self.scene_list(ui)));
+                .show(ui, |ui| {
+                    ui.add_enabled_ui(editing, |ui| self.scene_list(ui))
+                });
         }
         egui::CentralPanel::default_margins().show(ui, |ui| {
             ui.add_enabled_ui(editing, |ui| {
@@ -1184,13 +1199,15 @@ impl EditorApp {
         let shows = |name: &str| {
             search.trim().is_empty() || name.to_lowercase().contains(&search.trim().to_lowercase())
         };
-        let thing_picked = everything && (self.active_thing().is_some() || self.picked_group().is_some());
+        let thing_picked =
+            everything && (self.active_thing().is_some() || self.picked_group().is_some());
         for item in SceneItem::ALL {
             if !shows(item.label()) {
                 continue;
             }
-            let row = egui::Button::selectable(self.selected == item && !thing_picked, item.label())
-                .min_size(egui::vec2(ui.available_width(), 28.0));
+            let row =
+                egui::Button::selectable(self.selected == item && !thing_picked, item.label())
+                    .min_size(egui::vec2(ui.available_width(), 28.0));
             if ui.add(row).note(item.help()).clicked() {
                 self.selected = item;
                 if thing_picked {
@@ -1335,6 +1352,16 @@ impl EditorApp {
     /// shortcuts and What's new, with tabs when more than one is open.
     fn help_slot(&mut self, ui: &mut egui::Ui) {
         let tab = self.help_tabs(ui);
+        // A running guide scrolls its own steps under its buttons.
+        if tab == HelpTab::Guide
+            && self.guide.is_some()
+            && !self.guides.picker_open
+            && !self.guides.list_open
+            && self.mode != Mode::Characters
+        {
+            self.guide_tab(ui);
+            return;
+        }
         egui::ScrollArea::vertical()
             .id_salt(("help_slot", tab))
             .auto_shrink(false)
@@ -1420,7 +1447,10 @@ impl EditorApp {
         let mut undo = 0;
         for (i, label) in upcoming.iter().enumerate().rev() {
             if ui
-                .add(egui::Button::new(RichText::new(format!("{label} (undone)")).weak()).frame(false))
+                .add(
+                    egui::Button::new(RichText::new(format!("{label} (undone)")).weak())
+                        .frame(false),
+                )
                 .note("Does the changes up to this one again.")
                 .clicked()
             {
