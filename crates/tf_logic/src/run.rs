@@ -92,6 +92,41 @@ pub enum ScreenChange {
     Hide(String),
 }
 
+/// A Play a sound from a graph or a script.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SoundPlay {
+    /// The name in the box, as typed: [`find_sound`] matches it to a file.
+    pub name: String,
+    /// Where it plays from; none for the whole scene's rules.
+    pub at: Option<Vec3>,
+}
+
+/// The scene sound file a Play a sound box means: the file itself
+/// ("coin.wav"), or its name without the ending and with spaces, dashes
+/// and underscores the same ("Coin" for "coin.wav", "Big coin" for
+/// "big_coin.ogg"), in any case.
+pub fn find_sound<'a>(name: &str, files: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let key = |s: &str| names::key(&s.replace(['_', '-'], " "));
+    let want = key(name.trim());
+    if want.is_empty() {
+        return None;
+    }
+    let files: Vec<&str> = files.into_iter().collect();
+    files
+        .iter()
+        .find(|f| f.eq_ignore_ascii_case(name.trim()))
+        .or_else(|| {
+            files.iter().find(|f| {
+                let stem = std::path::Path::new(f)
+                    .file_stem()
+                    .and_then(|x| x.to_str())
+                    .unwrap_or(f);
+                key(stem) == want
+            })
+        })
+        .copied()
+}
+
 /// What one frame did.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GameFrame {
@@ -208,6 +243,9 @@ pub struct Game {
     values: BTreeMap<String, f32>,
     /// Show screen and Hide screen, waiting for the UI to take them.
     screens: Vec<ScreenChange>,
+    /// Play a sound: the sound's name and where it plays from, waiting for
+    /// the editor (or a built game) to play them.
+    sounds: Vec<SoundPlay>,
     started: bool,
     text: Option<(String, u64)>,
     stop: bool,
@@ -295,6 +333,7 @@ impl Game {
             ui_values: Vec::new(),
             values: BTreeMap::new(),
             screens: Vec::new(),
+            sounds: Vec::new(),
             started: false,
             text: None,
             stop: false,
@@ -489,6 +528,59 @@ impl Game {
         std::mem::take(&mut self.screens)
     }
 
+    /// Play a sound since the last call, oldest first.
+    pub fn take_sounds(&mut self) -> Vec<SoundPlay> {
+        std::mem::take(&mut self.sounds)
+    }
+
+    /// After a step: what destroyed things' rules kept is freed.
+    fn free_destroyed(&mut self) {
+        for inst in &mut self.instances {
+            if let Some(me) = inst.me
+                && !inst.fields.is_empty()
+                && !self.world.is_active(me)
+                && self.world.pose(me).is_none()
+            {
+                inst.fields = Vec::new();
+            }
+        }
+    }
+
+    /// Whether `inst`'s thing is hidden or destroyed, so its rules wait.
+    fn away(world: &PlayWorld, inst: &Instance) -> bool {
+        inst.me.is_some_and(|id| !world.is_active(id))
+    }
+
+    /// Destroy, Hide or Show, from a box or a script.
+    fn act_on(&mut self, op: Op, id: u64) {
+        match op {
+            Op::Destroy => {
+                if self.world.destroy(id) {
+                    // Its rules stop for good. Their fields are freed once
+                    // this step's chains are done (see free_destroyed).
+                    for inst in self.instances.iter_mut().filter(|i| i.me == Some(id)) {
+                        inst.timers.clear();
+                    }
+                    let gone: Vec<usize> = self
+                        .instances
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, i)| i.me == Some(id))
+                        .map(|(n, _)| n)
+                        .collect();
+                    self.waiting.retain(|t| !gone.contains(&t.instance));
+                }
+            }
+            Op::Hide => {
+                self.world.set_active(id, false);
+            }
+            Op::Show => {
+                self.world.set_active(id, true);
+            }
+            _ => {}
+        }
+    }
+
     /// The public fields of an instance's behaviour, with their places.
     fn public_fields<'a>(&'a self, i: &'a Instance) -> impl Iterator<Item = (usize, &'a str)> + 'a {
         self.behaviours
@@ -582,6 +674,7 @@ impl Game {
         if result.is_ok() && self.scripts.is_some() {
             result = self.run_scripts(now, &inputs);
         }
+        self.free_destroyed();
         self.world.end_step(actions);
         match result {
             Ok(()) => None,
@@ -685,11 +778,13 @@ impl Game {
             }
         }
         let moved = self.world.moved_things().collect();
+        let gone = self.world.gone().collect();
         let step = ScriptStep {
             step: now,
             first: inputs.first,
             player: self.world.player_position(),
             moved,
+            gone,
             events,
             keys: inputs.keys.clone(),
             messages: inputs.messages.clone(),
@@ -725,6 +820,14 @@ impl Game {
                 ScriptCommand::Stop => self.stop = true,
                 ScriptCommand::ShowScreen(n) => self.screens.push(ScreenChange::Show(n)),
                 ScriptCommand::HideScreen(n) => self.screens.push(ScreenChange::Hide(n)),
+                ScriptCommand::Destroy(id) => self.act_on(Op::Destroy, id),
+                ScriptCommand::SetActive(id, on) => {
+                    self.act_on(if on { Op::Show } else { Op::Hide }, id)
+                }
+                ScriptCommand::PlaySound(name, at) => {
+                    let at = at.and_then(|id| self.world.pose(id)).map(|p| p.position);
+                    self.sounds.push(SoundPlay { name, at });
+                }
                 ScriptCommand::Value(n, v) => {
                     self.values.insert(names::key(&n), v);
                 }
@@ -762,6 +865,11 @@ impl Game {
             let Some(graph) = Self::graph(behaviours, inst) else {
                 continue;
             };
+            if Self::away(&self.world, inst) {
+                // Hidden things' rules wait (their timers too); destroyed
+                // things' rules have stopped.
+                continue;
+            }
             let ended: Vec<String> = inst
                 .timers
                 .iter()
@@ -846,6 +954,18 @@ impl Game {
         for mut task in tasks {
             if self.stop {
                 break;
+            }
+            if Self::away(&self.world, &self.instances[task.instance]) {
+                // Destroyed or hidden by an earlier chain this step: a
+                // waiting chain of a hidden thing waits on.
+                if self
+                    .world
+                    .pose(self.instances[task.instance].me.unwrap_or(u64::MAX))
+                    .is_some()
+                {
+                    self.waiting.push(task);
+                }
+                continue;
             }
             let Some(graph) = Self::graph(behaviours, &self.instances[task.instance]) else {
                 continue;
@@ -1038,6 +1158,44 @@ impl Game {
                         Op::StopPlay => {
                             self.stop = true;
                             task.stack.clear();
+                        }
+                        Op::Destroy | Op::Hide | Op::Show => {
+                            let target = match self.input(graph, task, id, 1, runs)?.thing() {
+                                ThingRef::Id(t) => t,
+                                ThingRef::Player => {
+                                    return Err(self.error_at(
+                                        graph,
+                                        task,
+                                        id,
+                                        format!(
+                                            "the player can't be {}.",
+                                            match op {
+                                                Op::Destroy => "destroyed",
+                                                Op::Hide => "hidden",
+                                                _ => "shown",
+                                            }
+                                        ),
+                                    ));
+                                }
+                                _ => {
+                                    return Err(self.error_at(graph, task, id, "there is no thing here. Link one to Thing, or put this behaviour on a thing.".into()));
+                                }
+                            };
+                            // As in Unity, the chain that destroys its own
+                            // thing still runs to its end this step.
+                            self.act_on(op, target);
+                            task.stack.push(then(0));
+                        }
+                        Op::PlaySound => {
+                            let at = self.instances[task.instance]
+                                .me
+                                .and_then(|me| self.world.pose(me))
+                                .map(|p| p.position);
+                            self.sounds.push(SoundPlay {
+                                name: node.kind.name.trim().to_owned(),
+                                at,
+                            });
+                            task.stack.push(then(0));
                         }
                         Op::LocalVariable => {
                             let kind = node.kind.ty.unwrap_or(PinKind::Number);

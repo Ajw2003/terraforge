@@ -41,6 +41,27 @@ pub struct LogicState {
 }
 
 impl LogicState {
+    /// The sound names every Play a sound box and every C# `PlaySound("...")`
+    /// asks for, so the scene keeps those sound files.
+    pub fn sounds_played(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for b in self.behaviours.values().flatten() {
+            for n in b.graph.nodes() {
+                if n.kind.op == Op::PlaySound && !n.kind.name.trim().is_empty() {
+                    out.push(n.kind.name.trim().to_owned());
+                }
+            }
+            if let Some(script) = &b.script {
+                for part in script.split("PlaySound(\"").skip(1) {
+                    if let Some(end) = part.find('"') {
+                        out.push(part[..end].to_owned());
+                    }
+                }
+            }
+        }
+        out
+    }
+
     pub fn label(&mut self, label: impl Into<String>) {
         self.edit_label = Some(label.into());
     }
@@ -264,6 +285,91 @@ impl GraphLook<LogicNode> for Look {
 pub struct Owner {
     pub key: String,
     pub name: String,
+}
+
+impl EditorApp {
+    /// The sound file names in the scene, and the Library's that aren't in
+    /// it yet, for Play a sound's settings.
+    fn sound_choices(&self) -> (Vec<String>, Vec<String>) {
+        let scene: Vec<String> = self.sound.store.names().map(str::to_owned).collect();
+        let library = self
+            .sound
+            .library
+            .iter()
+            .map(|l| l.file.clone())
+            .filter(|f| {
+                tf_logic::find_sound(&sound_stem(f), scene.iter().map(String::as_str)).is_none()
+            })
+            .collect();
+        (scene, library)
+    }
+
+    /// Play a sound's settings: which of the scene's sounds it plays. A
+    /// Library sound picked here goes in `bring`, to be copied into the
+    /// scene, so the scene file and a built game have it.
+    fn sound_picker(
+        ui: &mut egui::Ui,
+        id: NodeId,
+        name: &mut String,
+        (scene, library): &(Vec<String>, Vec<String>),
+        bring: &mut Option<String>,
+    ) -> bool {
+        let mut changed = false;
+        ui.horizontal(|ui| {
+            ui.label("Sound");
+            let now = if name.trim().is_empty() { "pick one".to_owned() } else { name.clone() };
+            egui::ComboBox::from_id_salt(("logic_box_sound", id))
+                .selected_text(now)
+                .show_ui(ui, |ui| {
+                    for f in scene {
+                        let n = sound_stem(f);
+                        if ui.selectable_label(name.as_str() == n, &n).note(format!("{n}\nIn this scene: {f}.")).clicked() {
+                            *name = n;
+                            changed = true;
+                        }
+                    }
+                    if !library.is_empty() {
+                        ui.separator();
+                        ui.label(RichText::new("From the Library").weak());
+                        for f in library {
+                            let n = sound_stem(f);
+                            if ui.selectable_label(false, &n).note(format!("{n}\nCopies {f} from the Library into this scene.")).clicked() {
+                                *bring = Some(f.clone());
+                            }
+                        }
+                    }
+                    if scene.is_empty() && library.is_empty() {
+                        ui.label(RichText::new("No sounds yet. Make one in Sound mode and save it to the Library.").weak());
+                    }
+                })
+                .response
+                .spot(Spot::Named("logic.box_sound"))
+                .note("Sound\nWhich of the scene's sounds this box plays. Make one in Sound mode, or bring a file into the Library.");
+        });
+        if bring.is_none()
+            && !name.trim().is_empty()
+            && tf_logic::find_sound(name, scene.iter().map(String::as_str)).is_none()
+        {
+            ui.label(
+                RichText::new(format!(
+                    "There is no sound called {} in this scene yet. Pick one above.",
+                    name.trim()
+                ))
+                .color(ui.visuals().warn_fg_color),
+            );
+        }
+        changed
+    }
+}
+
+/// "big_coin.wav" to "Big coin", as a Play a sound box names it.
+fn sound_stem(file: &str) -> String {
+    crate::sound::nice_name(
+        std::path::Path::new(file)
+            .file_stem()
+            .and_then(|x| x.to_str())
+            .unwrap_or(file),
+    )
 }
 
 impl EditorApp {
@@ -695,6 +801,8 @@ impl EditorApp {
     }
 
     fn logic_box_settings(&mut self, ui: &mut egui::Ui, id: NodeId) {
+        let sounds = self.sound_choices();
+        let mut bring: Option<String> = None;
         let Some(b) = self.logic.current() else {
             return;
         };
@@ -737,6 +845,8 @@ impl EditorApp {
                     RichText::new("Add a method under Methods in the Inspector first.").weak(),
                 );
             }
+        } else if w.named == Some("Sound") {
+            changed |= Self::sound_picker(ui, id, &mut k.name, &sounds, &mut bring);
         } else if let Some(what) = w.named {
             ui.horizontal(|ui| {
                 ui.label(what);
@@ -837,6 +947,15 @@ impl EditorApp {
                     *v = shown;
                     changed = true;
                 }
+            }
+        }
+        if let Some(f) = bring {
+            match self.library_sound_to_scene(&f) {
+                Ok(file) => {
+                    k.name = sound_stem(&file);
+                    changed = true;
+                }
+                Err(e) => self.notices.push(format!("Couldn't use that sound: {e}")),
             }
         }
         if changed

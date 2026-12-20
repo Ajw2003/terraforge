@@ -73,6 +73,11 @@ struct Tracked {
     /// Drawn from play's copy: it moves, or game rules moved it.
     drawn: bool,
     stopped: bool,
+    /// Hide took it out of the game for now: not drawn, no bumps or zones,
+    /// and its rules wait. Show puts it back.
+    hidden: bool,
+    /// What it was built from, to put it back in physics after Hide.
+    source: Option<Box<SceneThing>>,
 }
 
 pub struct PlayWorld {
@@ -87,6 +92,9 @@ pub struct PlayWorld {
     touched: BTreeSet<u64>,
     /// Problems from steps not yet handed out.
     pending: Vec<Problem>,
+    /// Things Destroy took out of the game for good, so the editor stops
+    /// drawing its own copy. Only ids are kept: the rest is freed.
+    destroyed: BTreeSet<u64>,
 }
 
 /// Events kept for the game rules between reads.
@@ -126,6 +134,8 @@ impl PlayWorld {
                 moves,
                 drawn: moves,
                 stopped: false,
+                hidden: false,
+                source: in_physics.then(|| Box::new(t.clone())),
             });
         }
         // Rays only see what was there at the last step.
@@ -183,6 +193,7 @@ impl PlayWorld {
             events: Vec::new(),
             touched: BTreeSet::new(),
             pending: Vec::new(),
+            destroyed: BTreeSet::new(),
         }
     }
 
@@ -235,7 +246,7 @@ impl PlayWorld {
         self.physics.step();
         self.clock.steps += 1;
         for t in &mut self.things {
-            if t.stopped || !t.in_physics || !t.drawn {
+            if t.stopped || t.hidden || !t.in_physics || !t.drawn {
                 continue;
             }
             if let Some(p) = self.physics.pose(ThingId(t.id)) {
@@ -296,18 +307,24 @@ impl PlayWorld {
     /// it), where it is now, smoothed between steps, as (id, pose, size).
     pub fn moving(&self) -> impl Iterator<Item = (u64, Pose, f32)> + '_ {
         let t = self.clock.between();
-        self.things.iter().filter(|m| m.drawn).map(move |m| {
-            let pose = Pose {
-                position: m.before.position.lerp(m.now.position, t),
-                rotation: m.before.rotation.slerp(m.now.rotation, t),
-            };
-            (m.id, pose, m.scale)
-        })
+        self.things
+            .iter()
+            .filter(|m| m.drawn && !m.hidden)
+            .map(move |m| {
+                let pose = Pose {
+                    position: m.before.position.lerp(m.now.position, t),
+                    rotation: m.before.rotation.slerp(m.now.rotation, t),
+                };
+                (m.id, pose, m.scale)
+            })
     }
 
     /// Every thing in play and where it is after the last step.
     pub fn all_things(&self) -> impl Iterator<Item = (u64, Pose)> + '_ {
-        self.things.iter().map(|m| (m.id, m.now))
+        self.things
+            .iter()
+            .filter(|m| !m.hidden)
+            .map(|m| (m.id, m.now))
     }
 
     /// Things that move or were moved, and where they are after the last
@@ -315,7 +332,7 @@ impl PlayWorld {
     pub fn moved_things(&self) -> impl Iterator<Item = (u64, Vec3)> + '_ {
         self.things
             .iter()
-            .filter(|m| m.drawn)
+            .filter(|m| m.drawn && !m.hidden)
             .map(|m| (m.id, m.now.position))
     }
 
@@ -334,7 +351,7 @@ impl PlayWorld {
         let Some(t) = self.things.iter_mut().find(|m| m.id == id) else {
             return false;
         };
-        if t.stopped {
+        if t.stopped || t.hidden {
             return false;
         }
         let pose = Pose {
@@ -357,7 +374,7 @@ impl PlayWorld {
     /// Shove a thing that is pushed by physics (kg m/s). Others don't move.
     pub fn push(&mut self, id: u64, impulse: Vec3) -> bool {
         match self.find(id) {
-            Some(t) if t.in_physics && !t.stopped => {
+            Some(t) if t.in_physics && !t.stopped && !t.hidden => {
                 self.physics.push(ThingId(id), impulse);
                 true
             }
@@ -371,6 +388,67 @@ impl PlayWorld {
             .iter()
             .filter(move |t| t.key == key)
             .map(|t| t.id)
+    }
+
+    /// Destroy: take a thing out of the game for good, as Unity's
+    /// `Destroy(gameObject)`. Its physics body and everything play kept for
+    /// it are freed; only its id stays, so it is never drawn again. Stopping
+    /// play brings it back, because play never changes the scene.
+    pub fn destroy(&mut self, id: u64) -> bool {
+        let Some(i) = self.things.iter().position(|m| m.id == id) else {
+            return false;
+        };
+        let t = self.things.swap_remove(i);
+        if t.in_physics {
+            self.physics.remove(ThingId(id));
+        }
+        self.events.retain(|e| !event_names(e, id));
+        self.touched.remove(&id);
+        self.destroyed.insert(id);
+        true
+    }
+
+    /// Hide (`on` false) or Show (`on` true) a thing, as Unity's
+    /// `SetActive`. A hidden thing isn't drawn, bumps nothing, sets off no
+    /// zone and its rules wait; Show puts it back where it was. False when
+    /// there is no such thing (or it was destroyed).
+    pub fn set_active(&mut self, id: u64, on: bool) -> bool {
+        let Some(t) = self.things.iter_mut().find(|m| m.id == id) else {
+            return false;
+        };
+        if t.hidden != on {
+            return true;
+        }
+        t.hidden = !on;
+        if on {
+            t.before = t.now;
+            if let Some(src) = &t.source
+                && !t.stopped
+            {
+                let mut back = (**src).clone();
+                back.pose = t.now;
+                t.in_physics = add(&mut self.physics, &back).is_ok();
+            }
+        } else if t.in_physics {
+            self.physics.remove(ThingId(id));
+            t.in_physics = false;
+            self.events.retain(|e| !event_names(e, id));
+        }
+        true
+    }
+
+    /// False for a thing that is hidden or destroyed.
+    pub fn is_active(&self, id: u64) -> bool {
+        !self.destroyed.contains(&id) && self.find(id).is_none_or(|t| !t.hidden)
+    }
+
+    /// Every thing hidden or destroyed now: the editor draws none of them.
+    pub fn gone(&self) -> impl Iterator<Item = u64> + '_ {
+        self.things
+            .iter()
+            .filter(|t| t.hidden)
+            .map(|t| t.id)
+            .chain(self.destroyed.iter().copied())
     }
 
     /// The Library or model key a thing is a copy of.
@@ -425,6 +503,15 @@ impl PlayWorld {
     /// Change the player's values while playing.
     pub fn set_player_settings(&mut self, s: PlayerSettings) {
         self.player.settings = s;
+    }
+}
+
+/// Whether an event is about thing `id`.
+fn event_names(e: &Event, id: u64) -> bool {
+    let is = |t: ThingId| t.0 == id;
+    match *e {
+        Event::Entered { zone, other } | Event::Left { zone, other } => is(zone) || is(other),
+        Event::Touched { a, b } => a.is_some_and(is) || b.is_some_and(is),
     }
 }
 

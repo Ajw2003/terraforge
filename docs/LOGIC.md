@@ -40,7 +40,7 @@ and boxes that nothing starts, each with **Show me**.
 | Group | Boxes |
 |---|---|
 | When | When play starts, Every step, When a key is pressed, When a key is let go, When something enters, When something leaves, When something touches this, When a timer ends, When a message arrives, When a button is pressed |
-| Do | Move, Set position, Push, Show text, Send message, Show screen, Hide screen, Start timer, Stop play, Write to the log (`Debug.Log`) |
+| Do | Move, Set position, Push, Show text, Send message, Show screen, Hide screen, Start timer, Stop play, Destroy (`Destroy`), Hide and Show (`SetActive`), Play a sound (`PlaySound`), Write to the log (`Debug.Log`) |
 | Decide and wait | If (a No that goes straight to another If is `else if`), Repeat (with its counter `i`), While, For each (with its `Item`), Break, Continue, Wait |
 | Variables | Variable, Set variable, Change variable (`+=`), Take from variable (`-=`), Count up (`++`), Count down (`--`), Local variable |
 | Values | int, float, double, bool, string, char, Position, X, Y and Z of, Vector2, x and y of, Color, r, g, b and a of, This thing, The player, Nobody (`null`), Position of, Distance, Is the player, Random number, Seconds played |
@@ -67,6 +67,18 @@ open; the rest start folded.
 - **When a button is pressed** starts when the player presses the button with that name on a
   screen from Menus and HUD; **Show screen** and **Hide screen** show and hide screens by name.
   A screen's fill-ins, bars and sliders read and set variables by name. See docs/GAME-UI.md.
+- **Destroy** takes a thing out of the game for good, like Unity's `Destroy(gameObject)`: it
+  isn't drawn, bumps nothing, sets off no zone, its rules stop, and play frees its physics body
+  and what its rules kept. The chain that destroys its own thing still runs to its end that step,
+  as in Unity. Stop brings everything back, because play never changes the scene.
+- **Hide** and **Show** are Unity's `SetActive(false)` and `SetActive(true)`: a hidden thing
+  isn't drawn, bumps nothing and sets off no zone, and its own rules (timers too) wait until
+  Show puts it back where it was. An empty Thing on all three is the thing the rules are on;
+  the player can't be destroyed or hidden.
+- **Play a sound** plays one of the scene's sounds once, from where its thing is (everywhere,
+  for the whole scene's rules). Pick the sound in the box's settings: a Library sound picked
+  there is copied into the scene, so the scene file and a built game have it. C#:
+  `PlaySound("Coin")`.
 - See **Types and variables** below for fields, local variables and constants.
 
 ## Types and variables

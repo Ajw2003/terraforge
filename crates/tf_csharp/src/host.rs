@@ -293,6 +293,7 @@ impl Scripts for ScriptHost {
             "first": step.first,
             "player": pos(step.player),
             "moved": moved,
+            "gone": step.gone,
             "events": events,
             "keys": keys,
             "messages": step.messages,
@@ -334,6 +335,19 @@ pub fn commands(reply: &Json) -> Vec<ScriptCommand> {
             out.push(ScriptCommand::Message(m.to_owned()));
         } else if c.get("stop").is_some() {
             out.push(ScriptCommand::Stop);
+        } else if let Some(id) = c.get("destroy").and_then(Json::as_u64) {
+            out.push(ScriptCommand::Destroy(id));
+        } else if let Some(a) = c.get("active")
+            && let (Some(id), Some(on)) = (id(a), a.get(1).and_then(Json::as_bool))
+        {
+            out.push(ScriptCommand::SetActive(id, on));
+        } else if let Some(a) = c.get("sound")
+            && let Some(name) = a.get(0).and_then(Json::as_str)
+        {
+            out.push(ScriptCommand::PlaySound(
+                name.to_owned(),
+                a.get(1).and_then(Json::as_u64),
+            ));
         } else if let Some(n) = c.get("show_screen").and_then(Json::as_str) {
             out.push(ScriptCommand::ShowScreen(n.to_owned()));
         } else if let Some(n) = c.get("hide_screen").and_then(Json::as_str) {

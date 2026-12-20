@@ -483,6 +483,7 @@ impl EditorApp {
         if let Some(line) = s.game.take_printed().pop() {
             s.printed = Some(line);
         }
+        let sounds = s.game.take_sounds();
         if let Some(e) = frame.error {
             self.notices.push(e.line());
             if let Some(f) = &e.file {
@@ -512,19 +513,61 @@ impl EditorApp {
         self.camera.position = view.eye;
         self.camera.yaw = view.yaw;
         self.camera.pitch = view.pitch;
-        let poses: std::collections::HashMap<u64, (Pose, f32)> = s
+        let mut poses: std::collections::HashMap<u64, (Pose, f32)> = s
             .game
             .world
             .moving()
             .filter(|(id, _, _)| id & MODEL_BIT == 0)
             .map(|(id, pose, scale)| (id, (pose, scale)))
             .collect();
+        // Hidden and destroyed things are drawn at size 0, which draws nothing.
+        poses.extend(
+            s.game
+                .world
+                .gone()
+                .filter(|id| id & MODEL_BIT == 0)
+                .map(|id| (id, (Pose::at(tf_core::glam::Vec3::ZERO), 0.0))),
+        );
         self.show_play_models();
-        if !poses.is_empty() {
+        if !poses.is_empty() && self.scatter.play_poses.as_ref() != Some(&poses) {
             self.scatter.play_poses = Some(poses);
             self.scatter.objects_dirty = true;
         }
+        self.play_rule_sounds(sounds);
         ctx.request_repaint();
+    }
+
+    /// Play a sound boxes and C# PlaySound: each plays the scene's sound of
+    /// that name once, from where its thing is. A name the scene has no
+    /// sound for is told once in Notices.
+    fn play_rule_sounds(&mut self, sounds: Vec<tf_logic::SoundPlay>) {
+        for p in sounds {
+            let names: Vec<String> = self.sound.store.names().map(str::to_owned).collect();
+            let Some(file) = tf_logic::find_sound(&p.name, names.iter().map(String::as_str)) else {
+                let text = format!(
+                    "A Play a sound box asked for {}, and this scene has no sound of that name. Pick one in the box's settings.",
+                    if p.name.trim().is_empty() {
+                        "no sound"
+                    } else {
+                        p.name.trim()
+                    }
+                );
+                self.sound.tell(&mut self.notices, text);
+                continue;
+            };
+            let Ok(data) = self.sound.store.sound(file) else {
+                continue;
+            };
+            let place = match p.at {
+                Some(at) => tf_sound::Place::At(at, tf_sound::Falloff::default()),
+                None => tf_sound::Place::Everywhere,
+            };
+            let play = tf_sound::Play {
+                volume: 1.0,
+                ..tf_sound::Play::once(place)
+            };
+            self.sound.with_mixer(|m| m.play(data, play));
+        }
     }
 
     /// Draw Model-mode models where play has moved them.
@@ -539,7 +582,14 @@ impl EditorApp {
             .filter(|(id, _, _)| id & MODEL_BIT != 0)
             .map(|(id, pose, _)| (id & !MODEL_BIT, pose))
             .collect();
-        if poses.is_empty() {
+        let gone: Vec<u64> = s
+            .game
+            .world
+            .gone()
+            .filter(|id| id & MODEL_BIT != 0)
+            .map(|id| id & !MODEL_BIT)
+            .collect();
+        if poses.is_empty() && gone.is_empty() {
             return;
         }
         let meshes = self.models.world_meshes();
@@ -553,6 +603,7 @@ impl EditorApp {
                         * tf_core::glam::Mat4::from_translation(-base);
                 Some((id, m))
             })
+            .chain(gone.into_iter().map(|id| (id, tf_core::glam::Mat4::ZERO)))
             .collect();
         if self.models.play_poses.as_ref() != Some(&moved) {
             self.models.play_poses = Some(moved);

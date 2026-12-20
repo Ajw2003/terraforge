@@ -24,6 +24,8 @@ namespace TerraForge
         static readonly Dictionary<ulong, Position> positions = new Dictionary<ulong, Position>();
         static Position playerPosition;
         static readonly List<Behaviour> running = new List<Behaviour>();
+        /// <summary>Things hidden or destroyed now: their behaviours wait or have stopped.</summary>
+        static readonly HashSet<ulong> gone = new HashSet<ulong>();
         static readonly List<(ulong wake, Action carryOn, Behaviour owner)> later = new List<(ulong, Action, Behaviour)>();
         static readonly List<Action<Utf8JsonWriter>> commands = new List<Action<Utf8JsonWriter>>();
         static readonly HostContext context = new HostContext();
@@ -59,6 +61,25 @@ namespace TerraForge
         internal static void Text(string text) => commands.Add(w => w.WriteString("text", text));
         internal static void Message(string message) => commands.Add(w => w.WriteString("message", message));
         internal static void Stop() => commands.Add(w => w.WriteBoolean("stop", true));
+        internal static void Destroy(ulong id)
+        {
+            gone.Add(id);
+            commands.Add(w => w.WriteNumber("destroy", id));
+        }
+        internal static void SetActive(ulong id, bool on) => commands.Add(w =>
+        {
+            w.WriteStartArray("active");
+            w.WriteNumberValue(id);
+            w.WriteBooleanValue(on);
+            w.WriteEndArray();
+        });
+        internal static void Sound(string name, ulong? at) => commands.Add(w =>
+        {
+            w.WriteStartArray("sound");
+            w.WriteStringValue(name);
+            if (at.HasValue) w.WriteNumberValue(at.Value); else w.WriteNullValue();
+            w.WriteEndArray();
+        });
         internal static void Screen(string what, string name) => commands.Add(w => w.WriteString(what, name));
         /// <summary>A name with only its letters and digits, lower case, as screens match names.</summary>
         static string NameKey(string name) =>
@@ -201,6 +222,9 @@ namespace TerraForge
             Step = step.GetProperty("n").GetUInt64();
             playerPosition = Pos(step.GetProperty("player"), 0);
             foreach (var t in step.GetProperty("moved").EnumerateArray()) positions[t[0].GetUInt64()] = Pos(t, 1);
+            gone.Clear();
+            if (step.TryGetProperty("gone", out var away))
+                foreach (var g in away.EnumerateArray()) gone.Add(g.GetUInt64());
             ReadPhones(step);
             commands.Clear();
             try
@@ -292,6 +316,7 @@ namespace TerraForge
 
         static void Call(Behaviour b, string name, params object[] args)
         {
+            if (b.me.HasValue && gone.Contains(b.me.Value)) return;
             var type = b.GetType();
             if (!methods.TryGetValue((type, name), out var m))
             {

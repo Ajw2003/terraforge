@@ -52,6 +52,16 @@ impl Op {
                 "Starting something that ends later: When a timer ends with the same name picks it up."
             }
             Op::StopPlay => "Ending the game from the rules, like after Game over.",
+            Op::Destroy => {
+                "Things that are used up: a coin picked up, a broken crate, an enemy beaten."
+            }
+            Op::Hide => {
+                "Things that go away and come back: a door that opens, a power-up waiting to respawn."
+            }
+            Op::Show => "Bringing back what Hide hid: the door closing, the power-up respawning.",
+            Op::PlaySound => {
+                "A sound when something happens: a coin chime, a jump, a door creak. Make one in Sound mode."
+            }
             // ---- Decide and wait ----
             Op::If => {
                 "Any choice: only when the player has the key, only if the score is high enough."

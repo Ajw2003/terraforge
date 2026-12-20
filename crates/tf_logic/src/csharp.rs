@@ -345,6 +345,19 @@ impl<'a> Writer<'a> {
                 self.chain(event, then);
             }
             Op::StopPlay => self.line(Some(id), "StopPlay();".into()),
+            Op::Destroy => {
+                self.line(Some(id), format!("Destroy({});", arg(self, 1)));
+                self.chain(event, then);
+            }
+            Op::Hide | Op::Show => {
+                let on = if k.op == Op::Show { "true" } else { "false" };
+                self.line(Some(id), format!("SetActive({}, {on});", arg(self, 1)));
+                self.chain(event, then);
+            }
+            Op::PlaySound => {
+                self.line(Some(id), format!("PlaySound({});", string(k.name.trim())));
+                self.chain(event, then);
+            }
             Op::LocalVariable => {
                 let ty = self.b.type_name(k.ty.unwrap_or(PinKind::Number));
                 let s = format!("{ty} {} = {};", k.name.trim(), arg(self, 1));

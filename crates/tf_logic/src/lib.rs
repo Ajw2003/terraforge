@@ -28,7 +28,9 @@ pub use defs::{EnumDef, MethodDef, Param, StructDef};
 pub use items::Items;
 pub use node::PinInfo;
 pub use node::{Behaviour, Behaviours, Field, LogicNode, SCENE, ThingRef, Value, script_class};
-pub use run::{Game, GameFrame, KeyChange, LogicError, MAX_RUNS_A_STEP, ScreenChange};
+pub use run::{
+    Game, GameFrame, KeyChange, LogicError, MAX_RUNS_A_STEP, ScreenChange, SoundPlay, find_sound,
+};
 pub use scripts::{
     ScriptCommand, ScriptError, ScriptEvent, ScriptInstance, ScriptStart, ScriptStep, Scripts,
 };

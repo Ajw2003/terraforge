@@ -322,6 +322,25 @@ namespace TerraForge
         public void SendMessage(string message) => Host.Message(message ?? "");
         public void StartTimer(string timer, float seconds) => timers[timer ?? ""] = Host.Step + Host.StepsFor(seconds);
         public void StopPlay() => Host.Stop();
+        /// <summary>Takes the thing out of the game for good, as Unity's <c>Destroy(gameObject)</c>. Stop brings it back.</summary>
+        public void Destroy(Thing thing)
+        {
+            Need(thing, "destroy");
+            if (Host.IsPlayerId(thing.Id)) throw new InvalidOperationException("The player can't be destroyed.");
+            Host.Destroy(thing.Id);
+        }
+
+        /// <summary><c>false</c> hides the thing (not drawn, bumps nothing, its rules wait); <c>true</c> brings it back, as Unity's <c>SetActive</c>.</summary>
+        public void SetActive(Thing thing, bool on)
+        {
+            Need(thing, on ? "show" : "hide");
+            if (Host.IsPlayerId(thing.Id)) throw new InvalidOperationException(on ? "The player can't be shown." : "The player can't be hidden.");
+            Host.SetActive(thing.Id, on);
+        }
+
+        /// <summary>Plays the scene's sound with this name once, from where this thing is.</summary>
+        public void PlaySound(string sound) => Host.Sound(sound ?? "", me);
+
         /// <summary>Shows the screen with this name from Menus and HUD, on top of the others.</summary>
         public void ShowScreen(string screen) => Host.Screen("show_screen", screen ?? "");
         /// <summary>Hides the screen with this name from Menus and HUD.</summary>
