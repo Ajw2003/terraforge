@@ -1,4 +1,4 @@
-//! The Guide tab at the top of the right column: a running guide, the
+//! The Guide tab at the foot of the left column: a running guide, the
 //! grouped list of guides (Help > Guides) and "What do you want to make?".
 
 use super::paths::{self, PATHS};

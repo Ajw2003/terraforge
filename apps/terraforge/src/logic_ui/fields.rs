@@ -98,7 +98,7 @@ impl EditorApp {
         b.fields.push(Field::new(name.clone(), PinKind::Number));
         self.logic.label(format!("Added the field {name}"));
         self.message = format!(
-            "Added the field {name} (float). Change its name, type and starting value under Fields in the Inspector. You can undo this."
+            "Added the field {name} (float). Its name, type and starting value are in the Inspector. You can undo this."
         );
     }
 

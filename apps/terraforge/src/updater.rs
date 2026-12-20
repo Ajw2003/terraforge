@@ -243,7 +243,7 @@ pub fn settings_section(
         ui.label(format!("This is TerraForge {CURRENT_VERSION}."));
         if ui
             .button(format!("What's new in {CURRENT_VERSION}"))
-            .note("What changed in this version and the ones before, at the top of the right column. Works with no internet.")
+            .note("What changed in this version and the ones before, at the foot of the left column. Works with no internet.")
             .clicked()
         {
             whats_new = true;
@@ -312,7 +312,7 @@ pub fn settings_section(
                 if ui
                     .button("What's new")
                     .note(format!(
-                        "What changed in TerraForge {}, at the top of the right column.",
+                        "What changed in TerraForge {}, at the foot of the left column.",
                         release.version
                     ))
                     .clicked()

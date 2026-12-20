@@ -1,6 +1,7 @@
 //! Logic mode: game rules as Logic graphs. Pick what the rules are on (the
 //! scene, a Library object or a model), open one of its behaviours, add
-//! boxes from the list on the left and link them on the canvas. The
+//! boxes from the Boxes tab on the left (or right-click the canvas) and
+//! link them on the canvas. The
 //! Inspector changes the picked box and shows the same rules as C#.
 //! The rules run in Play mode (play.rs). docs/LOGIC.md.
 
@@ -521,8 +522,9 @@ impl EditorApp {
         self.logic.open = list.len() - 1;
         self.logic.view = GraphView::default();
         self.logic.label(format!("Added {name}"));
-        self.message =
-            format!("Added {name}. Add boxes from the list on the left. You can undo this.");
+        self.message = format!(
+            "Added {name}. Add boxes from Boxes on the left, or right-click the canvas. You can undo this."
+        );
     }
 
     pub(super) fn delete_behaviour(&mut self, owner: &str) {
@@ -562,7 +564,7 @@ impl EditorApp {
         self.logic.label(format!("Added {}", op.word().title));
         if let Some(name) = added.first() {
             self.message = format!(
-                "Added {} and the field {name} (public float) it uses. Change the field under Fields in the Inspector.",
+                "Added {} and the field {name} (public float) it uses. Change it under Fields in the Logic list on the left.",
                 op.word().title
             );
         }
@@ -971,11 +973,14 @@ impl EditorApp {
                         }
                     })
                     .response
-                    .note("Method\nWhich of your methods this box is for. Add and change them under Methods in the Inspector.");
+                    .note("Method\nWhich of your methods this box is for. Add them under Methods in the Logic list on the left.");
             });
             if defs.methods.is_empty() {
                 ui.label(
-                    RichText::new("Add a method under Methods in the Inspector first.").weak(),
+                    RichText::new(
+                        "Add a method under Methods in the Logic list on the left first.",
+                    )
+                    .weak(),
                 );
             }
         } else if w.named == Some("Sound") {
@@ -1133,7 +1138,7 @@ impl EditorApp {
             b.sync_boxes();
             if renamed_variable && let Some(name) = self.logic.declare_and_tidy().first() {
                 self.message = format!(
-                    "Added the field {name} (public float). Change it under Fields in the Inspector."
+                    "Added the field {name} (public float). Change it under Fields in the Logic list on the left."
                 );
             }
             self.logic.label(format!("Changed {title}"));

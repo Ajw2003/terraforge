@@ -586,7 +586,7 @@ impl EditorApp {
                 if ui
                     .button("Build your game...")
                     .spot(Spot::Named("file.build"))
-                    .note("Makes a folder with your game in it that anyone can run, with no Terra Forge needed. Opens the Build tab at the top of the right column.")
+                    .note("Makes a folder with your game in it that anyone can run, with no Terra Forge needed. Opens the Build tab at the foot of the left column.")
                     .clicked()
                 {
                     self.open_build();
@@ -886,14 +886,14 @@ impl EditorApp {
             ui.menu_button("Help", |ui| {
                 if ui
                     .button("What do you want to make?")
-                    .note("Pick something to make and follow short guides from start to end, at the top of the right column.")
+                    .note("Pick something to make and follow short guides from start to end, at the foot of the left column.")
                     .clicked()
                 {
                     self.open_guides(true);
                 }
                 if ui
                     .button("Guides")
-                    .note("Every step-by-step guide, grouped by what you make, at the top of the right column.")
+                    .note("Every step-by-step guide, grouped by what you make, at the foot of the left column.")
                     .clicked()
                 {
                     self.open_guides(false);
@@ -902,21 +902,21 @@ impl EditorApp {
                 ui.menu_button("What the section colours mean", crate::ui_kit::legend);
                 if ui
                     .button("Glossary   F1")
-                    .note("Key words in plain language, at the top of the right column.")
+                    .note("Key words in plain language, at the foot of the left column.")
                     .clicked()
                 {
                     self.open_glossary(Vec::new());
                 }
                 if ui
                     .button("Keyboard shortcuts   Ctrl+/")
-                    .note("Every key for this mode, at the top of the right column. Stays open until you close it.")
+                    .note("Every key for this mode, at the foot of the left column. Stays open until you close it.")
                     .clicked()
                 {
                     self.open_keys();
                 }
                 if ui
                     .button("Performance   Ctrl+Shift+P")
-                    .note("Whether this view would fit a phone, a Steam Deck or a PC, what to change when it doesn't, and where this computer spends each frame. At the top of the right column.")
+                    .note("Whether this view would fit a phone, a Steam Deck or a PC, what to change when it doesn't, and where this computer spends each frame. At the foot of the left column.")
                     .clicked()
                 {
                     self.open_performance();
@@ -924,7 +924,7 @@ impl EditorApp {
                 ui.separator();
                 if ui
                     .button("What's new")
-                    .note("What changed in this version of TerraForge and the ones before, at the top of the right column. Works with no internet.")
+                    .note("What changed in this version of TerraForge and the ones before, at the foot of the left column. Works with no internet.")
                     .clicked()
                 {
                     self.open_whats_new();

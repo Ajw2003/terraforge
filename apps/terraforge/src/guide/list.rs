@@ -777,7 +777,7 @@ pub const COIN_AND_SCORE: GuideDef = GuideDef {
         },
         Step {
             name: "Notice the player",
-            how: "On the left, press When something enters, then If and Is the player. Link them: drag from a box's right dot to the next box's left dot, so only the player picks the coin up.",
+            how: "Press Boxes on the left, then When something enters, If and Is the player. Link them: drag from a box's right dot to the next box's left dot, so only the player picks the coin up.",
             sign: Sign::Change(Part::Logic, "Added Is the player"),
             place: at(Mode::Logic),
         },
@@ -1257,7 +1257,7 @@ pub const CHECK_PERFORMANCE: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Open Performance",
-            how: "Press Ctrl+Shift+P, Help > Performance or the small light next to Notices in the bottom bar. It opens as a tab beside Guide at the top of the right column. Press Guide to see these steps again.",
+            how: "Press Ctrl+Shift+P, Help > Performance or the small light next to Notices in the bottom bar. It opens as a tab beside Guide at the foot of the left column. Press Guide to see these steps again.",
             sign: Sign::Said("Performance is open"),
             place: None,
         },
@@ -1335,7 +1335,7 @@ pub const BUILD_GAME: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Open Build your game",
-            how: "Press File > Build your game... It opens as a tab beside Guide at the top of the right column. Press Guide to see these steps again.",
+            how: "Press File > Build your game... It opens as a tab beside Guide at the foot of the left column. Press Guide to see these steps again.",
             sign: Sign::When("Build your game is open", |a| a.build.open),
             place: None,
         },
