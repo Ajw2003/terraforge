@@ -15,9 +15,15 @@ work.
   ("Rigging steps" in Characters mode). Tabs only show when there is more
   than one thing to show. Each tab has a close button.
 - **What's new** is a tab there too (see below).
+- **Performance** (Ctrl+Shift+P, Help > Performance, or the light next to Notices) is a tab there too: budget lights for target devices and the profiler. See docs/PERFORMANCE.md.
 - In a mode that has no help panel (Terrain, for example), opening any of these tabs
   brings the help panel in until you close it. No other panel moves.
 - **Focus mode** hides panels; it never moves them.
+
+## Guides
+
+Step-by-step guides, the Help > Guides list and "What do you want to make?"
+use the Guide tab of the same help panel. See docs/GUIDES.md.
 
 ## Glossary (F1)
 

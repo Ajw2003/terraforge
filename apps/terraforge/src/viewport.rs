@@ -7,6 +7,7 @@ use crate::material_uses::character_key;
 use crate::settings::WeatherView;
 use crate::terrain_tools::Preview;
 use eframe::egui::{self, Key, PointerButton, RichText, Sense};
+use tf_budget::{Part, UploadPart};
 use tf_core::glam::{Vec2, Vec3};
 use tf_render::{FrameSettings, Precipitation, ViewportRenderer};
 use tf_terrain::{BrushMode, Ramp, TerrainPatch};
@@ -26,6 +27,8 @@ impl EditorApp {
             ui.label("The 3D view needs a graphics card driver that supports wgpu.");
             return;
         };
+        // The profiler times each part of the frame (performance_ui.rs).
+        self.perf.start_frame();
         let aspect = rect.width() / rect.height().max(1.0);
         let dt = ui.input(|i| i.stable_dt).min(0.1);
 
@@ -72,6 +75,8 @@ impl EditorApp {
                 .request_repaint_after(std::time::Duration::from_millis(33));
         }
 
+        self.perf.lap(Part::Tools);
+
         // Upload, render, show.
         let ppp = ui.ctx().pixels_per_point();
         let (w, h) = ((rect.width() * ppp) as u32, (rect.height() * ppp) as u32);
@@ -82,12 +87,16 @@ impl EditorApp {
         }
         self.paint_frame(&rs.device, &rs.queue);
         self.upload_models(&rs.device);
+        self.perf.lap_upload(UploadPart::Models);
         let (terrain_moved, paint_moved) = self.terrain_view.take_changes();
         if let Some(mut r) = self.renderer.take() {
             self.upload_water(&mut r, &rs.device, &rs.queue, terrain_moved);
+            self.perf.lap_upload(UploadPart::Water);
             self.sync_terrain(&mut r, &rs.device, &rs.queue, &frame_settings);
+            self.perf.lap_upload(UploadPart::Ground);
             self.renderer = Some(r);
         }
+        self.sync_group_hiding();
         let renderer = self
             .renderer
             .get_or_insert_with(|| ViewportRenderer::new(&rs.device));
@@ -98,6 +107,7 @@ impl EditorApp {
         };
         self.scatter
             .upload(renderer, &rs.device, &rs.queue, ground, terrain_moved);
+        self.perf.lap_upload(UploadPart::Objects);
         let problems = self.materials.upload_to_objects(
             &self.scatter.library,
             renderer,
@@ -105,6 +115,7 @@ impl EditorApp {
             &rs.queue,
         );
         self.notices.extend(problems);
+        self.perf.lap_upload(UploadPart::Materials);
         let mut problems = Vec::new();
         let character_material = match &self.chars.doc.character {
             Some(ch) => {
@@ -123,6 +134,7 @@ impl EditorApp {
         ) {
             problems.push(problem);
         }
+        self.perf.lap_upload(UploadPart::Character);
         let paint = crate::terrain_tools::shown(&self.terrain, &self.paint, &self.preview).1;
         problems.extend(self.materials.upload_ground(
             paint,
@@ -132,6 +144,7 @@ impl EditorApp {
             paint_moved,
         ));
         self.notices.extend(problems);
+        self.perf.lap_upload(UploadPart::Materials);
         // Plants stand on the shown ground too.
         if self.foliage_cache.rebuild(&self.foliage, ground) {
             let (plants, ranges) = self.foliage_cache.gather();
@@ -144,6 +157,7 @@ impl EditorApp {
                 .map(|p| (&p.plants[..], &p.ranges));
             renderer.set_plant_preview(&rs.device, &rs.queue, preview);
         }
+        self.perf.lap_upload(UploadPart::Plants);
         if renderer.resize(&rs.device, w, h) {
             let view = renderer.color_view().expect("just resized");
             let mut egui_renderer = rs.renderer.write();
@@ -164,14 +178,18 @@ impl EditorApp {
             }
         }
         renderer.render(&rs.device, &rs.queue, &frame_settings);
+        self.perf.lap(Part::Draw);
         // Pictures being saved are drawn after the view, into their own image.
         self.step_art_job(ui.ctx(), &rs.device, &rs.queue);
+        self.perf.lap(Part::Saving);
         if let Some(id) = self.texture {
             let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
             ui.painter().image(id, rect, uv, egui::Color32::WHITE);
         }
         self.draw_character_overlay(ui, rect);
+        self.perf.lap(Part::Overlays);
         self.render_step(ui.ctx(), &rs.device, &rs.queue);
+        self.perf.lap(Part::Saving);
         self.draw_selection(ui, rect, aspect);
         self.draw_model_overlay(ui, rect, aspect);
         self.draw_paint_overlay(ui, rect, aspect);
@@ -190,6 +208,21 @@ impl EditorApp {
         } else {
             self.preview_strip(ui, rect);
         }
+        self.perf.lap(Part::Overlays);
+
+        // Budget counts (a few times a second) and the profiler's frame.
+        let mut gpu = None;
+        let mut drew = None;
+        if let Some(r) = self.renderer.take() {
+            self.count_for_budgets(&r, &frame_settings);
+            gpu = r.gpu_time_ms(&rs.device);
+            self.perf.gpu_timing = r.can_time_gpu();
+            let d = r.last_drawn();
+            drew = Some((d.draw_calls, d.triangles));
+            self.renderer = Some(r);
+        }
+        self.perf
+            .end_frame(frame.info().cpu_usage, gpu, playing, drew);
     }
 
     /// A one-row strip on top of the 3D view while a preview is shown:

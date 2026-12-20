@@ -419,6 +419,7 @@ impl ObjectMaterials {
         &'a self,
         pass: &mut wgpu::RenderPass<'a>,
         chunks: &[GroundDraw<'a>],
+        drawn: &mut crate::Drawn,
     ) {
         for layer in &self.ground {
             let Some(m) = self.built.get(&layer.key) else {
@@ -434,12 +435,18 @@ impl ObjectMaterials {
                 pass.set_vertex_buffer(0, c.vertices.slice(..));
                 pass.set_index_buffer(c.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..c.index_count, 0, 0..1);
+                drawn.add(c.index_count, 1);
             }
         }
     }
 
     /// Draw the whole meshes: solid ones, or see-through ones.
-    pub(crate) fn draw_meshes<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, see_through: bool) {
+    pub(crate) fn draw_meshes<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'a>,
+        see_through: bool,
+        drawn: &mut crate::Drawn,
+    ) {
         for mesh in self.meshes.values() {
             let Some(m) = self.built.get(&mesh.key) else {
                 continue;
@@ -455,7 +462,21 @@ impl ObjectMaterials {
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+            drawn.add(mesh.index_count, 1);
         }
+    }
+
+    /// The ground layers' paint pictures: (width, height) each.
+    pub(crate) fn ground_sizes(&self) -> Vec<(u32, u32)> {
+        self.ground.iter().map(|l| l.size).collect()
+    }
+
+    /// Triangles of each whole mesh drawn with a material.
+    pub(crate) fn mesh_triangles(&self) -> Vec<u64> {
+        self.meshes
+            .values()
+            .map(|m| m.index_count as u64 / 3)
+            .collect()
     }
 
     pub(crate) fn has(&self, index: u32) -> bool {

@@ -1,6 +1,6 @@
 use crate::characters::CharacterState;
 use crate::effects::EffectsState;
-use crate::guide::{GuideDef, RunningGuide};
+use crate::guide::RunningGuide;
 use crate::history::{Changed, History, SceneParts, Snapshot};
 use crate::layout::{LayoutState, Mode};
 use crate::left_off::{self, LeftOff};
@@ -255,6 +255,8 @@ pub struct EditorApp {
     pub weather_clock: f32,
     /// The whole-scene style (Ink on paper, Soft toon...).
     pub look: LookSettings,
+    /// Performance budgets (saved with the scene) and the profiler.
+    pub perf: crate::performance_ui::PerformanceState,
     /// Look as last recorded in the history, to spot new changes.
     look_committed: LookSettings,
     /// A ready-made look under the mouse, shown in the view before it is used.
@@ -264,6 +266,8 @@ pub struct EditorApp {
     pub mode: Mode,
     pub selected: SceneItem,
     pub guide: Option<RunningGuide>,
+    /// The guide list and "What do you want to make?" in the Guide tab.
+    pub guides: crate::guide::GuideState,
     pub layout_state: LayoutState,
     pub settings_open: bool,
     pub notices_open: bool,
@@ -369,6 +373,8 @@ impl EditorApp {
             layout_state,
             unity_project,
         );
+        // A new install starts with "What do you want to make?".
+        app.guides.picker_open = !had_settings;
         if let Some(from) = notes.updated_from {
             app.notices.push(format!(
                 "TerraForge was updated to {}. Help > What's new shows what changed.",
@@ -435,12 +441,14 @@ impl EditorApp {
             weather_committed: WeatherSettings::default(),
             weather_clock: 0.0,
             look: LookSettings::default(),
+            perf: Default::default(),
             look_committed: LookSettings::default(),
             look_hover: None,
             look_before: false,
             mode: Mode::default(),
             selected: SceneItem::Terrain,
             guide: None,
+            guides: Default::default(),
             layout_state,
             settings_open: false,
             notices_open: false,
@@ -526,14 +534,6 @@ impl EditorApp {
         }
     }
 
-    pub fn start_guide(&mut self, def: &GuideDef) {
-        self.guide = Some(RunningGuide::start(def));
-        self.message = format!(
-            "Started the guide: {}. Its steps are in the Guide panel.",
-            def.title
-        );
-    }
-
     pub fn frame_terrain(&mut self) {
         frame_camera(&mut self.camera, &self.terrain);
         self.message = "Moved the camera to show the whole terrain.".into();
@@ -589,6 +589,7 @@ impl EditorApp {
             character_view: &mut view,
             weather: &mut self.weather,
             look: &mut self.look,
+            budgets: &mut self.perf.budgets,
             plants: &mut self.foliage,
             plant_tiles: &mut self.foliage_cache,
             materials: &mut self.materials.library,
@@ -681,6 +682,9 @@ impl EditorApp {
         // Weather is already in the history, so don't record it a second time.
         self.weather_committed = self.weather;
         self.look_committed = self.look.clone();
+        if changed.budgets {
+            self.perf.after_undo();
+        }
         if changed.look {
             self.look_before = false;
         }
@@ -1299,6 +1303,7 @@ impl eframe::App for EditorApp {
         self.commit_sound_change(ui.ctx());
         self.maker_live_preview(ui.ctx());
         self.sound_frame();
+        self.guide_tick();
         self.autosave_tick(ui.ctx());
         self.update_title(ui.ctx());
     }
@@ -1347,8 +1352,9 @@ pub fn frame_camera(camera: &mut FlyCamera, terrain: &Heightmap) {
 
 /// A setting name on its own line, then its slider, so long names never get cut off.
 pub fn labeled(ui: &mut egui::Ui, label: &str, slider: egui::Slider<'_>) -> egui::Response {
-    ui.label(label);
-    ui.add(slider)
+    let name = ui.label(label);
+    // Screen readers name the slider by the label above it.
+    ui.add(slider).labelled_by(name.id)
 }
 
 /// The character as a .glb file. With a node `material`, its points are cut

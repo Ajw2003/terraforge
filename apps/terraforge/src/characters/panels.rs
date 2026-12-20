@@ -82,7 +82,7 @@ impl EditorApp {
             }
             let text = format!("{}. {}   ({})", i + 1, step.name(), state.word());
             let text = match state {
-                StepState::Done => RichText::new(text).weak(),
+                StepState::Seen | StepState::Done => RichText::new(text).weak(),
                 StepState::Current => RichText::new(text).strong().color(accent),
                 StepState::Next => RichText::new(text),
             };

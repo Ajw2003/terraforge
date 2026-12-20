@@ -21,9 +21,11 @@ pub use painted::{PaintedMaps, PaintedVertex, painted_shader};
 
 mod frustum;
 mod offscreen;
+mod stats;
 mod water;
 pub use frustum::Frustum;
 pub use offscreen::{DrawParts, OffscreenImage};
+pub use stats::Drawn;
 pub use water::{WaterFrameUniforms, WaterRenderer};
 
 pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -221,6 +223,7 @@ impl InstanceSet {
         pass: &mut wgpu::RenderPass<'a>,
         meshes: &'a [Option<GpuMesh>],
         keep: impl Fn(u32) -> bool,
+        drawn: &mut Drawn,
     ) {
         let Some(buffer) = &self.buffer else { return };
         pass.set_vertex_buffer(1, buffer.slice(..));
@@ -234,6 +237,7 @@ impl InstanceSet {
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..mesh.index_count, 0, start..start + count);
+            drawn.add(mesh.index_count, count);
         }
     }
 }
@@ -402,7 +406,12 @@ impl PlantSet {
         self.ranges.iter().all(|r| r.is_empty())
     }
 
-    fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, meshes: &'a PlantMeshes) {
+    fn draw<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'a>,
+        meshes: &'a PlantMeshes,
+        drawn: &mut Drawn,
+    ) {
         let Some(buffer) = &self.buffer else { return };
         if self.is_empty() {
             return;
@@ -412,6 +421,7 @@ impl PlantSet {
         for (mesh, plants) in meshes.ranges.iter().zip(&self.ranges) {
             if !plants.is_empty() {
                 pass.draw(mesh.clone(), plants.clone());
+                drawn.add(mesh.len() as u32, plants.len() as u32);
             }
         }
     }
@@ -468,6 +478,11 @@ pub struct ViewportRenderer {
     pub water: WaterRenderer,
     /// Objects drawn instead of the placed ones in an offscreen render.
     isolated: InstanceSet,
+    /// What the last frame of the 3D view drew.
+    last_drawn: std::cell::Cell<Drawn>,
+    /// Times the 3D view on the graphics card, when it can time itself.
+    /// Made on the first frame, which has the queue.
+    timer: std::cell::OnceCell<Option<stats::GpuTimer>>,
 }
 
 impl ViewportRenderer {
@@ -845,6 +860,8 @@ impl ViewportRenderer {
             built_models: None,
             water: WaterRenderer::new(device),
             isolated: InstanceSet::default(),
+            last_drawn: Default::default(),
+            timer: Default::default(),
         }
     }
 
@@ -1197,8 +1214,95 @@ impl ViewportRenderer {
     /// Draw one frame into the view's image.
     pub fn render(&self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &FrameSettings) {
         if let Some(target) = &self.target {
-            self.draw_into(target, device, queue, frame, DrawParts::VIEW, None);
+            let timer = self
+                .timer
+                .get_or_init(|| stats::GpuTimer::new(device, queue))
+                .as_ref()
+                .filter(|t| t.begin());
+            let drawn = self.draw_into(target, device, queue, frame, DrawParts::VIEW, None, timer);
+            self.last_drawn.set(drawn);
         }
+    }
+
+    /// The ground a camera with `view_proj` sees: (triangles, chunks), at
+    /// the detail each chunk has now.
+    pub fn ground_in_view(&self, view_proj: Mat4) -> (u64, u64) {
+        let frustum = Frustum::from_view_proj(view_proj);
+        self.terrain
+            .iter()
+            .flatten()
+            .filter(|c| frustum.sees_box(c.bounds.min, c.bounds.max))
+            .fold((0, 0), |(t, n), c| {
+                (t + c.mesh.index_count as u64 / 3, n + 1)
+            })
+    }
+
+    /// Ground material layers drawn over each chunk.
+    pub fn ground_layer_count(&self) -> usize {
+        self.materials.ground_sizes().len()
+    }
+
+    /// Meshes drawn whole, for the budgets: (what, triangles, draw calls).
+    pub fn whole_meshes(&self) -> Vec<(&'static str, u64, u64)> {
+        let mut out = Vec::new();
+        let mut add = |what, tris: u64, calls: u64| {
+            if calls > 0 {
+                out.push((what, tris, calls));
+            }
+        };
+        let water = self.water.body_triangles();
+        add("Lakes and rivers", water.iter().sum(), water.len() as u64);
+        let tris = |m: &Option<GpuMesh>| m.as_ref().map_or(0, |m| m.index_count as u64 / 3);
+        let material_meshes = self.materials.mesh_triangles();
+        add(
+            "The character",
+            tris(&self.model) + material_meshes.iter().sum::<u64>(),
+            self.model.is_some() as u64 + material_meshes.len() as u64,
+        );
+        add(
+            "Models made in Model mode",
+            tris(&self.built_models),
+            self.built_models.is_some() as u64,
+        );
+        let painted = self.painted.sizes();
+        add(
+            "Painted models",
+            painted.iter().map(|p| p.0).sum(),
+            painted.len() as u64,
+        );
+        out
+    }
+
+    /// Pictures the renderer made itself, for the budgets: (what, width,
+    /// height). Material pictures are listed by the app, which knows their names.
+    pub fn own_pictures(&self) -> Vec<(String, u32, u32)> {
+        let mut out = Vec::new();
+        for (i, (w, h)) in self.materials.ground_sizes().into_iter().enumerate() {
+            out.push((format!("Ground material layer {} paint", i + 1), w, h));
+        }
+        for (i, (_, size)) in self.painted.sizes().into_iter().enumerate() {
+            for map in ["colour", "roughness and metal", "bumps", "glow"] {
+                out.push((format!("Painted model {} {map}", i + 1), size, size));
+            }
+        }
+        out
+    }
+
+    /// What the last frame of the 3D view drew: draw calls and triangles.
+    pub fn last_drawn(&self) -> Drawn {
+        self.last_drawn.get()
+    }
+
+    /// The graphics card's time for the 3D view in milliseconds, from a frame
+    /// a few frames back. None when the card can't time itself (the device
+    /// needs `TIMESTAMP_QUERY`) or no time has arrived yet.
+    pub fn gpu_time_ms(&self, device: &wgpu::Device) -> Option<f32> {
+        self.timer.get()?.as_ref()?.read(device)
+    }
+
+    /// True once the first frame has shown the card can time itself.
+    pub fn can_time_gpu(&self) -> Option<bool> {
+        self.timer.get().map(Option::is_some)
     }
 
     /// Draw one frame at `width` x `height` into a separate image and read it
@@ -1242,7 +1346,9 @@ impl ViewportRenderer {
         frame: &FrameSettings,
         parts: DrawParts,
         isolated: Option<&InstanceSet>,
-    ) {
+        timer: Option<&stats::GpuTimer>,
+    ) -> Drawn {
+        let mut drawn = Drawn::default();
         queue.write_buffer(
             &self.uniforms,
             0,
@@ -1254,6 +1360,7 @@ impl ViewportRenderer {
             (0, 0)
         };
         let water = parts.water && self.water.has_bodies();
+        let look_pass = frame.look_overlay && frame.look.a[0] > 0.5;
         let mut weather = frame.weather;
         weather.time[1] = rain_drops as f32;
         queue.write_buffer(&self.weather_uniforms, 0, bytemuck::bytes_of(&weather));
@@ -1290,7 +1397,7 @@ impl ViewportRenderer {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: timer.and_then(|t| t.writes(true, !water && !look_pass)),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -1298,6 +1405,7 @@ impl ViewportRenderer {
             if parts.sky {
                 pass.set_pipeline(&self.sky_pipeline);
                 pass.draw(0..3, 0..1);
+                drawn.add(3, 1);
             }
             if parts.terrain {
                 // Only the chunks the camera can see.
@@ -1319,14 +1427,20 @@ impl ViewportRenderer {
                         pass.set_vertex_buffer(0, c.vertices.slice(..));
                         pass.set_index_buffer(c.indices.slice(..), wgpu::IndexFormat::Uint32);
                         pass.draw_indexed(0..c.index_count, 0, 0..1);
+                        drawn.add(c.index_count, 1);
                     }
                     // Ground layers that use a material, over the ground.
-                    self.materials.draw_ground(&mut pass, &ground);
+                    self.materials.draw_ground(&mut pass, &ground, &mut drawn);
                 }
             }
             if let Some(objects) = isolated.or(parts.objects.then_some(&self.objects)) {
                 pass.set_pipeline(&self.object_pipeline);
-                objects.draw(&mut pass, &self.object_meshes, |m| !self.materials.has(m));
+                objects.draw(
+                    &mut pass,
+                    &self.object_meshes,
+                    |m| !self.materials.has(m),
+                    &mut drawn,
+                );
                 // Solid materials first, then see-through ones over them.
                 for see_through in [false, true] {
                     for &(mesh, _, _) in &objects.ranges {
@@ -1338,24 +1452,26 @@ impl ViewportRenderer {
                         }
                         pass.set_pipeline(pipeline);
                         pass.set_bind_group(1, bind, &[]);
-                        objects.draw(&mut pass, &self.object_meshes, |m| m == mesh);
+                        objects.draw(&mut pass, &self.object_meshes, |m| m == mesh, &mut drawn);
                     }
                 }
             }
             // Whole meshes with a material: for now, the character.
             if parts.character {
-                self.materials.draw_meshes(&mut pass, false);
-                self.materials.draw_meshes(&mut pass, true);
+                self.materials.draw_meshes(&mut pass, false, &mut drawn);
+                self.materials.draw_meshes(&mut pass, true, &mut drawn);
             }
             if parts.plants {
                 pass.set_pipeline(&self.plant_pipeline);
-                self.plants.draw(&mut pass, &self.plant_meshes);
+                self.plants.draw(&mut pass, &self.plant_meshes, &mut drawn);
             }
             if parts.previews {
                 pass.set_pipeline(&self.ghost_pipeline);
-                self.ghosts.draw(&mut pass, &self.object_meshes, |_| true);
+                self.ghosts
+                    .draw(&mut pass, &self.object_meshes, |_| true, &mut drawn);
                 pass.set_pipeline(&self.plant_ghost_pipeline);
-                self.plant_preview.draw(&mut pass, &self.plant_meshes);
+                self.plant_preview
+                    .draw(&mut pass, &self.plant_meshes, &mut drawn);
             }
             let character = self.model.as_ref().filter(|_| parts.character);
             let built = self
@@ -1367,23 +1483,44 @@ impl ViewportRenderer {
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+                drawn.add(mesh.index_count, 1);
             }
             if parts.objects && isolated.is_none() {
-                self.painted.draw(&mut pass);
+                self.painted.draw(&mut pass, &mut drawn);
             }
             // With water in view, rain and snow come after it (see draw_water).
             if rain_drops + snowflakes > 0 && !water {
                 pass.set_pipeline(&self.precip_pipeline);
                 pass.draw(0..6, 0..rain_drops + snowflakes);
+                drawn.add(6, rain_drops + snowflakes);
             }
         }
         if water {
-            self.draw_water(queue, &mut encoder, target, frame, rain_drops + snowflakes);
+            let stamp = timer.and_then(|t| t.writes(false, !look_pass));
+            let falling = rain_drops + snowflakes;
+            self.draw_water(
+                queue,
+                &mut encoder,
+                target,
+                frame,
+                falling,
+                stamp,
+                &mut drawn,
+            );
         }
-        if frame.look_overlay && look.a[0] > 0.5 {
-            self.draw_look(device, &mut encoder, target);
+        if look_pass {
+            let stamp = timer.and_then(|t| t.writes(false, true));
+            self.draw_look(device, &mut encoder, target, stamp);
+            drawn.add(3, 1);
+        }
+        if let Some(t) = timer {
+            t.resolve(&mut encoder);
         }
         queue.submit([encoder.finish()]);
+        if let Some(t) = timer {
+            t.submitted();
+        }
+        drawn
     }
 }
 
@@ -1396,6 +1533,7 @@ impl ViewportRenderer {
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         target: &Target,
+        stamp: Option<wgpu::RenderPassTimestampWrites<'_>>,
     ) {
         // Made each time: the copies belong to whichever image is drawn
         // (the editor's or render out's), and this is one small object.
@@ -1448,7 +1586,7 @@ impl ViewportRenderer {
                 },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: None,
+            timestamp_writes: stamp,
             occlusion_query_set: None,
             multiview_mask: None,
         });
@@ -1459,6 +1597,7 @@ impl ViewportRenderer {
 
     /// Copy the picture and its depth, then draw the water over it, then
     /// the falling rain and snow so drops show in front of the water.
+    #[allow(clippy::too_many_arguments)]
     fn draw_water(
         &self,
         queue: &wgpu::Queue,
@@ -1466,6 +1605,8 @@ impl ViewportRenderer {
         target: &Target,
         frame: &FrameSettings,
         falling: u32,
+        stamp: Option<wgpu::RenderPassTimestampWrites<'_>>,
+        drawn: &mut Drawn,
     ) {
         let extent = wgpu::Extent3d {
             width: target.size.0,
@@ -1498,15 +1639,16 @@ impl ViewportRenderer {
                 }),
                 stencil_ops: None,
             }),
-            timestamp_writes: None,
+            timestamp_writes: stamp,
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        self.water.draw(queue, &mut pass, frame, target.size);
+        self.water.draw(queue, &mut pass, frame, target.size, drawn);
         if falling > 0 {
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.set_pipeline(&self.precip_pipeline);
             pass.draw(0..6, 0..falling);
+            drawn.add(6, falling);
         }
     }
 }

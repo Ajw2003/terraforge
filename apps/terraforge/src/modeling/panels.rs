@@ -5,6 +5,7 @@ use crate::app::{EditorApp, Tool};
 use crate::gizmo::{HandlePlace, Space};
 use crate::help::Note;
 use crate::history::Snapshot;
+use crate::scene_groups::{Member, RowSpot};
 use crate::settings::Detail;
 use crate::things::{Thing, ThingPlace, UndoPart};
 use crate::ui_kit::{self, Kind, Sections};
@@ -30,66 +31,66 @@ impl EditorApp {
         ui.label(RichText::new("In the scene").strong());
         let shift = ui.input(|i| i.modifiers.shift);
         let row_size = |ui: &egui::Ui| egui::vec2(ui.available_width(), 24.0);
+        let mut spots = Vec::new();
+        self.group_list(ui, shift, &mut spots);
+        let strip = self.group_drop_strip(ui);
 
-        ui.label(RichText::new("Models").small().strong());
-        if self.models.doc.list.models.is_empty() {
-            ui.label(RichText::new("No models yet. Add a shape in the Inspector.").weak());
-        }
-        let rows: Vec<(u64, String, bool)> = self
+        // Things in a group are listed in it, above; here only the rest.
+        let groups = &self.models.doc.groups;
+        let loose_models: Vec<u64> = self
             .models
             .doc
             .list
             .models
             .iter()
-            .map(|m| (m.id, m.name.clone(), m.visible))
+            .map(|m| m.id)
+            .filter(|id| !groups.is_grouped(Member::Model(*id)))
             .collect();
-        for (id, name, shown) in rows {
-            ui.horizontal(|ui| {
-                let picked = self.models.doc.picked.contains(&id);
-                let eye = if shown { "Shown" } else { "Hidden" };
-                if ui
-                    .small_button(eye)
-                    .note("Show or hide this model in the 3D view. Hidden models are not exported unless picked.")
-                    .clicked()
-                {
-                    self.model_step(if shown { "Hid a model" } else { "Showed a model" }, |doc| {
-                        if let Some(m) = doc.list.get_mut(id) {
-                            m.visible = !shown;
-                        }
-                        Ok(())
-                    });
-                }
-                let text = if self.models.doc.active == Some(id) { RichText::new(&name).strong() } else { RichText::new(&name) };
-                let row = egui::Button::selectable(picked, text).min_size(row_size(ui));
-                if ui.add(row).note("Click to pick. Shift+click adds to the picked models.").clicked() {
-                    self.pick_thing(Some(Thing::Model(id)), shift, false);
-                }
+        let loose_objects: Vec<u64> = self
+            .scatter
+            .placements
+            .iter()
+            .map(|i| i.id)
+            .filter(|id| !groups.is_grouped(Member::Object(*id)))
+            .collect();
+        let any_grouped = !groups.is_empty();
+
+        ui.add_space(4.0);
+        ui.label(RichText::new("Models").small().strong());
+        if loose_models.is_empty() {
+            let empty = if self.models.doc.list.models.is_empty() {
+                "No models yet. Add a shape in the Inspector."
+            } else {
+                "Every model is in a group."
+            };
+            ui.label(RichText::new(empty).weak());
+        }
+        for id in loose_models {
+            let r = ui.horizontal(|ui| self.thing_row(ui, Thing::Model(id), shift));
+            spots.push(RowSpot {
+                rect: r.response.rect,
+                member: Member::Model(id),
+                parent: None,
             });
         }
 
         ui.add_space(4.0);
         ui.label(RichText::new("Objects").small().strong());
-        let objects: Vec<u64> = self.scatter.placements.iter().map(|i| i.id).collect();
-        if objects.is_empty() {
-            ui.label(
-                RichText::new("No placed objects. Scatter or drop them from the Library.").weak(),
-            );
-        }
-        for id in objects {
-            let item = tf_select::ItemId {
-                kind: tf_select::ItemKind::Object,
-                id,
+        if loose_objects.is_empty() {
+            let empty = if any_grouped && !self.scatter.placements.is_empty() {
+                "Every placed object is in a group."
+            } else {
+                "No placed objects. Scatter or drop them from the Library."
             };
-            let picked = self.selection.items.contains(&item);
-            let row = egui::Button::selectable(picked, self.thing_name(Thing::Object(id)))
-                .min_size(row_size(ui));
-            if ui
-                .add(row)
-                .note("Click to pick. Shift+click adds to what is picked.")
-                .clicked()
-            {
-                self.pick_thing(Some(Thing::Object(id)), shift, false);
-            }
+            ui.label(RichText::new(empty).weak());
+        }
+        for id in loose_objects {
+            let r = ui.horizontal(|ui| self.thing_row(ui, Thing::Object(id), shift));
+            spots.push(RowSpot {
+                rect: r.response.rect,
+                member: Member::Object(id),
+                parent: None,
+            });
         }
 
         ui.add_space(4.0);
@@ -125,7 +126,7 @@ impl EditorApp {
             });
         }
 
-        self.sound_list_rows(ui, shift);
+        self.sound_list_rows(ui, shift, &mut spots);
 
         ui.add_space(4.0);
         ui.label(RichText::new("Ground").small().strong());
@@ -138,6 +139,7 @@ impl EditorApp {
         {
             self.pick_ground();
         }
+        self.drop_group_rows(ui, &spots, strip);
     }
 
     pub fn model_tool_options(&mut self, ui: &mut egui::Ui) {
@@ -209,6 +211,10 @@ impl EditorApp {
         self.add_shape_section(ui);
         self.add_sound_section(ui);
         ui.separator();
+        if let Some(g) = self.picked_group() {
+            return self.group_inspector(ui, g);
+        }
+        self.in_group_row(ui);
         match self.active_thing() {
             Some(Thing::Object(id)) => return self.object_rows(ui, id),
             Some(Thing::Character) => return self.character_rows(ui),
@@ -646,6 +652,13 @@ impl EditorApp {
                 "Moves the camera to show the picked models. Key: F",
             ) {
                 self.frame_models();
+            }
+            if tool_button(
+                &mut cols[0],
+                "Group",
+                "Puts the picked models, objects and sounds in a new group in the In the scene list, so they can be picked together. Nothing moves. Ctrl+G",
+            ) {
+                self.group_picked();
             }
         });
         self.copy_paste_row(ui);

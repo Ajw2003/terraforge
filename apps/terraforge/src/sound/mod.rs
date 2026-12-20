@@ -51,7 +51,7 @@ pub struct SoundState {
     /// Placed sounds, weather sound and the sound being made. Saved and undone.
     pub doc: SceneSound,
     /// The doc as last recorded in the history, to spot Inspector changes.
-    committed: SceneSound,
+    pub(crate) committed: SceneSound,
     /// History line for the Inspector change in progress.
     pub edit_label: Option<String>,
     /// The sound files the scene uses. Grows; files nothing uses are left

@@ -82,6 +82,11 @@ pub const SHORTCUTS: &[Shortcut] = &[
         Every,
     ),
     k("Ctrl+/", "Open this list of keyboard shortcuts", Every),
+    k(
+        "Ctrl+Shift+P",
+        "Open Performance: budget lights for target devices and where each frame's time goes",
+        Every,
+    ),
     k("Ctrl+Shift+M", "Turn sound in the editor on or off", Every),
     k(
         "F11",
@@ -245,6 +250,21 @@ pub const SHORTCUTS: &[Shortcut] = &[
     k("Ctrl+B", "Bevel the picked edges", Only(&[Model])),
     k("Ctrl+R", "Loop cut", Only(&[Model])),
     k("Ctrl+J", "Join the picked models into one", Only(&[Model])),
+    k(
+        "Ctrl+G",
+        "Put the picked models, objects and sounds in a new group",
+        Only(&[Model]),
+    ),
+    k(
+        "Ctrl+Shift+G",
+        "Ungroup: take the picked group's folder away, keeping what is in it",
+        Only(&[Model]),
+    ),
+    k(
+        "Shift + click",
+        "In the 3D view: add to what is picked; on a thing in a group, add its whole group",
+        Only(&[Model]),
+    ),
     k(
         "Ctrl+I",
         "Swap what is picked and what is not",
@@ -533,7 +553,7 @@ mod tests {
 
     #[test]
     fn the_new_help_keys_are_listed() {
-        for key in ["F1", "F11", "Ctrl+/"] {
+        for key in ["F1", "F11", "Ctrl+/", "Ctrl+Shift+P"] {
             assert!(every_mode().any(|s| s.keys == key), "{key} is missing");
         }
     }

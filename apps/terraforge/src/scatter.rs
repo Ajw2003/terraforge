@@ -71,6 +71,9 @@ pub struct Scatter {
     /// Objects the Timeline shows somewhere else (Animate mode and render
     /// out). Only the view uses these; the placements stay as they are.
     pub timeline_moves: Vec<Instance>,
+    /// Objects in a hidden group: left out of the 3D view (not of Play or
+    /// exports). Kept in step by `EditorApp::sync_group_hiding`.
+    pub hidden_by_groups: std::collections::BTreeSet<u64>,
     /// While playing: where moving copies are now, by id. Not saved.
     pub play_poses: Option<HashMap<u64, (tf_play::Pose, f32)>>,
     /// Object meshes the renderer has not received yet.
@@ -89,6 +92,7 @@ impl Scatter {
             pending_meshes: library.iter().map(|a| a.id).collect(),
             library,
             placements: Placements::default(),
+            hidden_by_groups: Default::default(),
             brush: ScatterBrush::default(),
             object_mode: ObjectMode::One,
             highlighted: pine.into_iter().collect(),
@@ -302,9 +306,12 @@ impl Scatter {
         if s.objects_dirty || (terrain_moved && !s.placements.is_empty()) {
             s.objects_dirty = false;
             let moves = &s.timeline_moves;
+            let hidden = &s.hidden_by_groups;
+            let playing = s.play_poses.is_some();
             let shown = s
                 .placements
                 .iter()
+                .filter(|i| playing || !hidden.contains(&i.id))
                 .map(|i| moves.iter().find(|m| m.id == i.id).unwrap_or(i));
             let batches = match &s.play_poses {
                 Some(poses) => play_batch(shown, terrain, poses),
@@ -738,6 +745,13 @@ impl EditorApp {
         let Some(hit) = self.hover_hit else { return };
         let center = Vec2::new(hit.x, hit.z);
         let erase = (self.tool == Tool::Erase) != ui.input(|i| i.modifiers.shift);
+        self.scatter_dab(center, erase);
+        ui.ctx().request_repaint();
+    }
+
+    /// One dab of a scatter or erase stroke at world (x, z) `center`; the
+    /// stroke starts with the first dab and ends at `finish_scatter_stroke`.
+    pub(crate) fn scatter_dab(&mut self, center: Vec2, erase: bool) {
         let s = &mut self.scatter;
         let choices = s.choices();
         let only = s.erase_only();
@@ -771,7 +785,6 @@ impl EditorApp {
                 s.objects_dirty = true;
             }
         }
-        ui.ctx().request_repaint();
     }
 
     fn update_scatter_preview(&mut self, ui: &egui::Ui) {
@@ -799,7 +812,7 @@ impl EditorApp {
         };
     }
 
-    fn finish_scatter_stroke(&mut self) {
+    pub(crate) fn finish_scatter_stroke(&mut self) {
         let Some(stroke) = self.scatter.stroke.take() else {
             return;
         };
@@ -1067,6 +1080,7 @@ fn plural(n: usize) -> &'static str {
 
 /// A setting name on its own line, then its slider, so long names never get cut off.
 fn labeled(ui: &mut egui::Ui, label: &str, slider: egui::Slider<'_>) -> egui::Response {
-    ui.label(label);
-    ui.add(slider)
+    let name = ui.label(label);
+    // Screen readers name the slider by the label above it.
+    ui.add(slider).labelled_by(name.id)
 }
