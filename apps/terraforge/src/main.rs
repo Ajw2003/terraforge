@@ -43,6 +43,7 @@ mod select_tool;
 mod settings;
 mod sound;
 mod start_folder;
+mod terrain_graph_ui;
 mod terrain_tools;
 mod terrain_view;
 mod texture_paint;

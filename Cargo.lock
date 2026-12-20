@@ -3642,6 +3642,7 @@ dependencies = [
  "tf_select",
  "tf_sound",
  "tf_terrain",
+ "tf_terrain_graph",
  "tf_texture",
  "tf_timeline",
  "tf_ui",
@@ -3919,6 +3920,16 @@ dependencies = [
  "bytemuck",
  "png",
  "tf_core",
+]
+
+[[package]]
+name = "tf_terrain_graph"
+version = "0.8.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tf_graph",
+ "tf_terrain",
 ]
 
 [[package]]

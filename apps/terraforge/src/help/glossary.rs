@@ -219,6 +219,11 @@ pub const GLOSSARY: &[Term] = &[
         &["low poly"],
     ),
     t(
+        "Mask",
+        "A grid of numbers from 0 to 1 that says where something applies: 1 where it does, 0 where it doesn't.",
+        &["mask", "masks"],
+    ),
+    t(
         "Mask map",
         "One picture that packs several surface settings together, the way Unity wants them.",
         &["mask map"],
@@ -255,8 +260,13 @@ pub const GLOSSARY: &[Term] = &[
     ),
     t(
         "Node",
-        "A box in a graph that does one step. Linked nodes build up a material or texture.",
+        "A box in a graph that does one step. Linked nodes build up a material, a texture or the ground.",
         &["node graph", "node"],
+    ),
+    t(
+        "Noise",
+        "Random-looking but smooth bumps made from a pattern number, used to make natural ground and textures.",
+        &["noise"],
     ),
     t(
         "Normal map",
@@ -322,6 +332,11 @@ pub const GLOSSARY: &[Term] = &[
         "Reference size",
         "The screen size a game's menus are made at, such as 1920 by 1080. On other screens everything grows or shrinks from it.",
         &["reference size"],
+    ),
+    t(
+        "Relief map",
+        "A picture of ground seen from above, shaded as if lit from one side so hills and valleys stand out.",
+        &["relief map"],
     ),
     t(
         "Rig",
@@ -392,6 +407,16 @@ pub const GLOSSARY: &[Term] = &[
         "Sway",
         "How plants bend and move in the wind. Gusts are short, stronger pushes.",
         &["sway", "gust"],
+    ),
+    t(
+        "Terrace",
+        "Ground cut into flat steps with short slopes or cliffs between, like rice fields or mesas.",
+        &["terrace", "terraces", "terraced"],
+    ),
+    t(
+        "Terrain graph",
+        "Steps linked together that build the ground, such as noise, a mountain shape and erosion, with a picture of each step.",
+        &["terrain graph"],
     ),
     t(
         "Texture",

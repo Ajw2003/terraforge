@@ -100,6 +100,7 @@
                 "tf_select",
                 "tf_sound",
                 "tf_terrain",
+                "tf_terrain_graph",
                 "tf_texture",
                 "tf_timeline",
                 "tf_ui",
