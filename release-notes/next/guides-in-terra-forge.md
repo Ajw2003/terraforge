@@ -8,3 +8,5 @@
   win and Time's up.
 - Fixed: Typing a new name over a Logic box's variable no longer leaves the old name behind as
   a second field, which could hide the score.
+- New: Every guide step has a picture under its words: a small map of the window with the
+  place to look in blue, and what to press, type or drag in gold, with the mouse.

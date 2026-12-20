@@ -186,6 +186,8 @@ impl EditorApp {
             if state == StepState::Current {
                 ui.indent(("guide_how", i), |ui| {
                     ui.label(as_shown(ui.ctx(), &running.fill(step.how)));
+                    let ctx = ui.ctx().clone();
+                    super::pictures::show(ui, def, i, step, &|t| as_shown(&ctx, t));
                     let ticks = match step
                         .sign
                         .when()

@@ -20,6 +20,7 @@ pub mod fixes;
 mod list;
 mod panel;
 pub mod paths;
+pub mod pictures;
 mod practice;
 mod run;
 #[cfg(test)]

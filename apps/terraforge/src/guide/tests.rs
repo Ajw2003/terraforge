@@ -237,3 +237,78 @@ fn the_engine_guides_are_listed_last() {
             .all(|g| g.group == Group::Engines)
     );
 }
+
+/// Every step of every guide has a picture, and every control, menu item
+/// and key the picture shows is named in the step's words, so the picture
+/// and the words never disagree.
+#[test]
+fn every_step_has_a_picture_that_matches_its_words() {
+    for g in ALL {
+        let pics = super::pictures::pictures(g.id)
+            .unwrap_or_else(|| panic!("{} has no pictures in guide/pictures.rs", g.title));
+        assert_eq!(
+            pics.len(),
+            g.steps.len(),
+            "{}: one picture for each step",
+            g.title
+        );
+        for (pic, s) in pics.iter().zip(g.steps) {
+            assert!(
+                !pic.areas.is_empty() && !pic.does.is_empty(),
+                "{} / {}",
+                g.title,
+                s.name
+            );
+            assert!(
+                pic.does.len() <= 3,
+                "{} / {}: at most 3 things a picture",
+                g.title,
+                s.name
+            );
+            let words = format!("{} {}", s.name, s.how);
+            for d in pic.does {
+                for n in d.names() {
+                    assert!(
+                        words.contains(n),
+                        "{} / {}: the picture shows \"{n}\", which the step's words don't name",
+                        g.title,
+                        s.name
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Every step's picture, and every Show me how walk's, draws in a narrow and
+/// a wide Guide panel, in dark and light.
+#[test]
+fn every_picture_draws() {
+    use eframe::egui;
+    for dark in [true, false] {
+        for width in [220.0, 420.0] {
+            let ctx = egui::Context::default();
+            ctx.set_visuals(if dark {
+                egui::Visuals::dark()
+            } else {
+                egui::Visuals::light()
+            });
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 4000.0),
+                )),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                for g in ALL.into_iter().chain(super::fixes::FIXES) {
+                    for (i, s) in g.steps.iter().enumerate() {
+                        super::pictures::show(ui, g, i, s, &|t| t.to_owned());
+                    }
+                }
+            });
+            out.textures_delta.clear();
+            assert!(!out.shapes.is_empty());
+        }
+    }
+}

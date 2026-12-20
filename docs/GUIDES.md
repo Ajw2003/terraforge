@@ -147,10 +147,35 @@ A guide is a `GuideDef` in `guide/list.rs`, added to `ALL`.
   scenes are made by code, never shipped as files, so they always open in
   the current version.
 
+### A picture on every step
+
+Under the current step's words, the Guide panel draws a picture of the step
+(`guide/pictures.rs`): a small map of the window with the place to look lit
+in blue (top bar, Tool shelf, Library, the view, the Inspector, the top of
+the right column, the bottom), and a close-up of what to do there in gold,
+with the mouse: the button with its name, a menu and its item, a tool, a
+box to tick or type in, a list to pick from, a slider, keys, a stroke or a
+click on the ground, a handle's arrow, or two Logic boxes linked dot to
+dot. Gold is what to do; blue is where it is.
+
+Each guide's pictures are a list in `pictures()`, one `p!(areas, does)`
+for each step. They are drawn by code, never shipped as picture files, so
+the layout can change without the pictures going stale, long names are
+shortened as the top bar shortens them, and dark and light both work. A
+Show me how walk has no list of its own; its steps get a picture made from
+their mode and tool. Screen readers hear a picture as "Picture:" and the
+controls it shows.
+
+When you add or change a step, change its picture too. Every name a
+picture shows (a button, menu item, tool, box, list and choice, slider,
+keys) must be in the step's name or words, or the test fails.
+
 ### The tests
 
 - `guide/tests.rs`: lengths, unique ids, places, at most two `Sign::You`
-  steps, paths name real guides, an old "where you left off" note still
+  steps, paths name real guides, every step has a picture whose names are
+  in its words, every picture draws (dark and light, narrow and wide), no
+  guide outside Take it to another engine names another engine, an old "where you left off" note still
   loads, and **every mode and every tool is in a guide** (by a step's place
   or sign, or by its name in a step's words). A new mode or tool fails this
   until it has a guide, or a line in `WAITING` with its issue number.
