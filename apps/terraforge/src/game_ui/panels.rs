@@ -164,9 +164,10 @@ impl EditorApp {
     fn screen_inspector(&mut self, ui: &mut egui::Ui) {
         let g = &mut self.game_ui;
         let i = g.screen;
-        ui_kit::heading(ui, Sec::Parts, "Screen");
         let mut s = g.doc.screens[i].clone();
-        ui.add(egui::TextEdit::singleline(&mut s.name).desired_width(f32::INFINITY))
+        ui_kit::editing_header(ui, Sec::Parts, "Screen", &s.name, "");
+        ui_kit::commit_text(ui, ("game_ui_screen_name", i), &mut s.name, f32::INFINITY)
+            .0
             .note("The screen's name. Show screen boxes and buttons find it by this name.");
         ui.checkbox(&mut s.shown_at_start, "Shown at start")
             .note("Up when play starts, as a main menu or a HUD is.")
@@ -247,8 +248,10 @@ impl EditorApp {
 
     fn element_inspector(&mut self, ui: &mut egui::Ui, before: Element) {
         let mut e = before.clone();
-        ui_kit::heading(ui, Sec::Parts, e.kind.word());
-        ui.add(egui::TextEdit::singleline(&mut e.name).desired_width(f32::INFINITY))
+        let screen = self.game_ui.doc.screens.get(self.game_ui.screen).map(|s| s.name.clone()).unwrap_or_default();
+        ui_kit::editing_header(ui, Sec::Parts, e.kind.word(), &e.name, &format!("on the screen {screen}"));
+        ui_kit::commit_text(ui, ("game_ui_element_name", e.id), &mut e.name, f32::INFINITY)
+            .0
             .note(if matches!(e.kind, Kind::Button(_)) {
                 "The button's name. A When a button is pressed box with this name, or WhenButtonPressed in C#, hears it."
             } else {

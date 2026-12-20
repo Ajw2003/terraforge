@@ -327,6 +327,24 @@ impl EditorApp {
         changed
     }
 
+    /// The Inspector for what is picked in the "In the scene" list, for
+    /// Scene mode: a group, an object, the character, a bone or a sound.
+    /// False when nothing there is picked.
+    pub(crate) fn thing_inspector(&mut self, ui: &mut egui::Ui) -> bool {
+        if let Some(g) = self.picked_group() {
+            self.group_inspector(ui, g);
+            return true;
+        }
+        match self.active_thing() {
+            Some(Thing::Object(id)) => self.object_rows(ui, id),
+            Some(Thing::Character) => self.character_rows(ui),
+            Some(Thing::Bone(b)) => self.bone_rows(ui, b),
+            Some(Thing::Sound(id)) => self.sound_rows(ui, id),
+            _ => return false,
+        }
+        true
+    }
+
     fn object_rows(&mut self, ui: &mut egui::Ui, id: u64) {
         let thing = Thing::Object(id);
         let (Some(place), Some(inst)) = (
@@ -388,6 +406,8 @@ impl EditorApp {
             .map(|a| (a.key.clone(), a.category, a.name.clone()));
         if let Some((key, category, object_name)) = asset {
             ui.separator();
+            self.material_slot(ui, key.clone(), &format!("every {object_name}"));
+            ui.separator();
             let sections = ui_kit::Sections::new("object_physics");
             self.physics_section(
                 ui,
@@ -406,6 +426,10 @@ impl EditorApp {
         let home = self.character_home();
         let name = self.character_name();
         ui_kit::heading(ui, Kind::Start, &name);
+        if let Some(ch) = &self.chars.doc.character {
+            let key = crate::material_uses::character_key(&ch.name);
+            self.material_slot(ui, key, &name.clone());
+        }
         let mut position = place.position;
         let mut turn = home.turn;
         let mut size = home.size;

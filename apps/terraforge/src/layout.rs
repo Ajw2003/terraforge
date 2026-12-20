@@ -1164,11 +1164,38 @@ impl EditorApp {
             return;
         }
         ui.label(RichText::new("Scene list").strong());
+        // In Scene mode the list holds everything in the scene, as Unity's
+        // Hierarchy and Unreal's Outliner do, with a search box.
+        let everything = self.mode == Mode::Scene;
+        let mut search = crate::scene_groups::scene_search(ui.ctx());
+        if everything {
+            let r = ui
+                .add(
+                    egui::TextEdit::singleline(&mut search)
+                        .hint_text("Search the scene")
+                        .desired_width(ui.available_width()),
+                )
+                .note("Search the scene\nShows only rows whose name has what you type. Esc empties it.");
+            if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                search.clear();
+            }
+            crate::scene_groups::set_scene_search(ui.ctx(), &search);
+        }
+        let shows = |name: &str| {
+            search.trim().is_empty() || name.to_lowercase().contains(&search.trim().to_lowercase())
+        };
+        let thing_picked = everything && (self.active_thing().is_some() || self.picked_group().is_some());
         for item in SceneItem::ALL {
-            let row = egui::Button::selectable(self.selected == item, item.label())
+            if !shows(item.label()) {
+                continue;
+            }
+            let row = egui::Button::selectable(self.selected == item && !thing_picked, item.label())
                 .min_size(egui::vec2(ui.available_width(), 28.0));
             if ui.add(row).note(item.help()).clicked() {
                 self.selected = item;
+                if thing_picked {
+                    self.pick_thing(None, false, false);
+                }
             }
         }
         let water: Vec<_> = self
@@ -1179,12 +1206,22 @@ impl EditorApp {
             .map(|b| (b.id, b.name.clone()))
             .collect();
         for (id, name) in water {
+            if !shows(&name) {
+                continue;
+            }
             let item = SceneItem::Water(id);
-            let row = egui::Button::selectable(self.selected == item, name)
+            let row = egui::Button::selectable(self.selected == item && !thing_picked, name)
                 .min_size(egui::vec2(ui.available_width(), 28.0));
             if ui.add(row).note(item.help()).clicked() {
                 self.selected = item;
+                if thing_picked {
+                    self.pick_thing(None, false, false);
+                }
             }
+        }
+        if everything {
+            ui.add_space(6.0);
+            self.model_list(ui);
         }
     }
 
@@ -1329,6 +1366,9 @@ impl EditorApp {
             Mode::Scene if self.tool == Tool::Select => self.selection_panel(ui),
             Mode::Scene if self.tool == Tool::Prepare => self.library_inspector(ui),
             Mode::Scene if self.tool == Tool::RenderImages => self.render_art_panel(ui, frame),
+            Mode::Scene if self.active_thing().is_some() || self.picked_group().is_some() => {
+                self.thing_inspector(ui);
+            }
             Mode::Scene => match self.selected {
                 SceneItem::Terrain => self.terrain_inspector(ui),
                 SceneItem::SkyAndWeather => self.weather_section(ui),

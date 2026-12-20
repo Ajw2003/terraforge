@@ -702,3 +702,18 @@ pub fn describe(members: &[Member]) -> String {
         Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
     }
 }
+
+/// What is typed in Scene mode's "Search the scene" box. Kept in egui's
+/// memory: it changes nothing in the scene.
+pub fn scene_search(ctx: &eframe::egui::Context) -> String {
+    ctx.data(|d| d.get_temp::<String>(search_id())).unwrap_or_default()
+}
+
+/// Set what Scene mode's search box holds.
+pub fn set_scene_search(ctx: &eframe::egui::Context, text: &str) {
+    ctx.data_mut(|d| d.insert_temp(search_id(), text.to_owned()));
+}
+
+fn search_id() -> eframe::egui::Id {
+    eframe::egui::Id::unique("scene_search")
+}

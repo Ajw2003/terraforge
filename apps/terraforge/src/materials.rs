@@ -823,11 +823,8 @@ impl EditorApp {
                     .graph
                     .node(*id)
                     .map(|n| n.kind.op.title());
-                ui_kit::heading(
-                    ui,
-                    Kind::Parts,
-                    &format!("Picked node: {}", title.unwrap_or_default()),
-                );
+                let place = format!("in {}", self.materials.material().name);
+                ui_kit::editing_header(ui, Kind::Parts, "Node", &title.unwrap_or_default(), &place);
                 self.node_settings(ui, *id);
                 ui.add_space(6.0);
             }
