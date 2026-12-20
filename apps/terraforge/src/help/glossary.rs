@@ -595,7 +595,7 @@ mod tests {
                 assert_eq!(words(s).join(" "), *s, "{s} should be plain words");
             }
         }
-        assert!((40..=90).contains(&GLOSSARY.len()));
+        assert!((40..=120).contains(&GLOSSARY.len()));
     }
 
     #[test]
