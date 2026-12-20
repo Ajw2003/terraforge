@@ -122,6 +122,8 @@ pub struct Settings {
     pub invert_y: bool,
     pub hover_speed: HoverSpeed,
     pub guide_pacing: GuidePacing,
+    /// Outline the next thing to press while a guide runs.
+    pub outline_next: bool,
     /// Show the "Where you left off" card when TerraForge opens.
     pub show_left_off: bool,
     /// Rain, snow and clouds in the editor view. Reduce motion makes Moving act as Still.
@@ -165,6 +167,7 @@ impl Default for Settings {
             autosave_minutes: 2,
             hover_speed: HoverSpeed::Fast,
             guide_pacing: GuidePacing::ShowAll,
+            outline_next: true,
             show_left_off: true,
             show_every_panel: false,
             check_updates_on_start: true,

@@ -17,6 +17,7 @@
 //! The rules behind this are in docs/UI-RULES.md.
 
 use crate::app::{EditorApp, SceneItem, Tool};
+use crate::guide::{Spot, Spotted};
 use crate::help::{HelpTab, Note, Region};
 use crate::settings::{Detail, GuidePacing, HoverSpeed, Settings, Theme, WeatherView};
 use eframe::egui::{self, Align, Align2, Layout, RichText};
@@ -356,7 +357,12 @@ impl EditorApp {
                 } else {
                     format!("{}: {}", mode.label(), mode.help())
                 };
-                if ui.add_enabled(editing, button).note(note).clicked() {
+                if ui
+                    .add_enabled(editing, button)
+                    .note(note)
+                    .spot(Spot::ModeTab(mode))
+                    .clicked()
+                {
                     self.set_mode(mode);
                 }
             }
@@ -857,6 +863,7 @@ impl EditorApp {
             if ui
                 .add(button)
                 .note(format!("{} {key}", tool.help()))
+                .spot(Spot::Tool(tool))
                 .clicked()
             {
                 self.tool = tool;
@@ -1378,6 +1385,8 @@ fn settings_contents(ui: &mut egui::Ui, s: &mut Settings, fly_speed: &mut f32) {
             ui.selectable_value(&mut s.guide_pacing, p, p.label());
         }
     });
+    ui.checkbox(&mut s.outline_next, "Outline the next thing to press")
+        .note("While a guide runs, a steady outline sits on the control its step needs, with a word tag.");
     ui.checkbox(
         &mut s.show_left_off,
         "Show \"Where you left off\" when TerraForge opens",

@@ -1,6 +1,12 @@
 # Design: Show me how walks you through the fix, and a calmer Menus and HUD
 
-Status: waiting for the owner's go-ahead (asked 2026-12-20).
+Status: approved by the owner on 2026-12-20 (choice 1: the outline always on, and Take me back).
+Built; picture 5 shows the Score walk in the app.
+
+Changes while building: a new Set variable box is already called score, so "Name it Score" ticks
+by itself (the Health walk still asks you to type). The tag sits under the control's right end
+rather than its left, so it doesn't cover the next item in a list. The outline can sit on the
+Logic canvas, on the box to link. Things to check shows as a section even with nothing picked.
 Pictures: `docs/design/show-me-walkthroughs/`.
 Builds on: the guided tutorials (#67, pull request 99, branch `guided-tutorials`). This branch starts
 from it, so it can only merge after 99 does.
@@ -50,8 +56,7 @@ control the step needs, with a short tag beside it in words: "Next: Logic", "Nex
   you.
 - It doesn't move, blink or grow, so Reduce motion has nothing to stop. The tag means the outline
   never relies on colour alone.
-- It's drawn over the panels, never over the 3D view or canvas middle, and it can't be clicked, so it
-  never blocks what's under it.
+- It can't be clicked, so it never blocks what's under it.
 - Settings > Guides > "Outline the next thing to press", on by default.
 
 Why: the guide panel already says what to do in words, but the eye still has to find the button.

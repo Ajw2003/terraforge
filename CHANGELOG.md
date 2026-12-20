@@ -5,6 +5,11 @@ using TerraForge read in Help > What's new is in release-notes/, and each
 pull request adds its line there in a file of its own in release-notes/next/
 (release-notes/README.md).
 
+## 2026-12-20
+
+- Added: Show me how walks for every Menus and HUD check, run in the Guide panel with the check's names filled in (variable: Logic, Add a behaviour, Set variable, name it, link it, Take me back); the outline on the next thing to press, with a word tag, scrolled into view once per step (Settings > Outline the next thing to press); guide steps that open a mode or need a tool outline the tab or tool; checks carry a kind (`tf_ui::IssueKind`); Logic's Show me moves the canvas to the box, apps/terraforge/src/guide/spot.rs, apps/terraforge/src/guide/fixes.rs, apps/terraforge/src/guide/fix_tests.rs, crates/tf_ui/src/check.rs, apps/terraforge/src/logic_ui.rs, docs/GUIDES.md, docs/design/2026-12-20-show-me-walkthroughs-design.md
+- Changed: Menus and HUD is calmer: Where it sits is a picture with nine squares and Stretch across and Stretch down, with numbers named From the left and so on; Things to check is a section with a short title per check; the picked element's actions sit under it and Shown buttons are gone from every row; Add is in three groups, apps/terraforge/src/game_ui/panels.rs, docs/GAME-UI.md
+
 ## 2026-12-19
 
 - Added: guided tutorials for every part of TerraForge (issue #67): 27 guides (19 new) grouped in Help > Guides; each step names a sign (a mode, a tool, a History change, a bottom bar line, Play, or a check) so it ticks by itself; Show me where; practice scenes made by code; "What do you want to make?" with five paths, shown on a new install; a run-through test per guide that presses the buttons the guide names, and a test that every mode and tool is in a guide, apps/terraforge/src/guide.rs, apps/terraforge/src/guide/, apps/terraforge/src/history.rs, docs/GUIDES.md, docs/design/2026-12-19-guided-tutorials-design.md

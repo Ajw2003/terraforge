@@ -260,6 +260,11 @@ pub struct EditorApp {
     pub guide: Option<RunningGuide>,
     /// The guide list and "What do you want to make?" in the Guide tab.
     pub guides: crate::guide::GuideState,
+    /// The guide step and spot the outline was last worked out for, so a
+    /// new one scrolls its control into view once.
+    pub spot_step: Option<String>,
+    /// What the outline was drawn around last frame, and where (for tests).
+    pub spot_seen: Option<(crate::guide::Spot, eframe::egui::Rect)>,
     pub layout_state: LayoutState,
     pub settings_open: bool,
     pub notices_open: bool,
@@ -438,6 +443,8 @@ impl EditorApp {
             selected: SceneItem::Terrain,
             guide: None,
             guides: Default::default(),
+            spot_step: None,
+            spot_seen: None,
             layout_state,
             settings_open: false,
             notices_open: false,
@@ -528,10 +535,11 @@ impl EditorApp {
     }
 
     /// The note written when TerraForge closes.
-    fn left_off_now(&self) -> LeftOff {
+    pub(crate) fn left_off_now(&self) -> LeftOff {
         LeftOff {
             mode: self.mode,
-            guide: self.guide.clone(),
+            // A Show me how walk is about the scene open now, so it isn't kept.
+            guide: self.guide.clone().filter(|g| g.fix.is_none()),
             recent: self
                 .history
                 .recent()
@@ -1262,7 +1270,9 @@ impl eframe::App for EditorApp {
         self.handle_dropped_models(ui.ctx());
 
         self.poll_scripts(ui.ctx());
+        self.spot_begin(ui.ctx());
         self.layout(ui, frame);
+        self.spot_paint(ui.ctx());
         self.trust_window(ui.ctx());
         self.commit_weather_change(ui.ctx());
         self.commit_look_change(ui.ctx());

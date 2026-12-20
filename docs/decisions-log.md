@@ -539,3 +539,31 @@ Design: docs/design/2026-12-19-game-ui-design.md, asked for by the owner ("menus
    uses P).
 7. Not built yet: pictures and icons, other fonts, transitions, text boxes and drop-down lists,
    gamepad buttons, name tags in the world, languages, and UI in the Unreal, USD and glTF exports.
+
+## 2026-12-20: Show me how walks you to the fix, and a calmer Menus and HUD
+
+Design: docs/design/2026-12-20-show-me-walkthroughs-design.md, asked for by the owner ("show me
+doesn't actually show you what it should, a tutorial or hint should take you to the next place
+you need to go and walk you through setting it up"). The owner picked the outline always on and
+a Take me back button.
+
+1. **A walk is a guide.** Show me how runs in the guided tutorials' Guide panel with the same
+   ticking steps, instead of a second hint system, so there is one place and one way for steps.
+   Walks fill `{name}` and the like from the check, and use `Sign::When` so a step already done
+   ticks at once.
+2. **Checks say what kind they are** (`tf_ui::IssueKind`), so the editor knows where the fix
+   is. The players' messages stay word for word.
+3. **The outline is found, not placed.** Controls mark themselves with `.spot(...)`; a step
+   names a spot in its `place`. Mode and tool steps get the tab or tool outline with no change
+   to the guides' words, so `guide/list.rs` isn't edited.
+4. **A new Set variable box is already called score**, so in the Score walk "Name it Score"
+   ticks by itself (names ignore capitals, as the check does). The walk doesn't rename a box
+   for you; for Health it outlines the name box with "Type Health".
+5. **The tag sits under the control's right end**, because lists of full-width buttons leave
+   that part empty and the left part holds the next item's name.
+6. **Where it sits asks once.** The 16 preset buttons and the Across and Down rows set the same
+   thing; they are now a picture with nine squares and two Stretch boxes. A place that matches
+   no preset (an older "sticks to" with a different pivot) reads Custom, and clicking a square
+   replaces it, as clicking a preset did.
+7. Not changed: the top bar (the same in every mode, and four open pull requests edit it), and
+   History in the Inspector.

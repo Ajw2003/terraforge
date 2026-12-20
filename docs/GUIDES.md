@@ -24,6 +24,17 @@ the `guide/` folder next to it. The design is
   Next step is always there, for steps TerraForge can't see and to skip.
 - **Show me where** goes to the mode and tool the current step uses. It
   never does the step.
+- **The outline.** While a step is current, a steady outline in the accent
+  colour sits on the one control it needs, with a short tag in words
+  ("Next: Logic", "Type Score"). When the control is in another mode the
+  mode's tab is outlined first, and when it needs a tool that isn't picked,
+  the tool. The control is scrolled into view once when the step begins, and
+  a closed list it is in opens (with Reduce motion on, the scroll jumps).
+  It never moves or blinks, and it can't be clicked. Settings > Outline the
+  next thing to press turns it off.
+- **Show me how**, on each of Menus and HUD's Things to check, starts a
+  short walk in the same panel, with the check's names filled in. See
+  "Show me how walks" below.
 - **Open the practice scene**, on guides that have one, starts a new scene
   made ready for the guide. Unsaved changes to the open scene go to its
   autosave first, as File > New scene does.
@@ -95,8 +106,10 @@ A guide is a `GuideDef` in `guide/list.rs`, added to `ALL`.
     words finish "TerraForge ticks this when ...".
   - `Sign::You`: TerraForge can't see it; the user presses Next step. At
     most two of these per guide (a test checks).
-- **`place`** says where the step happens, for Show me where: `at(mode)` or
-  `with(mode, tool)`. A tool step must name a tool of that mode (tested).
+- **`place`** says where the step happens, for Show me where and the
+  outline: `at(mode)`, `with(mode, tool)`, or `pointing(mode, spot, tag)`
+  to outline one control there with a tag. `at` outlines the mode's tab and
+  `with` the tool, so most guides need nothing more. A tool step must name a tool of that mode (tested).
   Model mode's Inspector shows Add a shape only with Look around picked, so
   steps that add shapes use `with(Mode::Model, Tool::Look)`.
 - **`practice`**: a `Practice` in `guide/practice.rs`, or `None`. Practice
@@ -130,6 +143,36 @@ view), painting on a model, changing a texture box's setting, lifting a
 model with Move, editing a C# script and playing it, changing a look's
 sliders, changing an emitter, adding a sound file (for a placed sound and
 for a Sound track) and rendering a movie.
+
+### Show me how walks
+
+`guide/fixes.rs`. Each of Menus and HUD's Things to check has a walk: a
+guide with `{name}`, `{element}`, `{screen}`, `{box}` and the like in its
+words, filled in from the check when Show me how starts it (`{box}` and
+`{group}` come from the Logic box's own words, so a renamed box needs no
+change here). Show me how first goes there: the check's screen, its
+element picked, the right Inspector section open, and the preview size the
+problem shows on. Walk steps use `Sign::When`, which reads the scene as it
+is, so a step that is already done ticks straight away. The variable walk
+ends with Take me back, which opens Menus and HUD on the same screen with
+the same element picked. Walks aren't listed in Help > Guides or the paths,
+and aren't kept in "Where you left off", since they are about the scene
+open now.
+
+A control a step outlines marks itself with `.spot(Spot::Named("key"))`
+(`guide/spot.rs`). The keys: `logic.add_behaviour`,
+`logic.add.set_variable`, `logic.box_name`, `logic.link` (the Set variable
+box to link, on the canvas), `guide.take_me_back`, `game_ui.target_row`,
+`game_ui.screen_row`, `game_ui.shown_at_start`, `game_ui.element_name`,
+`game_ui.outline`, `game_ui.text_colour`, `game_ui.text_size`,
+`game_ui.size`, `game_ui.height`, `game_ui.where_picture`,
+`game_ui.value_name`, `game_ui.add_action`, `game_ui.action_screen`.
+
+`guide/fix_tests.rs` does the Score and Health walk on the ready-made HUD
+by pressing exactly what the outline sits on at each step, checks every
+check on a screen full of problems starts its walk with its outline found
+on screen, and fixes a button that does nothing from the outlined button.
+Move or rename an outlined control without its `.spot` and these fail.
 
 ### When a feature lands
 
