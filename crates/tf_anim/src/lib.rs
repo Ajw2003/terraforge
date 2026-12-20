@@ -25,6 +25,7 @@ pub mod controls;
 pub mod export;
 pub mod ik;
 pub mod import;
+pub mod joint_edit;
 pub mod keys;
 pub mod library;
 pub mod locomotion;

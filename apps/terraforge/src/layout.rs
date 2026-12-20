@@ -162,7 +162,7 @@ impl Mode {
                 Tool::Plants,
                 Tool::Biomes,
             ],
-            Self::Characters => &[Tool::Look, Tool::Markers, Tool::Pose],
+            Self::Characters => &[Tool::Look, Tool::Markers, Tool::Pose, Tool::AddJoints],
             Self::Animate => &[
                 Tool::Look,
                 Tool::Select,
@@ -973,7 +973,7 @@ impl EditorApp {
                         "Paints {layer} under the circle. Hold Shift to remove it."
                     ));
                 }
-                Tool::Markers | Tool::Pose => self.character_tool_options(ui),
+                Tool::Markers | Tool::AddJoints | Tool::Pose => self.character_tool_options(ui),
                 Tool::Scatter => {
                     ui.label("Places Library objects under the circle. Hold Shift to erase.");
                 }

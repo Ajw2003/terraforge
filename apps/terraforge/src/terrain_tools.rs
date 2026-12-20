@@ -1368,7 +1368,10 @@ impl EditorApp {
                 "Enter: apply the preview   Esc: cancel   Right mouse + W A S D: fly"
             }
             Tool::Markers => {
-                "Left mouse: drag a dot   Right mouse + W A S D: fly   F: whole character"
+                "Left mouse: drag a dot, or click it for handles   X: World or Local   Right mouse + W A S D: fly   F: whole character"
+            }
+            Tool::AddJoints => {
+                "Click a dot: pick it   Click the model: add a joint after it   Delete: remove it   Right mouse + W A S D: fly"
             }
             Tool::Pose => {
                 "Left mouse: pick or drag a bone   Right mouse + W A S D: fly   Space: play"

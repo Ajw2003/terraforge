@@ -615,6 +615,7 @@ impl EditorApp {
                 .and_then(|h| match self.tool {
                     Tool::Look
                     | Tool::Markers
+                    | Tool::AddJoints
                     | Tool::Pose
                     | Tool::Select
                     | Tool::Lake

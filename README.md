@@ -227,7 +227,7 @@ then run again.
 | Paint grass, dirt, rock, sand | Left mouse (Paint ground tool) |
 | Remove the painted layer | Hold Shift while painting |
 | Brush size | `[` and `]` |
-| Switch tool | 1 = Look around, 2 = Sculpt ground or Move joint markers, 3 = Paint ground or Pose bones (in Terrain mode: 3 = Add a lake, 4 = Draw a river, 5 = Test ripples; in Scene mode: 3 = Prepare models, 4 = Render images) |
+| Switch tool | 1 = Look around, 2 = Sculpt ground or Move joint markers, 3 = Paint ground or Pose bones, 4 = Add joints in Characters mode (in Terrain mode: 3 = Add a lake, 4 = Draw a river, 5 = Test ripples; in Scene mode: 3 = Prepare models, 4 = Render images) |
 | Pose a character | Pose bones tool: drag a hand or foot and the arm or leg follows; drag any other bone to point it |
 | Play your scene, or stop | F5 or Ctrl+P (Esc stops too); while playing W A S D walk, Space jumps, Shift runs, Tab frees the mouse |
 | Play or pause a clip | Space (Characters mode) |
@@ -346,9 +346,12 @@ Each step shows a preview first, and every change can be undone.
    file onto the window, or try a practice model. A model with its own
    skeleton skips to step 6.
 2. **Stand it up and face it forward.**
-3. **Pick the body type:** two legs, four legs, bendy chain, or one piece.
+3. **Pick the body type:** two legs, four legs, bendy chain, one piece, or
+   custom (start from one bone).
 4. **Check the joint markers:** drag any dot that is in the wrong place.
-   Mirror keeps left and right the same.
+   Mirror keeps left and right the same. For a creature with more heads,
+   wings or legs, pick **Add joints** (key 4): click a dot, then click the
+   model to add a joint after it. Delete removes the picked joint.
 5. **Make the skeleton and skin.** Colours show which bone moves each part.
 6. **Try a pose:** ready-made poses, or drag bones with Pose bones.
 7. **Play a clip:** pick one and press Play or Space.
