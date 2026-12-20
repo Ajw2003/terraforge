@@ -467,6 +467,10 @@ impl EditorApp {
         if f.screen < self.game_ui.doc.screens.len() {
             self.game_ui.screen = f.screen;
             self.game_ui.picked = f.element;
+            // An undo during the walk can take the element away again.
+            if self.game_ui.picked_element().is_none() {
+                self.game_ui.picked = None;
+            }
         }
     }
 }
