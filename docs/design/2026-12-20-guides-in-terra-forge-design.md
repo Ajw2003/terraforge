@@ -5,7 +5,7 @@ mention of other engines. Terra Forge is its own engine now, so the guides teach
 The Unity and other engine guides stay, in a separate part, since those exports work. "Build a
 small game" should show everything you need to do.
 
-Status: plan, waiting for Eden's okay. Nothing is built yet.
+Status: Eden picked 1a with a Destroy box added, and 2b (build a standalone player first: docs/design/2026-12-20-build-your-game-design.md). Waiting for the okay on that design. Nothing is built yet.
 
 ## 1. What the guides do today (main at 0e673d3, 28 guides, 5 paths)
 
@@ -96,7 +96,7 @@ person learning Terra Forge never meets them unless they look.
 
 ![Build a small game, guide by guide](guides-in-terra-forge/2-small-game-path.png)
 
-Help > What do you want to make? > **A small game** runs 9 guides, 41 steps. You end with Coin
+Help > What do you want to make? > **A small game** runs 10 guides, 46 steps. You end with Coin
 hunt: walk your world as your character and find 5 coins before a 60 second clock runs out, with
 a main menu, a score, a pickup sound, a win screen and a lose screen.
 
@@ -111,7 +111,7 @@ a main menu, a score, a pickup sound, a win screen and a lose screen.
    Vary it; Save it to the Library as Coin.
 5. **Make the coin count** (rewritten from Make a coin that adds to a score): Give the coin rules;
    Notice the player (When something enters, If, Is the player, linked); Add 1 to Score (Change
-   variable); Play the Coin sound; Hide the coin; Try it.
+   variable); Play the Coin sound; Destroy the coin; Try it.
 6. **Show the score and a main menu** (changed): Add the Main menu and HUD screens; Name your game;
    Look at it on other screens; Start the score at 0 when Play is pressed (The whole scene: When a
    button is pressed, Play, then Set variable Score to 0, linked); Play it from the menu.
@@ -123,6 +123,8 @@ a main menu, a score, a pickup sound, a win screen and a lose screen.
    keep their look, physics and rules); Check all five count.
 9. **Play-test and save your game** (new): Check Logic's Things to fix is empty; Play it start to
    end; Check it runs smoothly (Performance); Save the scene.
+10. **Build your game** (new, from choice 2b): Open File > Build your game; Name it and pick an
+    icon; Read Before you build; Press Build game; Play the built game.
 
 Why a path of short guides instead of one long guide: each still fits the panel without
 scrolling, ticks itself, and can be done again alone later. The path line says "guide 5 of 9",
@@ -132,7 +134,21 @@ copies (guide 7 before 8), so every copy has it.
 Walk around your world, Make things fall and roll and Write a rule in C# stay in Make a game as
 guides of their own; they aren't steps the coin game needs.
 
-## 4. Choices
+## 4. Choices (answered)
+
+Eden (2026-12-20): **1a, plus a Destroy box** that removes the thing and frees it from memory, and **2b**.
+The four boxes, named like the rest of Logic with their C# beside them:
+
+- **Destroy** (a Thing, This thing by default; C# `Destroy(gameObject)`): the thing leaves the
+  running game for good. Its physics body, its rules and its timers are dropped and it is no
+  longer drawn. Stop brings it back, because play never changes the scene. The coin uses this.
+- **Hide** and **Show** (C# `SetActive(false)` / `SetActive(true)`): the thing stops being drawn,
+  bumping and triggering, and can come back. For things that return, such as a door.
+- **Play a sound** (a Library sound by name; C# `PlaySound("Coin")`), at the thing's place when
+  it has one.
+
+The options as they were put:
+
 
 1. **Coins that vanish and make a sound.** Logic can't hide a thing or play a sound today.
    - a. *(suggested)* Add three small Logic boxes in this change: **Hide** and **Show** (a Thing,
