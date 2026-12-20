@@ -347,3 +347,68 @@ fn typed_fields_and_locals_run_the_same_in_csharp() {
     assert_eq!(script_game.shown_text(), Some("Total 18"), "{source}");
     assert_eq!(script_game.ui_value("Total"), Some(18.0), "{source}");
 }
+
+#[test]
+fn lists_and_for_each_run_the_same_in_csharp() {
+    use tf_logic::{Elem, Field, PinKind};
+    let mut g: Graph<LogicNode> = Graph::new();
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    // scores.Add(3); scores.Add(4);
+    // foreach (int item in scores) { total += item; }
+    // ShowText("Sum " + total);
+    let start = add(&mut g, Op::PlayStarts, "");
+    let scores = add(&mut g, Op::GetVariable, "scores");
+    let add3 = add(&mut g, Op::ListAdd, "");
+    let add4 = add(&mut g, Op::ListAdd, "");
+    g.node_mut(add3).unwrap().kind.values[2] = Some(Value::Int(3));
+    g.node_mut(add4).unwrap().kind.values[2] = Some(Value::Int(4));
+    let each = add(&mut g, Op::ForEach, "");
+    let change = add(&mut g, Op::ChangeVariable, "total");
+    let join = add(&mut g, Op::Join, "");
+    g.node_mut(join).unwrap().kind.values[0] = Some(Value::Text("Sum ".into()));
+    let get_total = add(&mut g, Op::GetVariable, "total");
+    let show = add(&mut g, Op::ShowText, "");
+    link(&mut g, start, 0, add3, 0);
+    link(&mut g, add3, 0, add4, 0);
+    link(&mut g, add4, 0, each, 0);
+    for (to, pin) in [(add3, 1), (add4, 1), (each, 1)] {
+        link(&mut g, scores, 0, to, pin);
+    }
+    link(&mut g, each, 0, change, 0);
+    link(&mut g, each, 2, change, 1);
+    link(&mut g, each, 1, show, 0);
+    link(&mut g, get_total, 0, join, 1);
+    link(&mut g, join, 0, show, 1);
+    let mut total = Field::new("total", PinKind::Int);
+    total.public = true;
+    let graph = Behaviour {
+        name: "Scores".into(),
+        graph: g,
+        fields: vec![Field::new("scores", PinKind::List(Elem::Int)), total],
+        ..Behaviour::default()
+    };
+    assert!(
+        tf_logic::check(&graph).is_empty(),
+        "{:?}",
+        tf_logic::check(&graph)
+    );
+    let source = csharp::text(&graph);
+    let script = Behaviour::script("Scores", source.clone());
+    let (graph_game, _) = play(&on_door(graph), 3);
+    assert_eq!(graph_game.shown_text(), Some("Sum 7"), "{source}");
+    assert_eq!(graph_game.ui_value("total"), Some(7.0));
+    if !have_dotnet() {
+        return;
+    }
+    let (script_game, _) = play(&on_door(script), 3);
+    assert_eq!(script_game.shown_text(), Some("Sum 7"), "{source}");
+    assert_eq!(script_game.ui_value("total"), Some(7.0), "{source}");
+}

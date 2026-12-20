@@ -23,6 +23,14 @@ pub struct Line {
 pub fn lines(b: &Behaviour) -> Vec<Line> {
     let mut w = Writer::new(b);
     let class = class_name(&b.name);
+    let uses_lists = b.fields.iter().any(|f| matches!(f.kind, PinKind::List(_)))
+        || b.graph.nodes().iter().any(|n| {
+            matches!(w.typing.box_kind(n.id), PinKind::List(_))
+                && (n.kind.op.follows_links() || n.kind.op == Op::LocalVariable)
+        });
+    if uses_lists {
+        w.line(None, "using System.Collections.Generic;".into());
+    }
     w.line(None, "using TerraForge;".into());
     w.line(None, String::new());
     w.line(
@@ -156,8 +164,11 @@ struct Writer<'a> {
     out: Vec<Line>,
     depth: usize,
     loops: usize,
-    /// The counter's name for each Repeat being written: i, j, k.
+    /// The counter's name for each Repeat being written (i, j, k), and the
+    /// item's for each For each (item, item2).
     loop_vars: BTreeMap<NodeId, String>,
+    /// For eaches being written, inside one another.
+    eaches: usize,
 }
 
 impl<'a> Writer<'a> {
@@ -170,6 +181,7 @@ impl<'a> Writer<'a> {
             depth: 0,
             loops: 0,
             loop_vars: BTreeMap::new(),
+            eaches: 0,
         }
     }
 
@@ -304,19 +316,64 @@ impl<'a> Writer<'a> {
                 self.line(Some(id), format!("{name}{};", k.op.word().csharp));
                 self.chain(event, then);
             }
-            Op::If => {
+            Op::If => self.write_if(event, id, "if"),
+            Op::While => {
                 let cond = arg(self, 1);
-                self.line(Some(id), format!("if ({cond})"));
+                self.line(Some(id), format!("while ({cond})"));
                 self.open();
                 self.chain(event, OutPin { node: id, pin: 0 });
                 self.close();
-                let no = OutPin { node: id, pin: 1 };
-                if !self.next(no).is_empty() {
-                    self.line(Some(id), "else".into());
-                    self.open();
-                    self.chain(event, no);
-                    self.close();
-                }
+                self.chain(event, OutPin { node: id, pin: 1 });
+            }
+            Op::ForEach => {
+                let list = arg(self, 1);
+                let ty = crate::types::item_of(self.typing.box_kind(id)).csharp();
+                self.eaches += 1;
+                let v = if self.eaches == 1 {
+                    "item".to_owned()
+                } else {
+                    format!("item{}", self.eaches)
+                };
+                self.line(Some(id), format!("foreach ({ty} {v} in {list})"));
+                self.loop_vars.insert(id, v);
+                self.open();
+                self.chain(event, OutPin { node: id, pin: 0 });
+                self.close();
+                self.loop_vars.remove(&id);
+                self.eaches -= 1;
+                self.chain(event, OutPin { node: id, pin: 1 });
+            }
+            Op::Break => self.line(Some(id), "break;".into()),
+            Op::Continue => self.line(Some(id), "continue;".into()),
+            Op::ListAdd | Op::ListRemove => {
+                let s = format!("{}{}({});", arg(self, 1), k.op.word().csharp, arg(self, 2));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::ListInsert => {
+                let s = format!(
+                    "{}.Insert({}, {});",
+                    arg(self, 1),
+                    arg(self, 2),
+                    arg(self, 3)
+                );
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::ListRemoveAt => {
+                let s = format!("{}.RemoveAt({});", arg(self, 1), arg(self, 2));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::ListClear => {
+                let s = format!("{}.Clear();", arg(self, 1));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::SetItem => {
+                let s = format!("{}[{}] = {};", arg(self, 1), arg(self, 2), arg(self, 3));
+                self.line(Some(id), s);
+                self.chain(event, then);
             }
             Op::Repeat => {
                 let times = arg(self, 1);
@@ -355,6 +412,29 @@ impl<'a> Writer<'a> {
                 self.chain(event, then);
             }
             _ => {}
+        }
+    }
+
+    /// An If, and its No as `else`, or as `else if` when No goes on to
+    /// just one more If, as C# writes a chain of choices.
+    fn write_if(&mut self, event: NodeId, id: NodeId, word: &str) {
+        let cond = self.expr(event, id, 1);
+        self.line(Some(id), format!("{word} ({cond})"));
+        self.open();
+        self.chain(event, OutPin { node: id, pin: 0 });
+        self.close();
+        let no = OutPin { node: id, pin: 1 };
+        match self.next(no).as_slice() {
+            [] => {}
+            [only] if self.graph.node(*only).is_some_and(|n| n.kind.op == Op::If) => {
+                self.write_if(event, *only, "else if");
+            }
+            _ => {
+                self.line(Some(id), "else".into());
+                self.open();
+                self.chain(event, no);
+                self.close();
+            }
         }
     }
 
@@ -402,10 +482,21 @@ impl<'a> Writer<'a> {
                 .constant
                 .as_ref()
                 .map_or_else(|| "default".into(), literal),
-            Op::Repeat => match self.loop_vars.get(&from.node) {
+            Op::Repeat | Op::ForEach => match self.loop_vars.get(&from.node) {
                 Some(v) if from.pin == 2 => v.clone(),
-                _ => "default /* i only exists inside its Repeat */".into(),
+                _ => "default /* only inside its loop */".into(),
             },
+            Op::NewList => format!("new {}()", kind.csharp()),
+            Op::NewArray => {
+                let ty = crate::types::item_of(kind).csharp();
+                format!("new {ty}[{}]", a(0))
+            }
+            Op::ListCount => format!("{}.Count", a(0)),
+            Op::ArrayLength => format!("{}.Length", a(0)),
+            Op::ListContains | Op::ListIndexOf => {
+                format!("{}{}({})", a(0), k.op.word().csharp, a(1))
+            }
+            Op::GetItem => format!("{}[{}]", a(0), a(1)),
             Op::MakePosition => format!("new Position({}, {}, {})", a(0), a(1), a(2)),
             Op::PositionParts => {
                 let part = ["X", "Y", "Z"].get(from.pin).copied().unwrap_or("X");
@@ -486,6 +577,23 @@ pub fn example(op: Op) -> String {
     }
     let w = op.word();
     let id = b.graph.add(node, [0.0, 0.0]);
+    // List boxes read better on a named list: `scores.Add(0);`.
+    if let Some(pin) = crate::types::container_pin(op) {
+        let elem = crate::vocab::Elem::Int;
+        let kind = if op == Op::ArrayLength {
+            PinKind::Array(elem)
+        } else {
+            PinKind::List(elem)
+        };
+        b.fields.push(Field::new("scores", kind));
+        let mut get = LogicNode::new(Op::GetVariable);
+        get.name = "scores".into();
+        let get = b.graph.add(get, [0.0, 0.0]);
+        let _ = b.graph.connect(
+            OutPin { node: get, pin: 0 },
+            tf_graph::InPin { node: id, pin },
+        );
+    }
     if op.is_event() {
         let (params, _) = event_params(op);
         return format!("void {}({params})", w.csharp);
@@ -526,6 +634,33 @@ pub fn literal(v: &Value) -> String {
             number(*y),
             number(*z)
         ),
+        Value::List(i) => {
+            let items = i.to_vec();
+            if items.is_empty() {
+                format!("new List<{}>()", i.elem.kind().csharp())
+            } else {
+                let parts: Vec<String> = items.iter().map(literal).collect();
+                format!(
+                    "new List<{}> {{ {} }}",
+                    i.elem.kind().csharp(),
+                    parts.join(", ")
+                )
+            }
+        }
+        Value::Array(i) => {
+            let items = i.to_vec();
+            let blank = Value::array(i.elem, 1).as_items().and_then(|b| b.get(0));
+            if items.iter().all(|v| Some(v) == blank.as_ref()) {
+                format!("new {}[{}]", i.elem.kind().csharp(), items.len())
+            } else {
+                let parts: Vec<String> = items.iter().map(literal).collect();
+                format!(
+                    "new {}[] {{ {} }}",
+                    i.elem.kind().csharp(),
+                    parts.join(", ")
+                )
+            }
+        }
         Value::Thing(ThingRef::Me) => "Me".into(),
         Value::Thing(ThingRef::Player) => "Player".into(),
         Value::Thing(_) => "null".into(),

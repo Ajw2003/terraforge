@@ -62,6 +62,14 @@ impl Op {
             Op::Wait => {
                 "A pause in the middle of a chain, like a door that closes 3 seconds after it opens."
             }
+            Op::While => {
+                "Repeating until something changes in the same step, like halving a number until it is small. To keep checking over time, use Every step instead: a While that never ends pauses play."
+            }
+            Op::ForEach => {
+                "Doing something to every item of a list or array: every enemy, every coin left."
+            }
+            Op::Break => "Stopping a loop early once you have found what you looked for.",
+            Op::Continue => "Skipping one item of a loop, like an enemy that is already beaten.",
             // ---- Variables ----
             Op::GetVariable => {
                 "Reading a field, like the score, or a local variable you made earlier in this chain."
@@ -157,6 +165,32 @@ impl Op {
             }
             Op::ReadInt => "Text from a screen's text box that should be a whole number.",
             Op::ReadFloat => "Text from a screen's text box that should be a number.",
+            // ---- Lists and arrays ----
+            Op::NewList => {
+                "Starting a list to fill up while playing: picked-up items, enemies in range. Keep it in a field to use it in other chains."
+            }
+            Op::ListAdd => "Collecting things as they happen: add each coin picked up to a list.",
+            Op::ListInsert => {
+                "Putting something in a set place, like the front of a queue (number 0)."
+            }
+            Op::ListRemove => "Taking out a thing you know, like an enemy that left the zone.",
+            Op::ListRemoveAt => "Taking out by place, like the first in a queue (number 0).",
+            Op::ListClear => "Starting a list over, like at the start of a round.",
+            Op::ListCount => {
+                "How many there are: enemies left, items carried. The last item's number is Count - 1."
+            }
+            Op::ListContains => {
+                "Checking for something before you act: has the player got the key?"
+            }
+            Op::ListIndexOf => "Finding where something is in a list, or -1 if it isn't there.",
+            Op::GetItem => {
+                "Reading one item by its number: the first (0), or the one a Repeat's i is on."
+            }
+            Op::SetItem => "Changing one slot by its number, like a score in a high-score table.",
+            Op::NewArray => {
+                "A fixed number of slots that won't grow: 4 doors, 8 seats, a 10 by 10 grid stored in 100 slots."
+            }
+            Op::ArrayLength => "Looping over an array with Repeat: the last slot is Length - 1.",
             // ---- Phones ----
             Op::PhoneJoins => "Giving each phone a player or a colour as it joins.",
             Op::PhoneLeaves => {

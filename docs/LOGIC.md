@@ -41,12 +41,14 @@ and boxes that nothing starts, each with **Show me**.
 |---|---|
 | When | When play starts, Every step, When a key is pressed, When a key is let go, When something enters, When something leaves, When something touches this, When a timer ends, When a message arrives, When a button is pressed |
 | Do | Move, Set position, Push, Show text, Send message, Show screen, Hide screen, Start timer, Stop play |
-| Decide and wait | If, Repeat (with its counter `i`), Wait |
+| Decide and wait | If (a No that goes straight to another If is `else if`), Repeat (with its counter `i`), While, For each (with its `Item`), Break, Continue, Wait |
 | Variables | Variable, Set variable, Change variable (`+=`), Take from variable (`-=`), Count up (`++`), Count down (`--`), Local variable |
 | Values | int, float, double, bool, string, char, Position, X, Y and Z of, This thing, The player, Nobody (`null`), Position of, Distance, Is the player, Random number, Seconds played |
 | Math | Add, Take away, Times, Divide, Remainder (`%`), Negative, Scale a position |
 | Compare and logic | Is the same as (`==`), Is not the same as (`!=`), Is more than, Is less than, Is at least (`>=`), Is at most (`<=`), Not, And, Or, Pick one (`?:`) |
 | Text | Join text |
+| Lists | New list, Add to list, Insert into list, Remove from list, Remove at, Clear list, Count of list, List contains, Number of item (`IndexOf`), Get item (`[i]`), Set item (`[i] =`) |
+| Arrays | New array (`new int[n]`), Length of array |
 | Convert | Round down to int (`(int)`), To float, To double, To text (`ToString()`), Read an int from text (`int.Parse`), Read a float from text (`float.Parse`) |
 | Phones | When a phone joins, leaves, is swung, is shaken, throws; When a phone button is pressed or let go; Buzz phone, Recentre phone; Phone tilt, twist, turn, pointer, swing speed, stick, button held; Is a phone joined, Phones joined. Phones join through Drop Motion: docs/MOTION.md |
 
@@ -104,6 +106,30 @@ Repeat's times become an `int`. Screens match names ignoring case, spaces and pu
 HUD showing "high score" still finds it. Scenes saved now need this version or later to open
 their Logic.
 
+## Lists and arrays
+
+A variable's type can be one value, a `List` or an array, picked beside its type in the
+Inspector: `List<int> scores` or `int[] scores`, of any C# type. A **List** grows and shrinks
+while playing (Add, Insert, Remove, Clear); an **array** has a fixed number of slots, set when it
+is made. A List field starts empty and an array field starts with three slots; both can be given
+starting items in the Inspector. Get item and Set item count from 0 and work on both.
+
+They behave as C#'s do:
+
+- Lists and arrays are reference types: setting a variable to another variable's list makes both
+  name the same list, so adding through one shows in the other. Each thing a behaviour is on gets
+  its own list, as each C# object gets its own `new List<int>()`.
+- A number past the end stops play with the error C# gives (`ArgumentOutOfRangeException` for a
+  list, `IndexOutOfRangeException` for an array).
+- **For each** runs Each item once for every item, in order, with the item in its `Item` pin,
+  which only exists inside Each item. Adding to or taking from a list while For each goes through
+  it stops play (`InvalidOperationException`), as in C#; setting an array's slots doesn't.
+- **While** checks its bool before each turn. A While that goes round more than 10,000 times in
+  one step pauses play, so one that never stops can't freeze the editor.
+- **Break** leaves the loop it is in and goes on along the loop's Then. **Continue** skips the rest
+  of this turn. Either one outside a Repeat, While or For each is a Thing to fix, as C# refuses it.
+- Screens show numbers and bools, so list fields aren't offered to them.
+
 ## While playing
 
 - Rules run sixty times a second, before physics, in a fixed order, so the same input gives the
@@ -120,7 +146,8 @@ their Logic.
 Open **Show as C#** in the Inspector. Each event becomes a method with the box's C# name
 (`WhenPlayStarts`, `EveryStep`, `WhenSomethingEnters(Thing other)`), named events become `if`
 checks on the name, If becomes `if`, Repeat becomes `for`, Wait becomes `await Wait(...)` in an
-`async` method, fields are written at the top of the class (`public float score = 0f;`), a Local
+`async` method, While becomes `while`, For each becomes `foreach (int item in scores)`, lists use
+`using System.Collections.Generic;` and `.Add`, `.Count` and `[i]`, fields are written at the top of the class (`public float score = 0f;`), a Local
 variable box is a declaration in its method (`float distance = ...;`), and Change variable is
 `+=`. Lines from the picked box are bold. **Copy the
 C#** puts it on the clipboard, and **Turn into a C# script** replaces the boxes with the same
@@ -143,4 +170,8 @@ on screen. Types and variables: `crates/tf_logic/tests/types.rs` (a local in its
 used after its block, Repeat's `i`, C# division, a link that needs a cast, joining and
 converting text, a constant, an old scene carrying over, a note and C# line for every box), the
 search tests in `src/search.rs`, and a graph and its Show as C# giving the same answers in
-`crates/tf_csharp/tests/run.rs` (runs where .NET 10 is installed).
+`crates/tf_csharp/tests/run.rs` (runs where .NET 10 is installed). Lists and arrays:
+`crates/tf_logic/tests/lists.rs` (Add, Count and Get item, For each over an array, While with
+Break, a While that never stops, Continue, an item past the end, changing a list inside its For
+each, two variables sharing one list, Break outside a loop, `else if`, each thing's own list), and
+a list and For each giving the same answer in C# in `crates/tf_csharp/tests/run.rs`.

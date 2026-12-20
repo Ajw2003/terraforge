@@ -2,31 +2,75 @@
 //! starting value, and whether it is public or a constant.
 
 use eframe::egui::{self, RichText};
-use tf_logic::{Field, Op, PinKind, Typing, VarRef};
+use tf_logic::{Elem, Field, Op, PinKind, Typing, VarRef};
 
 use super::value_editor;
 use crate::app::EditorApp;
 use crate::help::Note;
 
-/// A type picker: every type a variable can have, by its C# name.
+/// A type picker: one value, a List or an array, and of which C# type.
 pub(super) fn type_picker(
     ui: &mut egui::Ui,
-    salt: impl std::hash::Hash + std::fmt::Debug,
+    salt: impl std::hash::Hash + std::fmt::Debug + Copy,
     kind: &mut PinKind,
 ) -> bool {
+    const SHAPES: [(&str, &str); 3] = [
+        (
+            "one value",
+            "One value\nThe variable holds one value, like float speed.",
+        ),
+        (
+            "List",
+            "List\nA list you can add to and take from while playing, like List<int> scores. In C# it is a class from System.Collections.Generic.",
+        ),
+        (
+            "array",
+            "Array\nA fixed number of slots, like int[] scores. The number of slots never changes once it is made.",
+        ),
+    ];
+    let mut shape = match kind {
+        PinKind::List(_) => 1,
+        PinKind::Array(_) => 2,
+        _ => 0,
+    };
+    let mut base = kind.elem().map_or(*kind, Elem::kind);
     let mut changed = false;
+    egui::ComboBox::from_id_salt(("shape", salt))
+        .selected_text(SHAPES[shape].0)
+        .width(80.0)
+        .show_ui(ui, |ui| {
+            for (i, (word, note)) in SHAPES.iter().enumerate() {
+                changed |= ui.selectable_value(&mut shape, i, *word).note(*note).changed();
+            }
+        })
+        .response
+        .note("Shape\nOne value, a List or an array. C# writes a List as List<int> and an array as int[].");
     egui::ComboBox::from_id_salt(salt)
-        .selected_text(RichText::new(kind.csharp()).monospace())
+        .selected_text(RichText::new(base.csharp()).monospace())
         .show_ui(ui, |ui| {
             for k in PinKind::VALUES {
+                if shape != 0 && Elem::of(k).is_none() {
+                    continue;
+                }
                 changed |= ui
-                    .selectable_value(kind, k, RichText::new(k.csharp()).monospace())
+                    .selectable_value(&mut base, k, RichText::new(k.csharp()).monospace())
                     .note(format!("{}\n{}", k.csharp(), k.plain()))
                     .changed();
             }
         })
         .response
         .note("Type\nWhat the variable holds, by its C# name. Hover a type in the list for what it means.");
+    if changed {
+        let elem = Elem::of(base).unwrap_or(Elem::Float);
+        *kind = match shape {
+            1 => PinKind::List(elem),
+            2 => PinKind::Array(elem),
+            _ => base,
+        };
+        if shape != 0 {
+            ui.label(RichText::new(kind.csharp()).monospace().weak());
+        }
+    }
     changed
 }
 

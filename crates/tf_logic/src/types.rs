@@ -100,6 +100,7 @@ impl Typing {
         };
         match n.kind.op.word().inputs.get(pin).map(|p| p.kind) {
             Some(PinKind::Same) => self.box_kind(node),
+            Some(PinKind::Item) => item_of(self.box_kind(node)),
             Some(k) => k,
             None => PinKind::Number,
         }
@@ -112,6 +113,7 @@ impl Typing {
         };
         match n.kind.op.word().outputs.get(out.pin).map(|p| p.kind) {
             Some(PinKind::Same) => self.box_kind(out.node),
+            Some(PinKind::Item) => item_of(self.box_kind(out.node)),
             Some(k) => k,
             None => PinKind::Number,
         }
@@ -121,6 +123,26 @@ impl Typing {
     pub fn var_kind(&self, b: &Behaviour, r: VarRef) -> PinKind {
         var_kind(b, r)
     }
+}
+
+/// The type of one item of a list or array type; float for anything else.
+pub fn item_of(kind: PinKind) -> PinKind {
+    kind.elem().map_or(PinKind::Number, |e| e.kind())
+}
+
+/// The input pin that takes the list or array, for the boxes that use one.
+pub fn container_pin(op: Op) -> Option<usize> {
+    Some(match op {
+        Op::ListAdd
+        | Op::ListInsert
+        | Op::ListRemove
+        | Op::ListRemoveAt
+        | Op::ListClear
+        | Op::SetItem
+        | Op::ForEach => 1,
+        Op::ListCount | Op::ListContains | Op::ListIndexOf | Op::GetItem | Op::ArrayLength => 0,
+        _ => return None,
+    })
 }
 
 fn var_kind(b: &Behaviour, r: VarRef) -> PinKind {
@@ -176,6 +198,16 @@ fn box_kind(
                         .map(|from| out_kind(b, refs, from, memo))
                 };
                 match k.op {
+                    Op::NewList => PinKind::List(crate::vocab::Elem::Float),
+                    Op::NewArray => PinKind::Array(crate::vocab::Elem::Float),
+                    op if container_pin(op).is_some() => {
+                        let pin = container_pin(op).unwrap_or(0);
+                        linked(pin).unwrap_or(if op == Op::ArrayLength {
+                            PinKind::Array(crate::vocab::Elem::Float)
+                        } else {
+                            PinKind::List(crate::vocab::Elem::Float)
+                        })
+                    }
                     Op::Join => linked(1).unwrap_or(PinKind::Text),
                     Op::ToInt | Op::ToFloat | Op::ToDouble | Op::ToText | Op::Negate => {
                         linked(0).unwrap_or(PinKind::Number)
@@ -209,6 +241,7 @@ fn out_kind(
     };
     match n.kind.op.word().outputs.get(from.pin).map(|p| p.kind) {
         Some(PinKind::Same) => box_kind(b, refs, from.node, memo),
+        Some(PinKind::Item) => item_of(box_kind(b, refs, from.node, memo)),
         Some(k) => k,
         None => PinKind::Number,
     }
@@ -356,7 +389,7 @@ impl Walk<'_> {
                     scopes.pop();
                 }
             }
-            Op::Repeat => {
+            Op::Repeat | Op::While | Op::ForEach => {
                 self.record(id, scopes);
                 scopes.push(Vec::new());
                 loops.push(id);
@@ -364,6 +397,15 @@ impl Walk<'_> {
                 loops.pop();
                 scopes.pop();
                 self.chain(event, then(1), scopes, loops, depth);
+            }
+            Op::Break | Op::Continue => {
+                self.record(id, scopes);
+                if loops.is_empty() {
+                    self.issue(id, format!(
+                        "{} only works inside a Repeat, While or For each, as in C#. Link it after a box inside the loop.",
+                        w.title
+                    ));
+                }
             }
             op => {
                 if op.changes_variable() {
@@ -418,11 +460,15 @@ impl Walk<'_> {
             }
             return;
         }
-        if k.op == Op::Repeat {
+        if k.op == Op::Repeat || k.op == Op::ForEach {
             if from.pin == 2 && !loops.contains(&from.node) {
                 self.issue(
                     user,
-                    "i from Repeat only exists inside that Repeat's Each time, as a for loop's counter does in C#.".into(),
+                    if k.op == Op::Repeat {
+                        "i from Repeat only exists inside that Repeat's Each time, as a for loop's counter does in C#.".into()
+                    } else {
+                        "Item from For each only exists inside that For each's Each item, as in C#.".into()
+                    },
                 );
             }
             return;
@@ -505,6 +551,10 @@ fn kind_issues(b: &Behaviour, t: &Typing) -> Vec<Issue> {
             }
             continue;
         }
+        if let Some(m) = collection_issue(k.op, kind) {
+            out.push(say(m));
+            continue;
+        }
         let ok = match k.op {
             Op::Add => num || matches!(kind, PinKind::Text | PinKind::Position),
             Op::Subtract => num || kind == PinKind::Position,
@@ -530,6 +580,51 @@ fn kind_issues(b: &Behaviour, t: &Typing) -> Vec<Issue> {
         }
     }
     out
+}
+
+/// A list box given something that isn't the list or array it needs.
+fn collection_issue(op: Op, kind: PinKind) -> Option<String> {
+    let title = op.word().title;
+    let ty = kind.csharp();
+    let list = matches!(kind, PinKind::List(_));
+    let array = matches!(kind, PinKind::Array(_));
+    match op {
+        Op::NewList if !list => Some(format!(
+            "{title} makes a List: pick a List type in Works in."
+        )),
+        Op::NewArray if !array => Some(format!(
+            "{title} makes an array: pick an array type in Works in."
+        )),
+        Op::ListCount if array => Some(format!(
+            "{title} works on a List. For an array, use Length of array, as C# does."
+        )),
+        Op::ArrayLength if list => Some(format!(
+            "{title} works on an array. For a List, use Count of list, as C# does."
+        )),
+        Op::ArrayLength if !array => Some(format!("{title} needs an array, and this is a {ty}.")),
+        Op::GetItem | Op::SetItem | Op::ForEach if !list && !array => Some(format!(
+            "{title} needs a List or an array, and this is a {ty}."
+        )),
+        Op::ListAdd
+        | Op::ListInsert
+        | Op::ListRemove
+        | Op::ListRemoveAt
+        | Op::ListClear
+        | Op::ListCount
+        | Op::ListContains
+        | Op::ListIndexOf
+            if !list =>
+        {
+            Some(if array {
+                format!(
+                    "{title} works on a List. An array's length is set when it is made, so it can't grow or shrink. Use a List, or Set item."
+                )
+            } else {
+                format!("{title} needs a List, and this is a {ty}.")
+            })
+        }
+        _ => None,
+    }
 }
 
 /// Fields C# wouldn't accept.

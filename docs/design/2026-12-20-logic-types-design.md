@@ -236,6 +236,25 @@ Each slice is its own PR with its own tests, built one after another.
 2. **Slice order.** Build slices 1 and 2 one after the other, each its own PR (suggested); or one PR
    with both.
 
+## 11 Slice 2 as built
+Built as section 4's Slice 2 column, in "Decide and wait", Lists and Arrays. Differences:
+- **The type picker has two parts**: one value, List or array, then the C# type, so the list of
+  types stays eight long. Boxes in Lists and Arrays follow the list linked in, and **Works in**
+  offers only list or only array types for the boxes that need one.
+- **Else if is not a box.** An If whose No goes straight to one more If is written `else if`, so a
+  chain of choices reads as C# writes it, and no new box was needed.
+- **Lists are shared, as C# references are.** Two variables can hold the same list; each thing gets
+  its own starting list; a list typed into a box is a new list each time it runs.
+- **Errors use C#'s exception names** (out of range, a list changed during For each, a negative
+  array length), since those are the words a C# learner will search for.
+- **A While has the same 10,000 a step limit as Repeat**, so a While that never stops pauses play
+  rather than freezing the editor.
+- **Screens don't see list fields**, since a bar or fill-in shows one number.
+- Sort and Reverse stay in slice 3, as planned.
+- Screenshots of slice 2 in the app: `logic-types/app-list-field.png` (a `List<int>` field with
+  two starting items, and Things to fix naming Change variable on a list) and
+  `app-search-list.png` (searching "list", with Add to list's hover note and C# line).
+
 ## 10 Slice 1 as built
 The owner chose to keep `Position` and `Thing` as the C# names (choice 1), so 3.5 is not built:
 Terra Forge's C# keeps those two names. Other differences from the sections above:

@@ -184,7 +184,10 @@ impl RuleNames {
                     declared
                         .fields
                         .iter()
-                        .filter(|f| f.public)
+                        // Screens show numbers and bools, not lists.
+                        .filter(|f| {
+                            f.public && (f.kind.is_number() || f.kind == tf_logic::PinKind::YesNo)
+                        })
                         .map(|f| tf_logic::names::key(&f.name)),
                 );
                 for n in b.graph.nodes() {

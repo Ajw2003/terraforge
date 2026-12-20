@@ -30,7 +30,93 @@ pub enum PinKind {
     /// Whatever type the box works with: a variable's type, or what an Add
     /// box adds (it follows its links, as C# does).
     Same,
+    /// C# `List<T>`: a list that grows and shrinks.
+    List(Elem),
+    /// C# `T[]`: an array, a set number of slots.
+    Array(Elem),
+    /// One item of the list or array the box works with.
+    Item,
 }
+
+/// What a list or an array holds: one of the single types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Elem {
+    Int,
+    Float,
+    Double,
+    Bool,
+    String,
+    Char,
+    Position,
+    Thing,
+}
+
+impl Elem {
+    pub const ALL: [Self; 8] = [
+        Self::Int,
+        Self::Float,
+        Self::Double,
+        Self::Bool,
+        Self::String,
+        Self::Char,
+        Self::Position,
+        Self::Thing,
+    ];
+
+    /// The single type an item has.
+    pub fn kind(self) -> PinKind {
+        match self {
+            Self::Int => PinKind::Int,
+            Self::Float => PinKind::Number,
+            Self::Double => PinKind::Double,
+            Self::Bool => PinKind::YesNo,
+            Self::String => PinKind::Text,
+            Self::Char => PinKind::Char,
+            Self::Position => PinKind::Position,
+            Self::Thing => PinKind::Thing,
+        }
+    }
+
+    /// The item type for a single type; None for flow, lists and the rest.
+    pub fn of(kind: PinKind) -> Option<Self> {
+        Self::ALL.into_iter().find(|e| e.kind() == kind)
+    }
+
+    /// The .NET name C#'s ToString uses for a list of these.
+    pub fn dotnet(self) -> &'static str {
+        match self {
+            Self::Int => "System.Int32",
+            Self::Float => "System.Single",
+            Self::Double => "System.Double",
+            Self::Bool => "System.Boolean",
+            Self::String => "System.String",
+            Self::Char => "System.Char",
+            Self::Position => "TerraForge.Position",
+            Self::Thing => "TerraForge.Thing",
+        }
+    }
+}
+
+const LIST_NAMES: [&str; 8] = [
+    "List<int>",
+    "List<float>",
+    "List<double>",
+    "List<bool>",
+    "List<string>",
+    "List<char>",
+    "List<Position>",
+    "List<Thing>",
+];
+const ARRAY_NAMES: [&str; 8] = [
+    "int[]",
+    "float[]",
+    "double[]",
+    "bool[]",
+    "string[]",
+    "char[]",
+    "Position[]",
+    "Thing[]",
+];
 
 impl PinKind {
     /// Every type a value, a field or a local can have, in the order the
@@ -51,6 +137,7 @@ impl PinKind {
         match self {
             Self::Flow => "What happens next",
             Self::Same => "the box's type",
+            Self::Item => "an item of the list",
             k => k.csharp(),
         }
     }
@@ -68,6 +155,9 @@ impl PinKind {
             Self::Double => "double",
             Self::Char => "char",
             Self::Same => "var",
+            Self::Item => "var",
+            Self::List(e) => LIST_NAMES[e as usize],
+            Self::Array(e) => ARRAY_NAMES[e as usize],
         }
     }
 
@@ -88,7 +178,35 @@ impl PinKind {
             Self::Position => "A position, direction or size in 3D: X, Y and Z, in metres.",
             Self::Thing => "A thing in the scene, or null for none.",
             Self::Same => "The same type as the box works with.",
+            Self::Item => "One item of the list or array, of the type it holds.",
+            Self::List(_) => {
+                "A list that grows and shrinks: Add puts an item on the end, and items are numbered from 0. C#'s List<T>."
+            }
+            Self::Array(_) => {
+                "An array: a set number of slots, numbered from 0, made once with its length. C#'s T[]."
+            }
         }
+    }
+
+    /// A list or an array.
+    pub fn is_collection(self) -> bool {
+        matches!(self, Self::List(_) | Self::Array(_))
+    }
+
+    /// What a list or array holds.
+    pub fn elem(self) -> Option<Elem> {
+        match self {
+            Self::List(e) | Self::Array(e) => Some(e),
+            _ => None,
+        }
+    }
+
+    /// Every list and array type, for the type pickers.
+    pub fn collections() -> impl Iterator<Item = Self> {
+        Elem::ALL
+            .into_iter()
+            .map(Self::List)
+            .chain(Elem::ALL.into_iter().map(Self::Array))
     }
 
     /// int, float or double.
@@ -168,12 +286,16 @@ pub enum Group {
     Text,
     /// Casts and parsing.
     Convert,
+    /// List<T>.
+    Lists,
+    /// T[].
+    Arrays,
     /// Phones as motion controllers, through Drop Motion.
     Phones,
 }
 
 impl Group {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::Events,
         Self::Actions,
         Self::Flow,
@@ -183,6 +305,8 @@ impl Group {
         Self::Compare,
         Self::Text,
         Self::Convert,
+        Self::Lists,
+        Self::Arrays,
         Self::Phones,
     ];
 
@@ -197,6 +321,8 @@ impl Group {
             Self::Compare => "Compare and logic",
             Self::Text => "Text",
             Self::Convert => "Convert",
+            Self::Lists => "Lists",
+            Self::Arrays => "Arrays",
             Self::Phones => "Phones",
         }
     }
@@ -222,6 +348,12 @@ impl Group {
             }
             Self::Text => "Making text: joining it with other values.",
             Self::Convert => "Turning one type into another: casts like (int), ToString and Parse.",
+            Self::Lists => {
+                "Lists that grow and shrink, C#'s List<T>: add, insert, remove, count, and get or set an item by its number."
+            }
+            Self::Arrays => {
+                "Arrays, C#'s T[]: a set number of slots made once, each read or set by its number."
+            }
             Self::Phones => {
                 "Phones as motion controllers, through Drop Motion: tilt, twist, turn, pointer, swing, shake and throw."
             }
@@ -326,6 +458,24 @@ pub enum Op {
     ToText,
     ReadInt,
     ReadFloat,
+    // ---- Lists, arrays and loops (slice 2) ----
+    While,
+    ForEach,
+    Break,
+    Continue,
+    NewList,
+    ListAdd,
+    ListInsert,
+    ListRemove,
+    ListRemoveAt,
+    ListClear,
+    ListCount,
+    ListContains,
+    ListIndexOf,
+    GetItem,
+    SetItem,
+    NewArray,
+    ArrayLength,
 }
 
 /// Everything about one word.
@@ -351,7 +501,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 87] = [
+    pub const ALL: [Op; 104] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::KeyPressed,
@@ -373,6 +523,10 @@ impl Op {
         Op::StopPlay,
         Op::If,
         Op::Repeat,
+        Op::While,
+        Op::ForEach,
+        Op::Break,
+        Op::Continue,
         Op::Wait,
         Op::GetVariable,
         Op::SetVariable,
@@ -421,6 +575,19 @@ impl Op {
         Op::ToText,
         Op::ReadInt,
         Op::ReadFloat,
+        Op::NewList,
+        Op::ListAdd,
+        Op::ListInsert,
+        Op::ListRemove,
+        Op::ListRemoveAt,
+        Op::ListClear,
+        Op::ListCount,
+        Op::ListContains,
+        Op::ListIndexOf,
+        Op::GetItem,
+        Op::SetItem,
+        Op::NewArray,
+        Op::ArrayLength,
         Op::PhoneJoins,
         Op::PhoneLeaves,
         Op::PhoneSwung,
@@ -1270,6 +1437,166 @@ impl Op {
                 const { &[pin("Value", Number)] },
                 None,
             ),
+            Op::While => w(
+                "While",
+                "while",
+                G::Flow,
+                "Runs Each time again and again while the bool is true, checking it before each turn, then goes on along Then.",
+                const { &[GO, pin("While", YesNo)] },
+                const { &[flow("Each time"), flow("Then")] },
+                None,
+            ),
+            Op::ForEach => w(
+                "For each",
+                "foreach",
+                G::Flow,
+                "Runs Each item once for every item of a list or array, in order, with the item in Item, then goes on along Then. Changing the list while it goes through stops play, as in C#.",
+                const { &[GO, pin("List or array", Same)] },
+                const { &[flow("Each item"), flow("Then"), pin("Item", Item)] },
+                None,
+            ),
+            Op::Break => w(
+                "Break",
+                "break",
+                G::Flow,
+                "Leaves the Repeat, While or For each it is in at once, and goes on along that loop's Then.",
+                const { &[GO] },
+                &[],
+                None,
+            ),
+            Op::Continue => w(
+                "Continue",
+                "continue",
+                G::Flow,
+                "Skips the rest of this turn of the Repeat, While or For each it is in, and starts the next turn.",
+                const { &[GO] },
+                &[],
+                None,
+            ),
+            Op::NewList => w(
+                "New list",
+                "new List",
+                G::Lists,
+                "Makes a new, empty list of the type picked in the Inspector, such as List<int>.",
+                &[],
+                const { &[pin("List", Same)] },
+                None,
+            ),
+            Op::ListAdd => w(
+                "Add to list",
+                ".Add",
+                G::Lists,
+                "Puts the item on the end of the list.",
+                const { &[GO, pin("List", Same), pin("Item", Item)] },
+                THEN,
+                None,
+            ),
+            Op::ListInsert => w(
+                "Insert into list",
+                ".Insert",
+                G::Lists,
+                "Puts the item in the list at this number, moving the later items up one. 0 is the start.",
+                const { &[GO, pin("List", Same), pin("At", Int), pin("Item", Item)] },
+                THEN,
+                None,
+            ),
+            Op::ListRemove => w(
+                "Remove from list",
+                ".Remove",
+                G::Lists,
+                "Takes the first item that is the same as this one out of the list. Nothing happens if there is none.",
+                const { &[GO, pin("List", Same), pin("Item", Item)] },
+                THEN,
+                None,
+            ),
+            Op::ListRemoveAt => w(
+                "Remove at",
+                ".RemoveAt",
+                G::Lists,
+                "Takes out the item at this number, moving the later items down one. A number past the end stops play, as in C#.",
+                const { &[GO, pin("List", Same), pin("At", Int)] },
+                THEN,
+                None,
+            ),
+            Op::ListClear => w(
+                "Clear list",
+                ".Clear",
+                G::Lists,
+                "Takes every item out of the list.",
+                const { &[GO, pin("List", Same)] },
+                THEN,
+                None,
+            ),
+            Op::ListCount => w(
+                "Count of list",
+                ".Count",
+                G::Lists,
+                "How many items the list has now.",
+                const { &[pin("List", Same)] },
+                const { &[pin("Count", Int)] },
+                None,
+            ),
+            Op::ListContains => w(
+                "List contains",
+                ".Contains",
+                G::Lists,
+                "true when the list has an item that is the same as this one.",
+                const { &[pin("List", Same), pin("Item", Item)] },
+                const { &[pin("Result", YesNo)] },
+                None,
+            ),
+            Op::ListIndexOf => w(
+                "Number of item",
+                ".IndexOf",
+                G::Lists,
+                "The number of the first item that is the same as this one, counting from 0, or -1 if the list hasn't got it.",
+                const { &[pin("List", Same), pin("Item", Item)] },
+                const { &[pin("Number", Int)] },
+                None,
+            ),
+            Op::GetItem => w(
+                "Get item",
+                "[i]",
+                G::Lists,
+                "The item at this number in a list or an array, counting from 0. A number past the end stops play, as in C#.",
+                const { &[pin("List or array", Same), pin("At", Int)] },
+                const { &[pin("Item", Item)] },
+                None,
+            ),
+            Op::SetItem => w(
+                "Set item",
+                "[i] =",
+                G::Lists,
+                "Puts this item in the slot at this number of a list or an array, counting from 0. A number past the end stops play, as in C#.",
+                const {
+                    &[
+                        GO,
+                        pin("List or array", Same),
+                        pin("At", Int),
+                        pin("Item", Item),
+                    ]
+                },
+                THEN,
+                None,
+            ),
+            Op::NewArray => w(
+                "New array",
+                "new T[]",
+                G::Arrays,
+                "Makes an array with this many slots, each starting at its type's default (0, false, empty text or null). Pick the type in the Inspector.",
+                const { &[pin("Length", Int)] },
+                const { &[pin("Array", Same)] },
+                None,
+            ),
+            Op::ArrayLength => w(
+                "Length of array",
+                ".Length",
+                G::Arrays,
+                "How many slots the array has. It never changes.",
+                const { &[pin("Array", Same)] },
+                const { &[pin("Length", Int)] },
+                None,
+            ),
         }
     }
 
@@ -1315,7 +1642,12 @@ impl Op {
                 .inputs
                 .iter()
                 .chain(self.word().outputs)
-                .any(|p| p.kind == PinKind::Same)
+                .any(|p| matches!(p.kind, PinKind::Same | PinKind::Item))
+    }
+
+    /// A loop: Repeat, While or For each. Break and Continue work inside one.
+    pub fn is_loop(self) -> bool {
+        matches!(self, Op::Repeat | Op::While | Op::ForEach)
     }
 
     /// A box on the Phones shelf.
