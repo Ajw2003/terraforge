@@ -41,6 +41,7 @@ tf_logic.workspace = true
 tf_ui.workspace = true
 tf_csharp.workspace = true
 tf_biome.workspace = true
+tf_terrain_graph.workspace = true
 tf_sound.workspace = true
 tf_motion.workspace = true
 # Draws the join QR codes for phones (MIT or Apache-2.0).

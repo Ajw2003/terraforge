@@ -36,6 +36,7 @@ tf_play = { path = "crates/tf_play" }
 tf_logic = { path = "crates/tf_logic" }
 tf_csharp = { path = "crates/tf_csharp" }
 tf_biome = { path = "crates/tf_biome" }
+tf_terrain_graph = { path = "crates/tf_terrain_graph" }
 tf_sound = { path = "crates/tf_sound" }
 tf_motion = { path = "crates/tf_motion" }
 tf_ui = { path = "crates/tf_ui" }
@@ -57,6 +58,10 @@ opt-level = 2
 
 # Biome rules re-run when a stroke ends; keep them quick in debug builds too.
 [profile.dev.package.tf_biome]
+opt-level = 2
+
+# Terrain graph pictures redo on every slider drag; keep them quick in debug builds too.
+[profile.dev.package.tf_terrain_graph]
 opt-level = 2
 
 # Brush strokes and layer mixing run while dragging; keep them quick in

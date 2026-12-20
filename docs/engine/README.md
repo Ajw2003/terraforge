@@ -78,6 +78,7 @@ know nothing about the screen, so they can be tested without a window.
 | `crates/tf_scatter` | Painting many copies of objects onto the ground | [The world](world.md) |
 | `crates/tf_foliage` | Grass, plants and trees | [The world](world.md) |
 | `crates/tf_biome` | Biome rules: placing plants and paint by height, slope and wetness | [The world](world.md) |
+| `crates/tf_terrain_graph` | The Terrain graph: building ground from linked steps, with pictures | [The world](world.md) |
 | `crates/tf_model` | Polygon modeling: meshes, edit tools, modifiers, UVs | [Models, characters and the timeline](models.md) |
 | `crates/tf_anim` | Characters: skeletons, posing, animation clips | [Models, characters and the timeline](models.md) |
 | `crates/tf_look` | Painted and stylised looks | [Drawing](drawing.md) |

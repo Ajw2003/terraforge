@@ -5,6 +5,9 @@ paint layers that say which ground material covers each point. The Sculpt
 ground tool changes heights, the Paint ground tool changes layers, and both
 can be undone. Big changes show a preview first.
 
+To build the ground from linked steps (noise, shapes, erosion, terraces and
+masks) instead of by hand, use the Terrain graph tool: docs/TERRAIN-GRAPH.md.
+
 ## Key words
 
 - **Heightmap:** a grid of numbers, one height per point.

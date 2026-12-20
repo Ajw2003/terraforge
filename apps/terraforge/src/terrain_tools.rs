@@ -1353,6 +1353,12 @@ impl EditorApp {
             Tool::Ripple => {
                 "Left click: ripple   Shift+click: skipping stone   Right mouse + W A S D: fly"
             }
+            Tool::TerrainGraph if self.terrain_graph.show_graph => {
+                "Drag title: move step   Drag dot to dot: link   Drag empty space: move view   Wheel: zoom   Delete: remove"
+            }
+            Tool::TerrainGraph => {
+                "Enter: apply the preview   Esc: cancel   Right mouse + W A S D: fly"
+            }
             Tool::Markers => {
                 "Left mouse: drag a dot   Right mouse + W A S D: fly   F: whole character"
             }
