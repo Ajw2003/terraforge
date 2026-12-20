@@ -412,3 +412,136 @@ fn lists_and_for_each_run_the_same_in_csharp() {
     assert_eq!(script_game.shown_text(), Some("Sum 7"), "{source}");
     assert_eq!(script_game.ui_value("total"), Some(7.0), "{source}");
 }
+
+#[test]
+fn unitys_library_runs_the_same_in_csharp() {
+    use tf_logic::{Elem, Field, Items, PinKind};
+    let mut g: Graph<LogicNode> = Graph::new();
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    let set_pin = |g: &mut Graph<LogicNode>, n, pin: usize, v: Value| {
+        g.node_mut(n).unwrap().kind.values[pin] = Some(v);
+    };
+    // scores.Sort();
+    // total = Mathf.RoundToInt(Mathf.Lerp(0f, 10f, 0.25f));   (2.5 rounds to 2)
+    // Debug.Log(total);
+    // first = scores[0];
+    // len = (new Vector2(3f, 0f) + new Vector2(0f, 4f)).magnitude;
+    // tint = Color.Lerp(new Color(1f, 0f, 0f, 1f), new Color(0f, 0f, 0f, 0f), 0.5f);
+    // word = "Hello".ToUpper().Substring(1, 3);
+    // ShowText($"Total {total}, first {first}, length {len}, {word}, {tint}");
+    let start = add(&mut g, Op::PlayStarts, "");
+    let scores = add(&mut g, Op::GetVariable, "scores");
+    let sort = add(&mut g, Op::ListSort, "");
+    link(&mut g, start, 0, sort, 0);
+    link(&mut g, scores, 0, sort, 1);
+
+    let set_total = add(&mut g, Op::SetVariable, "total");
+    let lerp = add(&mut g, Op::Lerp, "");
+    set_pin(&mut g, lerp, 1, Value::Number(10.0));
+    set_pin(&mut g, lerp, 2, Value::Number(0.25));
+    let round = add(&mut g, Op::RoundToInt, "");
+    link(&mut g, lerp, 0, round, 0);
+    link(&mut g, round, 0, set_total, 1);
+    link(&mut g, sort, 0, set_total, 0);
+
+    let log = add(&mut g, Op::DebugLog, "");
+    let get_total = add(&mut g, Op::GetVariable, "total");
+    link(&mut g, get_total, 0, log, 1);
+    link(&mut g, set_total, 0, log, 0);
+
+    let set_first = add(&mut g, Op::SetVariable, "first");
+    let get_item = add(&mut g, Op::GetItem, "");
+    let scores2 = add(&mut g, Op::GetVariable, "scores");
+    link(&mut g, scores2, 0, get_item, 0);
+    link(&mut g, get_item, 0, set_first, 1);
+    link(&mut g, log, 0, set_first, 0);
+
+    let set_len = add(&mut g, Op::SetVariable, "len");
+    let a = add(&mut g, Op::MakeVector2, "");
+    set_pin(&mut g, a, 0, Value::Number(3.0));
+    let b = add(&mut g, Op::MakeVector2, "");
+    set_pin(&mut g, b, 1, Value::Number(4.0));
+    let plus = add(&mut g, Op::Add, "");
+    link(&mut g, a, 0, plus, 0);
+    link(&mut g, b, 0, plus, 1);
+    let mag = add(&mut g, Op::VectorLength, "");
+    link(&mut g, plus, 0, mag, 0);
+    link(&mut g, mag, 0, set_len, 1);
+    link(&mut g, set_first, 0, set_len, 0);
+
+    let set_tint = add(&mut g, Op::SetVariable, "tint");
+    let fade = add(&mut g, Op::Lerp, "");
+    let red = add(&mut g, Op::MakeColor, "");
+    let clear = add(&mut g, Op::MakeColor, "");
+    set_pin(&mut g, clear, 0, Value::Number(0.0));
+    set_pin(&mut g, clear, 3, Value::Number(0.0));
+    link(&mut g, red, 0, fade, 0);
+    link(&mut g, clear, 0, fade, 1);
+    link(&mut g, fade, 0, set_tint, 1);
+    link(&mut g, set_len, 0, set_tint, 0);
+
+    let set_word = add(&mut g, Op::SetVariable, "word");
+    let up = add(&mut g, Op::ToUpper, "");
+    let part = add(&mut g, Op::Substring, "");
+    set_pin(&mut g, part, 1, Value::Int(1));
+    set_pin(&mut g, part, 2, Value::Int(3));
+    link(&mut g, up, 0, part, 0);
+    link(&mut g, part, 0, set_word, 1);
+    link(&mut g, set_tint, 0, set_word, 0);
+
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(
+        &mut g,
+        Op::TextWithValues,
+        "Total {total}, first {first}, length {len}, {word}, {tint}",
+    );
+    link(&mut g, text, 0, show, 1);
+    link(&mut g, set_word, 0, show, 0);
+
+    let mut list = Field::new("scores", PinKind::List(Elem::Int));
+    list.start = Value::List(Items::new(
+        Elem::Int,
+        vec![Value::Int(5), Value::Int(1), Value::Int(3)],
+    ));
+    let graph = Behaviour {
+        name: "Library".into(),
+        graph: g,
+        fields: vec![
+            list,
+            Field::new("total", PinKind::Int),
+            Field::new("first", PinKind::Int),
+            Field::new("len", PinKind::Number),
+            Field::new("tint", PinKind::Color),
+            Field::new("word", PinKind::Text),
+        ],
+        ..Behaviour::default()
+    };
+    assert!(
+        tf_logic::check(&graph).is_empty(),
+        "{:?}",
+        tf_logic::check(&graph)
+    );
+    let source = csharp::text(&graph);
+    let script = Behaviour::script("Library", source.clone());
+    let want = "Total 2, first 1, length 5, ELL, RGBA(0.500, 0.000, 0.000, 0.500)";
+    let (mut graph_game, _) = play(&on_door(graph), 3);
+    assert_eq!(graph_game.shown_text(), Some(want), "{source}");
+    assert_eq!(graph_game.take_printed(), vec!["2".to_string()]);
+    if !have_dotnet() {
+        return;
+    }
+    let (mut script_game, _) = play(&on_door(script), 3);
+    assert_eq!(script_game.shown_text(), Some(want), "{source}");
+    assert!(
+        script_game.take_printed().contains(&"2".to_string()),
+        "{source}"
+    );
+}

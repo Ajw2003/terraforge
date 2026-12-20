@@ -212,6 +212,73 @@ impl Op {
             Op::PhoneButtonHeld => "Doing something while a phone button is held: run, charge.",
             Op::PhoneJoined => "Checking a player's phone is still there before using it.",
             Op::PhonesJoined => "Starting only when enough players have joined.",
+            // ---- Unity's library ----
+            Op::DebugLog => {
+                "Checking what your rules are doing while playing: write a variable's value each time something happens."
+            }
+            Op::MakeVector2 => {
+                "A point on a screen, a 2D direction, or a size with a width and height."
+            }
+            Op::Vector2Parts => {
+                "Reading one part of a Vector2, like its x to see how far right it points."
+            }
+            Op::MakeColor => "A colour to keep in a field or a list, or to fade between with Lerp.",
+            Op::ColorParts => "Reading one part of a colour, like a to see how see-through it is.",
+            Op::VectorLength => {
+                "How far apart two positions are: the length of one minus the other. Distance does this in one box."
+            }
+            Op::Normalize => {
+                "A direction to move along at your own speed: the direction to the player, times a speed."
+            }
+            Op::Dot => {
+                "Checking whether something is in front or behind: a positive dot with the forward direction is in front."
+            }
+            Op::Cross => {
+                "Finding the direction at right angles, like sideways from a forward direction and up."
+            }
+            Op::Abs => "How far apart two numbers are, either way round: Abs of A minus B.",
+            Op::Min => {
+                "Keeping a value from going over a limit: Min of health + 10 and the most health."
+            }
+            Op::Max => "Keeping a value from going under a limit: Max of score - 5 and 0.",
+            Op::Clamp => "Keeping health, a volume or a speed inside a range in one box.",
+            Op::Round => "Showing a tidy number while keeping it a float.",
+            Op::Floor => "Snapping to a grid, or counting whole seconds that have passed.",
+            Op::Ceil => "Counting whole seconds left on a timer, so 0.2 seconds still shows as 1.",
+            Op::RoundToInt => {
+                "Turning a float into the nearest int, like a score worked out with a multiplier."
+            }
+            Op::FloorToInt => {
+                "Turning a float into an int by dropping the fraction, like seconds played as a whole number."
+            }
+            Op::Sqrt => "Working out a length from a squared length, or curves that slow down.",
+            Op::Pow => {
+                "Growing amounts, like points that double each level: 2 to the power of the level."
+            }
+            Op::Sin => "Bobbing and swaying: Sin of Seconds played moves smoothly up and down.",
+            Op::Cos => "Going round in a circle, with Sin: Cos for X and Sin for Z.",
+            Op::Lerp => {
+                "Smooth fades and slides: a colour fading out, a door sliding open over a second."
+            }
+            Op::MoveTowards => {
+                "Moving at a steady speed to a target and stopping on it, from Every step."
+            }
+            Op::Pi => "Working with angles: a full turn is 2 PI radians.",
+            Op::TextLength => "Checking a typed name isn't empty or too long.",
+            Op::ToUpper => "Comparing text without caring about capitals, or shouting a message.",
+            Op::ToLower => "Comparing text without caring about capitals.",
+            Op::TextContains => "Checking a name or a message for a word.",
+            Op::Replace => "Filling a word into a sentence, or tidying text up.",
+            Op::Substring => "Taking the first letter of a name, or the start of a long message.",
+            Op::TextWithValues => {
+                "Writing a line with values in it, like \"Score: {score}  Lives: {lives}\", without a Join box for each part."
+            }
+            Op::ListSort => {
+                "Ordering high scores, or finding the smallest value as the first item."
+            }
+            Op::ListReverse => {
+                "Turning a sorted list into biggest first, like high scores from the top."
+            }
         }
     }
 }

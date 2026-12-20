@@ -36,6 +36,10 @@ pub enum PinKind {
     Array(Elem),
     /// One item of the list or array the box works with.
     Item,
+    /// Unity's `Vector2`: x and y.
+    Vector2,
+    /// Unity's `Color`: r, g, b and a, each 0 to 1.
+    Color,
 }
 
 /// What a list or an array holds: one of the single types.
@@ -49,10 +53,12 @@ pub enum Elem {
     Char,
     Position,
     Thing,
+    Vector2,
+    Color,
 }
 
 impl Elem {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Int,
         Self::Float,
         Self::Double,
@@ -61,6 +67,8 @@ impl Elem {
         Self::Char,
         Self::Position,
         Self::Thing,
+        Self::Vector2,
+        Self::Color,
     ];
 
     /// The single type an item has.
@@ -74,6 +82,8 @@ impl Elem {
             Self::Char => PinKind::Char,
             Self::Position => PinKind::Position,
             Self::Thing => PinKind::Thing,
+            Self::Vector2 => PinKind::Vector2,
+            Self::Color => PinKind::Color,
         }
     }
 
@@ -93,11 +103,13 @@ impl Elem {
             Self::Char => "System.Char",
             Self::Position => "TerraForge.Position",
             Self::Thing => "TerraForge.Thing",
+            Self::Vector2 => "TerraForge.Vector2",
+            Self::Color => "TerraForge.Color",
         }
     }
 }
 
-const LIST_NAMES: [&str; 8] = [
+const LIST_NAMES: [&str; 10] = [
     "List<int>",
     "List<float>",
     "List<double>",
@@ -106,8 +118,10 @@ const LIST_NAMES: [&str; 8] = [
     "List<char>",
     "List<Position>",
     "List<Thing>",
+    "List<Vector2>",
+    "List<Color>",
 ];
-const ARRAY_NAMES: [&str; 8] = [
+const ARRAY_NAMES: [&str; 10] = [
     "int[]",
     "float[]",
     "double[]",
@@ -116,12 +130,14 @@ const ARRAY_NAMES: [&str; 8] = [
     "char[]",
     "Position[]",
     "Thing[]",
+    "Vector2[]",
+    "Color[]",
 ];
 
 impl PinKind {
     /// Every type a value, a field or a local can have, in the order the
     /// pickers list them.
-    pub const VALUES: [Self; 8] = [
+    pub const VALUES: [Self; 10] = [
         Self::Int,
         Self::Number,
         Self::Double,
@@ -129,6 +145,8 @@ impl PinKind {
         Self::Text,
         Self::Char,
         Self::Position,
+        Self::Vector2,
+        Self::Color,
         Self::Thing,
     ];
 
@@ -156,6 +174,8 @@ impl PinKind {
             Self::Char => "char",
             Self::Same => "var",
             Self::Item => "var",
+            Self::Vector2 => "Vector2",
+            Self::Color => "Color",
             Self::List(e) => LIST_NAMES[e as usize],
             Self::Array(e) => ARRAY_NAMES[e as usize],
         }
@@ -177,6 +197,12 @@ impl PinKind {
             Self::Char => "One letter or symbol, like 'A'.",
             Self::Position => "A position, direction or size in 3D: X, Y and Z, in metres.",
             Self::Thing => "A thing in the scene, or null for none.",
+            Self::Vector2 => {
+                "Two floats, x and y: a point on the screen, a stick direction or a 2D size. Unity's Vector2."
+            }
+            Self::Color => {
+                "A colour: red, green and blue, and alpha (how solid it is), each from 0 to 1. Unity's Color."
+            }
             Self::Same => "The same type as the box works with.",
             Self::Item => "One item of the list or array, of the type it holds.",
             Self::List(_) => {
@@ -278,8 +304,10 @@ pub enum Group {
     Variables,
     /// Typed-in values, things and positions.
     Values,
-    /// Arithmetic: + - * / %.
+    /// Arithmetic: + - * / %, and vectors.
     Math,
+    /// Unity's Mathf: Abs, Round, Lerp and the rest.
+    Mathf,
     /// == != < > <= >=, && || ! and ?:.
     Compare,
     /// Joining text.
@@ -295,13 +323,14 @@ pub enum Group {
 }
 
 impl Group {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Events,
         Self::Actions,
         Self::Flow,
         Self::Variables,
         Self::Values,
         Self::Math,
+        Self::Mathf,
         Self::Compare,
         Self::Text,
         Self::Convert,
@@ -318,6 +347,7 @@ impl Group {
             Self::Variables => "Variables",
             Self::Values => "Values",
             Self::Math => "Math",
+            Self::Mathf => "Mathf",
             Self::Compare => "Compare and logic",
             Self::Text => "Text",
             Self::Convert => "Convert",
@@ -342,11 +372,18 @@ impl Group {
             Self::Values => {
                 "Values you type in (int, float, bool, string...), positions, and things in the scene."
             }
-            Self::Math => "Arithmetic on int, float and double: + - * / %. Add also joins text.",
+            Self::Math => {
+                "Arithmetic on int, float and double: + - * / %. Add also joins text. Also the length, direction, dot and cross of vectors."
+            }
+            Self::Mathf => {
+                "Unity's Mathf: Abs, Min, Max, Clamp, rounding, square roots, powers, Sin, Cos, Lerp, Move towards and PI."
+            }
             Self::Compare => {
                 "Comparing values and combining true or false: == != < > <= >=, && || ! and ?:."
             }
-            Self::Text => "Making text: joining it with other values.",
+            Self::Text => {
+                "Making and reading text: joining, filling in values, length, capitals, finding and replacing, and taking part of it."
+            }
             Self::Convert => "Turning one type into another: casts like (int), ToString and Parse.",
             Self::Lists => {
                 "Lists that grow and shrink, C#'s List<T>: add, insert, remove, count, and get or set an item by its number."
@@ -476,6 +513,41 @@ pub enum Op {
     SetItem,
     NewArray,
     ArrayLength,
+    // ---- Unity's library (slice 3) ----
+    DebugLog,
+    MakeVector2,
+    Vector2Parts,
+    MakeColor,
+    ColorParts,
+    VectorLength,
+    Normalize,
+    Dot,
+    Cross,
+    Abs,
+    Min,
+    Max,
+    Clamp,
+    Round,
+    Floor,
+    Ceil,
+    RoundToInt,
+    FloorToInt,
+    Sqrt,
+    Pow,
+    Sin,
+    Cos,
+    Lerp,
+    MoveTowards,
+    Pi,
+    TextLength,
+    ToUpper,
+    ToLower,
+    TextContains,
+    Replace,
+    Substring,
+    TextWithValues,
+    ListSort,
+    ListReverse,
 }
 
 /// Everything about one word.
@@ -501,7 +573,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 104] = [
+    pub const ALL: [Op; 138] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::KeyPressed,
@@ -521,6 +593,7 @@ impl Op {
         Op::HideScreen,
         Op::StartTimer,
         Op::StopPlay,
+        Op::DebugLog,
         Op::If,
         Op::Repeat,
         Op::While,
@@ -543,6 +616,10 @@ impl Op {
         Op::Char,
         Op::MakePosition,
         Op::PositionParts,
+        Op::MakeVector2,
+        Op::Vector2Parts,
+        Op::MakeColor,
+        Op::ColorParts,
         Op::Me,
         Op::ThePlayer,
         Op::Nobody,
@@ -558,6 +635,26 @@ impl Op {
         Op::Remainder,
         Op::Negate,
         Op::Scale,
+        Op::VectorLength,
+        Op::Normalize,
+        Op::Dot,
+        Op::Cross,
+        Op::Abs,
+        Op::Min,
+        Op::Max,
+        Op::Clamp,
+        Op::Round,
+        Op::Floor,
+        Op::Ceil,
+        Op::RoundToInt,
+        Op::FloorToInt,
+        Op::Sqrt,
+        Op::Pow,
+        Op::Sin,
+        Op::Cos,
+        Op::Lerp,
+        Op::MoveTowards,
+        Op::Pi,
         Op::IsEqual,
         Op::IsNotEqual,
         Op::IsMore,
@@ -569,6 +666,13 @@ impl Op {
         Op::Or,
         Op::PickOne,
         Op::Join,
+        Op::TextWithValues,
+        Op::TextLength,
+        Op::ToUpper,
+        Op::ToLower,
+        Op::TextContains,
+        Op::Replace,
+        Op::Substring,
         Op::ToInt,
         Op::ToFloat,
         Op::ToDouble,
@@ -586,6 +690,8 @@ impl Op {
         Op::ListIndexOf,
         Op::GetItem,
         Op::SetItem,
+        Op::ListSort,
+        Op::ListReverse,
         Op::NewArray,
         Op::ArrayLength,
         Op::PhoneJoins,
@@ -1595,6 +1701,326 @@ impl Op {
                 "How many slots the array has. It never changes.",
                 const { &[pin("Array", Same)] },
                 const { &[pin("Length", Int)] },
+                None,
+            ),
+            Op::DebugLog => w(
+                "Write to the log",
+                "Debug.Log",
+                G::Actions,
+                "Writes this value to the log while playing, as Unity's Debug.Log writes to the Console. Any type works. The newest line shows in the strip above the view.",
+                const { &[GO, pin("Message", Same)] },
+                THEN,
+                None,
+            ),
+            Op::MakeVector2 => w(
+                "Vector2",
+                "new Vector2",
+                G::Values,
+                "A 2D value from x and y: a point on the screen, a stick direction or a size.",
+                const { &[pin("X", Number), pin("Y", Number)] },
+                const { &[pin("Vector2", Vector2)] },
+                None,
+            ),
+            Op::Vector2Parts => w(
+                "x and y of",
+                ".x .y",
+                G::Values,
+                "The two parts of a Vector2, each a float.",
+                const { &[pin("Vector2", Vector2)] },
+                const { &[pin("X", Number), pin("Y", Number)] },
+                None,
+            ),
+            Op::MakeColor => w(
+                "Color",
+                "new Color",
+                G::Values,
+                "A colour from red (R), green (G) and blue (B), and alpha (A), how solid it is: each from 0 to 1, as in Unity.",
+                const {
+                    &[
+                        pin("R", Number),
+                        pin("G", Number),
+                        pin("B", Number),
+                        pin("A", Number),
+                    ]
+                },
+                const { &[pin("Color", Color)] },
+                None,
+            ),
+            Op::ColorParts => w(
+                "r, g, b and a of",
+                ".r .g .b .a",
+                G::Values,
+                "The four parts of a Color, each a float from 0 to 1.",
+                const { &[pin("Color", Color)] },
+                const {
+                    &[
+                        pin("R", Number),
+                        pin("G", Number),
+                        pin("B", Number),
+                        pin("A", Number),
+                    ]
+                },
+                None,
+            ),
+            Op::VectorLength => w(
+                "Length of",
+                "magnitude",
+                G::Math,
+                "How long a Position or Vector2 is: its distance from zero. C# writes it .Length for a Position and .magnitude for a Vector2.",
+                const { &[pin("Vector", Same)] },
+                const { &[pin("Length", Number)] },
+                None,
+            ),
+            Op::Normalize => w(
+                "Direction of",
+                "normalized",
+                G::Math,
+                "The same direction with a length of 1, or zero for a zero vector, as Unity's normalized gives.",
+                const { &[pin("Vector", Same)] },
+                const { &[pin("Direction", Same)] },
+                None,
+            ),
+            Op::Dot => w(
+                "Dot",
+                "Dot",
+                G::Math,
+                "Multiplies two vectors part by part and adds them up. For two directions of length 1: 1 if they point the same way, 0 at right angles, -1 if opposite.",
+                const { &[pin("A", Same), pin("B", Same)] },
+                const { &[pin("Result", Number)] },
+                None,
+            ),
+            Op::Cross => w(
+                "Cross",
+                "Position.Cross",
+                G::Math,
+                "A direction at right angles to both positions, as Unity's Vector3.Cross gives.",
+                const { &[pin("A", Position), pin("B", Position)] },
+                const { &[pin("Result", Position)] },
+                None,
+            ),
+            Op::Abs => w(
+                "Abs",
+                "Mathf.Abs",
+                G::Mathf,
+                "A without its minus sign: -3 gives 3. Works on int and float.",
+                const { &[pin("A", Same)] },
+                const { &[pin("Result", Same)] },
+                None,
+            ),
+            Op::Min => w(
+                "Min",
+                "Mathf.Min",
+                G::Mathf,
+                "The smaller of A and B. Works on int and float.",
+                const { &[pin("A", Same), pin("B", Same)] },
+                const { &[pin("Result", Same)] },
+                None,
+            ),
+            Op::Max => w(
+                "Max",
+                "Mathf.Max",
+                G::Mathf,
+                "The bigger of A and B. Works on int and float.",
+                const { &[pin("A", Same), pin("B", Same)] },
+                const { &[pin("Result", Same)] },
+                None,
+            ),
+            Op::Clamp => w(
+                "Clamp",
+                "Mathf.Clamp",
+                G::Mathf,
+                "Value kept between Min and Max: below Min gives Min, above Max gives Max. Works on int and float.",
+                const { &[pin("Value", Same), pin("Min", Same), pin("Max", Same)] },
+                const { &[pin("Result", Same)] },
+                None,
+            ),
+            Op::Round => w(
+                "Round",
+                "Mathf.Round",
+                G::Mathf,
+                "The nearest whole number, as a float. A half goes to the even one, as in Unity: 2.5 gives 2, 3.5 gives 4.",
+                const { &[pin("Value", Number)] },
+                const { &[pin("Result", Number)] },
+                None,
+            ),
+            Op::Floor => w(
+                "Floor",
+                "Mathf.Floor",
+                G::Mathf,
+                "The whole number at or below, as a float: 2.7 gives 2, -2.1 gives -3.",
+                const { &[pin("Value", Number)] },
+                const { &[pin("Result", Number)] },
+                None,
+            ),
+            Op::Ceil => w(
+                "Ceil",
+                "Mathf.Ceil",
+                G::Mathf,
+                "The whole number at or above, as a float: 2.1 gives 3, -2.7 gives -2.",
+                const { &[pin("Value", Number)] },
+                const { &[pin("Result", Number)] },
+                None,
+            ),
+            Op::RoundToInt => w(
+                "Round to int",
+                "Mathf.RoundToInt",
+                G::Mathf,
+                "The nearest whole number, as an int. A half goes to the even one, as in Unity.",
+                const { &[pin("Value", Number)] },
+                const { &[pin("Result", Int)] },
+                None,
+            ),
+            Op::FloorToInt => w(
+                "Floor to int",
+                "Mathf.FloorToInt",
+                G::Mathf,
+                "The whole number at or below, as an int: 2.7 gives 2, -2.1 gives -3.",
+                const { &[pin("Value", Number)] },
+                const { &[pin("Result", Int)] },
+                None,
+            ),
+            Op::Sqrt => w(
+                "Square root",
+                "Mathf.Sqrt",
+                G::Mathf,
+                "The number that times itself gives this one: 9 gives 3. A negative number gives NaN, as in Unity.",
+                const { &[pin("Value", Number)] },
+                const { &[pin("Result", Number)] },
+                None,
+            ),
+            Op::Pow => w(
+                "Power",
+                "Mathf.Pow",
+                G::Mathf,
+                "Base multiplied by itself Power times: 2 to the power 3 is 8.",
+                const { &[pin("Base", Number), pin("Power", Number)] },
+                const { &[pin("Result", Number)] },
+                None,
+            ),
+            Op::Sin => w(
+                "Sin",
+                "Mathf.Sin",
+                G::Mathf,
+                "The sine of an angle in radians: a smooth wave from -1 to 1 and back.",
+                const { &[pin("Radians", Number)] },
+                const { &[pin("Result", Number)] },
+                None,
+            ),
+            Op::Cos => w(
+                "Cos",
+                "Mathf.Cos",
+                G::Mathf,
+                "The cosine of an angle in radians: the same wave as Sin, a quarter turn ahead.",
+                const { &[pin("Radians", Number)] },
+                const { &[pin("Result", Number)] },
+                None,
+            ),
+            Op::Lerp => w(
+                "Lerp",
+                "Lerp",
+                G::Mathf,
+                "The value part way from A to B: T of 0 gives A, 1 gives B, 0.5 halfway. T is kept between 0 and 1. Works on float, Position, Vector2 and Color.",
+                const { &[pin("A", Same), pin("B", Same), pin("T", Number)] },
+                const { &[pin("Result", Same)] },
+                None,
+            ),
+            Op::MoveTowards => w(
+                "Move towards",
+                "MoveTowards",
+                G::Mathf,
+                "From moved towards To by at most Most, never past it. Works on float, Position and Vector2.",
+                const { &[pin("From", Same), pin("To", Same), pin("Most", Number)] },
+                const { &[pin("Result", Same)] },
+                None,
+            ),
+            Op::Pi => w(
+                "PI",
+                "Mathf.PI",
+                G::Mathf,
+                "The number pi, about 3.14159: half a turn in radians.",
+                &[],
+                const { &[pin("Value", Number)] },
+                None,
+            ),
+            Op::TextLength => w(
+                "Length of text",
+                ".Length",
+                G::Text,
+                "How many letters, spaces and symbols the text has.",
+                const { &[pin("Text", Text)] },
+                const { &[pin("Length", Int)] },
+                None,
+            ),
+            Op::ToUpper => w(
+                "Upper case",
+                ".ToUpper()",
+                G::Text,
+                "The text in capitals: \"Hi\" gives \"HI\".",
+                const { &[pin("Text", Text)] },
+                const { &[pin("Result", Text)] },
+                None,
+            ),
+            Op::ToLower => w(
+                "Lower case",
+                ".ToLower()",
+                G::Text,
+                "The text in small letters: \"Hi\" gives \"hi\".",
+                const { &[pin("Text", Text)] },
+                const { &[pin("Result", Text)] },
+                None,
+            ),
+            Op::TextContains => w(
+                "Text contains",
+                ".Contains",
+                G::Text,
+                "true when the text has Part in it, with the same capitals.",
+                const { &[pin("Text", Text), pin("Part", Text)] },
+                const { &[pin("Result", YesNo)] },
+                None,
+            ),
+            Op::Replace => w(
+                "Replace in text",
+                ".Replace",
+                G::Text,
+                "The text with every Find changed to With.",
+                const { &[pin("Text", Text), pin("Find", Text), pin("With", Text)] },
+                const { &[pin("Result", Text)] },
+                None,
+            ),
+            Op::Substring => w(
+                "Part of text",
+                ".Substring",
+                G::Text,
+                "Length letters of the text from Start, where 0 is the first letter. Going past the end stops play, as in C#.",
+                const { &[pin("Text", Text), pin("Start", Int), pin("Length", Int)] },
+                const { &[pin("Result", Text)] },
+                None,
+            ),
+            Op::TextWithValues => w(
+                "Text with values",
+                "$\"...\"",
+                G::Text,
+                "Text with variables' values written into it: type {score} to put score's value there, as C#'s $\"...\" does.",
+                &[],
+                const { &[pin("Text", Text)] },
+                Some("Text"),
+            ),
+            Op::ListSort => w(
+                "Sort list",
+                ".Sort",
+                G::Lists,
+                "Puts the list's items in order: smallest first for numbers, A to Z for text, false before true.",
+                const { &[GO, pin("List", Same)] },
+                THEN,
+                None,
+            ),
+            Op::ListReverse => w(
+                "Reverse list",
+                ".Reverse",
+                G::Lists,
+                "Turns the list back to front: the last item becomes the first.",
+                const { &[GO, pin("List", Same)] },
+                THEN,
                 None,
             ),
         }

@@ -218,6 +218,15 @@ and then an `Item::LoopEnd`: Break pops down to that, Continue pops down to the 
 (`Index`, `WhileCheck` or `Each`). `PinKind::List(Elem)` and `Array(Elem)` are the types, and
 `PinKind::Item` is a pin that takes the element type of the list linked in (`types::item_of`).
 
+### Unity's library
+
+`crates/tf_logic/src/run/library.rs` works out Mathf, Vector2, Color, Lerp, Move towards and the
+string methods the way Unity and .NET do (Unity's `Mathf.Round` is .NET's `Math.Round`, which takes
+a half to the even number, so this uses `round_ties_even`). `crates/tf_logic/src/fill.rs` reads a
+Text with values template as C#'s `$"..."` reads it, and `types.rs` finds each `{name}` in scope
+(`Typing::fills`). The C# side is in `scripting/TerraForge.Scripting/TerraForge.cs`: `Mathf`,
+`Vector2`, `Color` and `Debug` there are copies of Unity's, so a graph shown as C# runs the same.
+
 ### Give C# scripts something new to read
 
 Things a script reads (like `Position`) come in with each step. `ScriptStep` in
@@ -238,6 +247,8 @@ SDK): a graph shown as C# runs the same, tweaks, mistakes naming the file and li
 never ends is stopped, printing, typed fields and locals giving the same answers, and a list
 with For each giving the same answer. `crates/tf_logic/tests/lists.rs`: list and array boxes,
 For each, While, Break, Continue, C#'s exceptions, shared lists and `else if`.
+`crates/tf_logic/tests/library.rs`: Mathf, Vector2, Color, vectors, string methods, Text with
+values, Sort, Reverse and Write to the log.
 
 Source of truth: `crates/tf_logic`, `crates/tf_csharp`, `scripting/TerraForge.Scripting`,
 `apps/terraforge/src/logic_ui.rs` and `apps/terraforge/src/csharp_ui.rs`. Change this page with them.

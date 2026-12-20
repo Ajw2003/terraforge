@@ -40,14 +40,15 @@ and boxes that nothing starts, each with **Show me**.
 | Group | Boxes |
 |---|---|
 | When | When play starts, Every step, When a key is pressed, When a key is let go, When something enters, When something leaves, When something touches this, When a timer ends, When a message arrives, When a button is pressed |
-| Do | Move, Set position, Push, Show text, Send message, Show screen, Hide screen, Start timer, Stop play |
+| Do | Move, Set position, Push, Show text, Send message, Show screen, Hide screen, Start timer, Stop play, Write to the log (`Debug.Log`) |
 | Decide and wait | If (a No that goes straight to another If is `else if`), Repeat (with its counter `i`), While, For each (with its `Item`), Break, Continue, Wait |
 | Variables | Variable, Set variable, Change variable (`+=`), Take from variable (`-=`), Count up (`++`), Count down (`--`), Local variable |
-| Values | int, float, double, bool, string, char, Position, X, Y and Z of, This thing, The player, Nobody (`null`), Position of, Distance, Is the player, Random number, Seconds played |
-| Math | Add, Take away, Times, Divide, Remainder (`%`), Negative, Scale a position |
+| Values | int, float, double, bool, string, char, Position, X, Y and Z of, Vector2, x and y of, Color, r, g, b and a of, This thing, The player, Nobody (`null`), Position of, Distance, Is the player, Random number, Seconds played |
+| Math | Add, Take away, Times, Divide, Remainder (`%`), Negative, Scale a position, Length of (`.Length`, `.magnitude`), Direction of (`.Normalized`, `.normalized`), Dot, Cross |
+| Mathf | Abs, Min, Max, Clamp, Round, Floor, Ceil, Round to int, Floor to int, Square root, Power, Sin, Cos, Lerp, Move towards, PI |
 | Compare and logic | Is the same as (`==`), Is not the same as (`!=`), Is more than, Is less than, Is at least (`>=`), Is at most (`<=`), Not, And, Or, Pick one (`?:`) |
-| Text | Join text |
-| Lists | New list, Add to list, Insert into list, Remove from list, Remove at, Clear list, Count of list, List contains, Number of item (`IndexOf`), Get item (`[i]`), Set item (`[i] =`) |
+| Text | Join text, Text with values (`$"..."`), Length of text, Upper case, Lower case, Text contains, Replace in text, Part of text (`Substring`) |
+| Lists | New list, Add to list, Insert into list, Remove from list, Remove at, Clear list, Count of list, List contains, Number of item (`IndexOf`), Get item (`[i]`), Set item (`[i] =`), Sort list, Reverse list |
 | Arrays | New array (`new int[n]`), Length of array |
 | Convert | Round down to int (`(int)`), To float, To double, To text (`ToString()`), Read an int from text (`int.Parse`), Read a float from text (`float.Parse`) |
 | Phones | When a phone joins, leaves, is swung, is shaken, throws; When a phone button is pressed or let go; Buzz phone, Recentre phone; Phone tilt, twist, turn, pointer, swing speed, stick, button held; Is a phone joined, Phones joined. Phones join through Drop Motion: docs/MOTION.md |
@@ -130,6 +131,31 @@ They behave as C#'s do:
   of this turn. Either one outside a Repeat, While or For each is a Thing to fix, as C# refuses it.
 - Screens show numbers and bools, so list fields aren't offered to them.
 
+## Unity's library
+
+The boxes a Unity script reaches for most, with Unity's names and Unity's answers
+(picture: docs/design/logic-types/app-mathf.png):
+
+- **Mathf**: Abs, Min, Max and Clamp work on `int` and `float`, as Mathf's do (a `double` is a
+  Thing to fix). Round and Round to int take a half to the even number, as Unity does: 2.5 gives
+  2, 3.5 gives 4. Sin and Cos take radians. Lerp keeps T between 0 and 1 and works on `float`,
+  `Position`, `Vector2` and `Color`; Move towards never goes past its target and works on
+  `float`, `Position` and `Vector2`.
+- **Vector2** and **Color** are types like the others, for fields, locals, lists and pins. Add
+  and Take away work on both, and Is the same as is Unity's near match (closer than about
+  0.00001). Their text is Unity's: `(3.00, 4.00)` and `RGBA(1.000, 0.000, 0.000, 1.000)`.
+  A Color starts as clear (0, 0, 0, 0) as C#'s `default` does; the Color box starts red.
+- **Vectors**: Length of, Direction of and Dot work on `Position` and `Vector2`. Show as C#
+  writes them `.Length` and `.Normalized` for a Position (Terra Forge's own type, with capitals)
+  and `.magnitude` and `.normalized` for a Vector2 (Unity's).
+- **Text**: Text with values fills in variables by name, `Score: {score}`, as C#'s `$"..."`
+  does; a name that isn't a field or a local in scope is a Thing to fix. `{{` writes a brace.
+  Part of text past the end stops play with `ArgumentOutOfRangeException`.
+- **Sort list** puts numbers, text, chars and bools in order; sorting positions or things is a
+  Thing to fix, as C# can't compare them. **Reverse list** turns a list back to front.
+- **Write to the log** shows its newest line in the strip above the view while playing, like
+  Unity's Console, for any type.
+
 ## While playing
 
 - Rules run sixty times a second, before physics, in a fixed order, so the same input gives the
@@ -174,4 +200,9 @@ search tests in `src/search.rs`, and a graph and its Show as C# giving the same 
 `crates/tf_logic/tests/lists.rs` (Add, Count and Get item, For each over an array, While with
 Break, a While that never stops, Continue, an item past the end, changing a list inside its For
 each, two variables sharing one list, Break outside a loop, `else if`, each thing's own list), and
-a list and For each giving the same answer in C# in `crates/tf_csharp/tests/run.rs`.
+a list and For each giving the same answer in C# in `crates/tf_csharp/tests/run.rs`. Unity's
+library: `crates/tf_logic/tests/library.rs` (rounding a half, Clamp on ints, Mathf on a double,
+Lerp on a Position and a Color, Vector2 adding and its length, Direction of, string methods,
+Part of text past the end, Text with values and a name that doesn't exist, Sort and Reverse,
+sorting positions, Write to the log, and the C# line of new boxes), and one graph using them giving
+the same text in C# in `crates/tf_csharp/tests/run.rs`.

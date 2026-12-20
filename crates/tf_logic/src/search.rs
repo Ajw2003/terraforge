@@ -71,7 +71,9 @@ mod tests {
         let f = titles("float");
         assert!(f.contains(&"float"));
         assert!(f.contains(&"To float"));
-        assert!(f.len() < 20, "{f:?}");
+        // The boxes that say they work on floats, not every box with a
+        // float pin.
+        assert!(f.len() < Op::ALL.len() / 4, "{} boxes: {f:?}", f.len());
     }
 
     #[test]

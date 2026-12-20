@@ -236,6 +236,23 @@ Each slice is its own PR with its own tests, built one after another.
 2. **Slice order.** Build slices 1 and 2 one after the other, each its own PR (suggested); or one PR
    with both.
 
+## 12 Slice 3 as built
+Built: Mathf (a group of its own), Vector2, Color, Length of, Direction of, Dot, Cross, string
+methods, Text with values, Sort, Reverse and Write to the log (`Debug.Log`). Differences from
+section 4's Slice 3 column:
+- **Vector2 and Color have Unity's member names** (`x`, `magnitude`, `r`, `Color.red`), while
+  `Position` keeps Terra Forge's capitals (`X`, `Length`), since the owner chose to keep Position.
+  The C# library gains `Position.Normalized`, `Dot`, `Cross`, `Lerp` and `MoveTowards` to match.
+- **Lerp and Move towards are one box each** that follow their type, as Abs and Add do, rather
+  than a box per type; Show as C# writes `Mathf.Lerp`, `Position.Lerp`, `Vector2.Lerp` or
+  `Color.Lerp`.
+- **Left for a later slice, because they need the play world to change**: Quaternion (things
+  can't be turned by rules yet), the Things boxes (Find by name, Instantiate, Destroy, SetActive),
+  setting a thing's colour, `Random.Range` for ints, `Time.deltaTime` (Every step's Seconds is
+  the same number) and the Phones Stick as a Vector2 (Phones.cs takes floats).
+- Screenshot: `logic-types/app-mathf.png` (the Mathf group found by search, Round's hover note
+  with Unity's rounding, and a Color field with its colour and C# line).
+
 ## 11 Slice 2 as built
 Built as section 4's Slice 2 column, in "Decide and wait", Lists and Arrays. Differences:
 - **The type picker has two parts**: one value, List or array, then the C# type, so the list of
