@@ -1,7 +1,0 @@
-- New: Show me how, on each of Menus and HUD's Things to check, walks you to the fix. For a score that has no variable yet, it takes you to Logic and through adding a Set variable box, naming it and linking it, then Take me back returns you to your HUD.
-- New: While a guide runs, a steady outline sits on the next thing to press, with a word or two beside it, such as "Next: Logic" or "Type Score". Settings > Outline the next thing to press turns it off.
-- Better: Show me where in a guide now also outlines the tab or tool the step needs.
-- Better: Where it sits in Menus and HUD asks once, with a small picture of the screen to click and two Stretch boxes, instead of 16 cut-off buttons and two more rows that did the same.
-- Better: Things to check is a section like the others, with a short title for each check.
-- Better: In Menus and HUD's list, the picked element's actions sit right under it, and Add is in three groups: Show, Press and Line up.
-- Better: Show me in Logic's Things to fix moves the canvas to the box.
