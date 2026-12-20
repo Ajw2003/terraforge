@@ -82,6 +82,11 @@ pub const SHORTCUTS: &[Shortcut] = &[
         Every,
     ),
     k("Ctrl+/", "Open this list of keyboard shortcuts", Every),
+    k(
+        "Ctrl+Shift+P",
+        "Open Performance: budget lights for target devices and where each frame's time goes",
+        Every,
+    ),
     k("Ctrl+Shift+M", "Turn sound in the editor on or off", Every),
     k(
         "F11",
@@ -162,6 +167,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     k("3", "Add a lake tool", Only(&[Terrain])),
     k("4", "Draw a river tool", Only(&[Terrain])),
     k("5", "Test ripples tool", Only(&[Terrain])),
+    k("6", "Terrain graph tool", Only(&[Terrain])),
     k(
         "Shift + drag",
         "Sculpt the other way (lower instead of raise)",
@@ -532,7 +538,7 @@ mod tests {
 
     #[test]
     fn the_new_help_keys_are_listed() {
-        for key in ["F1", "F11", "Ctrl+/"] {
+        for key in ["F1", "F11", "Ctrl+/", "Ctrl+Shift+P"] {
             assert!(every_mode().any(|s| s.keys == key), "{key} is missing");
         }
     }

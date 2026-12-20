@@ -91,6 +91,20 @@ pub const SECTIONS: &[Section] = &[
         reset: |app| app.look = Default::default(),
     },
     Section {
+        key: "budgets",
+        what: "the performance budgets",
+        save: |app, out| out.json("budgets.json", &app.perf.budgets),
+        load: |app, i| {
+            app.perf.budgets = i.json("budgets.json")?;
+            app.perf.after_undo();
+            Ok(())
+        },
+        reset: |app| {
+            app.perf.budgets = Default::default();
+            app.perf.after_undo();
+        },
+    },
+    Section {
         key: "water",
         what: "lakes and rivers",
         save: |app, out| out.json("water.json", &app.water.doc),
@@ -151,6 +165,20 @@ pub const SECTIONS: &[Section] = &[
             Ok(())
         },
         reset: |app| app.physics.by_key.clear(),
+    },
+    Section {
+        key: "terrain_graph",
+        what: "the terrain graph",
+        save: |app, out| out.json("graph.json", &app.terrain_graph.doc),
+        load: |app, i| {
+            app.terrain_graph.doc = i.json("graph.json")?;
+            app.terrain_graph.after_load();
+            Ok(())
+        },
+        reset: |app| {
+            app.terrain_graph.doc = Default::default();
+            app.terrain_graph.after_load();
+        },
     },
     Section {
         key: "ui",

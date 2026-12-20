@@ -99,9 +99,9 @@ namespace TerraForge
     /// WhenKeyPressed(string key), WhenKeyReleased(string key), WhenSomethingEnters(Thing other),
     /// WhenSomethingLeaves(Thing other), WhenSomethingTouches(Thing other),
     /// WhenTimerEnds(string timer), WhenMessageArrives(string message) and
-    /// WhenButtonPressed(string button).
+    /// WhenButtonPressed(string button). Phones have their own, listed in Phones.cs.
     /// </summary>
-    public abstract class Behaviour
+    public abstract partial class Behaviour
     {
         internal ulong? me;
         internal readonly Dictionary<string, ulong> timers = new Dictionary<string, ulong>();

@@ -540,6 +540,48 @@ Design: docs/design/2026-12-19-game-ui-design.md, asked for by the owner ("menus
 7. Not built yet: pictures and icons, other fonts, transitions, text boxes and drop-down lists,
    gamepad buttons, name tags in the world, languages, and UI in the Unreal, USD and glTF exports.
 
+## 2026-12-19: Drop Motion in the Logic graph
+
+Design: docs/design/2026-12-19-drop-motion-logic-design.md, approved by the owner ("Runtime first").
+
+1. **Phones come through Drop Motion's runtime first**, not a relay rewritten in Rust as the
+   motion design's build step 2 says. The runtime already does the hotspot, the HTTPS page and the
+   QR join on real phones, so the boxes work now; Terra Forge's own relay can replace the feed later
+   behind `Phones::apply` without changing a box. Windows only until then; pretend phones work
+   everywhere.
+2. **The gesture maths is Drop Motion's, copied into Rust in the motion frame** (Unity's axes),
+   with its thresholds, so Drop Motion's Unity tests are `tf_motion`'s tests. Only the Move outputs
+   turn ahead into Terra Forge's -z.
+3. **Twist and Turn are separate boxes.** Twist is a key twist (the pointer sample's reading,
+   after the owner's test-10 note); Turn is turning left and right (Drop Motion's Unity `Twist`).
+4. **Phones are read once a fixed step**, keeping the fastest spin and biggest jolt since the last
+   step, so the same input gives the same game and a flick between steps still counts once.
+5. **Select on a phone recentres it**, as in every Drop Motion sample, besides the Recentre phone box.
+6. **Phone numbers, not players**: boxes take a Phone number 1 to 8, because players (tf_input,
+   build step 1 of the motion design) don't exist yet.
+7. Found, not changed: two Moves of the same thing in one step keep only the last in a graph (the
+   second reads where physics has it, not where the first put it), but both count in C#. The C#
+   check for phones keeps to one Move a step.
+
+## 2026-12-19: Performance budgets and profiling
+Design: docs/design/2026-12-19-performance-budgets-design.md (issue #54), approved by the owner.
+1. **Advice points to Far scenery, not to "make detail levels".** Every Library model already has
+   detail levels (Balanced unless changed in Prepare models), and the counts use them. So the advice
+   for a heavy model is to switch to Far scenery, and to spread fewer copies once it is already there.
+2. **One picked target, not the strictest of several.** The bottom-bar light shows the target picked
+   with the buttons in the Performance tab. Picking several at once added a choice without making the
+   light clearer.
+3. **Placed objects are counted where they are stored.** In Play mode or while the Timeline moves
+   them, they may stand somewhere else; the counts follow the camera but not those moves.
+4. **Texture memory counts the pictures loaded for materials, plus ground layer paint and painted
+   models' maps.** A picture opened only for a material preview counts too, which errs on the safe side.
+5. **eframe gives a frame's whole time one frame late,** so each frame's parts wait a frame and are
+   recorded with it; Panels and everything else is that time minus the measured parts.
+6. **The changes to shared files are one line each where the other open work also changes them**
+   (the bottom bar, the Help menu, the help tabs, the panels a mode shows, main.rs, app.rs), and the
+   budgets sit next to the look in the undo list and the scene file, away from where the game UI work
+   adds its entries.
+
 ## 2026-12-20: Show me how walks you to the fix, and a calmer Menus and HUD
 
 Design: docs/design/2026-12-20-show-me-walkthroughs-design.md, asked for by the owner ("show me

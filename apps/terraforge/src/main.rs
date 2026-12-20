@@ -31,6 +31,8 @@ mod mode_panels;
 mod modeling;
 #[cfg(test)]
 mod monkey;
+mod performance_ui;
+mod phones_ui;
 mod physics_export;
 mod physics_ui;
 mod plants_ui;
@@ -43,6 +45,7 @@ mod select_tool;
 mod settings;
 mod sound;
 mod start_folder;
+mod terrain_graph_ui;
 mod terrain_tools;
 mod terrain_view;
 mod texture_paint;
@@ -70,6 +73,7 @@ fn main() -> eframe::Result {
             .with_title("TerraForge")
             .with_inner_size([1600.0, 900.0])
             .with_min_inner_size([1024.0, 640.0]),
+        wgpu_options: performance_ui::wgpu_options(),
         ..Default::default()
     };
     eframe::run_native(

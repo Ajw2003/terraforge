@@ -106,8 +106,10 @@ crates/tf_engines      scene exports for Godot, Unreal and USD: ground, paint la
 crates/tf_look         painted and stylised looks: look settings and presets, toon, hatching, paper and ink shader maths (docs/LOOKS.md)
 crates/tf_export       whole-scene glTF export: a neutral scene model, the .glb writer and timeline baking (docs/EXPORT-SCENE.md)
 crates/tf_biome        biome rules: plants, objects and paint by height, slope, wetness and water, re-run per chunk (docs/BIOMES.md)
+crates/tf_terrain_graph the Terrain graph: build heights from linked steps (noise, shapes, erosion, terraces, masks), pictures and full-size builds (docs/TERRAIN-GRAPH.md)
 crates/tf_sound        sound: reading files, the mixer, fade with distance, weather sound, the sound maker, WAV files (docs/SOUND.md)
 crates/tf_ui           game UI: screens, anchors, layout groups, screen-size scaling, checks, the running UI, Godot and Unity writers (docs/GAME-UI.md)
+crates/tf_budget       performance budgets: counts the game's way, traffic lights, advice, and the frame profiler (docs/PERFORMANCE.md)
 ```
 
 Planned crates, added when their milestone starts:
@@ -257,6 +259,11 @@ Each milestone ends with something you can use. Order can change.
 - **Interface helpers (across milestones):** *Built:* the Glossary (F1,
   opened at the words in any hover note), the Keyboard shortcuts list
   (Ctrl+/) and Focus mode (F11). See docs/HELP-AND-FOCUS.md.
+- **Performance budgets and profiling (issue #54):** *Built:* lights for
+  Phone, Steam Deck, PC and your own targets in the bottom bar and the
+  Performance tab (Ctrl+Shift+P), plain advice for every red light, budgets
+  saved with the scene, and a profiler of this computer's frames. See
+  docs/PERFORMANCE.md.
 - **M8 Low-poly modelling:** make and edit simple meshes in the app
   (extrude, bevel, loop cut, vertex colours), with the same calm interface.
 - **M9 Play and game rules** (designs 2026-12-19): stage 1 physics (plan: docs/design/2026-12-19-physics-plan.md), stage 2 Play mode, stage 3 the Logic graph, stage 4 C#, stage 5 phones as motion controllers, stage 6 multiplayer.

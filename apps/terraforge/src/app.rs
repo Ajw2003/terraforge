@@ -59,6 +59,8 @@ pub enum Tool {
     River,
     /// Click water to test ripples.
     Ripple,
+    /// Build the ground from linked steps (noise, shapes, erosion...).
+    TerrainGraph,
     /// Model mode: drag picked models or parts.
     Move,
     /// Model mode: turn picked models or parts.
@@ -92,6 +94,7 @@ impl Tool {
             Self::Lake => "Add a lake",
             Self::River => "Draw a river",
             Self::Ripple => "Test ripples",
+            Self::TerrainGraph => "Terrain graph",
             Self::Move => "Move",
             Self::Turn => "Turn",
             Self::Resize => "Resize",
@@ -132,6 +135,9 @@ impl Tool {
             Self::Ripple => {
                 "Click water to see ripples. Shift+click throws a skipping stone. Nothing is saved."
             }
+            Self::TerrainGraph => {
+                "Build the ground from linked steps: noise, shapes, erosion, terraces and masks, with a picture of each step."
+            }
             Self::Move => {
                 "Drag an arrow, a square or the middle to move what is picked, or drag anywhere. Key: W"
             }
@@ -159,7 +165,7 @@ impl Tool {
             Self::Paint | Self::Pose | Self::Lake | Self::Move | Self::Prepare => "3",
             Self::Scatter | Self::River | Self::Turn | Self::RenderImages => "4",
             Self::Erase | Self::Ripple | Self::Resize => "5",
-            Self::Plants | Self::Knife => "6",
+            Self::Plants | Self::Knife | Self::TerrainGraph => "6",
             Self::Transform => "T",
             Self::PaintTexture | Self::Biomes => "7",
         }
@@ -249,6 +255,8 @@ pub struct EditorApp {
     pub weather_clock: f32,
     /// The whole-scene style (Ink on paper, Soft toon...).
     pub look: LookSettings,
+    /// Performance budgets (saved with the scene) and the profiler.
+    pub perf: crate::performance_ui::PerformanceState,
     /// Look as last recorded in the history, to spot new changes.
     look_committed: LookSettings,
     /// A ready-made look under the mouse, shown in the view before it is used.
@@ -337,6 +345,8 @@ pub struct EditorApp {
     pub biomes: crate::biomes_ui::BiomeState,
     /// Placed sounds, weather sound, the sound maker and the sound card.
     pub sound: crate::sound::SoundState,
+    /// The Terrain graph: its steps, their pictures and a running build.
+    pub terrain_graph: crate::terrain_graph_ui::TerrainGraphState,
 }
 
 impl EditorApp {
@@ -436,6 +446,7 @@ impl EditorApp {
             weather_committed: WeatherSettings::default(),
             weather_clock: 0.0,
             look: LookSettings::default(),
+            perf: Default::default(),
             look_committed: LookSettings::default(),
             look_hover: None,
             look_before: false,
@@ -488,6 +499,7 @@ impl EditorApp {
             logic: Default::default(),
             game_ui: Default::default(),
             scripts: Default::default(),
+            terrain_graph: Default::default(),
         }
     }
 
@@ -569,6 +581,7 @@ impl EditorApp {
         // Typing or a drag still under way becomes its own step first.
         self.flush_material_edits();
         self.flush_logic_edits();
+        self.flush_terrain_graph_edits();
         self.flush_texture_edits();
         self.flush_paint_edits();
         self.end_row_edit();
@@ -584,6 +597,7 @@ impl EditorApp {
             character_view: &mut view,
             weather: &mut self.weather,
             look: &mut self.look,
+            budgets: &mut self.perf.budgets,
             plants: &mut self.foliage,
             plant_tiles: &mut self.foliage_cache,
             materials: &mut self.materials.library,
@@ -602,6 +616,7 @@ impl EditorApp {
             ui: &mut self.game_ui.doc,
             biomes: &mut self.biomes,
             sound: &mut self.sound.doc,
+            terrain_graph: &mut self.terrain_graph.doc,
         };
         let done = if back {
             self.history.undo(parts)
@@ -675,11 +690,17 @@ impl EditorApp {
         // Weather is already in the history, so don't record it a second time.
         self.weather_committed = self.weather;
         self.look_committed = self.look.clone();
+        if changed.budgets {
+            self.perf.after_undo();
+        }
         if changed.look {
             self.look_before = false;
         }
         if changed.logic {
             self.logic.after_undo();
+        }
+        if changed.terrain_graph {
+            self.terrain_graph.after_undo();
         }
         if changed.ui {
             self.game_ui.after_undo();
@@ -1039,6 +1060,9 @@ impl EditorApp {
             self.model_shortcuts(ctx);
         } else if self.mode == Mode::Logic {
             self.logic_shortcuts(ctx);
+        } else if self.terrain_graph_shown() {
+            // Copy, paste and delete of Terrain graph steps.
+            self.terrain_graph_shortcuts(ctx);
         } else if self.mode == Mode::GameUi {
             self.game_ui_shortcuts(ctx);
         } else if self.mode == Mode::Characters && self.clip_shortcuts(ctx) {
@@ -1279,6 +1303,7 @@ impl eframe::App for EditorApp {
         self.commit_effect_change(ui.ctx());
         self.commit_material_edits(ui.ctx());
         self.commit_logic_edits(ui.ctx());
+        self.commit_terrain_graph_edits(ui.ctx());
         self.commit_game_ui_edits(ui.ctx());
         self.commit_library_change(ui.ctx());
         self.commit_texture_edits(ui.ctx());

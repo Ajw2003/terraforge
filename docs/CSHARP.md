@@ -69,6 +69,17 @@ A behaviour can use `Me`, `Player`, `Position`, `PositionOf(thing)`, `Distance(a
 line in the strip above the view while playing. `Vars` set in a step show in screens' fill-ins
 and bars, and a screen's slider or toggle sets the `Vars` of that name.
 
+## Phones
+
+Phones joined through Drop Motion are read with `Phone(1)` (numbers 1 to 8): `LeftRight`,
+`AwayToward`, `Twist`, `Turn`, `TurnDegrees`, `PointerX`, `PointerY`, `SwingSpeed`, `Swinging`,
+`StickX`, `StickY`, `Joined`, `Held("A")`, `TiltMove(speed)` and `StickMove(speed)`. `BuzzPhone`,
+`RecentrePhone` and `PhonesJoined` work as the boxes do, and these methods run when phones act:
+`WhenPhoneJoins(int phone)`, `WhenPhoneLeaves(int phone)`, `WhenPhoneSwung(int phone, float strength)`,
+`WhenPhoneShaken(int phone)`, `WhenPhoneThrows(int phone, float power, float angle, float aim)`,
+`WhenPhoneButtonPressed(int phone, string button)` and `WhenPhoneButtonReleased(int phone, string button)`.
+They are in `Phones.cs`; docs/MOTION.md says what each does.
+
 ## Tweaks
 
 A field marked `[Tweak]` (a `float`, `int` or `bool`) shows in the Inspector once the script has
