@@ -67,6 +67,7 @@ the `guide/` folder next to it. The design is
 | | Render icons and store pictures | |
 | Files and game engines | Save, open and get work back | |
 | | Send your scene to a game engine | Hills |
+| | Check your scene fits a phone | |
 
 The paths (`guide/paths.rs`): A world to walk around, A small game, Models
 for a game, A character that moves, Pictures and video.

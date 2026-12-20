@@ -102,6 +102,8 @@ pub enum Part {
     Clipboard,
     /// The game's screens (Menus and HUD).
     Screens,
+    /// The performance budgets (Help > Performance).
+    Budgets,
 }
 
 impl Part {
@@ -131,6 +133,7 @@ impl Part {
             Self::Selection => c.selection,
             Self::Clipboard => c.clipboard,
             Self::Screens => c.ui,
+            Self::Budgets => c.budgets,
         }
     }
 
@@ -160,6 +163,7 @@ impl Part {
             Self::Selection => "what is picked",
             Self::Clipboard => "what Copy holds",
             Self::Screens => "the game's screens",
+            Self::Budgets => "the performance budgets",
         }
     }
 }

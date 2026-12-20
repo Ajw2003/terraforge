@@ -177,6 +177,15 @@ fn link_coin(a: &mut EditorApp) {
     }
 }
 
+/// Drag a number in Change the budgets: raise the picked target's
+/// triangle budget.
+fn change_budget(a: &mut EditorApp) {
+    let i = a.perf.budgets.picked;
+    if let Some(t) = a.perf.budgets.targets.get_mut(i) {
+        t.triangles += 100_000;
+    }
+}
+
 // ---- The run-throughs ---------------------------------------------------------
 
 const MODE_TERRAIN: Act = P(r#"click Button "Terrain""#);
@@ -640,6 +649,20 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "Export scene for Godot""#),
             ],
             &[FINISH],
+        ],
+    },
+    Run {
+        guide: &CHECK_PERFORMANCE,
+        practice: false,
+        steps: &[
+            &[
+                P(r#"click Button "Help""#),
+                P(r#"click Button "Performance   Ctrl+Shift+P""#),
+            ],
+            &[P(r#"click Button "Phone""#)],
+            &[P(r#"click Button "Guide""#), NEXT],
+            &[NEXT],
+            &[Do(change_budget)],
         ],
     },
 ];

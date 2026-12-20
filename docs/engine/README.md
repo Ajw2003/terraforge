@@ -63,7 +63,8 @@ know nothing about the screen, so they can be tested without a window.
 | `crates/tf_logic` | Game rules: Logic graph boxes, running them, Show as C# | [Logic and C# scripts](logic.md) |
 | `crates/tf_csharp` | Finding .NET, building C# scripts and running them beside TerraForge | [Logic and C# scripts](logic.md) |
 | `crates/tf_ui` | Game UI: menu and HUD screens, anchors, layout, the running UI, Godot and Unity writers | [Play mode](play.md) |
-| `scripting/TerraForge.Scripting` | The C# side of scripts (`TerraForge.cs`, `Host.cs`) | [Logic and C# scripts](logic.md) |
+| `scripting/TerraForge.Scripting` | The C# side of scripts (`TerraForge.cs`, `Host.cs`, `Phones.cs`) | [Logic and C# scripts](logic.md) |
+| `crates/tf_motion` | Phones as motion controllers through Drop Motion: the feed, tilt, twist, turn, pointer, swing, shake, throw, pretend phones | [Phones](motion.md) |
 | `crates/tf_graph` | A node graph with no screen code, shared by every graph editor | [Drawing](drawing.md) |
 | `crates/tf_terrain` | The height grid, sculpt and paint brushes, erosion, heightmap files | [The world](world.md) |
 | `crates/tf_render` | Draws the 3D view on the graphics card (wgpu) | [Drawing](drawing.md) |
@@ -77,6 +78,7 @@ know nothing about the screen, so they can be tested without a window.
 | `crates/tf_scatter` | Painting many copies of objects onto the ground | [The world](world.md) |
 | `crates/tf_foliage` | Grass, plants and trees | [The world](world.md) |
 | `crates/tf_biome` | Biome rules: placing plants and paint by height, slope and wetness | [The world](world.md) |
+| `crates/tf_terrain_graph` | The Terrain graph: building ground from linked steps, with pictures | [The world](world.md) |
 | `crates/tf_model` | Polygon modeling: meshes, edit tools, modifiers, UVs | [Models, characters and the timeline](models.md) |
 | `crates/tf_anim` | Characters: skeletons, posing, animation clips | [Models, characters and the timeline](models.md) |
 | `crates/tf_look` | Painted and stylised looks | [Drawing](drawing.md) |
@@ -85,6 +87,7 @@ know nothing about the screen, so they can be tested without a window.
 | `crates/tf_movie` | Writing rendered frames as pictures or a video | [Output](output.md) |
 | `crates/tf_art` | 2D art from scenes: icons, cards, sprite sheets | [Output](output.md) |
 | `crates/tf_sound` | Sound: placed sounds, weather sound, the sound maker | [Output](output.md) |
+| `crates/tf_budget` | Performance budgets: counting the game's way, lights, advice, the frame profiler | [docs/PERFORMANCE.md](../PERFORMANCE.md) |
 | `crates/tf_export` | Whole-scene export | [Output](output.md) |
 | `crates/tf_engines` | Exports for Godot, Unreal and USD | [Output](output.md) |
 
@@ -117,6 +120,8 @@ does for the person using it. This guide says how the code does it and how to ch
 - [Physics](physics.md): solid things, trigger zones, rays and the walker (`tf_physics`)
 - [Logic and C# scripts](logic.md): the boxes, running rules, Show as C#, and scripts
   (`tf_logic`, `tf_csharp`, `scripting/`)
+- [Phones](motion.md): phones as motion controllers through Drop Motion, and the Phones boxes
+  (`tf_motion`)
 - [The interface](interface.md): egui, the window and modes, where each mode's code is, and
   the theme file that changes colours and sizes without Rust (`apps/terraforge`)
 - [The world](world.md): terrain, sky and weather, water, plants, placed objects, biomes, the

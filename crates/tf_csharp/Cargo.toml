@@ -8,6 +8,7 @@ rust-version.workspace = true
 [dependencies]
 tf_core.workspace = true
 tf_logic.workspace = true
+tf_motion.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

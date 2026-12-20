@@ -1,0 +1,2 @@
+- New: The Terrain graph tool in Terrain mode builds the ground from linked steps: noise, mountains, bowls, slopes, islands, terraces, blur, erosion, blends and masks, with a picture of every step that changes as you drag a slider.
+- New: Build preview shows the whole new terrain in blue first, at any size up to 4097, while you keep working. Enter applies it, and one Ctrl+Z takes it back.

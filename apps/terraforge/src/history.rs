@@ -15,6 +15,7 @@ use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
 use tf_sound::SceneSound;
 use tf_terrain::{Heightmap, PaintLayers, TerrainPatch};
+use tf_terrain_graph::TerrainGraphDoc;
 use tf_timeline::Sequence;
 use tf_water::WaterDoc;
 use tf_weather::WeatherSettings;
@@ -47,6 +48,8 @@ pub struct Snapshot {
     pub weather: Option<WeatherSettings>,
     /// The scene look (Ink on paper, Soft toon...).
     pub look: Option<LookSettings>,
+    /// Performance budgets: the targets and which one is picked.
+    pub budgets: Option<tf_budget::Budgets>,
     /// Painted plants: only the cells a stroke changed, with their old values.
     pub plants: Option<FoliageDiff>,
     /// The whole material library (materials are small).
@@ -83,6 +86,8 @@ pub struct Snapshot {
     pub biomes: Option<BiomeUndo>,
     /// Placed sounds, weather sound and the sound maker's sound.
     pub sound: Option<Box<SceneSound>>,
+    /// The Terrain graph (its steps and links, not their pictures).
+    pub terrain_graph: Option<Box<TerrainGraphDoc>>,
 }
 
 impl Snapshot {
@@ -143,6 +148,13 @@ impl Snapshot {
     pub fn look(l: LookSettings) -> Self {
         Self {
             look: Some(l),
+            ..Default::default()
+        }
+    }
+
+    pub fn budgets(b: tf_budget::Budgets) -> Self {
+        Self {
+            budgets: Some(b),
             ..Default::default()
         }
     }
@@ -252,6 +264,13 @@ impl Snapshot {
         }
     }
 
+    pub fn terrain_graph(doc: TerrainGraphDoc) -> Self {
+        Self {
+            terrain_graph: Some(Box::new(doc)),
+            ..Default::default()
+        }
+    }
+
     pub fn water(w: WaterDoc) -> Self {
         Self {
             water: Some(w),
@@ -292,6 +311,7 @@ impl Snapshot {
             character_view: self.character_view.is_some(),
             weather: self.weather.is_some(),
             look: self.look.is_some(),
+            budgets: self.budgets.is_some(),
             plants: self.plants.is_some(),
             materials: self.materials.is_some(),
             library: self.library.is_some(),
@@ -309,6 +329,7 @@ impl Snapshot {
             ui: self.ui.is_some(),
             biomes: self.biomes.is_some(),
             sound: self.sound.is_some(),
+            terrain_graph: self.terrain_graph.is_some(),
         }
     }
 
@@ -333,6 +354,7 @@ impl Snapshot {
                 .map(|v| std::mem::replace(scene.character_view, v)),
             weather: self.weather.map(|w| std::mem::replace(scene.weather, w)),
             look: self.look.map(|l| std::mem::replace(scene.look, l)),
+            budgets: self.budgets.map(|b| std::mem::replace(scene.budgets, b)),
             plants: self.plants.map(|diff| {
                 if let Some((lo, hi)) = diff.bounds() {
                     scene.plant_tiles.mark_rect(lo, hi);
@@ -376,6 +398,9 @@ impl Snapshot {
             sound: self
                 .sound
                 .map(|s| Box::new(std::mem::replace(scene.sound, *s))),
+            terrain_graph: self
+                .terrain_graph
+                .map(|g| Box::new(std::mem::replace(scene.terrain_graph, *g))),
         }
     }
 }
@@ -390,6 +415,7 @@ pub struct SceneParts<'a> {
     pub character_view: &'a mut CharacterView,
     pub weather: &'a mut WeatherSettings,
     pub look: &'a mut LookSettings,
+    pub budgets: &'a mut tf_budget::Budgets,
     pub plants: &'a mut FoliageMap,
     /// Plants worked out from `plants`; undo marks the tiles it changed.
     pub plant_tiles: &'a mut FoliageCache,
@@ -409,6 +435,7 @@ pub struct SceneParts<'a> {
     pub ui: &'a mut tf_ui::UiDoc,
     pub biomes: &'a mut BiomeState,
     pub sound: &'a mut SceneSound,
+    pub terrain_graph: &'a mut TerrainGraphDoc,
 }
 
 /// Which parts an undo or redo changed, so the editor refreshes only those.
@@ -429,6 +456,8 @@ pub struct Changed {
     pub weather: bool,
     /// The scene look changed.
     pub look: bool,
+    /// Performance budgets changed.
+    pub budgets: bool,
     /// Painted plants changed (their tiles are already marked for rebuilding).
     pub plants: bool,
     /// The material library changed.
@@ -461,6 +490,8 @@ pub struct Changed {
     pub biomes: bool,
     /// Placed sounds, weather sound or the sound maker changed.
     pub sound: bool,
+    /// The Terrain graph changed.
+    pub terrain_graph: bool,
 }
 
 impl Changed {
@@ -477,6 +508,7 @@ impl Changed {
             character_view: false,
             weather: true,
             look: true,
+            budgets: true,
             plants: true,
             materials: true,
             // Library folders and tags are not part of a scene.
@@ -495,6 +527,7 @@ impl Changed {
             ui: true,
             biomes: true,
             sound: true,
+            terrain_graph: true,
         }
     }
 }
@@ -651,6 +684,7 @@ mod tests {
         cv: CharacterView,
         w: WeatherSettings,
         look: LookSettings,
+        budgets: tf_budget::Budgets,
         plants: FoliageMap,
         tiles: FoliageCache,
         m: Vec<MaterialEntry>,
@@ -669,6 +703,7 @@ mod tests {
         ui: tf_ui::UiDoc,
         biomes: BiomeState,
         sound: SceneSound,
+        graph: TerrainGraphDoc,
     }
 
     impl Scene {
@@ -682,6 +717,7 @@ mod tests {
                 cv: CharacterView::default(),
                 w: WeatherSettings::default(),
                 look: LookSettings::default(),
+                budgets: tf_budget::Budgets::default(),
                 plants: FoliageMap::default(),
                 tiles: FoliageCache::default(),
                 m: vec![MaterialEntry::new_in(std::path::Path::new("m"), "Bark")],
@@ -700,6 +736,7 @@ mod tests {
                 ui: tf_ui::UiDoc::default(),
                 biomes: BiomeState::default(),
                 sound: SceneSound::default(),
+                graph: TerrainGraphDoc::default(),
             }
         }
 
@@ -713,6 +750,7 @@ mod tests {
                 character_view: &mut self.cv,
                 weather: &mut self.w,
                 look: &mut self.look,
+                budgets: &mut self.budgets,
                 plants: &mut self.plants,
                 plant_tiles: &mut self.tiles,
                 materials: &mut self.m,
@@ -731,6 +769,7 @@ mod tests {
                 ui: &mut self.ui,
                 biomes: &mut self.biomes,
                 sound: &mut self.sound,
+                terrain_graph: &mut self.graph,
             }
         }
     }

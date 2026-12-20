@@ -72,15 +72,18 @@ pub enum Group {
     Values,
     /// Named values that last while playing.
     Variables,
+    /// Phones as motion controllers, through Drop Motion.
+    Phones,
 }
 
 impl Group {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Events,
         Self::Actions,
         Self::Flow,
         Self::Values,
         Self::Variables,
+        Self::Phones,
     ];
 
     pub fn word(self) -> &'static str {
@@ -90,6 +93,7 @@ impl Group {
             Self::Flow => "Decide and wait",
             Self::Values => "Values",
             Self::Variables => "Variables",
+            Self::Phones => "Phones",
         }
     }
 
@@ -100,6 +104,9 @@ impl Group {
             Self::Flow => "Boxes that choose a way, repeat, or wait before going on.",
             Self::Values => "Boxes that give a number, a yes or no, text, a position or a thing.",
             Self::Variables => "Named numbers that last while playing, such as a score.",
+            Self::Phones => {
+                "Phones as motion controllers, through Drop Motion: tilt, twist, turn, pointer, swing, shake and throw."
+            }
         }
     }
 }
@@ -158,6 +165,25 @@ pub enum Op {
     GetVariable,
     SetVariable,
     ChangeVariable,
+    // ---- Phones (Drop Motion) ----
+    PhoneJoins,
+    PhoneLeaves,
+    PhoneSwung,
+    PhoneShaken,
+    PhoneThrows,
+    PhoneButtonPressed,
+    PhoneButtonReleased,
+    BuzzPhone,
+    RecentrePhone,
+    PhoneTilt,
+    PhoneTwist,
+    PhoneTurn,
+    PhonePointer,
+    PhoneSwingSpeed,
+    PhoneStick,
+    PhoneButtonHeld,
+    PhoneJoined,
+    PhonesJoined,
 }
 
 /// Everything about one word.
@@ -182,7 +208,7 @@ const THEN: &[Pin] = &[flow("Then")];
 const GO: Pin = flow("Go");
 
 impl Op {
-    pub const ALL: [Op; 46] = [
+    pub const ALL: [Op; 64] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::KeyPressed,
@@ -229,6 +255,24 @@ impl Op {
         Op::GetVariable,
         Op::SetVariable,
         Op::ChangeVariable,
+        Op::PhoneJoins,
+        Op::PhoneLeaves,
+        Op::PhoneSwung,
+        Op::PhoneShaken,
+        Op::PhoneThrows,
+        Op::PhoneButtonPressed,
+        Op::PhoneButtonReleased,
+        Op::BuzzPhone,
+        Op::RecentrePhone,
+        Op::PhoneTilt,
+        Op::PhoneTwist,
+        Op::PhoneTurn,
+        Op::PhonePointer,
+        Op::PhoneSwingSpeed,
+        Op::PhoneStick,
+        Op::PhoneButtonHeld,
+        Op::PhoneJoined,
+        Op::PhonesJoined,
     ];
 
     pub fn word(self) -> Word {
@@ -664,11 +708,207 @@ impl Op {
                 THEN,
                 Some("Variable"),
             ),
+            Op::PhoneJoins => w(
+                "When a phone joins",
+                "WhenPhoneJoins",
+                G::Phones,
+                "Starts its chain when a phone joins, and once at the start of play for each phone already in. Phone is its number, 1 to 8.",
+                &[],
+                const { &[flow("Then"), pin("Phone", Number)] },
+                None,
+            ),
+            Op::PhoneLeaves => w(
+                "When a phone leaves",
+                "WhenPhoneLeaves",
+                G::Phones,
+                "Starts its chain when a phone leaves. Phone is its number, 1 to 8.",
+                &[],
+                const { &[flow("Then"), pin("Phone", Number)] },
+                None,
+            ),
+            Op::PhoneSwung => w(
+                "When a phone is swung",
+                "WhenPhoneSwung",
+                G::Phones,
+                "Starts its chain once for each flick of a phone. Strength is how hard, 0 to 1.",
+                &[],
+                const { &[flow("Then"), pin("Phone", Number), pin("Strength", Number)] },
+                None,
+            ),
+            Op::PhoneShaken => w(
+                "When a phone is shaken",
+                "WhenPhoneShaken",
+                G::Phones,
+                "Starts its chain when a phone is shaken: three quick jolts.",
+                &[],
+                const { &[flow("Then"), pin("Phone", Number)] },
+                None,
+            ),
+            Op::PhoneThrows => w(
+                "When a phone throws",
+                "WhenPhoneThrows",
+                G::Phones,
+                "Starts its chain when a player holds A, swings and lets go. Power is 0 to 1, Angle is degrees above level, Aim is degrees right of straight ahead.",
+                &[],
+                const {
+                    &[
+                        flow("Then"),
+                        pin("Phone", Number),
+                        pin("Power", Number),
+                        pin("Angle", Number),
+                        pin("Aim", Number),
+                    ]
+                },
+                None,
+            ),
+            Op::PhoneButtonPressed => w(
+                "When a phone button is pressed",
+                "WhenPhoneButtonPressed",
+                G::Phones,
+                "Starts its chain when this button on a phone goes down: A, B, X, Y, Start, Up and so on.",
+                &[],
+                const { &[flow("Then"), pin("Phone", Number)] },
+                Some("Button"),
+            ),
+            Op::PhoneButtonReleased => w(
+                "When a phone button is let go",
+                "WhenPhoneButtonReleased",
+                G::Phones,
+                "Starts its chain when this button on a phone comes back up.",
+                &[],
+                const { &[flow("Then"), pin("Phone", Number)] },
+                Some("Button"),
+            ),
+            Op::BuzzPhone => w(
+                "Buzz phone",
+                "BuzzPhone",
+                G::Phones,
+                "Buzzes a phone, strength 0 to 1, for up to 2 seconds. Android phones buzz; iPhones can't be buzzed by a web page.",
+                const {
+                    &[
+                        GO,
+                        pin("Phone", Number),
+                        pin("Strength", Number),
+                        pin("Seconds", Number),
+                    ]
+                },
+                THEN,
+                None,
+            ),
+            Op::RecentrePhone => w(
+                "Recentre phone",
+                "RecentrePhone",
+                G::Phones,
+                "Makes the way the phone is held now straight ahead. Select on the phone does the same.",
+                const { &[GO, pin("Phone", Number)] },
+                THEN,
+                None,
+            ),
+            Op::PhoneTilt => w(
+                "Phone tilt",
+                "Phone(n).Tilt",
+                G::Phones,
+                "How far a phone leans, each -1 to 1. Move is the lean times Speed for one step, so Every step into Move rolls a thing the way the phone leans.",
+                const { &[pin("Phone", Number), pin("Speed", Number)] },
+                const {
+                    &[
+                        pin("Move", Position),
+                        pin("Left-right", Number),
+                        pin("Away-toward", Number),
+                    ]
+                },
+                None,
+            ),
+            Op::PhoneTwist => w(
+                "Phone twist",
+                "Phone(n).Twist",
+                G::Phones,
+                "Turned like a key, right is up to 1 and left down to -1.",
+                const { &[pin("Phone", Number)] },
+                const { &[pin("Twist", Number)] },
+                None,
+            ),
+            Op::PhoneTurn => w(
+                "Phone turn",
+                "Phone(n).Turn",
+                G::Phones,
+                "Turned right or left like turning your head: -1 to 1 for 90 degrees, and the degrees.",
+                const { &[pin("Phone", Number)] },
+                const { &[pin("Turn", Number), pin("Degrees", Number)] },
+                None,
+            ),
+            Op::PhonePointer => w(
+                "Phone pointer",
+                "Phone(n).Pointer",
+                G::Phones,
+                "Where a phone points, like a Wii Remote: X and Y go 0 to 1 across and up, 0.5 is the middle.",
+                const { &[pin("Phone", Number)] },
+                const { &[pin("X", Number), pin("Y", Number)] },
+                None,
+            ),
+            Op::PhoneSwingSpeed => w(
+                "Phone swing speed",
+                "Phone(n).SwingSpeed",
+                G::Phones,
+                "How fast a phone spins now, 0 to 1, and yes while it is swinging.",
+                const { &[pin("Phone", Number)] },
+                const { &[pin("Speed", Number), pin("Swinging", YesNo)] },
+                None,
+            ),
+            Op::PhoneStick => w(
+                "Phone stick",
+                "Phone(n).Stick",
+                G::Phones,
+                "The left stick on a phone's screen, each -1 to 1. Move is the stick times Speed for one step.",
+                const { &[pin("Phone", Number), pin("Speed", Number)] },
+                const {
+                    &[
+                        pin("Move", Position),
+                        pin("Left-right", Number),
+                        pin("Up-down", Number),
+                    ]
+                },
+                None,
+            ),
+            Op::PhoneButtonHeld => w(
+                "Phone button held",
+                "Phone(n).Held",
+                G::Phones,
+                "Yes while this button on a phone is held down.",
+                const { &[pin("Phone", Number)] },
+                const { &[pin("Held", YesNo)] },
+                Some("Button"),
+            ),
+            Op::PhoneJoined => w(
+                "Is a phone joined",
+                "Phone(n).Joined",
+                G::Phones,
+                "Yes when there is a phone with this number.",
+                const { &[pin("Phone", Number)] },
+                const { &[pin("Joined", YesNo)] },
+                None,
+            ),
+            Op::PhonesJoined => w(
+                "Phones joined",
+                "PhonesJoined",
+                G::Phones,
+                "How many phones are joined.",
+                &[],
+                const { &[pin("Count", Number)] },
+                None,
+            ),
         }
     }
 
+    /// The box starts a chain: no Go in, a Then out.
     pub fn is_event(self) -> bool {
-        self.word().group == Group::Events
+        let w = self.word();
+        !self.takes_flow() && w.outputs.first().is_some_and(|p| p.kind == PinKind::Flow)
+    }
+
+    /// A box on the Phones shelf.
+    pub fn is_phone(self) -> bool {
+        self.word().group == Group::Phones
     }
 
     /// The box takes a "Go" flow in and runs when reached.

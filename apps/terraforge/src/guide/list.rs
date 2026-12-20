@@ -26,7 +26,7 @@ pub const NEW_TERRAIN: GuideDef = GuideDef {
         },
         Step {
             name: "Start flat or with hills",
-            how: "In the Inspector, press New flat terrain or New hilly terrain. Check the preview, then press Apply. You can undo this.",
+            how: "In the Inspector, press New flat terrain or New hilly terrain. Check the preview, then press Apply. You can undo this. Terrain graph in the Tool shelf builds ground from linked steps instead.",
             sign: Sign::Change(Part::Ground, "Made a new"),
             place: at(Mode::Terrain),
         },
@@ -1071,8 +1071,50 @@ pub const SEND_TO_ENGINE: GuideDef = GuideDef {
     ],
 };
 
+pub const CHECK_PERFORMANCE: GuideDef = GuideDef {
+    id: "check_performance",
+    title: "Check your scene fits a phone",
+    result: "Lights that show whether the view fits a phone, one change made from the advice, and a budget of your own.",
+    group: Group::Files,
+    practice: None,
+    steps: &[
+        Step {
+            name: "Open Performance",
+            how: "Press Ctrl+Shift+P, Help > Performance or the small light next to Notices in the bottom bar. It opens as a tab beside Guide at the top of the right column. Press Guide to see these steps again.",
+            sign: Sign::Said("Performance is open"),
+            place: None,
+        },
+        Step {
+            name: "Pick Phone",
+            how: "Press Phone next to Will this view fit on. Picking a target goes in the undo list, so Ctrl+Z picks the one before.",
+            sign: Sign::When("Phone is picked", |a| {
+                a.perf.budgets.picked().name == "Phone"
+            }),
+            place: None,
+        },
+        Step {
+            name: "Read the lights",
+            how: "Each count has a light and a word: Fine, Close or Over. Hover a count to see what it means. Move the camera: the counts follow what a game camera there would see.",
+            sign: Sign::You,
+            place: None,
+        },
+        Step {
+            name: "Follow one piece of advice",
+            how: "When a light says Over, the box under it names the biggest causes and what to do. For example, pick Far scenery detail levels for a model in Prepare models, and watch the light change.",
+            sign: Sign::You,
+            place: with(Mode::Scene, Tool::Prepare),
+        },
+        Step {
+            name: "Change a budget",
+            how: "Open Change the budgets and drag one number. The lights move with it. Ctrl+Z undoes it, and Reset to the starting numbers puts every number back.",
+            sign: Sign::Change(Part::Budgets, "budget"),
+            place: None,
+        },
+    ],
+};
+
 /// Every guide, in the order the Help > Guides list shows them within a group.
-pub const ALL: [&GuideDef; 27] = [
+pub const ALL: [&GuideDef; 28] = [
     &NEW_TERRAIN,
     &PAINT_GROUND,
     &BRING_IN_HEIGHTMAP,
@@ -1100,4 +1142,5 @@ pub const ALL: [&GuideDef; 27] = [
     &RENDER_PICTURES,
     &SAVE_AND_OPEN,
     &SEND_TO_ENGINE,
+    &CHECK_PERFORMANCE,
 ];

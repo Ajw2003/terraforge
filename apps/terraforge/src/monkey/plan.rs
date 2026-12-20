@@ -74,11 +74,36 @@ static PLAN: Plan<EditorApp> = Plan {
 
 // ---- Starting states --------------------------------------------------------
 
+/// Terrain mode's Terrain graph tool, with a Mountain linked into Ground.
+fn terrain_graph_mountain(a: &mut EditorApp) {
+    use tf_terrain_graph::{ShapeKind, TerrainOp};
+    a.set_mode(Mode::Terrain);
+    a.tool = Tool::TerrainGraph;
+    let g = &mut a.terrain_graph.doc;
+    let ground = g.ground().expect("a graph has Ground");
+    let m = g
+        .graph
+        .add(TerrainOp::shape(ShapeKind::Mountain), [-260.0, 220.0]);
+    let _ = g.graph.connect(
+        tf_graph::OutPin { node: m, pin: 0 },
+        tf_graph::InPin {
+            node: ground,
+            pin: 0,
+        },
+    );
+    a.flush_terrain_graph_edits();
+}
+
 pub static SETUPS: &[Setup<EditorApp>] = &[
     Setup {
         name: "Terrain mode",
         start: true,
         run: |a| a.set_mode(Mode::Terrain),
+    },
+    Setup {
+        name: "Terrain graph with a mountain",
+        start: true,
+        run: terrain_graph_mountain,
     },
     Setup {
         name: "Scene mode",

@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <title>Terrain graph: how the screen looks with the Terrain graph tool picked</title>
+  <rect width="1200" height="720" fill="#1E2126"/>
+  <!-- Top bar -->
+  <rect x="0" y="0" width="1200" height="40" fill="#262A30" stroke="#3A4048"/>
+  <text x="14" y="25" fill="#A9B0B8" font-size="13">File  Edit  View  Help</text>
+  <g font-size="13">
+    <text x="200" y="25" fill="#A9B0B8">Scene</text>
+    <rect x="246" y="8" width="70" height="24" rx="4" fill="#6FA8DC"/>
+    <text x="256" y="25" fill="#1E2126" font-weight="bold">Terrain</text>
+    <text x="330" y="25" fill="#A9B0B8">Model   Paint and Scatter   Materials   Sky and Weather   ...   Logic</text>
+  </g>
+  <!-- Tool shelf -->
+  <rect x="0" y="40" width="120" height="640" fill="#262A30" stroke="#3A4048"/>
+  <text x="12" y="62" fill="#A9B0B8" font-size="12">TOOLS</text>
+  <g font-size="13" fill="#E6E8EB">
+    <text x="14" y="90">Look</text>
+    <text x="14" y="118">Sculpt</text>
+    <rect x="6" y="128" width="108" height="26" rx="4" fill="#2E333A" stroke="#6FA8DC"/>
+    <text x="14" y="146" fill="#6FA8DC" font-weight="bold">Terrain graph</text>
+    <text x="14" y="176">Lake</text>
+    <text x="14" y="204">River</text>
+    <text x="14" y="232">Ripple</text>
+  </g>
+  <text x="10" y="300" fill="#E0B96A" font-size="11">NEW tool</text>
+  <text x="10" y="315" fill="#A9B0B8" font-size="11">in Terrain mode</text>
+  <!-- Tool options strip -->
+  <rect x="120" y="40" width="760" height="34" fill="#2E333A" stroke="#3A4048"/>
+  <rect x="130" y="46" width="62" height="22" rx="4" fill="#6FA8DC"/>
+  <text x="142" y="62" fill="#1E2126" font-size="12" font-weight="bold">Graph</text>
+  <rect x="194" y="46" width="72" height="22" rx="4" fill="#262A30" stroke="#3A4048"/>
+  <text x="204" y="62" fill="#E6E8EB" font-size="12">3D view</text>
+  <text x="285" y="62" fill="#A9B0B8" font-size="12">Pictures: 257 points   |   Terrain: 2049 points, 2048 m</text>
+  <rect x="770" y="46" width="100" height="22" rx="4" fill="#6FA8DC"/>
+  <text x="786" y="62" fill="#1E2126" font-size="12" font-weight="bold">Build preview</text>
+  <!-- Viewport: canvas -->
+  <rect x="120" y="74" width="760" height="606" fill="#1E2126" stroke="#3A4048"/>
+  <text x="132" y="96" fill="#A9B0B8" font-size="12">Viewport region shows the graph canvas (the shared one from graph_view.rs, unchanged)</text>
+  <!-- links -->
+  <g fill="none" stroke-width="3">
+    <path d="M 300 200 C 340 200, 340 290, 380 290" stroke="#6FA8DC"/>
+    <path d="M 300 410 C 340 410, 340 315, 380 315" stroke="#6FA8DC"/>
+    <path d="M 540 290 C 570 290, 570 250, 600 250" stroke="#6FA8DC"/>
+    <path d="M 760 250 C 790 250, 790 470, 640 470 C 600 470, 600 510, 600 520" stroke="#6FA8DC"/>
+    <path d="M 760 250 C 780 250, 780 520, 760 560" stroke="#6FA8DC" stroke-dasharray="6 4"/>
+  </g>
+  <!-- node helper: header, picture, pins -->
+  <g font-size="12">
+    <!-- Noise -->
+    <rect x="140" y="130" width="160" height="110" rx="6" fill="#262A30" stroke="#3A4048"/>
+    <rect x="140" y="130" width="160" height="24" rx="6" fill="#2E333A"/>
+    <text x="150" y="147" fill="#E6E8EB" font-weight="bold">Noise: Sharp ridges</text>
+    <rect x="150" y="160" width="60" height="60" fill="url(#ridges)"/>
+    <text x="218" y="180" fill="#A9B0B8">400 m wide</text>
+    <text x="218" y="196" fill="#A9B0B8">120 m tall</text>
+    <circle cx="300" cy="200" r="6" fill="#6FA8DC"/>
+    <!-- Shape -->
+    <rect x="140" y="340" width="160" height="110" rx="6" fill="#262A30" stroke="#3A4048"/>
+    <rect x="140" y="340" width="160" height="24" rx="6" fill="#2E333A"/>
+    <text x="150" y="357" fill="#E6E8EB" font-weight="bold">Shape: Mountain</text>
+    <rect x="150" y="370" width="60" height="60" fill="url(#mountain)"/>
+    <text x="218" y="390" fill="#A9B0B8">radius 700 m</text>
+    <text x="218" y="406" fill="#A9B0B8">300 m tall</text>
+    <circle cx="300" cy="410" r="6" fill="#6FA8DC"/>
+    <!-- Blend -->
+    <rect x="380" y="250" width="160" height="110" rx="6" fill="#262A30" stroke="#3A4048"/>
+    <rect x="380" y="250" width="160" height="24" rx="6" fill="#2E333A"/>
+    <text x="390" y="267" fill="#E6E8EB" font-weight="bold">Blend: Add</text>
+    <rect x="390" y="280" width="60" height="60" fill="url(#mountain)"/>
+    <circle cx="380" cy="290" r="6" fill="#6FA8DC"/><circle cx="380" cy="315" r="6" fill="#6FA8DC"/>
+    <circle cx="380" cy="340" r="6" fill="#D9A6D9"/><text x="388" y="352" fill="#A9B0B8" font-size="10">mask (optional)</text>
+    <circle cx="540" cy="290" r="6" fill="#6FA8DC"/>
+    <!-- Erosion -->
+    <rect x="600" y="200" width="160" height="110" rx="6" fill="#262A30" stroke="#E0B96A"/>
+    <rect x="600" y="200" width="160" height="24" rx="6" fill="#2E333A"/>
+    <text x="610" y="217" fill="#E6E8EB" font-weight="bold">Erosion</text>
+    <rect x="610" y="230" width="60" height="60" fill="url(#ridges)"/>
+    <text x="678" y="250" fill="#E0B96A">picked</text>
+    <text x="678" y="266" fill="#A9B0B8">rough preview</text>
+    <circle cx="600" cy="250" r="6" fill="#6FA8DC"/><circle cx="760" cy="250" r="6" fill="#6FA8DC"/>
+    <!-- Output -->
+    <rect x="520" y="520" width="160" height="80" rx="6" fill="#262A30" stroke="#6FA8DC" stroke-width="2"/>
+    <rect x="520" y="520" width="160" height="24" rx="6" fill="#2E333A"/>
+    <text x="530" y="537" fill="#E6E8EB" font-weight="bold">Ground (output)</text>
+    <text x="530" y="565" fill="#A9B0B8">Build replaces the</text>
+    <text x="530" y="581" fill="#A9B0B8">terrain from here</text>
+    <circle cx="600" cy="520" r="6" fill="#6FA8DC"/>
+    <!-- Slope mask (later slice) -->
+    <rect x="700" y="560" width="170" height="80" rx="6" fill="#262A30" stroke="#3A4048" stroke-dasharray="5 4"/>
+    <text x="710" y="580" fill="#A9B0B8" font-weight="bold">Mask output: Rocky</text>
+    <text x="710" y="598" fill="#A9B0B8">feeds biome rules</text>
+    <text x="710" y="616" fill="#E0B96A">slice 2</text>
+    <circle cx="760" cy="560" r="6" fill="#D9A6D9"/>
+  </g>
+  <!-- Inspector -->
+  <rect x="880" y="40" width="320" height="640" fill="#262A30" stroke="#3A4048"/>
+  <text x="896" y="70" fill="#E6E8EB" font-size="19" font-weight="bold">Terrain graph</text>
+  <rect x="896" y="84" width="140" height="140" fill="url(#mountain)" stroke="#3A4048"/>
+  <text x="1046" y="104" fill="#E6E8EB" font-size="12">The Ground output,</text>
+  <text x="1046" y="120" fill="#E6E8EB" font-size="12">shaded like a relief</text>
+  <text x="1046" y="136" fill="#E6E8EB" font-size="12">map, top view.</text>
+  <text x="1046" y="160" fill="#A9B0B8" font-size="12">Lowest 4 m</text>
+  <text x="1046" y="176" fill="#A9B0B8" font-size="12">Highest 431 m</text>
+  <rect x="896" y="236" width="140" height="26" rx="4" fill="#6FA8DC"/>
+  <text x="912" y="254" fill="#1E2126" font-size="13" font-weight="bold">Build preview</text>
+  <text x="1046" y="254" fill="#A9B0B8" font-size="12">Enter applies, Esc cancels</text>
+  <!-- sections -->
+  <g font-size="13">
+    <rect x="896" y="280" width="290" height="46" fill="#2E333A"/><rect x="896" y="280" width="4" height="46" fill="#6FA8DC"/>
+    <text x="910" y="299" fill="#E6E8EB">Start</text><text x="910" y="316" fill="#A9B0B8" font-size="11.5">Ready-made graphs (slice 2)</text>
+    <rect x="896" y="330" width="290" height="160" fill="#2E333A"/><rect x="896" y="330" width="4" height="160" fill="#C8B48A"/>
+    <text x="910" y="349" fill="#E6E8EB">Picked node: Erosion</text><text x="910" y="366" fill="#A9B0B8" font-size="11.5">Rain 1.0, channels 3 m, seed 1</text>
+    <rect x="910" y="378" width="96" height="96" fill="url(#ridges)" stroke="#3A4048"/>
+    <text x="1014" y="396" fill="#A9B0B8" font-size="11.5">Its own picture,</text>
+    <text x="1014" y="412" fill="#A9B0B8" font-size="11.5">bigger, plus the</text>
+    <text x="1014" y="428" fill="#A9B0B8" font-size="11.5">same sliders as the</text>
+    <text x="1014" y="444" fill="#A9B0B8" font-size="11.5">Erode brush.</text>
+    <rect x="896" y="494" width="290" height="46" fill="#2E333A"/><rect x="896" y="494" width="4" height="46" fill="#9AA0FF"/>
+    <text x="910" y="513" fill="#E6E8EB">Shape</text><text x="910" y="530" fill="#A9B0B8" font-size="11.5">Uses the terrain's own size: 2049 points</text>
+    <rect x="896" y="544" width="290" height="46" fill="#2E333A"/><rect x="896" y="544" width="4" height="46" fill="#7F858C"/>
+    <text x="910" y="563" fill="#E6E8EB">Files</text><text x="910" y="580" fill="#A9B0B8" font-size="11.5">Save as preset, open preset (slice 2)</text>
+    <rect x="896" y="594" width="290" height="46" fill="#2E333A"/><rect x="896" y="594" width="4" height="46" fill="#55595F"/>
+    <text x="910" y="613" fill="#E6E8EB">More</text><text x="910" y="630" fill="#A9B0B8" font-size="11.5">Picture size 257 points</text>
+  </g>
+  <!-- status bar -->
+  <rect x="0" y="680" width="1200" height="40" fill="#262A30" stroke="#3A4048"/>
+  <text x="14" y="705" fill="#A9B0B8" font-size="13">Terrain graph   |   Drag from a dot to link   Right-click: add a node   Build preview: see it on the ground first</text>
+  <defs>
+    <linearGradient id="mountain" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#E6E8EB"/><stop offset="0.45" stop-color="#8A929B"/><stop offset="1" stop-color="#2A2E33"/>
+    </linearGradient>
+    <linearGradient id="ridges" x1="0" y1="0" x2="1" y2="0.3">
+      <stop offset="0" stop-color="#3A3F46"/><stop offset="0.2" stop-color="#D6D9DD"/><stop offset="0.35" stop-color="#4A5058"/>
+      <stop offset="0.55" stop-color="#C9CDD2"/><stop offset="0.7" stop-color="#3F454C"/><stop offset="0.9" stop-color="#B5BAC0"/><stop offset="1" stop-color="#2E333A"/>
+    </linearGradient>
+  </defs>
+</svg>

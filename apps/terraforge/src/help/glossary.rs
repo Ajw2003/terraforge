@@ -108,6 +108,11 @@ pub const GLOSSARY: &[Term] = &[
         &["distance from water"],
     ),
     t(
+        "Draw call",
+        "One request from a game to the graphics card to draw something. Each one costs the processor time, so a phone manages far fewer than a PC.",
+        &["draw call"],
+    ),
+    t(
         "Easing",
         "How a value speeds up or slows down between two keyframes, such as a smooth start.",
         &["easing"],
@@ -151,6 +156,11 @@ pub const GLOSSARY: &[Term] = &[
         "Fixed step",
         "Play runs physics and game rules sixty times a second, always the same length of time, so a game plays the same on a fast or a slow computer.",
         &["fixed step", "fixed steps"],
+    ),
+    t(
+        "Frame time",
+        "How long one picture of a game or of TerraForge takes to make, in milliseconds. Under 16.7 ms keeps up with 60 pictures a second.",
+        &["frame time"],
     ),
     t(
         "Glow (emission)",
@@ -219,6 +229,11 @@ pub const GLOSSARY: &[Term] = &[
         &["low poly"],
     ),
     t(
+        "Mask",
+        "A grid of numbers from 0 to 1 that says where something applies: 1 where it does, 0 where it doesn't.",
+        &["mask", "masks"],
+    ),
+    t(
         "Mask map",
         "One picture that packs several surface settings together, the way Unity wants them.",
         &["mask map"],
@@ -255,8 +270,13 @@ pub const GLOSSARY: &[Term] = &[
     ),
     t(
         "Node",
-        "A box in a graph that does one step. Linked nodes build up a material or texture.",
+        "A box in a graph that does one step. Linked nodes build up a material, a texture or the ground.",
         &["node graph", "node"],
+    ),
+    t(
+        "Noise",
+        "Random-looking but smooth bumps made from a pattern number, used to make natural ground and textures.",
+        &["noise"],
     ),
     t(
         "Normal map",
@@ -282,6 +302,11 @@ pub const GLOSSARY: &[Term] = &[
         "Particle",
         "One of the tiny pieces, such as sparks or drops, that make up an effect.",
         &["particle"],
+    ),
+    t(
+        "Performance budget",
+        "The most triangles, draw calls, texture memory and plants a device should have to handle, so the game runs smoothly on it.",
+        &["performance budget"],
     ),
     t(
         "Physics",
@@ -314,6 +339,11 @@ pub const GLOSSARY: &[Term] = &[
         &["preset"],
     ),
     t(
+        "Profiler",
+        "Shows where the time in each frame goes, part by part, so you can see what makes TerraForge slow.",
+        &["profiler"],
+    ),
+    t(
         "Ramp",
         "A sculpt brush that makes a straight slope between two clicks.",
         &["ramp"],
@@ -322,6 +352,11 @@ pub const GLOSSARY: &[Term] = &[
         "Reference size",
         "The screen size a game's menus are made at, such as 1920 by 1080. On other screens everything grows or shrinks from it.",
         &["reference size"],
+    ),
+    t(
+        "Relief map",
+        "A picture of ground seen from above, shaded as if lit from one side so hills and valleys stand out.",
+        &["relief map"],
     ),
     t(
         "Rig",
@@ -394,9 +429,24 @@ pub const GLOSSARY: &[Term] = &[
         &["sway", "gust"],
     ),
     t(
+        "Terrace",
+        "Ground cut into flat steps with short slopes or cliffs between, like rice fields or mesas.",
+        &["terrace", "terraces", "terraced"],
+    ),
+    t(
+        "Terrain graph",
+        "Steps linked together that build the ground, such as noise, a mountain shape and erosion, with a picture of each step.",
+        &["terrain graph"],
+    ),
+    t(
         "Texture",
         "A picture that gives a surface its colour or bumps.",
         &["texture"],
+    ),
+    t(
+        "Texture memory",
+        "The memory every picture in a scene takes on the graphics card. Phones have the least.",
+        &["texture memory"],
     ),
     t(
         "Timeline",
@@ -565,7 +615,8 @@ mod tests {
                 assert_eq!(words(s).join(" "), *s, "{s} should be plain words");
             }
         }
-        assert!((40..=90).contains(&GLOSSARY.len()));
+        // A short list stays quick to read; 0.8.5 has 94 words.
+        assert!((40..=110).contains(&GLOSSARY.len()));
     }
 
     #[test]
