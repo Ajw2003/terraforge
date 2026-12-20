@@ -365,8 +365,13 @@ impl Walk<'_> {
             && let Some((name, Some(ty))) = &self.method
         {
             let ty = self.b.type_name(*ty);
+            let a = if ty.starts_with(['a', 'e', 'i', 'o', 'u', 'A', 'E', 'I', 'O', 'U']) {
+                "an"
+            } else {
+                "a"
+            };
             let msg = format!(
-                "{name} has to give back a {ty} on every path, as C# needs: end this path with a Return box."
+                "{name} has to give back {a} {ty} on every path, as C# needs: end this path with a Return box."
             );
             self.issue(out.node, msg);
         }

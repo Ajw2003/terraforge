@@ -138,6 +138,11 @@ pub const GLOSSARY: &[Term] = &[
         &["emitter"],
     ),
     t(
+        "Enum",
+        "A type with a set of named values, like Weapon with Sword, Bow and Wand. A variable of that type holds one of them. Written enum in C#.",
+        &["enum", "enums"],
+    ),
+    t(
         "Erosion",
         "Wearing the ground down the way rain and crumbling rock do.",
         &["erosion", "erode"],
@@ -292,6 +297,11 @@ pub const GLOSSARY: &[Term] = &[
         "Message",
         "A name one behaviour sends to all the others, so things can tell each other what to do.",
         &["message", "messages"],
+    ),
+    t(
+        "Method",
+        "A named set of steps that can be run from many places, like a C# method. It can take values (parameters) and give one back with return. In Logic a Method box starts its chain and a Call box runs it.",
+        &["method", "methods", "parameter", "parameters"],
     ),
     t(
         "Mirror",
@@ -469,9 +479,19 @@ pub const GLOSSARY: &[Term] = &[
         &["stencil"],
     ),
     t(
+        "Struct",
+        "Your own type made of fields, like an Enemy with a name and health. Setting a struct variable copies it, so changing the copy leaves the original. Written struct in C#.",
+        &["struct", "structs"],
+    ),
+    t(
         "Sway",
         "How plants bend and move in the wind. Gusts are short, stronger pushes.",
         &["sway", "gust"],
+    ),
+    t(
+        "Switch",
+        "Picks one of several paths by a value: one case for each value it can match, and default when none match. Written switch in C#.",
+        &["switch"],
     ),
     t(
         "Terrace",

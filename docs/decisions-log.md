@@ -2,6 +2,17 @@
 
 Choices made while building Terra Forge and while writing its specs, newest first. Each entry says who decided and why, so later work can follow or undo it on purpose. Entries marked "Documentation agent proposal - needs the user's approval" are not approved yet.
 
+## 2026-12-20 - Your own methods, enums and structs in Logic
+
+- Mode: built by Claude
+- Decided by: the owner said "Build it as drawn" to slice 4's design (methods, enums and structs in one PR). Choices made by Claude:
+  - A Method box starts the method's chain, as a When box does, so methods need no new idea on the canvas; Return and Call are boxes, and Call's Result is a pin.
+  - Methods, enums and structs belong to one behaviour, as nested types and methods of its C# class, and are listed in the Inspector like Fields.
+  - A method that gives something back must Return on every path, Break can't be used inside a Switch, and a struct can't hold itself, each because C# refuses the same.
+  - Calls stop at 200 deep with `StackOverflowException`, so a method calling itself forever stops play at once instead of freezing the editor.
+  - An enum or struct can be deleted only when nothing uses it.
+- Why: these are the last of C#'s building blocks the owner asked for, and they behave as in C# so nothing has to be unlearnt.
+
 ## 2026-12-20 - Unity's library in Logic
 
 - Mode: built by Claude

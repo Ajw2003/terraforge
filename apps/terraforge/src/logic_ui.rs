@@ -252,6 +252,10 @@ impl GraphLook<LogicNode> for Look {
     }
 
     fn badge(&self, _id: NodeId, kind: &LogicNode) -> Option<String> {
+        // A method's title is its whole C# line, which needs the room.
+        if kind.op == Op::Method {
+            return None;
+        }
         Some(kind.op.word().group.word().into())
     }
 }

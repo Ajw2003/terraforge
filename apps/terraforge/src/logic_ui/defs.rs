@@ -32,25 +32,30 @@ fn params_editor(
     let mut changed = false;
     let mut remove = None;
     for (i, p) in params.iter_mut().enumerate() {
+        // The name on one row and the type under it, so the Inspector
+        // stays its width.
         ui.horizontal(|ui| {
             ui.add_space(12.0);
             changed |= ui
-                .add(egui::TextEdit::singleline(&mut p.name).desired_width(90.0))
+                .add(egui::TextEdit::singleline(&mut p.name).desired_width(120.0))
                 .note(format!(
                     "{what} name\nC# style is camelCase, like maxHealth."
                 ))
                 .changed();
-            let mut k = p.kind;
-            if type_picker(ui, (salt, i), &mut k, defs) {
-                p.kind = k;
-                changed = true;
-            }
             if ui
                 .small_button("Remove")
                 .note(format!("Remove\nTakes this {} out.", what.to_lowercase()))
                 .clicked()
             {
                 remove = Some(i);
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.add_space(24.0);
+            let mut k = p.kind;
+            if type_picker(ui, (salt, i), &mut k, defs) {
+                p.kind = k;
+                changed = true;
             }
         });
     }

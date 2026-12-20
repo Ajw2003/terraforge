@@ -236,8 +236,25 @@ Each slice is its own PR with its own tests, built one after another.
 2. **Slice order.** Build slices 1 and 2 one after the other, each its own PR (suggested); or one PR
    with both.
 
+## 14 Slice 4 as built
+The owner said "Build it as drawn", so section 13 is built in one PR. Differences and details:
+- **The Inspector has three sections**, Methods, Enums and Structs, under Fields. Add a method
+  makes its Method box on the canvas too. Call, Return and Method pick their method from a list
+  rather than a typed name, so a typo can't make a second method.
+- **Call's result** is a pin named Result; Show as C# names its variable after the method
+  (`bonusResult`), numbered if a method is called twice in one block.
+- **Too deep** is 200 calls inside one another, far below .NET's own limit, so a method that never
+  stops calling itself stops play at once and says `StackOverflowException`.
+- **Wait inside a method** is a Thing to fix: in C# it would need the method to be `async`, which
+  section 13 didn't draw.
+- **An enum or struct is deleted only when nothing uses it**, so nothing is left with a type that
+  no longer exists.
+- Setting a field of a list item (C#'s CS1612) has no box yet: Set field works on a variable, so
+  the mistake can't be made.
+- Screenshots: `logic-types/app-methods.png` (a method with two parameters, its Call and Return, and the Methods section) and `app-enums-structs.png` (a Switch on an enum field, and the Enums and Structs sections).
+
 ## 13 Slice 4 design: your own methods, enums and structs
-Picture: `logic-types/4-methods-enums-structs.png`. Proposed for the owner's go-ahead.
+Picture: `logic-types/4-methods-enums-structs.png`. Approved by the owner ("Build it as drawn").
 
 **Methods.** A **Method** box starts its own chain, the way a When box does, and its title is the
 method's C# line, like `int Bonus(int score, float times)`. Its parameters come out as pins that
