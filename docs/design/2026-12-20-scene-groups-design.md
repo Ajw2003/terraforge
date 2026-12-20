@@ -1,5 +1,5 @@
 # Design: groups in the In the scene list
-Date: 2026-12-20. Mode: standard. Size: medium. Waiting for the owner's approval.
+Date: 2026-12-20. Mode: standard. Size: medium. Approved by the owner on 2026-12-20, with choice 1 decided as "click in 3d view selects just one, shift click selects the group".
 
 Pictures: [the list, now and with groups](2026-12-20-scene-groups-list.png) and [why a group is a folder, not a parent](2026-12-20-scene-groups-folder-or-parent.png).
 
@@ -85,7 +85,8 @@ A **Groups** heading at the top of In the scene, with each group's row: an open/
 ### 5.5 Picking
 - **Click a group's row**: picks everything in it, groups inside included, and marks the group as picked (the Inspector shows the group). Shift+click adds it to what is picked.
 - **Click a thing's row inside a group**: picks just that thing, as now.
-- **Click a ball in the 3D view**: picks just that ball, as now. The Inspector then shows "In the group Balls" with a **Pick the whole group** button. Why: editing one ball stays one click, and the group is one more click away. This is how Blender and Unity behave. (The other way, where a click in the 3D view picks the whole group and a double-click goes inside, is choice 1 in section 7.)
+- **Click a ball in the 3D view**: picks just that ball, as now. The Inspector then shows "In the group Balls" with a **Pick the whole group** button. Why: editing one ball stays one click, and the group is one more click away. This is how Blender and Unity behave.
+- **Shift+click a ball in the 3D view** (the owner's choice): adds its whole group to what is picked. Shift+click again on a ball whose group is picked adds the group around that one. A thing in no group is added on its own, as before.
 - Picking stays one History line, as now.
 
 ### 5.6 Moving, turning and resizing together
@@ -122,3 +123,10 @@ Unchanged. Behaviours stay on things, and every thing keeps its own place, so "M
 ## 7 Choices for the owner
 1. **Clicking a grouped ball in the 3D view**: picks just that ball, with Pick the whole group in the Inspector (suggested, because editing one ball stays one click), or picks the whole group, with a double-click to go inside (Figma's way, quicker for moving sets around).
 2. Everything else as written above, or changes.
+
+## 8 What changed while building
+- Shift+click in the 3D view picks a grouped thing's whole group (the owner's choice), so a single grouped thing can be added to a pick from the list, not from the 3D view.
+- Duplicate on a group copies its models only, as Duplicate in Model mode copies models only; placed objects and sounds in the group are not copied. It is one History line: it runs the usual Duplicate, then adds the new group and renames that History line (`History::relabel_last`), so later fixes to Duplicate (such as copying physics) reach groups too.
+- The Models, Objects and Sounds headings say "Every model is in a group" (and the like) when everything of that kind is in a group.
+- The Inspector for a group offers Paste settings onto its models and Export its models, instead of the "Copy settings to other models" section in the mockup, because pasting is the step that reaches the whole group.
+- Things in a hidden group can't be clicked in the 3D view, the same as hidden models.

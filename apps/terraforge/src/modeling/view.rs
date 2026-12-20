@@ -219,6 +219,13 @@ impl EditorApp {
                 self.message = "Models don't move on the Timeline yet.".into();
                 return;
             }
+            // Shift+click on a thing in a group adds its whole group.
+            if shift
+                && let Some(t) = hit
+                && self.pick_group_of(t)
+            {
+                return;
+            }
             self.pick_thing(hit, shift, true);
             return;
         }

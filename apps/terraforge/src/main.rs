@@ -39,6 +39,7 @@ mod project;
 mod release_notes;
 mod render_art;
 mod scatter;
+mod scene_groups;
 mod select_tool;
 mod settings;
 mod sound;

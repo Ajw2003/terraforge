@@ -163,6 +163,11 @@ pub const GLOSSARY: &[Term] = &[
         &["gltf", "glb"],
     ),
     t(
+        "Group",
+        "A set of things kept together under one name. In Model mode's In the scene list it is a folder of models, objects and sounds that is picked as one; nothing moves with the folder itself. In Menus and HUD it is an element that holds others.",
+        &["group", "groups"],
+    ),
+    t(
         "Handles",
         "The arrows, rings and dot shown on what is picked; drag one to move, turn or resize it.",
         &["handle"],

@@ -71,6 +71,9 @@ pub struct Scatter {
     /// Objects the Timeline shows somewhere else (Animate mode and render
     /// out). Only the view uses these; the placements stay as they are.
     pub timeline_moves: Vec<Instance>,
+    /// Objects in a hidden group: left out of the 3D view (not of Play or
+    /// exports). Kept in step by `EditorApp::sync_group_hiding`.
+    pub hidden_by_groups: std::collections::BTreeSet<u64>,
     /// While playing: where moving copies are now, by id. Not saved.
     pub play_poses: Option<HashMap<u64, (tf_play::Pose, f32)>>,
     /// Object meshes the renderer has not received yet.
@@ -89,6 +92,7 @@ impl Scatter {
             pending_meshes: library.iter().map(|a| a.id).collect(),
             library,
             placements: Placements::default(),
+            hidden_by_groups: Default::default(),
             brush: ScatterBrush::default(),
             object_mode: ObjectMode::One,
             highlighted: pine.into_iter().collect(),
@@ -302,9 +306,12 @@ impl Scatter {
         if s.objects_dirty || (terrain_moved && !s.placements.is_empty()) {
             s.objects_dirty = false;
             let moves = &s.timeline_moves;
+            let hidden = &s.hidden_by_groups;
+            let playing = s.play_poses.is_some();
             let shown = s
                 .placements
                 .iter()
+                .filter(|i| playing || !hidden.contains(&i.id))
                 .map(|i| moves.iter().find(|m| m.id == i.id).unwrap_or(i));
             let batches = match &s.play_poses {
                 Some(poses) => play_batch(shown, terrain, poses),

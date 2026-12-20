@@ -281,6 +281,7 @@ pub(crate) fn clear_picks(doc: &mut ModelDoc, items: &mut BTreeSet<ItemId>) {
     doc.picked_ground = false;
     doc.picked_sounds.clear();
     doc.active_thing = None;
+    doc.picked_group = None;
 }
 
 fn is_picked(doc: &ModelDoc, items: &BTreeSet<ItemId>, t: Thing) -> bool {
@@ -293,7 +294,7 @@ fn is_picked(doc: &ModelDoc, items: &BTreeSet<ItemId>, t: Thing) -> bool {
     }
 }
 
-fn set_picked(doc: &mut ModelDoc, items: &mut BTreeSet<ItemId>, t: Thing, on: bool) {
+pub(crate) fn set_picked(doc: &mut ModelDoc, items: &mut BTreeSet<ItemId>, t: Thing, on: bool) {
     match t {
         Thing::Model(id) if on => {
             doc.picked.insert(id);
@@ -868,7 +869,14 @@ impl EditorApp {
                 best = Some((t, dist));
             }
         };
-        for i in self.scatter.placements.iter() {
+        // Things in a hidden group can't be clicked.
+        let hidden = &self.scatter.hidden_by_groups;
+        for i in self
+            .scatter
+            .placements
+            .iter()
+            .filter(|i| !hidden.contains(&i.id))
+        {
             let Some(asset) = self.scatter.library.get(tf_assets::AssetId(i.object)) else {
                 continue;
             };
@@ -895,7 +903,10 @@ impl EditorApp {
         }
         // Placed sounds: a ball of SOUND_PICK_RADIUS around each, not in Animate mode.
         if self.mode != Mode::Animate {
-            for s in &self.sound.doc.sources {
+            let groups = &self.models.doc.groups;
+            let shown =
+                |s: &&tf_sound::SoundSource| groups.shows(crate::scene_groups::Member::Sound(s.id));
+            for s in self.sound.doc.sources.iter().filter(shown) {
                 let to = s.position - o;
                 let along = to.dot(d) / d.length_squared().max(1e-12);
                 if along <= 0.0 {

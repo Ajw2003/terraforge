@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 
 use glam::EulerRot;
 
-use crate::export::{ExportObject, corner_normals};
+use crate::export::{ExportObject, Hierarchy, corner_normals};
 use crate::mesh::MaterialSlot;
 
 const HEAD: &[u8] = b"Kaydara FBX Binary  \x00\x1a\x00";
@@ -197,6 +197,13 @@ fn object_name(name: &str, class: &str) -> Val {
 /// Write the objects as a binary FBX file. Each object keeps its own place,
 /// turn and size; the shape is written in the object's own space.
 pub fn to_fbx(objects: &[ExportObject]) -> Vec<u8> {
+    to_fbx_grouped(objects, &Hierarchy::default())
+}
+
+/// [`to_fbx`], with the objects under empty parent models (Unity shows them
+/// as parents in the Hierarchy). A parent only moves; each object keeps its
+/// world place, turn and size.
+pub fn to_fbx_grouped(objects: &[ExportObject], hierarchy: &Hierarchy) -> Vec<u8> {
     let mut next_id: i64 = 1_000_000;
     let mut id = || {
         next_id += 1;
@@ -209,7 +216,60 @@ pub fn to_fbx(objects: &[ExportObject]) -> Vec<u8> {
     let mut materials: BTreeMap<String, (i64, MaterialSlot)> = BTreeMap::new();
     let (mut n_models, mut n_geoms) = (0, 0);
 
-    for o in objects {
+    // Parents first, so objects can link to them.
+    let parent_ids: Vec<i64> = hierarchy.parents.iter().map(|_| id()).collect();
+    let mut n_attributes = 0;
+    for (p, parent) in hierarchy.parents.iter().enumerate() {
+        let above = hierarchy.of_parent(p);
+        let local = parent.position - hierarchy.position(above);
+        let attr_id = id();
+        n_models += 1;
+        n_attributes += 1;
+        object_recs.push(
+            Rec::new(
+                "NodeAttribute",
+                vec![
+                    attr_id.into(),
+                    object_name(parent.name, "NodeAttribute"),
+                    "Null".into(),
+                ],
+            )
+            .with(vec![
+                Rec::new("Properties70", vec![]),
+                Rec::one("TypeFlags", "Null"),
+            ]),
+        );
+        object_recs.push(
+            Rec::new(
+                "Model",
+                vec![
+                    parent_ids[p].into(),
+                    object_name(parent.name, "Model"),
+                    "Null".into(),
+                ],
+            )
+            .with(vec![
+                Rec::one("Version", 232),
+                Rec::new("Properties70", vec![]).with(vec![
+                    prop_vec(
+                        "Lcl Translation",
+                        "Lcl Translation",
+                        [local.x as f64, local.y as f64, local.z as f64],
+                    ),
+                    prop_int("DefaultAttributeIndex", 0),
+                    prop("InheritType", "enum", "", "", vec![1.into()]),
+                ]),
+                Rec::new("Shading", vec![Val::Bool(true)]),
+                Rec::one("Culling", "CullingOff"),
+            ]),
+        );
+        links.push((attr_id, parent_ids[p]));
+        links.push((parent_ids[p], above.map_or(0, |q| parent_ids[q])));
+    }
+
+    for (i, o) in objects.iter().enumerate() {
+        let parent = hierarchy.of_object(i);
+        let parent_at = hierarchy.position(parent);
         let mesh = o.mesh;
         let model_id = id();
         let geom_id = id();
@@ -311,9 +371,9 @@ pub fn to_fbx(objects: &[ExportObject]) -> Vec<u8> {
                         "Lcl Translation",
                         "Lcl Translation",
                         [
-                            t.translation.x as f64,
-                            t.translation.y as f64,
-                            t.translation.z as f64,
+                            (t.translation.x - parent_at.x) as f64,
+                            (t.translation.y - parent_at.y) as f64,
+                            (t.translation.z - parent_at.z) as f64,
                         ],
                     ),
                     prop_vec(
@@ -337,7 +397,7 @@ pub fn to_fbx(objects: &[ExportObject]) -> Vec<u8> {
                 Rec::one("Culling", "CullingOff"),
             ]),
         );
-        links.push((model_id, 0));
+        links.push((model_id, parent.map_or(0, |p| parent_ids[p])));
         links.push((geom_id, model_id));
         // Material order on the model is the slot order the faces use.
         for slot in slots {
@@ -427,9 +487,13 @@ pub fn to_fbx(objects: &[ExportObject]) -> Vec<u8> {
         Rec::new("References", vec![]),
         Rec::new("Definitions", vec![]).with(vec![
             Rec::one("Version", 100),
-            Rec::one("Count", 1 + n_models + n_geoms + materials.len() as i32),
+            Rec::one(
+                "Count",
+                1 + n_models + n_geoms + n_attributes + materials.len() as i32,
+            ),
             definition("GlobalSettings", 1),
             definition("Model", n_models),
+            definition("NodeAttribute", n_attributes),
             definition("Geometry", n_geoms),
             definition("Material", materials.len() as i32),
         ]),
@@ -504,6 +568,43 @@ mod tests {
             transform: t,
         }]);
         assert_eq!(back.triangle_count(), 12);
+        let (lo, hi) = back.bounds();
+        assert!(lo.distance(Vec3::new(2.5, 0.5, -2.5)) < 1e-4, "{lo}");
+        assert!(hi.distance(Vec3::new(3.5, 1.5, -1.5)) < 1e-4, "{hi}");
+    }
+
+    #[test]
+    fn objects_under_parents_read_back_in_the_same_place() {
+        use crate::export::{ExportParent, Hierarchy};
+        let m = cube(2.0);
+        let t = Transform {
+            translation: Vec3::new(3.0, 1.0, -2.0),
+            rotation: Quat::IDENTITY,
+            scale: Vec3::splat(0.5),
+        };
+        let objects = [ExportObject {
+            name: "Crate",
+            mesh: &m,
+            transform: t,
+        }];
+        let hierarchy = Hierarchy {
+            parents: vec![
+                ExportParent {
+                    name: "Boxes",
+                    position: Vec3::new(1.0, 0.0, 0.0),
+                    parent: None,
+                },
+                ExportParent {
+                    name: "Inner",
+                    position: Vec3::new(2.0, 1.0, -1.0),
+                    parent: Some(0),
+                },
+            ],
+            object_parent: vec![Some(1)],
+        };
+        let bytes = to_fbx_grouped(&objects, &hierarchy);
+        let (back, notes) = tf_anim::import::parse_fbx(&bytes).expect("reads back");
+        assert!(notes.is_empty(), "{notes:?}");
         let (lo, hi) = back.bounds();
         assert!(lo.distance(Vec3::new(2.5, 0.5, -2.5)) < 1e-4, "{lo}");
         assert!(hi.distance(Vec3::new(3.5, 1.5, -1.5)) < 1e-4, "{hi}");

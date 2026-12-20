@@ -53,6 +53,7 @@ namespace TerraForge.EditorTools
             T("Fixed step", "Play runs physics and game rules sixty times a second, always the same length of time, so a game plays the same on a fast or a slow computer."),
             T("Glow (emission)", "Light a surface gives off by itself."),
             T("glTF (.glb)", "An open 3D file format that Unity, Godot, Blender and Unreal read. It keeps skeletons and clips."),
+            T("Group", "A set of things kept together under one name. In TerraForge's In the scene list it is a folder of models, objects and sounds; exports keep it as a parent object."),
             T("Handles", "The arrows, rings and dot shown on what is picked; drag one to move, turn or resize it."),
             T("Hatching", "Drawing shadows with fine lines, as in an ink sketch."),
             T("Heightmap", "A grid of numbers, one height for each point. The terrain is drawn from it."),

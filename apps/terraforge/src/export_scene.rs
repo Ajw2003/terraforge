@@ -223,6 +223,10 @@ impl EditorApp {
             let mut meshes: BTreeMap<u32, Option<tf_export::MeshId>> = BTreeMap::new();
             let mut physics: BTreeMap<u32, serde_json::Value> = BTreeMap::new();
             let instances: Vec<Instance> = self.scatter.placements.iter().cloned().collect();
+            // Groups from the In the scene list become nodes inside Objects.
+            // They sit at the origin, so every object keeps its world place.
+            let groups = self.models.doc.groups.clone();
+            let mut group_nodes: BTreeMap<u64, NodeId> = BTreeMap::new();
             for i in &instances {
                 let Some(asset) = self.scatter.library.get(tf_assets::AssetId(i.object)) else {
                     continue;
@@ -265,9 +269,13 @@ impl EditorApp {
                 let Some(mesh) = mesh else {
                     continue;
                 };
+                let parent = match groups.holder(crate::scene_groups::Member::Object(i.id)) {
+                    Some(g) => group_node(&groups, &mut group_nodes, &mut scene, group, g),
+                    None => group,
+                };
                 let mut n = Node::new(
                     format!("{} {}", asset.name, i.id),
-                    Some(group),
+                    Some(parent),
                     placement(i, &self.terrain),
                 );
                 n.mesh = Some(mesh);
@@ -635,3 +643,31 @@ pub fn export_folder(stem: &str) -> PathBuf {
 
 #[cfg(test)]
 mod tests;
+
+/// The node for group `g` inside Objects, made the first time it is needed
+/// (with the groups around it).
+fn group_node(
+    groups: &crate::scene_groups::Groups,
+    nodes: &mut BTreeMap<u64, NodeId>,
+    scene: &mut tf_export::Scene,
+    objects: NodeId,
+    g: u64,
+) -> NodeId {
+    if let Some(n) = nodes.get(&g) {
+        return *n;
+    }
+    let chain = groups.chain(crate::scene_groups::Member::Group(g));
+    let parent = match chain.first() {
+        // A loop in a damaged file stops at Objects.
+        Some(&p) if !nodes.contains_key(&g) && p != g => {
+            group_node(groups, nodes, scene, objects, p)
+        }
+        _ => objects,
+    };
+    let name = groups
+        .get(g)
+        .map_or_else(|| "Group".to_string(), |grp| grp.name.clone());
+    let id = scene.add_group(name, Some(parent));
+    nodes.insert(g, id);
+    id
+}

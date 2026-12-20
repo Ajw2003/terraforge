@@ -5,6 +5,10 @@ using TerraForge read in Help > What's new is in release-notes/, and each
 pull request adds its line there in a file of its own in release-notes/next/
 (release-notes/README.md).
 
+## 2026-12-20
+
+- Added: groups in Model mode's In the scene list: Ctrl+G (or Group the picked things, or Group in the Inspector) puts the picked models, placed objects and placed sounds in a named folder; groups nest up to 8 deep, rows drag in, out and between groups, double-click renames, an arrow opens or shuts a group, and a group's Shown/Hidden hides everything in it in the 3D view; clicking a group's row picks everything in it so the existing handles move, turn and resize it as one, and Shift+click on a grouped thing in the 3D view adds its group (again: the group around it); Ctrl+Shift+G ungroups; the Inspector for a group has Hide, Ungroup, Duplicate (models, one History line through `History::relabel_last`), Delete (the group and what it holds) and export; groups are folders only, so nothing moves with them; saved in models.json (`groups`, `shut_groups`); model export (.fbx, .glb) writes groups as parent nodes and the whole-scene .glb puts grouped objects under group nodes in Objects, apps/terraforge/src/scene_groups.rs, apps/terraforge/src/scene_groups/, crates/tf_model/src/export.rs, crates/tf_model/src/fbx.rs, apps/terraforge/src/export_scene.rs, docs/MODELING.md, docs/design/2026-12-20-scene-groups-design.md
+
 ## 2026-12-19
 
 - Added: the Terrain graph (issue #48, slice 1): a Terrain graph tool in Terrain mode builds the ground from linked steps (Noise, Mountain, Bowl, Slope and Island shapes, Current terrain, Height range, Terrace, Blur, Erosion, Blend, Height and Slope masks) with a relief-map picture of every step that updates as you drag; Build preview works out the whole terrain at any size up to 4097 on a background thread with progress and Cancel and shows it as a blue preview, Enter applies it as one undo step; saved with the scene; Glossary gains Mask, Noise, Relief map, Terrace and Terrain graph, crates/tf_terrain_graph/, apps/terraforge/src/terrain_graph_ui.rs, docs/TERRAIN-GRAPH.md, docs/design/2026-12-19-terrain-graph-design.md

@@ -33,6 +33,10 @@ enum Action {
     Place,
     /// G used to pick Move. Say where Move went.
     OldMove,
+    /// Ctrl+G: put the picked things in a new group.
+    Group,
+    /// Ctrl+Shift+G: take the picked group's folder away.
+    Ungroup,
 }
 
 /// In Model mode Tab switches between whole models and editing the shape,
@@ -94,6 +98,12 @@ impl EditorApp {
                 }
             };
             // Longer shortcuts first, so Ctrl+B is not also read as B.
+            shortcut(
+                Modifiers::COMMAND | Modifiers::SHIFT,
+                Key::G,
+                Action::Ungroup,
+            );
+            shortcut(Modifiers::COMMAND, Key::G, Action::Group);
             shortcut(Modifiers::COMMAND, Key::B, Action::Op(OpKind::Bevel));
             shortcut(Modifiers::COMMAND, Key::R, Action::Op(OpKind::LoopCut));
             shortcut(Modifiers::COMMAND, Key::J, Action::Join);
@@ -232,6 +242,13 @@ impl EditorApp {
             Action::Space => self.toggle_handle_space(),
             Action::Place => self.toggle_handle_place(),
             Action::OldMove => self.message = crate::things::OLD_MOVE_KEY.into(),
+            Action::Group if !editing => self.group_picked(),
+            Action::Ungroup if !editing => self.ungroup_picked(),
+            Action::Group | Action::Ungroup => {
+                self.message =
+                    "Groups are for whole models. Press Tab to go back to Whole models first."
+                        .into();
+            }
         }
     }
 
@@ -245,7 +262,7 @@ impl EditorApp {
                 "Left drag: turn around the models   Right mouse + W A S D: fly   F: show picked"
             }
             (Tool::Select, false) => {
-                "Click: pick a model   Shift: add   Drag: box   Tab: edit shape   Ctrl+C / Ctrl+V: copy, paste"
+                "Click: pick a model   Shift: add, or its whole group   Drag: box   Ctrl+G: group   Tab: edit shape   Ctrl+C / Ctrl+V: copy, paste"
             }
             (Tool::Select, true) => {
                 "Click or drag: pick   Shift: add   Ctrl: take away   A: all   Ctrl+E: extrude   Tab: whole models"
