@@ -312,3 +312,172 @@ impl EditorApp {
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::characters::{CharacterDoc, RigStep};
+    use crate::layout::{LayoutState, Mode};
+    use crate::left_off::LeftOff;
+    use crate::settings::Settings;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use tf_anim::BodyType;
+
+    /// An editor on Check the joint markers with the practice person's
+    /// Two legs markers, Add joints picked.
+    fn editor(name: &str) -> EditorApp {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "tf_joints_{}_{}_{}",
+            name,
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut a = EditorApp::start(
+            dir,
+            Settings::default(),
+            LeftOff::default(),
+            LayoutState::default(),
+            None,
+        );
+        let ch = tf_anim::samples::Sample::Person.build();
+        let markers = tf_anim::rig::fit_markers(
+            &ch.mesh,
+            BodyType::TwoLegs,
+            tf_anim::rig::FitOptions::default(),
+        );
+        a.restore_characters(CharacterDoc {
+            character: Some(Arc::new(ch)),
+            markers: Some(markers),
+            step: RigStep::Markers,
+            ..Default::default()
+        });
+        a.set_mode(Mode::Characters);
+        a.tool = Tool::AddJoints;
+        a
+    }
+
+    fn markers(a: &EditorApp) -> &Markers {
+        a.chars.doc.markers.as_ref().unwrap()
+    }
+
+    fn find(a: &EditorApp, name: &str) -> usize {
+        markers(a)
+            .bones
+            .iter()
+            .position(|b| b.name == name)
+            .unwrap()
+    }
+
+    #[test]
+    fn clicking_the_model_adds_a_joint_inside_it() {
+        let mut a = editor("add");
+        let head = find(&a, "Head");
+        a.chars.selected_marker = Some(MarkerId {
+            bone: head,
+            tip: true,
+        });
+        let top = markers(&a).tips[head];
+        let count = markers(&a).bones.len();
+        // A line from in front of the head, straight back through it.
+        a.add_joint_at(top - Vec3::Y * 0.05 + Vec3::Z * 3.0, -Vec3::Z, None);
+        let m = markers(&a);
+        assert_eq!(m.bones.len(), count + 1, "a middle joint has no twin");
+        let id = a.chars.selected_marker.unwrap();
+        assert_eq!(id.bone, count, "the new joint is picked");
+        let at = m.get(id);
+        assert!(at.z.abs() < 0.12, "inside the head, not on its face: {at}");
+        assert!(a.message.starts_with("Added Joint 1"), "{}", a.message);
+        a.undo();
+        assert_eq!(markers(&a).bones.len(), count);
+    }
+
+    #[test]
+    fn nothing_is_added_without_a_picked_dot() {
+        let mut a = editor("nopick");
+        a.chars.selected_marker = None;
+        let count = markers(&a).bones.len();
+        a.add_joint_at(Vec3::new(0.0, 1.5, 3.0), -Vec3::Z, None);
+        assert_eq!(markers(&a).bones.len(), count);
+        assert!(a.message.contains("Click a dot first"));
+    }
+
+    #[test]
+    fn a_missed_click_uses_the_fallback_point_and_mirror_adds_a_twin() {
+        let mut a = editor("miss");
+        a.chars.mirror = true;
+        let hand = find(&a, "LeftHand");
+        a.chars.selected_marker = Some(MarkerId {
+            bone: hand,
+            tip: true,
+        });
+        let count = markers(&a).bones.len();
+        let past = markers(&a).tips[hand] + Vec3::X * 0.3;
+        a.add_joint_at(past + Vec3::Z * 3.0, Vec3::Z, Some(past));
+        let m = markers(&a);
+        assert_eq!(m.bones.len(), count + 2, "the right hand got a twin");
+        assert!(a.message.contains("twin"), "{}", a.message);
+        assert_eq!(m.get(a.chars.selected_marker.unwrap()), past);
+    }
+
+    #[test]
+    fn delete_removes_the_picked_joint_and_keeps_the_rest_joined() {
+        let mut a = editor("remove");
+        a.chars.mirror = false;
+        let forearm = find(&a, "LeftLowerArm");
+        a.chars.selected_marker = Some(MarkerId {
+            bone: forearm,
+            tip: false,
+        });
+        a.remove_picked_joint();
+        let m = markers(&a);
+        assert!(m.bones.iter().all(|b| b.name != "LeftLowerArm"));
+        let hand = find(&a, "LeftHand");
+        assert_eq!(m.bones[m.bones[hand].parent.unwrap()].name, "LeftUpperArm");
+        assert_eq!(m.body, BodyType::Custom);
+        assert_eq!(a.chars.selected_marker, None);
+        assert!(
+            a.message.starts_with("Removed Left forearm"),
+            "{}",
+            a.message
+        );
+        a.undo();
+        assert!(markers(&a).bones.iter().any(|b| b.name == "LeftLowerArm"));
+    }
+
+    #[test]
+    fn the_first_joint_says_why_it_stays() {
+        let mut a = editor("first");
+        a.chars.selected_marker = Some(MarkerId {
+            bone: find(&a, "Hips"),
+            tip: false,
+        });
+        let count = markers(&a).bones.len();
+        a.remove_picked_joint();
+        assert_eq!(markers(&a).bones.len(), count);
+        assert!(a.message.contains("first joint"), "{}", a.message);
+    }
+
+    #[test]
+    fn rename_rejoin_and_side_are_one_history_line_each() {
+        let mut a = editor("edit");
+        let shoulder = find(&a, "LeftShoulder");
+        a.rename_joint(shoulder, "Left wing root");
+        assert_eq!(markers(&a).bones[shoulder].label, "Left wing root");
+        let hips = find(&a, "Hips");
+        a.rejoin_joint(shoulder, hips);
+        assert_eq!(markers(&a).bones[shoulder].parent, Some(hips));
+        a.set_joint_side(shoulder, Side::Middle);
+        assert_eq!(markers(&a).bones[shoulder].side, Side::Middle);
+        a.undo();
+        a.undo();
+        a.undo();
+        let m = markers(&a);
+        assert_eq!(m.bones[shoulder].label, "Left shoulder");
+        assert_eq!(m.bones[shoulder].side, Side::Left);
+        assert_eq!(m.body, BodyType::TwoLegs);
+    }
+}
