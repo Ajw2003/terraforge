@@ -626,6 +626,7 @@ impl EditorApp {
                     | Tool::PaintTexture
                     | Tool::Prepare
                     | Tool::Biomes
+                    | Tool::TerrainGraph
                     | Tool::RenderImages => None,
                     Tool::River => Some((h.x, h.z, self.water.river_width * 0.5)),
                     Tool::Sculpt => Some((h.x, h.z, self.brush.radius)),

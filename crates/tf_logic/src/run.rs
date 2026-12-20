@@ -14,6 +14,8 @@ use crate::scripts::{
 };
 use crate::vocab::{Op, PinKind};
 
+mod phones;
+
 /// More box runs than this in one step pause play: a Repeat that is far too
 /// big can't freeze the editor.
 pub const MAX_RUNS_A_STEP: usize = 10_000;
@@ -70,6 +72,8 @@ struct Inputs {
     fired: Vec<(Option<u64>, Op, Vec<Value>)>,
     keys: Vec<KeyChange>,
     messages: Vec<String>,
+    /// What the phones did since the last step.
+    phone_events: Vec<(usize, tf_motion::PhoneEvent)>,
     buttons: Vec<String>,
     values: Vec<(String, f32)>,
 }
@@ -153,6 +157,9 @@ pub struct Game {
     scripts: Option<Box<dyn Scripts>>,
     script_instances: Vec<ScriptInstance>,
     script_names: Vec<(String, usize, String)>,
+    /// Phones through Drop Motion, and what they did this step.
+    phones: Option<tf_motion::SharedPhones>,
+    phone_step: tf_motion::PhoneStep,
 }
 
 impl Game {
@@ -201,6 +208,8 @@ impl Game {
             scripts: None,
             script_instances: Vec::new(),
             script_names: Vec::new(),
+            phones: None,
+            phone_step: tf_motion::PhoneStep::default(),
         }
     }
 
@@ -508,6 +517,7 @@ impl Game {
         }
         let first = !self.started;
         self.started = true;
+        let phone_events = self.read_phones(first);
         Inputs {
             first,
             events,
@@ -516,6 +526,7 @@ impl Game {
             messages: std::mem::take(&mut self.messages),
             buttons: std::mem::take(&mut self.buttons),
             values: std::mem::take(&mut self.ui_values),
+            phone_events,
         }
     }
 
@@ -559,6 +570,7 @@ impl Game {
             messages: inputs.messages.clone(),
             buttons: inputs.buttons.clone(),
             values: inputs.values.clone(),
+            phones: self.phones.as_ref().map(|_| self.phone_step.clone()),
         };
         let Some(scripts) = self.scripts.as_mut() else {
             return Ok(());
@@ -591,6 +603,10 @@ impl Game {
                 ScriptCommand::Value(n, v) => {
                     self.values.insert(n.trim().to_lowercase(), v);
                 }
+                ScriptCommand::Buzz(seat, strength, seconds) => {
+                    self.buzz(seat, strength, seconds);
+                }
+                ScriptCommand::Recentre(seat) => self.recentre(seat),
             }
         }
         Ok(())
@@ -683,6 +699,11 @@ impl Game {
                             if *op == k.op && inst.me.is_some() && *who == inst.me {
                                 tasks.push(start(values.clone()));
                             }
+                        }
+                    }
+                    op if op.is_phone() && op.is_event() => {
+                        for values in phones::fires(k, &inputs.phone_events) {
+                            tasks.push(start(values));
                         }
                     }
                     _ => {}
@@ -879,6 +900,10 @@ impl Game {
                             task.wake = now + steps_for(s);
                             return Ok(Ran::Waiting);
                         }
+                        Op::BuzzPhone | Op::RecentrePhone => {
+                            self.phone_action(graph, task, id, runs)?;
+                            task.stack.push(then(0));
+                        }
                         _ => {}
                     }
                 }
@@ -959,7 +984,7 @@ impl Game {
         graph: &Graph<LogicNode>,
         task: &Task,
         node: NodeId,
-        _pin: usize,
+        pin: usize,
         runs: &mut usize,
     ) -> Result<Value, LogicError> {
         *runs += 1;
@@ -975,6 +1000,9 @@ impl Game {
             return Ok(Value::Number(0.0));
         };
         let k = n.kind.clone();
+        if k.op.is_phone() {
+            return self.phone_value(graph, task, node, pin, runs);
+        }
         let mut num = |me: &mut Self, p| me.input(graph, task, node, p, runs).map(|v| v.number());
         let v = match k.op {
             Op::Number | Op::YesNo | Op::Text => k.constant.clone().unwrap_or(Value::Number(0.0)),

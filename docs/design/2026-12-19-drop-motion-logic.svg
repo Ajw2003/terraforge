@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" font-family="DejaVu Sans, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4a5563"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="760" fill="#f7f8fa"/>
+  <text x="600" y="38" text-anchor="middle" font-size="24" font-weight="bold" fill="#1f2933">How a phone's movement reaches a Logic graph box</text>
+  <text x="600" y="64" text-anchor="middle" font-size="15" fill="#52606d">Left to right: what already exists in Drop Motion (grey), what this work adds to Terra Forge (blue and green)</text>
+
+  <!-- column 1: phone -->
+  <rect x="30" y="110" width="200" height="190" rx="14" fill="#e4e7eb" stroke="#9aa5b1"/>
+  <text x="130" y="140" text-anchor="middle" font-size="17" font-weight="bold" fill="#1f2933">Phone</text>
+  <text x="130" y="165" text-anchor="middle" font-size="13" fill="#323f4b">browser page, no app</text>
+  <text x="130" y="195" text-anchor="middle" font-size="13" fill="#323f4b">sends 60-200 times a second:</text>
+  <text x="130" y="218" text-anchor="middle" font-size="13" fill="#323f4b">turn (quaternion)</text>
+  <text x="130" y="238" text-anchor="middle" font-size="13" fill="#323f4b">spin speed (gyro)</text>
+  <text x="130" y="258" text-anchor="middle" font-size="13" fill="#323f4b">push (acceleration)</text>
+  <text x="130" y="278" text-anchor="middle" font-size="13" fill="#323f4b">buttons and sticks</text>
+
+  <!-- column 2: runtime -->
+  <rect x="280" y="110" width="220" height="190" rx="14" fill="#e4e7eb" stroke="#9aa5b1"/>
+  <text x="390" y="140" text-anchor="middle" font-size="17" font-weight="bold" fill="#1f2933">Drop Motion runtime</text>
+  <text x="390" y="165" text-anchor="middle" font-size="13" fill="#323f4b">already built, Windows</text>
+  <text x="390" y="195" text-anchor="middle" font-size="13" fill="#323f4b">hotspot, HTTPS, QR join,</text>
+  <text x="390" y="215" text-anchor="middle" font-size="13" fill="#323f4b">8 player seats</text>
+  <text x="390" y="245" text-anchor="middle" font-size="13" fill="#323f4b">hands it all to games on</text>
+  <text x="390" y="265" text-anchor="middle" font-size="13" font-family="DejaVu Sans Mono, monospace" fill="#323f4b">127.0.0.1:8780/game</text>
+
+  <line x1="230" y1="205" x2="278" y2="205" stroke="#4a5563" stroke-width="2.5" marker-end="url(#a)"/>
+  <text x="254" y="196" text-anchor="middle" font-size="11" fill="#52606d">Wi-Fi</text>
+
+  <!-- column 3: tf_motion -->
+  <rect x="550" y="96" width="290" height="420" rx="14" fill="#dbeafe" stroke="#3b82f6" stroke-width="2"/>
+  <text x="695" y="126" text-anchor="middle" font-size="17" font-weight="bold" fill="#1e3a8a">tf_motion (new crate)</text>
+  <text x="695" y="148" text-anchor="middle" font-size="13" fill="#1e40af">Rust, no window, fully tested</text>
+
+  <rect x="570" y="164" width="250" height="78" rx="10" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="695" y="186" text-anchor="middle" font-size="14" font-weight="bold" fill="#1e3a8a">Phone source</text>
+  <text x="695" y="206" text-anchor="middle" font-size="12" fill="#1f2933">1. Drop Motion feed (now)</text>
+  <text x="695" y="223" text-anchor="middle" font-size="12" fill="#1f2933">2. Pretend phones (tests, sliders)</text>
+  <text x="695" y="238" text-anchor="middle" font-size="11" fill="#52606d">3. Terra Forge's own relay (later)</text>
+
+  <rect x="570" y="256" width="250" height="62" rx="10" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="695" y="278" text-anchor="middle" font-size="14" font-weight="bold" fill="#1e3a8a">Centre and axes</text>
+  <text x="695" y="298" text-anchor="middle" font-size="12" fill="#1f2933">your hold = straight ahead,</text>
+  <text x="695" y="313" text-anchor="middle" font-size="12" fill="#1f2933">phone axes to Terra Forge axes</text>
+
+  <rect x="570" y="332" width="250" height="170" rx="10" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="695" y="354" text-anchor="middle" font-size="14" font-weight="bold" fill="#1e3a8a">Gestures (Drop Motion's maths)</text>
+  <text x="590" y="378" font-size="12.5" fill="#1f2933">Tilt: lean left, right, away, toward</text>
+  <text x="590" y="398" font-size="12.5" fill="#1f2933">Twist: like turning a key</text>
+  <text x="590" y="418" font-size="12.5" fill="#1f2933">Turn: like turning your head</text>
+  <text x="590" y="438" font-size="12.5" fill="#1f2933">Pointer: aim at the screen</text>
+  <text x="590" y="458" font-size="12.5" fill="#1f2933">Swing, shake: flicks, with strength</text>
+  <text x="590" y="478" font-size="12.5" fill="#1f2933">Throw: hold A, swing, let go</text>
+  <text x="590" y="494" font-size="11" fill="#52606d">same numbers as the Unity samples</text>
+
+  <line x1="500" y1="205" x2="568" y2="205" stroke="#4a5563" stroke-width="2.5" marker-end="url(#a)"/>
+  <text x="534" y="196" text-anchor="middle" font-size="11" fill="#52606d">JSON</text>
+  <line x1="695" y1="242" x2="695" y2="254" stroke="#4a5563" stroke-width="2" marker-end="url(#a)"/>
+  <line x1="695" y1="318" x2="695" y2="330" stroke="#4a5563" stroke-width="2" marker-end="url(#a)"/>
+
+  <!-- column 4: logic graph -->
+  <rect x="890" y="96" width="285" height="420" rx="14" fill="#dcfce7" stroke="#22c55e" stroke-width="2"/>
+  <text x="1032" y="126" text-anchor="middle" font-size="17" font-weight="bold" fill="#14532d">Logic graph: Phones shelf</text>
+  <text x="1032" y="148" text-anchor="middle" font-size="13" fill="#166534">read once per step, 60 a second</text>
+
+  <rect x="905" y="162" width="255" height="118" rx="10" fill="#ffffff" stroke="#86efac"/>
+  <text x="1032" y="182" text-anchor="middle" font-size="13" font-weight="bold" fill="#14532d">When (start a chain)</text>
+  <text x="918" y="202" font-size="12" fill="#1f2933">When a phone joins / leaves</text>
+  <text x="918" y="220" font-size="12" fill="#1f2933">When a phone is swung</text>
+  <text x="918" y="238" font-size="12" fill="#1f2933">When a phone is shaken</text>
+  <text x="918" y="256" font-size="12" fill="#1f2933">When a phone throws</text>
+  <text x="918" y="274" font-size="12" fill="#1f2933">When a phone button is pressed / let go</text>
+
+  <rect x="905" y="290" width="255" height="118" rx="10" fill="#ffffff" stroke="#86efac"/>
+  <text x="1032" y="310" text-anchor="middle" font-size="13" font-weight="bold" fill="#14532d">Values (read any time)</text>
+  <text x="918" y="330" font-size="12" fill="#1f2933">Phone tilt, Phone twist, Phone turn</text>
+  <text x="918" y="348" font-size="12" fill="#1f2933">Phone pointer, Phone swing speed</text>
+  <text x="918" y="366" font-size="12" fill="#1f2933">Phone stick, Phone button held</text>
+  <text x="918" y="384" font-size="12" fill="#1f2933">Is a phone joined, Phones joined</text>
+  <text x="918" y="400" font-size="11" fill="#52606d">each takes a Phone number, 1 to 8</text>
+
+  <rect x="905" y="418" width="255" height="84" rx="10" fill="#ffffff" stroke="#86efac"/>
+  <text x="1032" y="438" text-anchor="middle" font-size="13" font-weight="bold" fill="#14532d">Do (to the phone)</text>
+  <text x="918" y="458" font-size="12" fill="#1f2933">Buzz phone</text>
+  <text x="918" y="476" font-size="12" fill="#1f2933">Recentre phone</text>
+  <text x="918" y="494" font-size="11" fill="#52606d">also in C#: Phone(1).Tilt, WhenPhoneSwung</text>
+
+  <line x1="840" y1="300" x2="888" y2="300" stroke="#4a5563" stroke-width="2.5" marker-end="url(#a)"/>
+  <!-- feedback arrow back to phone -->
+  <path d="M 1032 516 L 1032 560 L 130 560 L 130 302" fill="none" stroke="#9aa5b1" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#a)"/>
+  <text x="580" y="552" text-anchor="middle" font-size="12" fill="#52606d">Buzz goes back the same way: Terra Forge to the runtime to the phone</text>
+
+  <!-- example -->
+  <rect x="30" y="592" width="1145" height="150" rx="14" fill="#ffffff" stroke="#cbd2d9"/>
+  <text x="50" y="620" font-size="15" font-weight="bold" fill="#1f2933">Example: tilt to roll, in three boxes</text>
+  <rect x="60" y="632" width="190" height="56" rx="10" fill="#fef3c7" stroke="#f59e0b"/>
+  <text x="155" y="657" text-anchor="middle" font-size="14" font-weight="bold" fill="#78350f">Every step</text>
+  <text x="155" y="677" text-anchor="middle" font-size="12" fill="#78350f">Then</text>
+  <rect x="300" y="682" width="230" height="50" rx="10" fill="#dcfce7" stroke="#22c55e"/>
+  <text x="415" y="703" text-anchor="middle" font-size="14" font-weight="bold" fill="#14532d">Phone tilt</text>
+  <text x="415" y="722" text-anchor="middle" font-size="12" fill="#14532d">Phone 1, gives Tilt</text>
+  <rect x="580" y="632" width="200" height="100" rx="10" fill="#e0e7ff" stroke="#6366f1"/>
+  <text x="680" y="657" text-anchor="middle" font-size="14" font-weight="bold" fill="#312e81">Move</text>
+  <text x="680" y="680" text-anchor="middle" font-size="12" fill="#312e81">Go</text>
+  <text x="680" y="698" text-anchor="middle" font-size="12" fill="#312e81">Thing: this ball</text>
+  <text x="680" y="716" text-anchor="middle" font-size="12" fill="#312e81">By: the tilt</text>
+  <line x1="250" y1="652" x2="578" y2="652" stroke="#4a5563" stroke-width="3" marker-end="url(#a)"/>
+  <text x="414" y="644" text-anchor="middle" font-size="11" fill="#52606d">what happens next</text>
+  <line x1="530" y1="710" x2="578" y2="710" stroke="#16a34a" stroke-width="2" marker-end="url(#a)"/>
+  <text x="815" y="655" font-size="13" fill="#323f4b">Tilt comes out as a position: left-right,</text>
+  <text x="815" y="675" font-size="13" fill="#323f4b">0, and away-toward. It plugs straight into</text>
+  <text x="815" y="695" font-size="13" fill="#323f4b">Move, so leaning the phone rolls the ball</text>
+  <text x="815" y="715" font-size="13" fill="#323f4b">that way. A Times box sets the speed.</text>
+</svg>

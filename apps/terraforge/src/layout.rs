@@ -132,6 +132,7 @@ impl Mode {
                 Tool::Lake,
                 Tool::River,
                 Tool::Ripple,
+                Tool::TerrainGraph,
             ],
             Self::Model => &[
                 Tool::Look,
@@ -303,6 +304,8 @@ impl EditorApp {
                     self.viewport(ui, frame);
                 } else if self.mode == Mode::Logic {
                     self.logic_canvas(ui);
+                } else if self.terrain_graph_shown() {
+                    self.terrain_graph_canvas(ui);
                 } else if self.mode == Mode::GameUi {
                     self.game_ui_canvas(ui);
                 } else if self.mode == Mode::Materials && self.textures.open {
@@ -973,6 +976,7 @@ impl EditorApp {
                     ui.label("Click a model in the Library to prepare it. Ctrl+click picks more to send to Unity.");
                 }
                 Tool::Lake | Tool::River | Tool::Ripple => self.water_tool_options(ui),
+                Tool::TerrainGraph => self.terrain_graph_tool_options(ui),
                 Tool::Move | Tool::Turn | Tool::Resize | Tool::Transform | Tool::Knife => {
                     self.model_tool_options(ui)
                 }
@@ -1130,6 +1134,7 @@ impl EditorApp {
             Mode::Terrain if matches!(self.tool, Tool::Lake | Tool::River | Tool::Ripple) => {
                 self.water_panel(ui);
             }
+            Mode::Terrain if self.tool == Tool::TerrainGraph => self.terrain_graph_inspector(ui),
             Mode::Terrain => {
                 if self.tool == Tool::Sculpt {
                     self.sculpt_panel(ui);
@@ -1153,6 +1158,10 @@ impl EditorApp {
             Mode::Animate => self.timeline_inspector(ui),
             Mode::Logic => self.logic_inspector(ui),
             Mode::GameUi => self.game_ui_inspector(ui),
+        }
+        if self.playing() || self.mode == Mode::Logic {
+            ui.separator();
+            self.phones_section(ui);
         }
         ui.separator();
         self.history_section(ui);
