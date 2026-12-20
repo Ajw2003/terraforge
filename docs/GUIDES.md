@@ -1,7 +1,7 @@
 # Guides: step-by-step help built into TerraForge
 
 Every job people do in TerraForge has a short guide in the Guide panel, at
-the top of the right column. The code is `apps/terraforge/src/guide.rs` and
+the foot of the left column. The code is `apps/terraforge/src/guide.rs` and
 the `guide/` folder next to it. The design is
 `docs/design/2026-12-19-guided-tutorials-design.md` (issue #67).
 
@@ -151,8 +151,8 @@ A guide is a `GuideDef` in `guide/list.rs`, added to `ALL`.
 
 Under the current step's words, the Guide panel draws a picture of the step
 (`guide/pictures.rs`): a small map of the window with the place to look lit
-in blue (top bar, Tool shelf, Library, the view, the Inspector, the top of
-the right column, the bottom), and a close-up of what to do there in gold,
+in blue (top bar, Tool shelf, Library, the view, the Inspector, the help
+slot at the foot of the left column, the bottom), and a close-up of what to do there in gold,
 with the mouse: the button with its name, a menu and its item, a tool, a
 box to tick or type in, a list to pick from, a slider, keys, a stroke or a
 click on the ground, a handle's arrow, or two Logic boxes linked dot to

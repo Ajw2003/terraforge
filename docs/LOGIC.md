@@ -14,12 +14,23 @@ them. Types, fields and local variables follow docs/design/2026-12-20-logic-type
 
 ## Making rules
 
+The left column has two tabs. **Logic list** holds what the rules are on, its behaviours, and
+the open behaviour's **Fields**, **Methods**, **Enums**, **Structs** and **Controls**, each with
+**Add**; pick one to change it in the Inspector (like Unreal's My Blueprint panel). **Boxes** holds
+every box by group, with a search. The Inspector on the right only ever shows the one thing you
+picked, so the lists and the settings are never on the same side.
+
 1. Open **Logic**, the last mode tab.
 2. On the left, pick what the rules are on: **The whole scene**, **Every** one of a Library object
    placed in the scene, or a **Model**. Rules on a Library object run on each copy, and "This thing"
    means that copy.
-3. Press **Add a behaviour**. It starts with a **When play starts** box.
-4. Click a box in **Add a box** to put it on the canvas, then drag from a pin to a pin to link
+3. Press **Add a behaviour**. It starts with a **When play starts** box. Double-click a behaviour
+   (or press F2) to rename it.
+4. Add boxes where you work: right-click empty canvas and pick **Add a box here...**, or press
+   **Space** over the canvas, and type to search. Let go of a link over empty canvas and the
+   search shows only boxes that can take it, and links the one you pick. Drag a field from the
+   **Logic list** onto the canvas for Get or Set. The **Boxes** tab on the left lists every box
+   too. Click a box to put it on the canvas, then drag from a pin to a pin to link
    them. Thick white pins are **What happens next**: link a box's **Then** to the next box's
    **Go**. The other pins carry values, coloured and named by their C# type (`int`, `float`,
    `bool`...). Type in **Search boxes** to find a box by its name, its C# words (`+=`, `%`,
@@ -27,10 +38,13 @@ them. Types, fields and local variables follow docs/design/2026-12-20-logic-type
    Groups with a match open and the rest hide; empty the search (or press Esc) and the groups
    are folded as you left them.
 5. Click a box to change it in the Inspector: its name (a key, message, timer or variable), its
-   type where it has one, and the values of pins with nothing linked to them.
+   type where it has one, and the values of pins with nothing linked to them. The Inspector shows
+   one thing at a time under a header that names it: the picked box, or what you picked in the
+   Logic list, or the behaviour when nothing is picked. **Lock** keeps it on one box while you
+   click others. Typed names change on Enter or clicking away; Esc puts the old name back.
 6. Press **Play** (F5) to try the rules. Stop puts everything back.
 
-**Things to fix** in the Inspector lists what C# would refuse: a link C# can't make by itself
+**Things to fix**, in the strip under the canvas, lists what C# would refuse: a link C# can't make by itself
 (with the Convert box to add), a local variable used outside its block, a variable nothing
 declares, changing a constant, maths on a type that has none. It also lists boxes with no name
 and boxes that nothing starts, each with **Show me**.
@@ -92,7 +106,7 @@ letter), and Terra Forge's `Position` and `Thing`. Hover a type for what it hold
 There are three kinds of variable, as in C# (picture: docs/design/logic-types/3-fields-and-locals.png):
 
 - **Fields** belong to the behaviour, one set for each thing it runs on, and last while playing.
-  They are listed under **Fields** in the Inspector and at the top of **Variables** in Add a box,
+  They are listed under **Fields** in the Logic list and at the top of **Variables** in Add a box,
   with **Get** and **Set** buttons. Each has a name, a type, a starting value, **Public** (other
   rules and screens can read it; otherwise it is private, as C# advises), **Constant** (it
   never changes) and **Shared** (one value for every thing the rules are on, C#'s `static`). A
@@ -251,7 +265,7 @@ in **Every step**, as a Unity script reads `Input` in `Update`:
   and Cancel (Escape). Another axis or button name is a Thing to fix.
 - In the editor, Escape stops play and Tab frees the mouse, so the game doesn't see them. The
   player still walks with WASD; your own controls read the same keys.
-- **Controls** in the Inspector are the game's own named controls, shared by all its rules and
+- **Controls** in the Logic list are the game's own named controls, shared by all its rules and
   saved with the scene, as entries in Unity's Input Manager (picture:
   docs/design/unity-csharp/app-your-own-controls.png). Each has a name and its keys, with commas
   between them ("F, Mouse0"). Is input button held and the rest read it by name, as
@@ -340,7 +354,7 @@ The boxes a Unity script reaches for most, with Unity's names and Unity's answer
 ## Your own methods, enums and structs
 
 Each behaviour can have its own methods and types, listed under **Methods**, **Enums** and
-**Structs** in the Inspector like Fields (pictures: docs/design/logic-types/app-methods.png and
+**Structs** in the Logic list like Fields (pictures: docs/design/logic-types/app-methods.png and
 app-enums-structs.png). They are its C# class's own methods and nested types.
 
 - **Methods.** Add a method under Methods: a name, parameters with their types, and, ticked under

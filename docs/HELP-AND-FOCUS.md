@@ -11,7 +11,7 @@ All three use the regions that are already there. Nothing floats over the
 work.
 
 - The **Glossary** and **Keyboard shortcuts** are tabs in the help panel at
-  the top of the right column, above the Inspector, next to the Guide tab
+  the foot of the left column, below the lists, next to the Guide tab
   ("Rigging steps" in Characters mode). Tabs only show when there is more
   than one thing to show. Each tab has a close button.
 - **What's new** is a tab there too (see below).
