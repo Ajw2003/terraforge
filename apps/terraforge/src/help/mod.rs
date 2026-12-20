@@ -2,7 +2,7 @@
 //! list, hover notes that point to the Glossary, and Focus mode.
 //!
 //! - The Glossary and Keyboard shortcuts open as tabs in the Help slot, the
-//!   Guide region at the top of the right column. While either is open the
+//!   Guide region at the foot of the left column. While either is open the
 //!   slot shows in every mode, at the height of a running guide, until its
 //!   Close button. When more than one of Guide (Rigging steps in Characters
 //!   mode), Glossary and Keyboard shortcuts is open, the slot shows tabs.
@@ -254,7 +254,7 @@ impl EditorApp {
             help.search.clear();
         }
         help.pointed = terms;
-        self.message = "The Glossary is open at the top of the right column.".into();
+        self.message = "The Glossary is open at the foot of the left column.".into();
         self.keep_help_in_focus();
     }
 
@@ -262,7 +262,7 @@ impl EditorApp {
     pub fn open_keys(&mut self) {
         self.help.keys_open = true;
         self.help.tab = HelpTab::Keys;
-        self.message = "Keyboard shortcuts are open at the top of the right column.".into();
+        self.message = "Keyboard shortcuts are open at the foot of the left column.".into();
         self.keep_help_in_focus();
     }
 
@@ -272,9 +272,9 @@ impl EditorApp {
         self.guides.list_open = !picker;
         self.help.tab = HelpTab::Guide;
         self.message = if picker {
-            "\"What do you want to make?\" is open at the top of the right column.".into()
+            "\"What do you want to make?\" is open at the foot of the left column.".into()
         } else {
-            "The guides are listed at the top of the right column.".into()
+            "The guides are listed at the foot of the left column.".into()
         };
         self.keep_help_in_focus();
     }
@@ -283,7 +283,7 @@ impl EditorApp {
     pub fn open_whats_new(&mut self) {
         self.help.whats_new_open = true;
         self.help.tab = HelpTab::WhatsNew;
-        self.message = "What's new is open at the top of the right column.".into();
+        self.message = "What's new is open at the foot of the left column.".into();
         self.keep_help_in_focus();
     }
 
@@ -291,7 +291,7 @@ impl EditorApp {
     pub fn open_performance(&mut self) {
         self.help.performance_open = true;
         self.help.tab = HelpTab::Performance;
-        self.message = "Performance is open at the top of the right column.".into();
+        self.message = "Performance is open at the foot of the left column.".into();
         self.keep_help_in_focus();
     }
 

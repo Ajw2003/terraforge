@@ -1,5 +1,5 @@
-//! Performance: the light in the bottom bar, the Performance tab at the top
-//! of the right column, and the profiler. Design:
+//! Performance: the light in the bottom bar, the Performance tab at the foot
+//! of the left column, and the profiler. Design:
 //! docs/design/2026-12-19-performance-budgets-design.md; user guide:
 //! docs/PERFORMANCE.md.
 //!

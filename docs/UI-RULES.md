@@ -6,11 +6,12 @@ The layout itself is built in `apps/terraforge/src/layout.rs`.
 ## Fixed layout (never moves)
 - Top bar: menus in words, twelve mode tabs (Scene, Terrain, Model, Paint and Scatter, Materials, Sky and Weather, Characters and Rigging, Effects, Sound, Animate, Logic, Menus and HUD), save state, Undo/Redo, Settings.
 - Left edge: Tool shelf (tools for the current mode, icon + name).
-- Left column: Scene list (top), Library drawer of placeable objects (bottom).
+- Left column: Scene list (top), Library drawer of placeable objects (below), and the help panel at its foot (Guide, Glossary, Keyboard shortcuts and the other help tabs; one line when idle). Lists and help live on the left, like Unity's Hierarchy and Unreal's Outliner.
 - Centre: Viewport, with a one-row tool options strip on top.
-- Right column: help panel (top: Guide, Glossary and Keyboard shortcuts tabs; one line when idle), Inspector (below).
+- Right column: the Inspector only, so what you change is never beside what you read. History and Phones open as tabs beside it (Window > History, Edit > Undo history, Window > Phones).
 - Bottom: Timeline (Animate mode; can shrink to one row), then Status bar (selection, tool hint, Notices count).
 - Modes change what is inside the Tool shelf and Inspector, never panel positions.
+- Window menu shows or hides the Tool shelf, the left column and the Timeline. Layout menu has Default, Wide graph and view, Small screen, Save my layout, My layout and Reset layout.
 - Each mode shows only the regions it needs (see "Panels each mode shows" below). A region the mode does not use is left out and the Viewport and Inspector grow into its space; regions never swap places. Settings > "Show every panel in every mode" keeps every region on screen instead.
 - Focus mode (F11, View > Focus mode) hides every region except the Top bar, tool options strip, Viewport, Status bar and the region last clicked. It hides; it never moves. See docs/HELP-AND-FOCUS.md.
 - Materials mode shows its node graph in the Viewport region and its material list in the Library region; the regions stay where they are.
@@ -27,6 +28,8 @@ The layout itself is built in `apps/terraforge/src/layout.rs`.
 6. Every icon has a text label.
 7. Every number shows its unit.
 8. Inspector follows "Inspector sections" below: what you need now at the top, the rest in closed sections with an icon, a colour and a one-line summary.
+8a. The Inspector shows one thing at a time and names it in a header (`ui_kit::editing_header`): "Box · Start timer, in Rules 1". Lists of parts (fields, methods, screens, objects) go in the left column; picking one shows it in the Inspector. Nothing above the picked thing's fields appears or disappears while you work (warnings go under the canvas or in the Status bar).
+8b. A typed name changes the thing only on Enter or clicking away, and Esc puts the old one back (`ui_kit::commit_text`), so a half-typed name never renames or links anything.
 9. Every change goes into the one undo list, with a plain History line ("Spread 120 pine trees").
 10. Changes to more than one object, or that replace data, show a preview (ghost + count + "You can undo this") first and a Status bar line after.
 11. No pop-up over the work. Notices go to the Notices list.

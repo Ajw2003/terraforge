@@ -1,6 +1,7 @@
 //! Logic mode: game rules as Logic graphs. Pick what the rules are on (the
 //! scene, a Library object or a model), open one of its behaviours, add
-//! boxes from the list on the left and link them on the canvas. The
+//! boxes from the Boxes tab on the left (or right-click the canvas) and
+//! link them on the canvas. The
 //! Inspector changes the picked box and shows the same rules as C#.
 //! The rules run in Play mode (play.rs). docs/LOGIC.md.
 
@@ -15,12 +16,17 @@ use crate::guide::{Spot, Spotted};
 use crate::help::Note;
 use crate::ui_kit::{self, Kind};
 
+pub use adder::Adder;
+pub use list::FieldDrag;
+
+mod adder;
 mod box_list;
 mod controls;
 #[cfg(test)]
 mod copy_tests;
 mod defs;
 mod fields;
+mod list;
 mod names;
 /// The Set variable button in Add a box, for a guide's outline.
 const SET_VARIABLE_SPOT: Spot = Spot::Named("logic.add.set_variable");
@@ -50,6 +56,41 @@ pub struct LogicState {
     /// Renaming the box takes them away again once nothing uses them.
     pub auto_fields:
         std::collections::BTreeMap<(String, usize), std::collections::BTreeSet<String>>,
+    /// A field, method, enum, struct or control picked in the Logic list.
+    /// The Inspector shows it while no box is picked on the canvas.
+    pub picked_def: Option<DefPick>,
+    /// Which tab the left column shows: the Logic list or the Boxes list.
+    pub left_tab: LeftTab,
+    /// The box the Inspector stays on whatever is picked (its lock button).
+    pub locked: Option<NodeId>,
+    /// The behaviour being renamed in the Logic list.
+    pub renaming: Option<usize>,
+    /// The Add a box search open on the canvas.
+    pub adder: Option<adder::Adder>,
+    /// Where the next added box goes, in graph units. Taken by `add_box`.
+    pub next_at: Option<[f32; 2]>,
+    /// The behaviour the left column last showed, to drop a stale pick.
+    pub last_open: Option<(String, usize)>,
+}
+
+/// Something picked in the Logic list, by its place in its list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DefPick {
+    Field(usize),
+    Method(usize),
+    Enum(usize),
+    Struct(usize),
+    Control(usize),
+}
+
+/// The tabs of the left column in Logic mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LeftTab {
+    /// What the rules are on, the behaviours and their parts.
+    #[default]
+    List,
+    /// Every box, by group, with a search.
+    Boxes,
 }
 
 impl LogicState {
@@ -467,105 +508,11 @@ impl EditorApp {
         out
     }
 
-    fn owner_name(&self, key: &str) -> String {
+    pub(super) fn owner_name(&self, key: &str) -> String {
         self.logic_owners()
             .into_iter()
             .find(|o| o.key == key)
             .map_or_else(|| key.to_owned(), |o| o.name)
-    }
-
-    /// The Library region in Logic mode: what has rules, its behaviours,
-    /// and the boxes to add.
-    pub fn logic_library(&mut self, ui: &mut egui::Ui) {
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            ui_kit::heading(ui, Kind::Parts, "Game rules on");
-            let owners = self.logic_owners();
-            let current = self.logic.owner.clone().unwrap_or_else(|| SCENE.into());
-            let shown = owners
-                .iter()
-                .find(|o| o.key == current)
-                .map_or_else(|| current.clone(), |o| o.name.clone());
-            egui::ComboBox::from_id_salt("logic_owner")
-                .width(ui.available_width())
-                .selected_text(shown)
-                .show_ui(ui, |ui| {
-                    for o in &owners {
-                        let count = self.logic.behaviours.get(&o.key).map_or(0, Vec::len);
-                        let text = if count > 0 {
-                            format!("{} ({count})", o.name)
-                        } else {
-                            o.name.clone()
-                        };
-                        if ui.selectable_label(o.key == current, text).clicked() {
-                            self.logic.owner = Some(o.key.clone());
-                            self.logic.open = 0;
-                            self.logic.view = GraphView::default();
-                        }
-                    }
-                })
-                .response
-                .note("Rules on a Library object run on every copy of it. Rules on the whole scene run once.");
-            if self.logic.owner.is_none() {
-                self.logic.owner = Some(current.clone());
-            }
-            ui.add_space(4.0);
-            let list: Vec<String> = self
-                .logic
-                .behaviours
-                .get(&current)
-                .map(|l| {
-                    l.iter()
-                        .map(|b| {
-                            if b.script.is_some() {
-                                format!("{} (C#)", b.name)
-                            } else {
-                                b.name.clone()
-                            }
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            if list.is_empty() {
-                ui.label(RichText::new("No behaviours here yet.").weak());
-            }
-            for (i, name) in list.iter().enumerate() {
-                let row = egui::Button::selectable(self.logic.open == i, name)
-                    .min_size(egui::vec2(ui.available_width(), 26.0));
-                if ui.add(row).note("Opens these rules on the canvas.").clicked() {
-                    self.logic.open = i;
-                    self.logic.view = GraphView::default();
-                }
-            }
-            ui.horizontal(|ui| {
-                if ui
-                    .button("Add a behaviour")
-                    .note("Adds a new set of rules here, starting with When play starts.")
-                    .spot(Spot::Named("logic.add_behaviour"))
-                    .clicked()
-                {
-                    self.add_behaviour(&current);
-                }
-                if ui
-                    .button("Add a C# script")
-                    .note("Adds rules written in C# instead of boxes. Running them needs the free .NET 10 SDK.")
-                    .clicked()
-                {
-                    self.add_script(&current);
-                }
-                if !list.is_empty()
-                    && ui
-                        .button("Delete")
-                        .note("Removes the open behaviour. You can undo this.")
-                        .clicked()
-                {
-                    self.delete_behaviour(&current);
-                }
-            });
-            if self.logic.current().is_some_and(|b| b.script.is_none()) {
-                ui.separator();
-                self.logic_box_list(ui);
-            }
-        });
     }
 
     pub fn add_behaviour(&mut self, owner: &str) {
@@ -578,11 +525,12 @@ impl EditorApp {
         self.logic.open = list.len() - 1;
         self.logic.view = GraphView::default();
         self.logic.label(format!("Added {name}"));
-        self.message =
-            format!("Added {name}. Add boxes from the list on the left. You can undo this.");
+        self.message = format!(
+            "Added {name}. Add boxes from Boxes on the left, or right-click the canvas. You can undo this."
+        );
     }
 
-    fn delete_behaviour(&mut self, owner: &str) {
+    pub(super) fn delete_behaviour(&mut self, owner: &str) {
         let open = self.logic.open;
         if let Some(list) = self.logic.behaviours.get_mut(owner)
             && open < list.len()
@@ -598,7 +546,10 @@ impl EditorApp {
     }
 
     pub fn add_box(&mut self, op: Op) {
-        let at = self.logic.view.paste_spot(None);
+        let at = match self.logic.next_at.take() {
+            Some(at) => at,
+            None => self.logic.view.paste_spot(None),
+        };
         let Some(b) = self.logic.current_mut() else {
             return;
         };
@@ -616,7 +567,7 @@ impl EditorApp {
         self.logic.label(format!("Added {}", op.word().title));
         if let Some(name) = added.first() {
             self.message = format!(
-                "Added {} and the field {name} (public float) it uses. Change the field under Fields in the Inspector.",
+                "Added {} and the field {name} (public float) it uses. Change it under Fields in the Logic list on the left.",
                 op.word().title
             );
         }
@@ -639,9 +590,15 @@ impl EditorApp {
             self.script_editor(ui);
             return;
         }
+        // Things to fix sit in a strip under the canvas.
+        egui::Panel::bottom("logic_problems")
+            .exact_size(30.0)
+            .show(ui, |ui| self.logic_problems(ui));
+        let canvas_rect = ui.available_rect_before_wrap();
         let Some(look) = self.logic.current().map(|b| Look::new(ui, b)) else {
             return;
         };
+        self.logic.view.offers_add = true;
         let l = &mut self.logic;
         let Some(owner) = l.owner.clone() else { return };
         let Some(b) = l.behaviours.get_mut(&owner).and_then(|v| v.get_mut(l.open)) else {
@@ -681,7 +638,37 @@ impl EditorApp {
                 }
                 GraphEvent::Message(text) => self.message = text,
                 GraphEvent::Action { action, at } => actions.push((action, at)),
+                GraphEvent::AddHere { at, screen } => {
+                    l.adder = Some(Adder::new(screen, at));
+                }
+                GraphEvent::DroppedLink { from, at, screen } => {
+                    let mut a = Adder::new(screen, at);
+                    a.from = Some(from);
+                    l.adder = Some(a);
+                }
             }
+        }
+        // Space over the canvas opens the Add a box search at the mouse.
+        let pointer = ui.input(|i| i.pointer.hover_pos());
+        if let Some(p) = pointer
+            && canvas_rect.contains(p)
+            && l.adder.is_none()
+            && !ui.ctx().egui_wants_keyboard_input()
+            && ui.input(|i| i.key_pressed(egui::Key::Space))
+        {
+            let g = l.view.to_graph(p);
+            l.adder = Some(Adder::new(p, g));
+        }
+        // A field from the Logic list dropped on the canvas: Get or Set.
+        if let Some(p) = pointer
+            && canvas_rect.contains(p)
+            && ui.input(|i| i.pointer.any_released())
+            && let Some(f) = egui::DragAndDrop::take_payload::<FieldDrag>(ui.ctx())
+        {
+            let g = l.view.to_graph(p);
+            let mut a = Adder::new(p, g);
+            a.field = Some((*f).clone());
+            l.adder = Some(a);
         }
         if edited {
             // A new link can change a box's pins: Fields of follows the
@@ -694,6 +681,7 @@ impl EditorApp {
         if ui.input(|i| i.key_pressed(egui::Key::F)) && !ui.ctx().egui_wants_keyboard_input() {
             self.logic.view.fit_next_frame();
         }
+        self.logic_adder(ui.ctx());
     }
 
     pub fn logic_node_action(
@@ -734,8 +722,11 @@ impl EditorApp {
         }
     }
 
-    /// The Inspector in Logic mode: the behaviour's name and things to fix,
-    /// the picked box's settings, and the rules as C#.
+    /// The Inspector in Logic mode shows one thing at a time, named in a
+    /// header: the picked (or locked) box, else what is picked in the Logic
+    /// list, else the behaviour itself. Things to fix sit under the canvas,
+    /// and the lists are in the left column (list.rs), as in Unreal's
+    /// Blueprint editor, so nothing here moves while you click.
     pub fn logic_inspector(&mut self, ui: &mut egui::Ui) {
         let Some(owner) = self.logic.owner.clone() else {
             ui.label(RichText::new("Pick what the rules are on, in the list on the left.").weak());
@@ -746,79 +737,77 @@ impl EditorApp {
             return;
         }
         let owner_name = self.owner_name(&owner);
-        ui_kit::heading(ui, Kind::Parts, "Behaviour");
-        ui.label(RichText::new(owner_name).weak());
-        let mut name = self
+        let behaviour = self
             .logic
             .current()
             .map(|b| b.name.clone())
             .unwrap_or_default();
-        if ui
-            .add(egui::TextEdit::singleline(&mut name).desired_width(f32::INFINITY))
-            .note("The behaviour's name. Show as C# uses it for the class name.")
-            .changed()
-            && let Some(b) = self.logic.current_mut()
-        {
-            b.name = name;
-            self.logic.label("Renamed a behaviour");
-        }
         if self.logic.current().is_some_and(|b| b.script.is_some()) {
+            ui_kit::editing_header(
+                ui,
+                Kind::Parts,
+                "C# script",
+                &behaviour,
+                &format!("on {owner_name}"),
+            );
+            self.behaviour_name_row(ui);
             self.script_inspector(ui);
             return;
         }
 
-        let targets = self.link_targets();
-        let issues: Vec<tf_logic::Issue> = self
-            .logic
-            .current()
-            .map(|b| {
-                let mut all = tf_logic::check(b);
-                all.extend(tf_logic::scene_issues(&self.logic.behaviours, b));
-                all.extend(tf_logic::links::issues(b, &targets));
-                all.extend(tf_logic::input::control_issues(b, &self.logic.controls));
-                all
-            })
-            .unwrap_or_default();
-        if !issues.is_empty() {
-            ui.add_space(6.0);
-            ui_kit::heading(ui, Kind::Look, &format!("Things to fix: {}", issues.len()));
-            for i in issues.iter().take(6) {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(&i.message);
-                    if let Some(node) = i.node
-                        && ui
-                            .small_button("Show me")
-                            .note("Picks the box and moves the canvas to it.")
-                            .clicked()
-                    {
-                        self.logic.view.selected = [node].into();
-                        let at = self
-                            .logic
-                            .current()
-                            .and_then(|b| b.graph.node(node))
-                            .map(|n| (n.pos, crate::graph_view::node_size(&n.kind)));
-                        if let Some((pos, size)) = at {
-                            self.logic.view.show_area(pos, size);
-                        }
-                    }
-                });
-            }
-        }
-
-        ui.add_space(6.0);
-        self.logic_fields(ui);
-        self.logic_defs(ui);
-        self.logic_controls(ui);
-
-        ui.add_space(6.0);
+        // A box picked on the canvas wins over a pick in the Logic list.
         let picked: Vec<NodeId> = self.logic.view.selected.iter().copied().collect();
-        match picked.as_slice() {
-            [id] => self.logic_box_settings(ui, *id),
-            [] => {
-                ui.label(RichText::new("Click a box on the canvas to change it.").weak());
-            }
-            many => {
-                ui.label(format!("{} boxes picked. Delete removes them.", many.len()));
+        if !picked.is_empty() {
+            self.logic.picked_def = None;
+        }
+        if let Some(id) = self.logic.locked
+            && self
+                .logic
+                .current()
+                .is_none_or(|b| b.graph.node(id).is_none())
+        {
+            self.logic.locked = None;
+        }
+        let place = format!("in {behaviour}, on {owner_name}");
+        let shown = self.logic.locked.or(if picked.len() == 1 {
+            Some(picked[0])
+        } else {
+            None
+        });
+        if let Some(id) = shown {
+            self.lock_row(ui, id);
+            self.logic_box_settings(ui, id, &place);
+        } else if picked.len() > 1 {
+            ui_kit::editing_header(
+                ui,
+                Kind::Shape,
+                "Boxes",
+                &format!("{} picked", picked.len()),
+                &place,
+            );
+            ui.label("Delete removes them. Ctrl+C copies them, Ctrl+D duplicates them.");
+        } else if let Some(def) = self.logic.picked_def.filter(|d| self.def_exists(*d)) {
+            self.def_inspector(ui, def, &place);
+        } else {
+            self.logic.picked_def = None;
+            ui_kit::editing_header(
+                ui,
+                Kind::Parts,
+                "Behaviour",
+                &behaviour,
+                &format!("on {owner_name}"),
+            );
+            self.behaviour_name_row(ui);
+            if let Some(b) = self.logic.current() {
+                ui.label(
+                    RichText::new(format!(
+                        "{} boxes, {} fields, {} methods. Click a box on the canvas, or something in the Logic list, to change it here.",
+                        b.graph.nodes().len(),
+                        b.fields.len(),
+                        b.methods.len()
+                    ))
+                    .weak(),
+                );
             }
         }
 
@@ -865,7 +854,91 @@ impl EditorApp {
             });
     }
 
-    fn logic_box_settings(&mut self, ui: &mut egui::Ui, id: NodeId) {
+    /// The behaviour's name, which changes on Enter or clicking away.
+    fn behaviour_name_row(&mut self, ui: &mut egui::Ui) {
+        let mut name = self
+            .logic
+            .current()
+            .map(|b| b.name.clone())
+            .unwrap_or_default();
+        ui.horizontal(|ui| {
+            ui.label("Name");
+            let (r, changed) =
+                ui_kit::commit_text(ui, ("logic_behaviour_name", self.logic.open), &mut name, ui.available_width());
+            r.note("Name\nThe behaviour's name. Show as C# uses it for the class name. Enter keeps it, Esc puts back the old one. You can also double-click it in the Logic list.");
+            if changed
+                && !name.trim().is_empty()
+                && let Some(b) = self.logic.current_mut()
+            {
+                b.name = name.trim().to_owned();
+                self.logic.label("Renamed a behaviour");
+            }
+        });
+    }
+
+    /// The Inspector's lock: while on, it stays on this box whatever you
+    /// pick on the canvas, as Unity's Inspector lock and Unreal's Details
+    /// lock do.
+    fn lock_row(&mut self, ui: &mut egui::Ui, id: NodeId) {
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let locked = self.logic.locked == Some(id);
+                let word = if locked { "Locked" } else { "Lock" };
+                if ui
+                    .add(egui::Button::selectable(locked, word))
+                    .note(if locked {
+                        "Locked\nThe Inspector stays on this box whatever you pick. Press to follow what you pick again."
+                    } else {
+                        "Lock\nKeeps the Inspector on this box while you click other boxes on the canvas."
+                    })
+                    .clicked()
+                {
+                    self.logic.locked = if locked { None } else { Some(id) };
+                }
+            });
+        });
+    }
+
+    /// Whether something picked in the Logic list still exists.
+    fn def_exists(&self, def: DefPick) -> bool {
+        let Some(b) = self.logic.current() else {
+            return false;
+        };
+        match def {
+            DefPick::Field(i) => i < b.fields.len(),
+            DefPick::Method(i) => i < b.methods.len(),
+            DefPick::Enum(i) => i < b.enums.len(),
+            DefPick::Struct(i) => i < b.structs.len(),
+            DefPick::Control(i) => i < self.logic.controls.len(),
+        }
+    }
+
+    /// A field, method, enum, struct or control on its own, under a header.
+    fn def_inspector(&mut self, ui: &mut egui::Ui, def: DefPick, place: &str) {
+        let Some(b) = self.logic.current() else {
+            return;
+        };
+        let (what, kind, name) = match def {
+            DefPick::Field(i) => ("Field", Kind::Amount, b.fields[i].name.clone()),
+            DefPick::Method(i) => ("Method", Kind::Motion, b.methods[i].name.clone()),
+            DefPick::Enum(i) => ("Enum", Kind::Look, b.enums[i].name.clone()),
+            DefPick::Struct(i) => ("Struct", Kind::Parts, b.structs[i].name.clone()),
+            DefPick::Control(i) => ("Control", Kind::Play, self.logic.controls[i].name.clone()),
+        };
+        let place = if matches!(def, DefPick::Control(_)) {
+            "shared by every behaviour in the scene".to_owned()
+        } else {
+            place.to_owned()
+        };
+        ui_kit::editing_header(ui, kind, what, &name, &place);
+        match def {
+            DefPick::Field(i) => self.logic_fields(ui, Some(i)),
+            DefPick::Control(i) => self.logic_controls(ui, Some(i)),
+            other => self.logic_defs(ui, Some(other)),
+        }
+    }
+
+    fn logic_box_settings(&mut self, ui: &mut egui::Ui, id: NodeId, place: &str) {
         let sounds = self.sound_choices();
         let mut bring: Option<String> = None;
         let Some(b) = self.logic.current() else {
@@ -884,7 +957,7 @@ impl EditorApp {
             })
             .collect();
         let w = k.op.word();
-        ui_kit::heading(ui, Kind::Shape, w.title);
+        ui_kit::editing_header(ui, Kind::Shape, "Box", w.title, place);
         ui.label(RichText::new(w.help).weak());
         ui.label(RichText::new(format!("Where to use it: {}", k.op.use_when())).weak());
         let mut changed = false;
@@ -904,11 +977,14 @@ impl EditorApp {
                         }
                     })
                     .response
-                    .note("Method\nWhich of your methods this box is for. Add and change them under Methods in the Inspector.");
+                    .note("Method\nWhich of your methods this box is for. Add them under Methods in the Logic list on the left.");
             });
             if defs.methods.is_empty() {
                 ui.label(
-                    RichText::new("Add a method under Methods in the Inspector first.").weak(),
+                    RichText::new(
+                        "Add a method under Methods in the Logic list on the left first.",
+                    )
+                    .weak(),
                 );
             }
         } else if w.named == Some("Sound") {
@@ -918,14 +994,16 @@ impl EditorApp {
             let what = w.named.unwrap_or_default();
             ui.horizontal(|ui| {
                 ui.label(what);
-                let r = ui
-                    .add(egui::TextEdit::singleline(&mut k.name).id(egui::Id::unique(("logic_box_text", id))))
-                    .note(if k.op == Op::LocalVariable {
-                        "The local variable's C# name, used by the boxes after this one in its block. C# style is camelCase, like distanceToPlayer."
-                    } else {
-                        "The text, with {name} where a variable's value goes, as C#'s $\"...\" writes it."
-                    });
-                if r.changed() {
+                // Changes on Enter or clicking away, so a half-typed name
+                // never renames anything (Esc puts back the old one).
+                let (r, new_name) =
+                    ui_kit::commit_text(ui, ("logic_box_text", id), &mut k.name, 140.0);
+                r.note(if k.op == Op::LocalVariable {
+                    "The local variable's C# name, used by the boxes after this one in its block. C# style is camelCase, like distanceToPlayer. Enter keeps it, Esc puts back the old one."
+                } else {
+                    "The text, with {name} where a variable's value goes, as C#'s $\"...\" writes it. Enter keeps it, Esc puts back the old one."
+                });
+                if new_name {
                     changed = true;
                     renamed_variable = k.op.uses_variable();
                 }
@@ -1054,7 +1132,7 @@ impl EditorApp {
             b.sync_boxes();
             if renamed_variable && let Some(name) = self.logic.declare_and_tidy().first() {
                 self.message = format!(
-                    "Added the field {name} (public float). Change it under Fields in the Inspector."
+                    "Added the field {name} (public float). Change it under Fields in the Logic list on the left."
                 );
             }
             self.logic.label(format!("Changed {title}"));

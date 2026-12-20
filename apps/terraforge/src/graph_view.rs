@@ -78,6 +78,18 @@ pub enum GraphEvent {
     /// Something picked from a right-click menu. `at` is where the menu
     /// was opened, in graph units, so Paste lands there.
     Action { action: NodeAction, at: [f32; 2] },
+    /// Add a node here: picked from the right-click menu of empty space,
+    /// only when [`GraphView::offers_add`] is on. `at` is in graph units,
+    /// `screen` is where the menu was, for the editor's search list.
+    AddHere { at: [f32; 2], screen: Pos2 },
+    /// A link dragged from an output and let go over empty space, only when
+    /// [`GraphView::offers_add`] is on: the editor offers the nodes that
+    /// can take it, as Unreal does when you drag off a pin.
+    DroppedLink {
+        from: OutPin,
+        at: [f32; 2],
+        screen: Pos2,
+    },
 }
 
 /// Copy, paste and the other things done to picked nodes, by key or from a
@@ -240,6 +252,12 @@ pub struct GraphView {
     last_rect: Rect,
     /// Where the last right-click menu was opened, in graph units.
     menu_at: [f32; 2],
+    /// Where on screen, for an Add search list opened from it.
+    menu_screen: Pos2,
+    /// The editor can add nodes from a search list: the right-click menu of
+    /// empty space gets "Add a box here" and a link let go over empty space
+    /// asks for one.
+    pub offers_add: bool,
 }
 
 impl Default for GraphView {
@@ -253,6 +271,8 @@ impl Default for GraphView {
             fit_pending: true,
             last_rect: Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0)),
             menu_at: [0.0; 2],
+            menu_screen: Pos2::ZERO,
+            offers_add: false,
         }
     }
 }
@@ -267,6 +287,12 @@ impl GraphView {
     pub fn centre(&self) -> [f32; 2] {
         let c = (self.last_rect.center() - self.last_rect.min - self.pan) / self.zoom;
         [c.x, c.y]
+    }
+
+    /// A point on screen in graph units, as of the last frame.
+    pub fn to_graph(&self, p: Pos2) -> [f32; 2] {
+        let g = (p - self.last_rect.min - self.pan) / self.zoom;
+        [g.x, g.y]
     }
 
     /// Where a node at `pos` of `size` is on screen, as of the last frame.
@@ -580,9 +606,24 @@ impl GraphView {
         {
             let g = (p - rect.min - self.pan) / self.zoom;
             self.menu_at = [g.x, g.y];
+            self.menu_screen = p;
         }
         let at = self.menu_at;
-        canvas.context_menu(|ui| node_menu(ui, false, at, &mut events));
+        let (offers_add, screen) = (self.offers_add, self.menu_screen);
+        canvas.context_menu(|ui| {
+            if offers_add {
+                if ui
+                    .button("Add a box here...")
+                    .note("Add a box here\nOpens a search of every box, to add one where you right-clicked. Key: Space over the canvas.")
+                    .clicked()
+                {
+                    events.push(GraphEvent::AddHere { at, screen });
+                    ui.close();
+                }
+                ui.separator();
+            }
+            node_menu(ui, false, at, &mut events);
+        });
 
         let zoom = self.zoom;
         let origin = rect.min + self.pan;
@@ -858,6 +899,20 @@ impl GraphView {
                     Ok(()) => events.push(GraphEvent::Changed(format!("Linked {name}"))),
                     Err(e) => events.push(GraphEvent::Message(e.message().to_string())),
                 }
+            } else if self.offers_add
+                && let Some(p) = pointer
+                && rect.contains(p)
+                && !graph.nodes().iter().any(|n| {
+                    let size = node_size(&n.kind);
+                    Rect::from_min_size(to_screen(n.pos), vec2(size[0], size[1]) * zoom).contains(p)
+                })
+            {
+                let g = (p - rect.min - self.pan) / self.zoom;
+                events.push(GraphEvent::DroppedLink {
+                    from: drag.from,
+                    at: [g.x, g.y],
+                    screen: p,
+                });
             }
         }
 

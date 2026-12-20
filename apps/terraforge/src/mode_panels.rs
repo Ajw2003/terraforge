@@ -33,7 +33,7 @@ pub struct Panels {
     /// The bottom of the left column: the Library, or the material and texture
     /// lists in Materials mode.
     pub library: bool,
-    /// The Guide above the Inspector, also called the Help slot. A running
+    /// The Guide at the foot of the left column, also called the Help slot. A running
     /// guide, the Glossary and the Keyboard shortcuts list always show it.
     pub guide: bool,
     /// The Timeline above the Status bar.
@@ -138,10 +138,11 @@ impl Mode {
 impl EditorApp {
     /// The regions shown right now.
     pub fn shown_panels(&self) -> Panels {
-        if self.settings.show_every_panel {
-            return Panels::EVERY;
-        }
-        let mut panels = self.mode.panels();
+        let mut panels = if self.settings.show_every_panel {
+            Panels::EVERY
+        } else {
+            self.mode.panels()
+        };
         if self.guide.is_some()
             || self.guides.picker_open
             || self.guides.list_open
@@ -151,6 +152,18 @@ impl EditorApp {
             || self.help.performance_open
         {
             panels.guide = true;
+        }
+        // Regions hidden from the Window menu.
+        let hide = &self.layout_state.sizes;
+        if hide.hide_tool_shelf {
+            panels.tool_shelf = false;
+        }
+        if hide.hide_left {
+            panels.scene_list = false;
+            panels.library = false;
+        }
+        if hide.hide_timeline {
+            panels.timeline = false;
         }
         panels
     }

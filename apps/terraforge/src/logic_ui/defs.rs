@@ -4,8 +4,8 @@
 use eframe::egui::{self, RichText};
 use tf_logic::{EnumDef, LogicNode, MethodDef, Op, Param, PinKind, StructDef};
 
-use super::defs_of;
 use super::fields::type_picker;
+use super::{DefPick, defs_of};
 use crate::app::EditorApp;
 use crate::help::Note;
 
@@ -97,8 +97,14 @@ fn free_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
 }
 
 impl EditorApp {
-    /// The Methods, Enums and Structs sections of the Inspector.
-    pub(super) fn logic_defs(&mut self, ui: &mut egui::Ui) {
+    /// The Methods, Enums and Structs parts of the Inspector, or with
+    /// `only` the one picked in the Logic list.
+    pub(super) fn logic_defs(&mut self, ui: &mut egui::Ui, only: Option<DefPick>) {
+        let plain = only.is_some();
+        let one = |want: fn(usize) -> DefPick, i: usize| only.is_none_or(|o| o == want(i));
+        let shows = |want: fn(usize) -> DefPick| {
+            only.is_none_or(|o| std::mem::discriminant(&o) == std::mem::discriminant(&want(0)))
+        };
         let Some(b) = self.logic.current() else {
             return;
         };
@@ -109,24 +115,32 @@ impl EditorApp {
         let mut structs = b.structs.clone();
         let mut e = Edit::default();
 
-        egui::CollapsingHeader::new(format!("Methods ({})", methods.len()))
-            .id_salt("logic_methods")
-            .show(ui, |ui| {
-                ui.label(
+        if shows(DefPick::Method) {
+            crate::ui_kit::part(
+                ui,
+                plain,
+                format!("Methods ({})", methods.len()),
+                "logic_methods",
+                false,
+                |ui| {
+                    ui.label(
                     RichText::new("Your own methods: a Method box starts each one's chain, Return gives back its value, and Call runs it. C# style is PascalCase, like AddScore.")
                         .weak(),
                 );
-                let mut remove = None;
-                for (i, m) in methods.iter_mut().enumerate() {
-                    ui.separator();
-                    let old = m.name.clone();
-                    ui.horizontal(|ui| {
+                    let mut remove = None;
+                    for (i, m) in methods.iter_mut().enumerate() {
+                        if !one(DefPick::Method, i) {
+                            continue;
+                        }
+                        if !plain {
+                            ui.separator();
+                        }
+                        let old = m.name.clone();
+                        ui.horizontal(|ui| {
                         ui.label("Name");
-                        if ui
-                            .add(egui::TextEdit::singleline(&mut m.name).desired_width(120.0))
-                            .note("Name\nThe method's C# name. Its Method, Call and Return boxes follow a new name.")
-                            .changed()
-                        {
+                        let (r, new_name) = crate::ui_kit::commit_text(ui, ("logic_method_name", i), &mut m.name, 120.0);
+                        r.note("Name\nThe method's C# name. Its Method, Call and Return boxes follow a new name. Enter keeps it, Esc puts back the old one.");
+                        if new_name {
                             e.changed = true;
                             e.renamed = Some((old.clone(), m.name.clone()));
                             e.label = Some(format!("Renamed the method {old}"));
@@ -139,7 +153,7 @@ impl EditorApp {
                             remove = Some(i);
                         }
                     });
-                    ui.horizontal(|ui| {
+                        ui.horizontal(|ui| {
                         let mut gives = m.returns.is_some();
                         if ui
                             .checkbox(&mut gives, "Gives back")
@@ -159,59 +173,88 @@ impl EditorApp {
                             ui.label(RichText::new("void").monospace().weak());
                         }
                     });
-                    e.changed |= ui
+                        e.changed |= ui
                         .checkbox(&mut m.public, "Public")
                         .note("Public\nOther behaviours can run it with Call on, as enemy.Get<Enemy>().TakeDamage(10). Otherwise it is private, as C# advises for anything only these rules use.")
                         .changed();
-                    ui.label("Parameters");
-                    e.changed |= params_editor(ui, &format!("logic_param_{i}"), "Parameter", &mut m.params, &defs);
-                    ui.label(RichText::new(tf_logic::csharp::method_line(&defs, m)).monospace().weak())
+                        ui.label("Parameters");
+                        e.changed |= params_editor(
+                            ui,
+                            &format!("logic_param_{i}"),
+                            "Parameter",
+                            &mut m.params,
+                            &defs,
+                        );
+                        ui.label(
+                            RichText::new(tf_logic::csharp::method_line(&defs, m))
+                                .monospace()
+                                .weak(),
+                        )
                         .note("In C#\nThe method's first line.");
-                }
-                if let Some(i) = remove {
-                    let gone = methods.remove(i);
-                    e.changed = true;
-                    e.label = Some(format!("Deleted the method {}", gone.name));
-                }
-                ui.add_space(2.0);
-                if ui
+                    }
+                    if let Some(i) = remove {
+                        let gone = methods.remove(i);
+                        e.changed = true;
+                        e.label = Some(format!("Deleted the method {}", gone.name));
+                    }
+                    ui.add_space(2.0);
+                    if !plain
+                    && ui
                     .button("Add a method")
                     .note("Add a method\nA new void method with no parameters, and its Method box on the canvas.")
                     .clicked()
                 {
                     e.add_method = true;
                 }
-            });
+                },
+            );
+        }
 
-        egui::CollapsingHeader::new(format!("Enums ({})", enums.len()))
-            .id_salt("logic_enums")
-            .show(ui, |ui| {
-                ui.label(
+        if shows(DefPick::Enum) {
+            crate::ui_kit::part(
+                ui,
+                plain,
+                format!("Enums ({})", enums.len()),
+                "logic_enums",
+                false,
+                |ui| {
+                    ui.label(
                     RichText::new("Your own enums: a type with a set of named values, like Weapon with Sword, Bow and Wand. Use them for fields, local variables and Switch.")
                         .weak(),
                 );
-                let mut remove = None;
-                for (i, d) in enums.iter_mut().enumerate() {
-                    ui.separator();
-                    ui.horizontal(|ui| {
-                        ui.label("Name");
-                        e.changed |= ui
-                            .add(egui::TextEdit::singleline(&mut d.name).desired_width(120.0))
-                            .note("Name\nThe enum's C# name. C# style is PascalCase, like Weapon.")
-                            .changed();
-                        let used = uses.get(i).copied().unwrap_or(0);
-                        if ui
-                            .add_enabled(used == 0, egui::Button::new("Delete").small())
-                            .note("Delete\nRemoves this enum. You can undo this.")
-                            .disabled_note(used_note(used))
-                            .clicked()
-                        {
-                            remove = Some(i);
+                    let mut remove = None;
+                    for (i, d) in enums.iter_mut().enumerate() {
+                        if !one(DefPick::Enum, i) {
+                            continue;
                         }
-                    });
-                    let mut drop = None;
-                    for (v, name) in d.values.iter_mut().enumerate() {
+                        if !plain {
+                            ui.separator();
+                        }
                         ui.horizontal(|ui| {
+                            ui.label("Name");
+                            let (r, new_name) = crate::ui_kit::commit_text(
+                                ui,
+                                ("logic_enum_name", i),
+                                &mut d.name,
+                                120.0,
+                            );
+                            e.changed |= new_name;
+                            r.note(
+                                "Name\nThe enum's C# name. C# style is PascalCase, like Weapon.",
+                            );
+                            let used = uses.get(i).copied().unwrap_or(0);
+                            if ui
+                                .add_enabled(used == 0, egui::Button::new("Delete").small())
+                                .note("Delete\nRemoves this enum. You can undo this.")
+                                .disabled_note(used_note(used))
+                                .clicked()
+                            {
+                                remove = Some(i);
+                            }
+                        });
+                        let mut drop = None;
+                        for (v, name) in d.values.iter_mut().enumerate() {
+                            ui.horizontal(|ui| {
                             ui.add_space(12.0);
                             e.changed |= ui
                                 .add(egui::TextEdit::singleline(name).desired_width(100.0))
@@ -221,85 +264,123 @@ impl EditorApp {
                                 drop = Some(v);
                             }
                         });
-                    }
-                    if let Some(v) = drop {
-                        d.values.remove(v);
-                        e.changed = true;
-                    }
-                    ui.horizontal(|ui| {
-                        ui.add_space(12.0);
-                        if ui.small_button("Add a value").note("Add a value\nOne more named value.").clicked() {
-                            let name = free_name("Value", |n| d.values.iter().any(|v| v == n));
-                            d.values.push(name);
+                        }
+                        if let Some(v) = drop {
+                            d.values.remove(v);
                             e.changed = true;
                         }
-                    });
-                    ui.label(
-                        RichText::new(format!("public enum {} {{ {} }}", d.name.trim(), d.values.join(", ")))
+                        ui.horizontal(|ui| {
+                            ui.add_space(12.0);
+                            if ui
+                                .small_button("Add a value")
+                                .note("Add a value\nOne more named value.")
+                                .clicked()
+                            {
+                                let name = free_name("Value", |n| d.values.iter().any(|v| v == n));
+                                d.values.push(name);
+                                e.changed = true;
+                            }
+                        });
+                        ui.label(
+                            RichText::new(format!(
+                                "public enum {} {{ {} }}",
+                                d.name.trim(),
+                                d.values.join(", ")
+                            ))
                             .monospace()
                             .weak(),
-                    );
-                }
-                if let Some(i) = remove {
-                    e.remove_type = Some(PinKind::Enum(i as u8));
-                }
-                ui.add_space(2.0);
-                if enums.len() < 200
-                    && ui
-                        .button("Add an enum")
-                        .note("Add an enum\nA new enum with three values to rename.")
-                        .clicked()
-                {
-                    let name = free_name("Choice", |n| enums.iter().any(|d| d.name == n));
-                    enums.push(EnumDef {
-                        name,
-                        values: vec!["First".into(), "Second".into(), "Third".into()],
-                    });
-                    e.changed = true;
-                    e.label = Some("Added an enum".into());
-                }
-            });
+                        );
+                    }
+                    if let Some(i) = remove {
+                        e.remove_type = Some(PinKind::Enum(i as u8));
+                    }
+                    ui.add_space(2.0);
+                    if !plain
+                        && enums.len() < 200
+                        && ui
+                            .button("Add an enum")
+                            .note("Add an enum\nA new enum with three values to rename.")
+                            .clicked()
+                    {
+                        let name = free_name("Choice", |n| enums.iter().any(|d| d.name == n));
+                        enums.push(EnumDef {
+                            name,
+                            values: vec!["First".into(), "Second".into(), "Third".into()],
+                        });
+                        e.changed = true;
+                        e.label = Some("Added an enum".into());
+                    }
+                },
+            );
+        }
 
         let enum_count = enums.len();
-        egui::CollapsingHeader::new(format!("Structs ({})", structs.len()))
-            .id_salt("logic_structs")
-            .show(ui, |ui| {
-                ui.label(
+        if shows(DefPick::Struct) {
+            crate::ui_kit::part(
+                ui,
+                plain,
+                format!("Structs ({})", structs.len()),
+                "logic_structs",
+                false,
+                |ui| {
+                    ui.label(
                     RichText::new("Your own structs: a type made of fields, like an Enemy with a name and health. A struct is copied when it is set, as in C#.")
                         .weak(),
                 );
-                let mut remove = None;
-                for (i, d) in structs.iter_mut().enumerate() {
-                    ui.separator();
-                    ui.horizontal(|ui| {
-                        ui.label("Name");
-                        e.changed |= ui
-                            .add(egui::TextEdit::singleline(&mut d.name).desired_width(120.0))
-                            .note("Name\nThe struct's C# name. C# style is PascalCase, like Enemy.")
-                            .changed();
-                        let used = uses.get(enum_count + i).copied().unwrap_or(0);
-                        if ui
-                            .add_enabled(used == 0, egui::Button::new("Delete").small())
-                            .note("Delete\nRemoves this struct. You can undo this.")
-                            .disabled_note(used_note(used))
-                            .clicked()
-                        {
-                            remove = Some(i);
+                    let mut remove = None;
+                    for (i, d) in structs.iter_mut().enumerate() {
+                        if !one(DefPick::Struct, i) {
+                            continue;
                         }
-                    });
-                    e.changed |= params_editor(ui, &format!("logic_struct_{i}"), "Field", &mut d.fields, &defs);
-                    let mut lines = format!("public struct {}\n{{", d.name.trim());
-                    for f in &d.fields {
-                        lines += &format!("\n    public {} {};", defs.type_name(f.kind), f.name.trim());
+                        if !plain {
+                            ui.separator();
+                        }
+                        ui.horizontal(|ui| {
+                            ui.label("Name");
+                            let (r, new_name) = crate::ui_kit::commit_text(
+                                ui,
+                                ("logic_struct_name", i),
+                                &mut d.name,
+                                120.0,
+                            );
+                            e.changed |= new_name;
+                            r.note(
+                                "Name\nThe struct's C# name. C# style is PascalCase, like Enemy.",
+                            );
+                            let used = uses.get(enum_count + i).copied().unwrap_or(0);
+                            if ui
+                                .add_enabled(used == 0, egui::Button::new("Delete").small())
+                                .note("Delete\nRemoves this struct. You can undo this.")
+                                .disabled_note(used_note(used))
+                                .clicked()
+                            {
+                                remove = Some(i);
+                            }
+                        });
+                        e.changed |= params_editor(
+                            ui,
+                            &format!("logic_struct_{i}"),
+                            "Field",
+                            &mut d.fields,
+                            &defs,
+                        );
+                        let mut lines = format!("public struct {}\n{{", d.name.trim());
+                        for f in &d.fields {
+                            lines += &format!(
+                                "\n    public {} {};",
+                                defs.type_name(f.kind),
+                                f.name.trim()
+                            );
+                        }
+                        lines += "\n}";
+                        ui.label(RichText::new(lines).monospace().weak());
                     }
-                    lines += "\n}";
-                    ui.label(RichText::new(lines).monospace().weak());
-                }
-                if let Some(i) = remove {
-                    e.remove_type = Some(PinKind::Struct(i as u8));
-                }
-                ui.add_space(2.0);
-                if structs.len() < 200
+                    if let Some(i) = remove {
+                        e.remove_type = Some(PinKind::Struct(i as u8));
+                    }
+                    ui.add_space(2.0);
+                    if !plain
+                    && structs.len() < 200
                     && ui
                         .button("Add a struct")
                         .note("Add a struct\nA new struct with a name and a number to start with.")
@@ -316,7 +397,9 @@ impl EditorApp {
                     e.changed = true;
                     e.label = Some("Added a struct".into());
                 }
-            });
+                },
+            );
+        }
 
         if e.add_method {
             let at = self.logic.view.paste_spot(None);
@@ -379,4 +462,71 @@ fn used_note(used: usize) -> String {
         "Used in {used} place{}: fields, boxes, methods or struct fields. Change those first.",
         if used == 1 { "" } else { "s" }
     )
+}
+
+impl EditorApp {
+    /// A new void method with no parameters, and its Method box.
+    pub(super) fn add_method(&mut self) {
+        let at = self.logic.view.paste_spot(None);
+        let Some(b) = self.logic.current_mut() else {
+            return;
+        };
+        let name = free_name("NewMethod", |n| b.methods.iter().any(|m| m.name == n));
+        b.methods.push(MethodDef {
+            public: false,
+            name: name.clone(),
+            ..Default::default()
+        });
+        let mut node = LogicNode::new(Op::Method);
+        node.name = name.clone();
+        b.graph.add(node, at);
+        b.sync_boxes();
+        self.logic.label(format!("Added the method {name}"));
+        self.message = format!(
+            "Added the method {name} and its box. Change it in the Inspector, link boxes after it, and run it with a Call box. You can undo this."
+        );
+    }
+
+    /// A new enum with three values to rename.
+    pub(super) fn add_enum(&mut self) {
+        let Some(b) = self.logic.current_mut() else {
+            return;
+        };
+        if b.enums.len() >= 200 {
+            return;
+        }
+        let name = free_name("Choice", |n| b.enums.iter().any(|d| d.name == n));
+        b.enums.push(EnumDef {
+            name: name.clone(),
+            values: vec!["First".into(), "Second".into(), "Third".into()],
+        });
+        b.sync_boxes();
+        self.logic.label(format!("Added the enum {name}"));
+    }
+
+    /// A new struct with a name and a number to start with.
+    pub(super) fn add_struct(&mut self) {
+        let Some(b) = self.logic.current_mut() else {
+            return;
+        };
+        if b.structs.len() >= 200 {
+            return;
+        }
+        let name = free_name("Item", |n| b.structs.iter().any(|d| d.name == n));
+        b.structs.push(StructDef {
+            name: name.clone(),
+            fields: vec![
+                Param {
+                    name: "name".into(),
+                    kind: PinKind::Text,
+                },
+                Param {
+                    name: "amount".into(),
+                    kind: PinKind::Int,
+                },
+            ],
+        });
+        b.sync_boxes();
+        self.logic.label(format!("Added the struct {name}"));
+    }
 }

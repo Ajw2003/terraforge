@@ -17,13 +17,14 @@ pub enum Area {
     TopBar,
     /// The Tool shelf, down the left edge.
     Tools,
-    /// The Library or Scene list, left of the view.
+    /// The Library or Scene list (Logic's lists), the top of the left column.
     Library,
     /// The 3D view, or a mode's canvas, in the middle.
     View,
-    /// The Inspector, down the right.
+    /// The Inspector, the whole right column.
     Inspector,
-    /// The top of the right column: Guide, Build, Performance, the Rigging steps.
+    /// The help slot at the foot of the left column: Guide, Build,
+    /// Performance, the Rigging steps. (Named for where it used to be.)
     Right,
     /// The bottom: the bottom bar and the Timeline.
     Bottom,
@@ -771,16 +772,18 @@ fn where_map(p: &egui::Painter, r: Rect, lit: &[Area], ink: &Ink) {
             Tools => Rect::from_min_max(Pos2::new(l, t + top), Pos2::new(l + tools, b - bottom)),
             Library => Rect::from_min_max(
                 Pos2::new(l + tools, t + top),
-                Pos2::new(l + tools + library, b - bottom),
+                Pos2::new(
+                    l + tools + library,
+                    t + top + (r.height() - top - bottom) * 0.6,
+                ),
             ),
             Right => Rect::from_min_max(
-                Pos2::new(rr - right, t + top),
-                Pos2::new(rr, t + top + (r.height() - top - bottom) * 0.4),
+                Pos2::new(l + tools, t + top + (r.height() - top - bottom) * 0.6),
+                Pos2::new(l + tools + library, b - bottom),
             ),
-            Inspector => Rect::from_min_max(
-                Pos2::new(rr - right, t + top + (r.height() - top - bottom) * 0.4),
-                Pos2::new(rr, b - bottom),
-            ),
+            Inspector => {
+                Rect::from_min_max(Pos2::new(rr - right, t + top), Pos2::new(rr, b - bottom))
+            }
             View => Rect::from_min_max(
                 Pos2::new(l + tools + library, t + top),
                 Pos2::new(rr - right, b - bottom),

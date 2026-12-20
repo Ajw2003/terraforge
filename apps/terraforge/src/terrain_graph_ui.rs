@@ -672,6 +672,7 @@ impl EditorApp {
                 GraphEvent::Changed(label) => g.edit_label = Some(label),
                 GraphEvent::Message(text) => self.message = text,
                 GraphEvent::Action { action, at } => actions.push((action, at)),
+                GraphEvent::AddHere { .. } | GraphEvent::DroppedLink { .. } => {}
             }
         }
         for (action, at) in actions {
@@ -889,7 +890,13 @@ impl EditorApp {
                     .expect("checked")
                     .kind
                     .clone();
-                ui_kit::heading(ui, Kind::Parts, &format!("Picked step: {}", op.title()));
+                ui_kit::editing_header(
+                    ui,
+                    Kind::Parts,
+                    "Step",
+                    &op.title(),
+                    "in the terrain graph",
+                );
                 if let Some(t) = self.terrain_graph.pictures.get(&id) {
                     ui.add(egui::Image::new((t.id(), egui::vec2(96.0, 96.0))))
                         .note("This step's result, seen from above.");

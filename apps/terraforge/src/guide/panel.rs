@@ -1,4 +1,4 @@
-//! The Guide tab at the top of the right column: a running guide, the
+//! The Guide tab at the foot of the left column: a running guide, the
 //! grouped list of guides (Help > Guides) and "What do you want to make?".
 
 use super::paths::{self, PATHS};
@@ -164,65 +164,84 @@ impl EditorApp {
         ui.add_space(4.0);
         self.guide_buttons(ui, &running);
         ui.add_space(4.0);
+        // The title and buttons stay put; the steps scroll under them, so
+        // Next step and Take me back never scroll out of view.
+        egui::ScrollArea::vertical()
+            .id_salt(("guide_steps", def.id))
+            .auto_shrink(false)
+            .show(ui, |ui| {
 
-        let accent = ui.visuals().selection.bg_fill;
-        for (i, step) in def.steps.iter().enumerate() {
-            let state = running.state_of(i);
-            if state == StepState::Next && self.settings.guide_pacing == GuidePacing::OneAtATime {
-                continue;
-            }
-            let text = format!(
-                "{}. {}   ({})",
-                i + 1,
-                as_shown(ui.ctx(), &running.fill(step.name)),
-                state.word()
-            );
-            let text = match state {
-                StepState::Seen | StepState::Done => RichText::new(text).weak(),
-                StepState::Current => RichText::new(text).strong().color(accent),
-                StepState::Next => RichText::new(text),
-            };
-            ui.label(text);
-            if state == StepState::Current {
-                ui.indent(("guide_how", i), |ui| {
-                    ui.label(as_shown(ui.ctx(), &running.fill(step.how)));
-                    let ctx = ui.ctx().clone();
-                    super::pictures::show(ui, def, i, step, &|t| as_shown(&ctx, t));
-                    let ticks = match step
-                        .sign
-                        .when()
-                        .map(|w| as_shown(ui.ctx(), &running.fill(&w)))
+            let accent = ui.visuals().selection.bg_fill;
+            for (i, step) in def.steps.iter().enumerate() {
+                let state = running.state_of(i);
+                if state == StepState::Next && self.settings.guide_pacing == GuidePacing::OneAtATime {
+                    continue;
+                }
+                let text = format!(
+                    "{}. {}   ({})",
+                    i + 1,
+                    as_shown(ui.ctx(), &running.fill(step.name)),
+                    state.word()
+                );
+                let text = match state {
+                    StepState::Seen | StepState::Done => RichText::new(text).weak(),
+                    StepState::Current => RichText::new(text).strong().color(accent),
+                    StepState::Next => RichText::new(text),
+                };
+                let shown = ui.label(text);
+                if state == StepState::Current {
+                    let block = ui.indent(("guide_how", i), |ui| {
+                        ui.label(as_shown(ui.ctx(), &running.fill(step.how)));
+                        let ctx = ui.ctx().clone();
+                        super::pictures::show(ui, def, i, step, &|t| as_shown(&ctx, t));
+                        let ticks = match step
+                            .sign
+                            .when()
+                            .map(|w| as_shown(ui.ctx(), &running.fill(&w)))
+                        {
+                            Some(when) if running.held => format!(
+                                "TerraForge ticks this when {when}. You went back, so press Next step when it's done."
+                            ),
+                            Some(when) => format!("TerraForge ticks this when {when}."),
+                            None => "Press Next step when it's done.".into(),
+                        };
+                        ui.label(RichText::new(ticks).italics().small());
+                    });
+                    // When a step becomes current, scroll the help slot just
+                    // enough to show it with its picture, so neither is left
+                    // below the visible part. An outline a guide asks for
+                    // scrolls first.
+                    let mark = format!("{}#{i}", def.id);
+                    let key = egui::Id::unique("guide_step_scrolled");
+                    if ui.data(|d| d.get_temp::<String>(key)).as_deref() != Some(mark.as_str())
+                        && !super::spot::scroll_pending(ui.ctx())
                     {
-                        Some(when) if running.held => format!(
-                            "TerraForge ticks this when {when}. You went back, so press Next step when it's done."
-                        ),
-                        Some(when) => format!("TerraForge ticks this when {when}."),
-                        None => "Press Next step when it's done.".into(),
-                    };
-                    ui.label(RichText::new(ticks).italics().small());
-                });
+                        shown.union(block.response).scroll_to_me(None);
+                        ui.data_mut(|d| d.insert_temp(key, mark));
+                    }
+                }
             }
-        }
-        if self.settings.guide_pacing == GuidePacing::OneAtATime {
-            let left = def.steps.len() - running.step - 1;
-            if left > 0 {
-                ui.label(RichText::new(format!("{left} more after this.")).weak());
+            if self.settings.guide_pacing == GuidePacing::OneAtATime {
+                let left = def.steps.len() - running.step - 1;
+                if left > 0 {
+                    ui.label(RichText::new(format!("{left} more after this.")).weak());
+                }
             }
-        }
 
-        if let Some(practice) = def.practice {
-            ui.add_space(6.0);
-            ui.separator();
-            ui.label(RichText::new("Practice scene").strong());
-            ui.label(RichText::new(practice.what).weak());
-            if ui
-                .button("Open the practice scene")
-                .note("Starts a new scene made ready for this guide. Changes to the scene you have open go to its autosave first.")
-                .clicked()
-            {
-                self.open_practice();
+            if let Some(practice) = def.practice {
+                ui.add_space(6.0);
+                ui.separator();
+                ui.label(RichText::new("Practice scene").strong());
+                ui.label(RichText::new(practice.what).weak());
+                if ui
+                    .button("Open the practice scene")
+                    .note("Starts a new scene made ready for this guide. Changes to the scene you have open go to its autosave first.")
+                    .clicked()
+                {
+                    self.open_practice();
+                }
             }
-        }
+            });
     }
 
     /// Back, Next step (or Finish), Show me where and Stop guide.

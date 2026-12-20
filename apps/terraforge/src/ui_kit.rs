@@ -212,6 +212,95 @@ pub fn heading(ui: &mut egui::Ui, kind: Kind, title: &str) {
     });
 }
 
+/// The Inspector's header: what you are editing, in its colour, with where
+/// it is underneath ("in Rules 1"). Unity's Inspector and Unreal's Details
+/// panel both name the selection at the top, so a field is never edited by
+/// mistake on the wrong thing.
+pub fn editing_header(ui: &mut egui::Ui, kind: Kind, what: &str, name: &str, place: &str) {
+    let colour = kind.colour(ui.visuals().dark_mode);
+    egui::Frame::new()
+        .fill(ui.visuals().faint_bg_color)
+        .stroke(Stroke::new(1.0, colour))
+        .corner_radius(CornerRadius::same(4))
+        .inner_margin(egui::Margin::same(6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
+                kind.paint_icon(ui.painter(), rect, colour);
+                ui.label(
+                    egui::RichText::new(format!("{what} \u{b7} {name}"))
+                        .strong()
+                        .color(colour),
+                )
+                .note(format!(
+                    "{what}\nThe Inspector is showing this {}. Pick something else to change it.",
+                    what.to_lowercase()
+                ));
+            });
+            if !place.is_empty() {
+                ui.label(egui::RichText::new(place).weak());
+            }
+        });
+}
+
+/// A one-line text box that changes `value` only when you press Enter or
+/// click somewhere else; Esc puts back what was there. While you type, the
+/// text lives in the box alone, so nothing is renamed letter by letter and
+/// the box keeps the keyboard. Like Unity's delayed text fields. Gives the
+/// box's response and whether `value` changed.
+pub fn commit_text(
+    ui: &mut egui::Ui,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    value: &mut String,
+    width: f32,
+) -> (egui::Response, bool) {
+    let id = ui.make_persistent_id(("commit_text", id_salt));
+    let draft_id = id.with("draft");
+    let mut draft = ui
+        .data(|d| d.get_temp::<String>(draft_id))
+        .unwrap_or_else(|| value.clone());
+    let resp = ui.add(
+        egui::TextEdit::singleline(&mut draft)
+            .id(id)
+            .desired_width(width),
+    );
+    let mut changed = false;
+    if resp.lost_focus() {
+        let cancel = ui.input(|i| i.key_pressed(egui::Key::Escape));
+        if !cancel && draft != *value {
+            *value = draft;
+            changed = true;
+        }
+        ui.data_mut(|d| d.remove::<String>(draft_id));
+    } else if resp.has_focus() {
+        ui.data_mut(|d| d.insert_temp(draft_id, draft));
+    } else {
+        ui.data_mut(|d| d.remove::<String>(draft_id));
+    }
+    (resp, changed)
+}
+
+/// A part of a panel: a folding section, or with `plain` just its
+/// contents, for when the Inspector shows that one thing on its own.
+pub fn part(
+    ui: &mut egui::Ui,
+    plain: bool,
+    title: impl Into<egui::WidgetText>,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    default_open: bool,
+    add: impl FnOnce(&mut egui::Ui),
+) {
+    if plain {
+        add(ui);
+    } else {
+        egui::CollapsingHeader::new(title)
+            .id_salt(id_salt)
+            .default_open(default_open)
+            .show(ui, add);
+    }
+}
+
 /// Every icon and colour with its word, for Help > Section colours.
 pub fn legend(ui: &mut egui::Ui) {
     for kind in Kind::ALL {

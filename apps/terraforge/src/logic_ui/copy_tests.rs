@@ -73,6 +73,19 @@ fn press(h: &mut Harness<EditorApp>, role: &str, start: &str) {
     click(h, w);
 }
 
+/// Like `press`, but the last such control drawn: an open drop-down's item
+/// rather than a row of the same name in the Logic list on the left.
+fn press_last(h: &mut Harness<EditorApp>, role: &str, start: &str) {
+    let w = h
+        .seen()
+        .iter()
+        .rev()
+        .find(|s| s.widget.role == role && s.widget.label.starts_with(start))
+        .map(|s| s.widget.clone())
+        .unwrap_or_else(|| panic!("no {role} \"{start}...\""));
+    click(h, w);
+}
+
 fn click(h: &mut Harness<EditorApp>, w: Widget) {
     assert!(h.step(&Step::Click(w.clone())), "couldn't click {w}");
     wait(h);
@@ -97,7 +110,7 @@ fn picking_another_variable_on_a_copy_leaves_the_first_box_alone() {
     wait(&mut h);
 
     press(&mut h, "ComboBox", "Variable\n");
-    press(&mut h, "Button", "health");
+    press_last(&mut h, "Button", "health");
     assert_eq!(name(&h, copy), "health");
     assert_eq!(
         name(&h, first),

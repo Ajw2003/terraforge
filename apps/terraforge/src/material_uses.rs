@@ -538,6 +538,67 @@ fn part_menu(ui: &mut egui::Ui, has_material: bool, pasteable: bool) -> Option<P
 }
 
 impl EditorApp {
+    /// The Material slot of a picked object or character: which material
+    /// it is drawn with, picked from the materials made in Materials mode,
+    /// like a renderer's material slot in Unity's Inspector or Unreal's
+    /// Details panel. `part` names what it changes ("every Rock").
+    pub fn material_slot(&mut self, ui: &mut egui::Ui, key: String, part: &str) {
+        let used = self.materials.uses.map.get(&key).cloned();
+        let names: Vec<(String, String)> = self
+            .materials
+            .library
+            .iter()
+            .map(|e| (material_key(e), e.material.name.clone()))
+            .collect();
+        let shown = used
+            .as_ref()
+            .and_then(|k| names.iter().find(|(nk, _)| nk == k).map(|(_, n)| n.clone()))
+            .unwrap_or_else(|| "Its own look".to_owned());
+        let mut pick: Option<Option<(String, String)>> = None;
+        ui.horizontal(|ui| {
+            ui.label("Material");
+            egui::ComboBox::from_id_salt(("material_slot", &key))
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(used.is_none(), "Its own look").clicked() {
+                        pick = Some(None);
+                    }
+                    for (k, n) in &names {
+                        if ui.selectable_label(used.as_deref() == Some(k), n).clicked() {
+                            pick = Some(Some((k.clone(), n.clone())));
+                        }
+                    }
+                })
+                .response
+                .note(format!("Material\nWhat {part} is drawn with in the 3D view and the Unity exports. Make materials in Materials mode; they show in this list. You can undo this."));
+        });
+        if names.is_empty() {
+            ui.label(
+                RichText::new("No materials yet. Make one in Materials mode and it shows here.")
+                    .weak(),
+            );
+        }
+        match pick {
+            Some(Some((material, name))) => self.use_material_on(key, part, material, &name),
+            Some(None) if used.is_some() => {
+                let uses = &mut self.materials.uses;
+                let before = uses.map.clone();
+                uses.map.remove(&key);
+                uses.committed = uses.map.clone();
+                if let Err(e) = uses.save() {
+                    self.notices.push(e);
+                }
+                self.history.push(
+                    format!("{part}: own look again"),
+                    Snapshot::material_uses(before),
+                );
+                self.message =
+                    format!("{part} has its own look again. Ctrl+Z puts the material back.");
+            }
+            _ => {}
+        }
+    }
+
     /// Draw part `key` (shown as `part`) with library material `material`.
     pub fn use_material_on(&mut self, key: String, part: &str, material: String, name: &str) {
         let uses = &mut self.materials.uses;

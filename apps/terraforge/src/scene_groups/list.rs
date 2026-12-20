@@ -312,6 +312,16 @@ impl EditorApp {
     /// One thing's row (a model, a placed object or a placed sound), in a
     /// group or under its kind. Click to pick; drag onto a group.
     pub fn thing_row(&mut self, ui: &mut egui::Ui, t: Thing, how: Click) -> egui::Response {
+        // Scene mode's search box hides rows whose name doesn't match.
+        let search = super::scene_search(ui.ctx());
+        if !search.trim().is_empty()
+            && !self
+                .thing_name(t)
+                .to_lowercase()
+                .contains(&search.trim().to_lowercase())
+        {
+            return ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
+        }
         let row_size = egui::vec2(ui.available_width(), 24.0);
         let picked_things = self.picked_things();
         let picked = picked_things.contains(&t);

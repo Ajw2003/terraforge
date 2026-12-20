@@ -669,6 +669,7 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "Add a behaviour""#),
             ],
             &[
+                P(r#"click Button "Boxes""#),
                 P(r#"click Button "When something enters""#),
                 P(r#"click DisclosureTriangle "Decide and wait""#),
                 P(r#"click Button "If""#),
@@ -690,11 +691,13 @@ static RUNS: &[Run] = &[
                 P("wait 3"),
             ],
             &[
+                P(r#"click Button "Logic list""#),
                 P(
                     r#"click ComboBox "Rules on a Library object run on every copy of it. Rules on the whole scene run once.""#,
                 ),
                 P(r#"click Button "The whole scene""#),
                 P(r#"click Button "Add a behaviour""#),
+                P(r#"click Button "Boxes""#),
                 P(r#"click Button "When a message arrives""#),
                 P(r#"click DisclosureTriangle "Variables""#),
                 P(r#"click Button "Change variable""#),
@@ -729,6 +732,7 @@ static RUNS: &[Run] = &[
             &[
                 P(r#"click Button "Logic""#),
                 Do(open_scene_rules),
+                P(r#"click Button "Boxes""#),
                 P(r#"click Button "When a button is pressed""#),
                 P(r#"click DisclosureTriangle "Variables""#),
                 P(r#"click Button "Set variable""#),
@@ -754,6 +758,7 @@ static RUNS: &[Run] = &[
             &[
                 P(r#"click Button "Logic""#),
                 Do(open_scene_rules),
+                P(r#"click Button "Boxes""#),
                 P(r#"click DisclosureTriangle "Decide and wait""#),
                 P(r#"click Button "If""#),
                 P(r#"click DisclosureTriangle "Variables""#),

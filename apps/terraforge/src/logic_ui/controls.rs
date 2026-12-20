@@ -10,26 +10,35 @@ use crate::help::Note;
 
 impl EditorApp {
     /// The Controls section: shared by every behaviour in the scene.
-    pub(super) fn logic_controls(&mut self, ui: &mut egui::Ui) {
+    /// With `only`, just that control, as the Inspector shows it.
+    pub(super) fn logic_controls(&mut self, ui: &mut egui::Ui, only: Option<usize>) {
         let mut controls = self.logic.controls.clone();
         let mut label = None;
-        egui::CollapsingHeader::new(format!("Controls ({})", controls.len()))
-            .id_salt("logic_controls")
-            .show(ui, |ui| {
+        let plain = only.is_some();
+        crate::ui_kit::part(
+            ui,
+            plain,
+            format!("Controls ({})", controls.len()),
+            "logic_controls",
+            false,
+            |ui| {
                 ui.label(
                     RichText::new("The game's own controls, shared by all its rules, as in Unity's Input Manager. Read one with Is input button held, or with Axis when it has negative keys. One called Jump or Fire1 takes the place of Unity's.")
                         .weak(),
                 );
                 let mut remove = None;
                 for (i, c) in controls.iter_mut().enumerate() {
-                    ui.separator();
+                    if only.is_some_and(|o| o != i) {
+                        continue;
+                    }
+                    if !plain {
+                        ui.separator();
+                    }
                     ui.horizontal(|ui| {
                         ui.label("Name");
-                        if ui
-                            .add(egui::TextEdit::singleline(&mut c.name).desired_width(120.0))
-                            .note("Name\nWhat boxes and C# call this control: Input.GetButton(\"Shoot\").")
-                            .changed()
-                        {
+                        let (r, new_name) = crate::ui_kit::commit_text(ui, ("logic_control_name", i), &mut c.name, 120.0);
+                        r.note("Name\nWhat boxes and C# call this control: Input.GetButton(\"Shoot\"). Enter keeps it, Esc puts back the old one.");
+                        if new_name {
                             label = Some("Renamed a control".to_owned());
                         }
                         if ui
@@ -85,7 +94,8 @@ impl EditorApp {
                     label = Some(format!("Deleted the control {}", gone.name.trim()));
                 }
                 ui.add_space(2.0);
-                if ui
+                if !plain
+                    && ui
                     .button("Add a control")
                     .note("Add a control\nA new button on the F key, to rename and give its own keys.")
                     .clicked()
@@ -103,10 +113,32 @@ impl EditorApp {
                         negative: Vec::new(),
                     });
                 }
-            });
+            },
+        );
         if let Some(label) = label {
             self.logic.controls = controls;
             self.logic.label(label);
         }
+    }
+
+    /// A new button on the F key, to rename and give its own keys.
+    pub(super) fn add_control(&mut self) {
+        let mut n = 1;
+        let mut name = "Action".to_owned();
+        while self
+            .logic
+            .controls
+            .iter()
+            .any(|c| c.name.trim().eq_ignore_ascii_case(&name))
+        {
+            n += 1;
+            name = format!("Action{n}");
+        }
+        self.logic.label(format!("Added the control {name}"));
+        self.logic.controls.push(Control {
+            name,
+            keys: vec!["F".into()],
+            negative: Vec::new(),
+        });
     }
 }

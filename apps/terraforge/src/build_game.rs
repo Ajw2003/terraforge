@@ -144,12 +144,12 @@ impl EditorApp {
         }
     }
 
-    /// File > Build your game...: the Build tab at the top of the right column.
+    /// File > Build your game...: the Build tab at the foot of the left column.
     pub fn open_build(&mut self) {
         self.build.open = true;
         self.help.build_open = true;
         self.help.tab = crate::help::HelpTab::Build;
-        self.message = "Build your game is open at the top of the right column.".into();
+        self.message = "Build your game is open at the foot of the left column.".into();
     }
 
     /// Before you build: the checks Terra Forge already has, in one list.
