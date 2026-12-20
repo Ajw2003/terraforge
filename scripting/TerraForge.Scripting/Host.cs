@@ -719,7 +719,8 @@ namespace TerraForge
         /// <summary>Run an event method that takes these values; false when the class has none.</summary>
         static bool Call(Behaviour b, string name, params object[] args)
         {
-            if (b.me.HasValue && gone.Contains(b.me.Value)) return;
+            // A hidden or destroyed thing's rules wait: nothing more to call.
+            if (b.me.HasValue && gone.Contains(b.me.Value)) return true;
             var type = b.GetType();
             var key = (type, name + "/" + args.Length);
             if (!methods.TryGetValue(key, out var m))
