@@ -239,6 +239,34 @@ impl<A: Target> Harness<A> {
         self.run_frame(Vec::new(), egui::Modifiers::NONE);
     }
 
+    /// Type into a text box as a person does, one more letter each frame,
+    /// focusing it once at the start. Unlike [`Step::Type`], the app sees
+    /// every letter, so a box that loses focus while being typed in shows
+    /// here: the rest of the letters go nowhere, or somewhere else. False
+    /// if the box isn't on screen.
+    pub fn type_letters(&mut self, w: &Widget, text: &str) -> bool {
+        let Some(s) = self.find(w).filter(|s| s.text) else {
+            return false;
+        };
+        let id = s.id;
+        let none = egui::Modifiers::NONE;
+        let focus = self.request(id, Action::Focus, None);
+        self.run_frame(vec![focus], none);
+        // Pick what is there, so the first letter replaces it.
+        let all = egui::Modifiers::COMMAND;
+        self.run_frame(vec![key_event(egui::Key::A, true, all)], all);
+        self.run_frame(vec![key_event(egui::Key::A, false, all)], none);
+        let mut typed = String::new();
+        for c in text.chars() {
+            typed.push(c);
+            // Whatever has the keyboard now gets the letter.
+            self.run_frame(vec![egui::Event::Text(c.to_string())], none);
+        }
+        self.run_frame(vec![key_event(egui::Key::Enter, true, none)], none);
+        self.run_frame(vec![key_event(egui::Key::Enter, false, none)], none);
+        !typed.is_empty()
+    }
+
     /// The controls on screen now.
     pub fn seen(&self) -> &[Seen] {
         &self.seen

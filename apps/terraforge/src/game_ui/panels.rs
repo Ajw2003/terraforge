@@ -10,6 +10,7 @@ use super::{ADD_GROUPS, add_note};
 use crate::app::EditorApp;
 use crate::guide::{Spot, Spotted};
 use crate::help::Note;
+use crate::pick_list::{Choice, Picked, Picker};
 use crate::ui_kit::{self, Kind as Sec};
 
 impl EditorApp {
@@ -356,6 +357,7 @@ impl EditorApp {
             },
         );
 
+        let variables = super::screen_variables(&self.logic.behaviours);
         let mut kind = e.kind.clone();
         match &mut kind {
             Kind::Panel(look) => {
@@ -369,15 +371,19 @@ impl EditorApp {
                     1 => b.actions[0].sentence(),
                     n => format!("{n} actions"),
                 };
-                let screens: Vec<String> = self
-                    .game_ui
-                    .doc
-                    .screens
-                    .iter()
-                    .map(|s| s.name.clone())
-                    .collect();
+                let lists = Lists {
+                    screens: self
+                        .game_ui
+                        .doc
+                        .screens
+                        .iter()
+                        .map(|s| (s.id, s.name.clone()))
+                        .collect(),
+                    messages: self.message_names(),
+                    variables: variables.clone(),
+                };
                 sections.show(ui, "pressed", Sec::Links, "When pressed", summary, |ui| {
-                    actions_editor(ui, &mut b.actions, &screens, e.name.trim());
+                    actions_editor(ui, &mut b.actions, &lists, e.name.trim());
                 });
                 sections.show(ui, "look", Sec::Look, "Look", look_summary(&b.look), |ui| {
                     look_editor(ui, &mut b.look);
@@ -395,7 +401,7 @@ impl EditorApp {
                     "Value",
                     format!("{} of {}", b.value, b.max),
                     |ui| {
-                        value_name(ui, &mut b.value);
+                        value_name(ui, &mut b.value, &variables);
                         ui.horizontal(|ui| {
                             ui.label("Full at");
                             ui.add(egui::DragValue::new(&mut b.max).speed(1.0));
@@ -420,7 +426,7 @@ impl EditorApp {
                     "Value",
                     format!("{} from {} to {}", s.value, s.min, s.max),
                     |ui| {
-                        value_name(ui, &mut s.value);
+                        value_name(ui, &mut s.value, &variables);
                         ui.horizontal(|ui| {
                             ui.label("From");
                             ui.add(egui::DragValue::new(&mut s.min).speed(0.05));
@@ -452,7 +458,7 @@ impl EditorApp {
                     "Value",
                     format!("{} (1 on, 0 off)", t.value),
                     |ui| {
-                        value_name(ui, &mut t.value);
+                        value_name(ui, &mut t.value, &variables);
                         ui.checkbox(&mut t.start_on, "On at start");
                     },
                 );
@@ -936,16 +942,56 @@ fn look_editor(ui: &mut egui::Ui, l: &mut Look) {
     });
 }
 
-fn value_name(ui: &mut egui::Ui, v: &mut String) {
+/// What a button's actions can pick from.
+struct Lists {
+    screens: Vec<(tf_ui::ScreenId, String)>,
+    messages: Vec<String>,
+    variables: Vec<String>,
+}
+
+fn variable_picker(
+    ui: &mut egui::Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug,
+    v: &mut String,
+    variables: &[String],
+    spot: Option<Spot>,
+) -> bool {
+    let choices: Vec<Choice> = variables.iter().map(Choice::new).collect();
+    let picker = Picker {
+        what: "variable",
+        note: "Variable\nThe variable it shows or sets: a public field of the game's rules, or Vars[\"...\"] in C#. UiScale is the player's Menu and text size.",
+        new: Some("Another name..."),
+        must_exist: false,
+        empty: "",
+        spot,
+    };
+    // Names match ignoring case, spaces and punctuation, as screens find
+    // fields: "high score" is the field highScore.
+    let at = choices
+        .iter()
+        .position(|c| tf_logic::names::key(&c.value) == tf_logic::names::key(v));
+    match picker.show(ui, salt, v, at, &choices) {
+        Some(Picked::At(i)) => *v = choices[i].value.clone(),
+        Some(Picked::New(name)) => *v = name,
+        None => return false,
+    }
+    true
+}
+
+fn value_name(ui: &mut egui::Ui, v: &mut String, variables: &[String]) {
     ui.horizontal(|ui| {
         ui.label("Variable");
-        ui.text_edit_singleline(v)
-            .note("The variable it shows or sets, as Set variable and Variable boxes name it, or Vars[\"...\"] in C#. UiScale is the player's Menu and text size.")
-            .spot(Spot::Named("game_ui.value_name"));
+        variable_picker(
+            ui,
+            "game_ui_value_name",
+            v,
+            variables,
+            Some(Spot::Named("game_ui.value_name")),
+        );
     });
 }
 
-fn actions_editor(ui: &mut egui::Ui, actions: &mut Vec<Action>, screens: &[String], button: &str) {
+fn actions_editor(ui: &mut egui::Ui, actions: &mut Vec<Action>, lists: &Lists, button: &str) {
     ui.label(
         RichText::new(format!(
             "It also starts When a button is pressed boxes named {button}, and WhenButtonPressed(\"{button}\") in C#."
@@ -968,7 +1014,7 @@ fn actions_editor(ui: &mut egui::Ui, actions: &mut Vec<Action>, screens: &[Strin
             }
             let blank = matches!(a, Action::HideScreen { .. });
             match a {
-                Action::ShowScreen { screen } | Action::HideScreen { screen } => {
+                Action::ShowScreen { screen, screen_id } | Action::HideScreen { screen, screen_id } => {
                     let shown = if screen.trim().is_empty() && blank {
                         "This screen".to_string()
                     } else if screen.trim().is_empty() {
@@ -977,35 +1023,58 @@ fn actions_editor(ui: &mut egui::Ui, actions: &mut Vec<Action>, screens: &[Strin
                         screen.clone()
                     };
                     let missing = !(screen.trim().is_empty() && blank)
-                        && !screens
-                            .iter()
-                            .any(|s| s.trim().eq_ignore_ascii_case(screen.trim()));
+                        && !lists.screens.iter().any(|(id, s)| {
+                            (*screen_id != 0 && id == screen_id)
+                                || s.trim().eq_ignore_ascii_case(screen.trim())
+                        });
+                    let shown = if missing && !screen.trim().is_empty() {
+                        RichText::new(format!("{shown} (not found)")).color(ui.visuals().warn_fg_color)
+                    } else {
+                        RichText::new(shown)
+                    };
                     let combo = egui::ComboBox::from_id_salt(("game_ui_action_screen", i))
                         .selected_text(shown)
                         .show_ui(ui, |ui| {
-                            if blank {
-                                ui.selectable_value(screen, String::new(), "This screen");
+                            if blank
+                                && ui
+                                    .selectable_label(screen.trim().is_empty(), "This screen")
+                                    .clicked()
+                            {
+                                screen.clear();
+                                *screen_id = 0;
                             }
-                            for s in screens {
-                                ui.selectable_value(screen, s.clone(), s);
+                            for (id, s) in &lists.screens {
+                                if ui.selectable_label(*screen_id == *id, s).clicked() {
+                                    *screen = s.clone();
+                                    *screen_id = *id;
+                                }
                             }
                         })
-                        .response;
+                        .response
+                        .note("Screen\nWhich of your screens. It follows the screen when you rename it.");
                     if missing {
                         combo.spot(Spot::Named("game_ui.action_screen"));
                     }
                 }
                 Action::SendMessage { message } => {
-                    ui.text_edit_singleline(message).note(
-                        "When a message arrives boxes with this name start on the next step.",
-                    );
+                    let choices: Vec<Choice> = lists.messages.iter().map(Choice::new).collect();
+                    let picker = Picker {
+                        what: "message",
+                        note: "Message\nWhen a message arrives boxes with this message start on the next step.",
+                        new: Some("New message..."),
+                        must_exist: false,
+                        empty: "",
+                        spot: None,
+                    };
+                    let at = crate::pick_list::find(&choices, message);
+                    match picker.show(ui, ("game_ui_action_message", i), message, at, &choices) {
+                        Some(Picked::At(j)) => *message = choices[j].value.clone(),
+                        Some(Picked::New(name)) => *message = name,
+                        None => {}
+                    }
                 }
                 Action::SetValue { value, to } => {
-                    ui.add(
-                        egui::TextEdit::singleline(value)
-                            .desired_width(90.0)
-                            .hint_text("variable"),
-                    );
+                    variable_picker(ui, ("game_ui_action_value", i), value, &lists.variables, None);
                     ui.label("to");
                     ui.add(egui::DragValue::new(to).speed(0.1));
                 }
@@ -1027,6 +1096,7 @@ fn actions_editor(ui: &mut egui::Ui, actions: &mut Vec<Action>, screens: &[Strin
     {
         actions.push(Action::HideScreen {
             screen: String::new(),
+            screen_id: 0,
         });
     }
 }

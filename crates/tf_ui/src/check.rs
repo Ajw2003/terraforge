@@ -255,7 +255,8 @@ pub fn check(
                     );
                 }
                 for a in &b.actions {
-                    if let Action::ShowScreen { screen } | Action::HideScreen { screen } = a {
+                    if let Action::ShowScreen { screen, .. } | Action::HideScreen { screen, .. } = a
+                    {
                         let blank = screen.trim().is_empty();
                         if blank && matches!(a, Action::ShowScreen { .. }) {
                             issue(
@@ -517,6 +518,7 @@ mod tests {
             Kind::Button(ButtonEl {
                 actions: vec![Action::ShowScreen {
                     screen: "Shop".into(),
+                    screen_id: 0,
                 }],
                 ..ButtonEl::default()
             }),

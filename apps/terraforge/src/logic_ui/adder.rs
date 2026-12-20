@@ -206,12 +206,14 @@ impl EditorApp {
     /// when a problem comes or goes (Unreal and Unity list problems in a
     /// panel of their own too).
     pub(super) fn logic_problems(&mut self, ui: &mut egui::Ui) {
+        let targets = self.link_targets();
         let issues: Vec<tf_logic::Issue> = self
             .logic
             .current()
             .map(|b| {
                 let mut all = tf_logic::check(b);
                 all.extend(tf_logic::scene_issues(&self.logic.behaviours, b));
+                all.extend(tf_logic::links::issues(b, &targets));
                 all.extend(tf_logic::input::control_issues(b, &self.logic.controls));
                 all
             })

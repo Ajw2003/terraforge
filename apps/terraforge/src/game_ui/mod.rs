@@ -154,6 +154,58 @@ pub fn new_element(kind: &str) -> Element {
     }
 }
 
+/// The variables a screen can show or set, spelt as the rules spell them,
+/// for Menus and HUD's lists: every graph's public number and yes/no
+/// fields (with the variables its boxes name), the public fields and
+/// `Vars["..."]` of C# scripts, and the player's menu and text size.
+pub fn screen_variables(behaviours: &Behaviours) -> Vec<String> {
+    let mut out = vec![tf_ui::UI_SCALE.to_owned()];
+    for b in behaviours.values().flatten() {
+        if let Some(src) = &b.script {
+            out.extend(quoted_after_spelt(src, "Vars["));
+            let words: Vec<&str> = src
+                .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .filter(|w| !w.is_empty())
+                .collect();
+            out.extend(
+                words
+                    .windows(3)
+                    .filter(|w| {
+                        w[0] == "public" && matches!(w[1], "int" | "float" | "double" | "bool")
+                    })
+                    .map(|w| w[2].to_owned()),
+            );
+            continue;
+        }
+        let mut declared = b.clone();
+        declared.declare_missing();
+        out.extend(
+            declared
+                .fields
+                .iter()
+                .filter(|f| f.public && (f.kind.is_number() || f.kind == tf_logic::PinKind::YesNo))
+                .map(|f| f.name.trim().to_owned()),
+        );
+    }
+    let mut seen = BTreeSet::new();
+    out.retain(|n| !n.trim().is_empty() && seen.insert(tf_logic::names::key(n)));
+    out
+}
+
+/// Every "..." string right after `marker` in C# source, as written.
+fn quoted_after_spelt(src: &str, marker: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, _) in src.match_indices(marker) {
+        let rest = src[i + marker.len()..].trim_start();
+        if let Some(r) = rest.strip_prefix('"')
+            && let Some(end) = r.find('"')
+        {
+            out.push(r[..end].trim().to_owned());
+        }
+    }
+    out
+}
+
 /// Names used by the game's rules: variables, and buttons something listens
 /// for. Lower case.
 #[derive(Default)]

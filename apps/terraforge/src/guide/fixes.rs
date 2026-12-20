@@ -113,9 +113,9 @@ pub const VARIABLE: GuideDef = GuideDef {
         },
         Step {
             name: "Name it {name}",
-            how: "With the new box picked, type {name} in {field} in the Inspector. The spelling must match the HUD.{extra}",
+            how: "With the new box picked, open the {field} list in the Inspector and pick {name}. If it isn't there, pick New variable..., type {name} and press Enter. The spelling must match the HUD.{extra}",
             sign: Sign::When("a {box} box is named {name}", named),
-            place: pointing(Mode::Logic, Spot::Named("logic.box_name"), "Type {name}"),
+            place: pointing(Mode::Logic, Spot::Named("logic.box_name"), "Pick {name}"),
         },
         Step {
             name: "Link it to {start}",

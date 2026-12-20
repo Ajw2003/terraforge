@@ -22,9 +22,12 @@ pub use list::FieldDrag;
 mod adder;
 mod box_list;
 mod controls;
+#[cfg(test)]
+mod copy_tests;
 mod defs;
 mod fields;
 mod list;
+mod names;
 /// The Set variable button in Add a box, for a guide's outline.
 const SET_VARIABLE_SPOT: Spot = Spot::Named("logic.add.set_variable");
 /// The Set variable box that a walk asks you to link.
@@ -941,6 +944,7 @@ impl EditorApp {
         let Some(b) = self.logic.current() else {
             return;
         };
+        let names = self.names_for(b);
         let Some(node) = b.graph.node(id) else { return };
         let typing = Typing::of(b);
         let defs = defs_of(b);
@@ -985,60 +989,50 @@ impl EditorApp {
             }
         } else if w.named == Some("Sound") {
             changed |= Self::sound_picker(ui, id, &mut k.name, &sounds, &mut bring);
-        } else if let Some(what) = w.named {
+        } else if k.op == Op::LocalVariable || w.named == Some("Text") {
+            // A local variable's own name, or text with values: typed.
+            let what = w.named.unwrap_or_default();
             ui.horizontal(|ui| {
                 ui.label(what);
                 // Changes on Enter or clicking away, so a half-typed name
                 // never renames anything (Esc puts back the old one).
-                let (r, new_name) = ui_kit::commit_text(ui, ("logic_box_name", id), &mut k.name, 140.0);
-                let r = if k.op == Op::SetVariable {
-                    r.spot(Spot::Named("logic.box_name"))
+                let (r, new_name) =
+                    ui_kit::commit_text(ui, ("logic_box_text", id), &mut k.name, 140.0);
+                r.note(if k.op == Op::LocalVariable {
+                    "The local variable's C# name, used by the boxes after this one in its block. C# style is camelCase, like distanceToPlayer. Enter keeps it, Esc puts back the old one."
                 } else {
-                    r
-                };
-                r.note(match what {
-                    "Key" => "The key's letter or name, such as E, Space or Up. Mouse0, Mouse1 and Mouse2 are the mouse buttons. Unity's KeyCode names work too.",
-                    "Mode" => "How the force acts, as Unity's ForceMode: Force or Acceleration over one step, Impulse or VelocityChange at once.",
-                    "Axis" => "One of Unity's axes (Horizontal, Vertical, Mouse X, Mouse Y or Mouse ScrollWheel), or one of your own controls with negative keys.",
-                    "Input button" => "One of Unity's input buttons (Jump, Fire1, Fire2, Fire3, Submit or Cancel), or one of your own under Controls.",
-                    "Message" => "Send message and When a message arrives with the same name go together.",
-                    "Timer" => "Start timer and When a timer ends with the same name go together.",
-                    "Variable" if k.op == Op::LocalVariable => {
-                        "The local variable's C# name, used by the boxes after this one in its block. C# style is camelCase, like distanceToPlayer."
-                    }
-                    "Variable" => {
-                        "The field or local variable this box uses. A name nothing has yet becomes a public float field."
-                    }
-                    _ => "Boxes with the same name go together.",
+                    "The text, with {name} where a variable's value goes, as C#'s $\"...\" writes it. Enter keeps it, Esc puts back the old one."
                 });
                 if new_name {
                     changed = true;
                     renamed_variable = k.op.uses_variable();
                 }
-                // Keys, axes and input buttons have names to pick from.
-                let names: Vec<String> = match what {
-                    "Key" => tf_logic::input::KEYS.iter().map(|k| (*k).to_owned()).collect(),
-                    "Axis" => tf_logic::input::axis_names(&self.logic.controls),
-                    "Input button" => tf_logic::input::button_names(&self.logic.controls),
-                    "Mode" => tf_logic::ForceMode::ALL.iter().map(|m| m.name().to_owned()).collect(),
-                    _ => Vec::new(),
-                };
-                if !names.is_empty() {
-                    egui::ComboBox::from_id_salt(("logic_pick_name", id))
-                        .selected_text("Pick")
-                        .width(60.0)
-                        .show_ui(ui, |ui| {
-                            for n in &names {
-                                if ui.selectable_label(k.name.trim() == n, n).clicked() {
-                                    k.name = n.clone();
-                                    changed = true;
-                                }
-                            }
-                        })
-                        .response
-                        .note(format!("Pick a {}\nThe names this box knows.", what.to_lowercase()));
-                }
             });
+            if k.op == Op::TextWithValues && !names.variables.is_empty() {
+                ui.horizontal(|ui| {
+                    ui.label("Put in");
+                    let choices = names.variables.clone();
+                    let picker = crate::pick_list::Picker {
+                        what: "variable",
+                        note: "Put in\nAdds a variable's value to the end of the text, as {name}.",
+                        new: None,
+                        must_exist: false,
+                        empty: "",
+                        spot: None,
+                    };
+                    if let Some(crate::pick_list::Picked::At(i)) =
+                        picker.show(ui, ("logic_box_put_in", id), "", None, &choices)
+                    {
+                        k.name.push_str(&format!("{{{}}}", choices[i].value));
+                        changed = true;
+                    }
+                });
+            }
+        } else if let Some(what) = w.named {
+            let e = names::name_picker(ui, id, what, &mut k, &names);
+            changed |= e.changed;
+            renamed_variable |= e.variable;
+            names::new_field_hint(ui, &k, &names);
         }
         if k.op == Op::LocalVariable {
             ui.horizontal(|ui| {

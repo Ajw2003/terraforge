@@ -20,7 +20,7 @@ pub use check::{Issue, IssueKind, check};
 pub use layout::{Estimate, Laid, LaidItem, Measure, lay_out};
 pub use model::{
     Action, Align, Arrange, Axis, BarEl, ButtonEl, Element, ElementId, GroupEl, Kind, Look,
-    Overflow, Place, Preset, Screen, SliderEl, TextEl, TextStyle, ToggleEl, UiDoc,
+    Overflow, Place, Preset, Screen, ScreenId, SliderEl, TextEl, TextStyle, ToggleEl, UiDoc,
 };
 pub use run::{Input, Nav, Output, UiRun};
 pub use scale::{Fit, PREVIEWS, Preview, Scaling};

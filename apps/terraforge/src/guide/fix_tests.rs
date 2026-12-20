@@ -165,8 +165,18 @@ fn show_me_how_walks_from_the_hud_to_a_set_variable_box_and_back() {
     );
     press_outlined(&mut h, Spot::Named("logic.add.set_variable"));
     assert_eq!(step_now(&h), Some(3));
-    let w = outlined(&h, Spot::Named("logic.box_name"));
-    assert!(h.step(&Press::Type(w, "Health".into())));
+    // The outline is on the Variable list. Health isn't a variable yet, so
+    // New variable..., then type it.
+    press_outlined(&mut h, Spot::Named("logic.box_name"));
+    press(&mut h, r#"click Button "New variable...""#);
+    wait(&mut h, 3);
+    let typed = h
+        .seen()
+        .iter()
+        .find(|s| s.text && s.widget.label.starts_with("Variable name"))
+        .map(|s| s.widget.clone())
+        .expect("a box to type the new variable's name");
+    assert!(h.step(&Press::Type(typed, "Health".into())));
     wait(&mut h, 4);
     assert_eq!(step_now(&h), Some(4), "Name it Health didn't tick");
 }
