@@ -692,7 +692,18 @@ impl GraphView {
                 font.clone(),
                 text_colour,
             );
-            if let Some(badge) = look.badge(id, &node.kind) {
+            // The badge takes the room the title leaves, shortened with "…"
+            // so the two never run into each other ("Find by name" beside
+            // "Things and turning").
+            let title_width = painter
+                .layout_no_wrap(title.clone(), font.clone(), text_colour)
+                .size()
+                .x;
+            let room = header_rect.width() - title_width - 24.0 * zoom;
+            if let Some(badge) = look
+                .badge(id, &node.kind)
+                .and_then(|b| fit_text(&painter, b, &small, room))
+            {
                 painter.text(
                     header_rect.right_center() - vec2(8.0 * zoom, 0.0),
                     Align2::RIGHT_CENTER,
@@ -973,4 +984,28 @@ fn input_under<K: NodeKind>(
         }
     }
     best.map(|(_, pin)| pin)
+}
+
+/// `text` if it fits in `room` points, or its start with "…" that fits;
+/// None when not even a few letters fit.
+fn fit_text(
+    painter: &egui::Painter,
+    text: String,
+    font: &egui::FontId,
+    room: f32,
+) -> Option<String> {
+    let width = |t: &str| {
+        painter
+            .layout_no_wrap(t.to_owned(), font.clone(), egui::Color32::WHITE)
+            .size()
+            .x
+    };
+    if width(&text) <= room {
+        return Some(text);
+    }
+    let chars: Vec<char> = text.chars().collect();
+    (3..chars.len()).rev().find_map(|n| {
+        let short: String = chars[..n].iter().collect::<String>().trim_end().to_owned() + "…";
+        (width(&short) <= room).then_some(short)
+    })
 }
