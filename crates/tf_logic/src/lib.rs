@@ -11,6 +11,7 @@
 
 pub mod check;
 pub mod csharp;
+pub mod items;
 pub mod names;
 pub mod node;
 pub mod run;
@@ -21,10 +22,11 @@ pub mod vocab;
 
 pub use check::{Issue, check};
 pub use csharp::{Line, class_name};
+pub use items::Items;
 pub use node::{Behaviour, Behaviours, Field, LogicNode, SCENE, ThingRef, Value, script_class};
 pub use run::{Game, GameFrame, KeyChange, LogicError, MAX_RUNS_A_STEP, ScreenChange};
 pub use scripts::{
     ScriptCommand, ScriptError, ScriptEvent, ScriptInstance, ScriptStart, ScriptStep, Scripts,
 };
 pub use types::{Typing, VarRef};
-pub use vocab::{Group, Op, Pin, PinKind, Word};
+pub use vocab::{Elem, Group, Op, Pin, PinKind, Word};

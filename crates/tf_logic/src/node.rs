@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use tf_graph::{Graph, NodeKind};
 
-use crate::vocab::{Op, PinKind};
+use crate::items::Items;
+use crate::vocab::{Elem, Op, PinKind};
 
 /// Which thing a Thing pin means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,6 +35,10 @@ pub enum Value {
     Int(i32),
     Double(f64),
     Char(char),
+    /// C# `List<T>`, shared like a C# reference.
+    List(Items),
+    /// C# `T[]`, shared like a C# reference.
+    Array(Items),
 }
 
 impl Value {
@@ -42,7 +47,9 @@ impl Value {
     pub fn default_for(kind: PinKind) -> Option<Self> {
         Some(match kind {
             PinKind::Flow => return None,
-            PinKind::Number | PinKind::Same => Self::Number(0.0),
+            PinKind::Number | PinKind::Same | PinKind::Item => Self::Number(0.0),
+            PinKind::List(e) => Self::List(Items::new(e, Vec::new())),
+            PinKind::Array(e) => Self::Array(Items::new(e, Vec::new())),
             PinKind::YesNo => Self::YesNo(false),
             PinKind::Text => Self::Text(String::new()),
             PinKind::Position => Self::Position([0.0; 3]),
@@ -63,7 +70,38 @@ impl Value {
             Self::Int(_) => PinKind::Int,
             Self::Double(_) => PinKind::Double,
             Self::Char(_) => PinKind::Char,
+            Self::List(i) => PinKind::List(i.elem),
+            Self::Array(i) => PinKind::Array(i.elem),
         }
+    }
+
+    /// The same value, with any list or array copied so that it is shared
+    /// with nothing: a field's own starting list for each thing.
+    pub fn fresh(&self) -> Self {
+        match self {
+            Self::List(i) => Self::List(i.fresh()),
+            Self::Array(i) => Self::Array(i.fresh()),
+            v => v.clone(),
+        }
+    }
+
+    /// The items of a list or an array.
+    pub fn as_items(&self) -> Option<&Items> {
+        match self {
+            Self::List(i) | Self::Array(i) => Some(i),
+            _ => None,
+        }
+    }
+
+    /// An array of `len` slots, each the item type's default, as C#'s
+    /// `new int[len]` makes.
+    pub fn array(elem: Elem, len: usize) -> Self {
+        let blank = if elem == Elem::Thing {
+            Self::Thing(ThingRef::Nobody)
+        } else {
+            Self::default_for(elem.kind()).unwrap_or(Self::Number(0.0))
+        };
+        Self::Array(Items::new(elem, vec![blank; len]))
     }
 
     /// As a float, for anything that wants a float.
@@ -101,7 +139,7 @@ impl Value {
             }
             Self::Text(t) => !t.is_empty(),
             Self::Thing(t) => *t != ThingRef::Nobody,
-            Self::Position(_) => true,
+            Self::Position(_) | Self::List(_) | Self::Array(_) => true,
         }
     }
 
@@ -119,6 +157,9 @@ impl Value {
             Self::Thing(ThingRef::Player) => "the player".into(),
             Self::Thing(ThingRef::Nobody) => String::new(),
             Self::Thing(ThingRef::Id(id)) => format!("thing {id}"),
+            // What C#'s ToString gives for a list and an array.
+            Self::List(i) => format!("System.Collections.Generic.List`1[{}]", i.elem.dotnet()),
+            Self::Array(i) => format!("{}[]", i.elem.dotnet()),
         }
     }
 
@@ -139,7 +180,7 @@ impl Value {
     /// The value as `kind`, where C# would let it go there by itself (int
     /// into float, float into double). None where C# needs a cast.
     pub fn fit(&self, kind: PinKind) -> Option<Self> {
-        if kind == PinKind::Same || self.kind() == kind {
+        if matches!(kind, PinKind::Same | PinKind::Item) || self.kind() == kind {
             return Some(self.clone());
         }
         if !self.kind().fits(kind) {
@@ -152,7 +193,7 @@ impl Value {
     /// `(float)3` is 3. Text is read as a number where it is one. What
     /// can't be turned into `kind` becomes its default.
     pub fn cast(&self, kind: PinKind) -> Self {
-        if self.kind() == kind || kind == PinKind::Same {
+        if self.kind() == kind || matches!(kind, PinKind::Same | PinKind::Item) {
             return self.clone();
         }
         match (kind, self) {
@@ -394,10 +435,10 @@ impl Default for Field {
 
 impl Field {
     pub fn new(name: impl Into<String>, kind: PinKind) -> Self {
-        let start = if kind == PinKind::Thing {
-            Value::Thing(ThingRef::Nobody)
-        } else {
-            Value::default_for(kind).unwrap_or(Value::Number(0.0))
+        let start = match kind {
+            PinKind::Thing => Value::Thing(ThingRef::Nobody),
+            PinKind::Array(e) => Value::array(e, 3),
+            _ => Value::default_for(kind).unwrap_or(Value::Number(0.0)),
         };
         Self {
             name: name.into(),
@@ -417,7 +458,7 @@ impl Field {
     /// The starting value of the right type; a constant only where C#
     /// allows one.
     pub fn repair(&mut self) {
-        if !PinKind::VALUES.contains(&self.kind) {
+        if !PinKind::VALUES.contains(&self.kind) && !self.kind.is_collection() {
             self.kind = PinKind::Number;
         }
         self.start = if self.kind == PinKind::Thing {

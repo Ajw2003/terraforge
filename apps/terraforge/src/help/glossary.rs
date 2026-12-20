@@ -244,6 +244,11 @@ pub const GLOSSARY: &[Term] = &[
         &["light band", "toon"],
     ),
     t(
+        "List and array",
+        "A variable that holds many values of one type, in order, counted from 0. A List (List<int> in C#) can grow and shrink while playing; an array (int[]) has a fixed number of slots.",
+        &["array", "arrays", "lists and arrays", "list or array"],
+    ),
+    t(
         "Local variable",
         "A variable made inside one chain, like inside a C# method. It exists from its Local variable box to the end of its block (its scope), and is gone when the chain ends.",
         &["local variable", "local variables"],

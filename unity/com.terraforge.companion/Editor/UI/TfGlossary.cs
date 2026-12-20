@@ -71,6 +71,7 @@ namespace TerraForge.EditorTools
             T("Layout group", "A Row, Column or Grid on a game screen that places what is inside it, so nothing has to be lined up by hand."),
             T("Library", "The panel of models you can place in the scene, sorted into folders and tags."),
             T("Light bands", "A toon look where light falls in a few flat steps instead of a smooth fade."),
+            T("List and array", "A variable that holds many values of one type, in order, counted from 0. A List (List<int> in C#) can grow and shrink while playing; an array (int[]) has a fixed number of slots."),
             T("Local variable", "A variable made inside one chain, like inside a C# method. It exists from its Local variable box to the end of its block (its scope), and is gone when the chain ends."),
             T("Loop cut", "Cuts a ring of new edges around a model."),
             T("Low-poly", "A model built from few faces, for a simple, stylised look."),

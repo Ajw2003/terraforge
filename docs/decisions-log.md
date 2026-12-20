@@ -2,6 +2,16 @@
 
 Choices made while building Terra Forge and while writing its specs, newest first. Each entry says who decided and why, so later work can follow or undo it on purpose. Entries marked "Documentation agent proposal - needs the user's approval" are not approved yet.
 
+## 2026-12-20 - Lists, arrays and loops in Logic
+
+- Mode: built by Claude
+- Decided by: slice 2 of the owner's request for all of C#'s building blocks in Logic (the entry below), built after the owner approved building slices 1 and 2 with `Position` and `Thing` kept. Choices made by Claude:
+  - A variable's type picker has a shape (one value, List or array) and a C# type, so any type can be a list without a 24-line menu.
+  - Lists and arrays are shared like C# references, and For each, a number past the end and a negative array length stop play with C#'s own exception names, so the graph fails where C# fails and says what a learner will search for.
+  - Else if is how Show as C# writes an If whose No goes straight to one more If, not a new box.
+  - A While gets the same 10,000 a step limit as Repeat, so one that never stops can't freeze the editor.
+- Why: lists, arrays and loops are core C# that the Logic graph couldn't express, and they have to behave exactly as in C# so nothing has to be unlearnt.
+
 ## 2026-12-20 - C# types, fields and local variables in Logic
 
 - Mode: built by Claude

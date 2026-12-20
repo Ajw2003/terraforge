@@ -208,6 +208,16 @@ To add a type: a `PinKind` and a `Value` case (`vocab.rs`, `node.rs`), its `cast
 rules, its C# literal in `csharp.rs`, a pin colour and a value editor in
 `apps/terraforge/src/logic_ui.rs`.
 
+### Lists, arrays and loops
+
+`crates/tf_logic/src/items.rs` holds a list's items behind an `Arc<Mutex<...>>`, so cloning a
+`Value::List` shares the list, as copying a C# reference does; `Value::fresh` makes a separate copy
+(each thing's starting list). A version number goes up with every change, which is how For each
+spots a list changed under it, as .NET's `List<T>` does. In the task stack, a loop pushes its turns
+and then an `Item::LoopEnd`: Break pops down to that, Continue pops down to the next turn's marker
+(`Index`, `WhileCheck` or `Each`). `PinKind::List(Elem)` and `Array(Elem)` are the types, and
+`PinKind::Item` is a pin that takes the element type of the list linked in (`types::item_of`).
+
 ### Give C# scripts something new to read
 
 Things a script reads (like `Position`) come in with each step. `ScriptStep` in
@@ -225,7 +235,9 @@ title, a C# name and help. `crates/tf_logic/tests/csharp.rs`: the door as C#, va
 Repeats. `crates/tf_logic/tests/types.rs`: locals and their blocks, Repeat's `i`, C# division,
 casts, text, constants, an old scene carrying over, and a note and C# line for every box. `crates/tf_csharp/tests/run.rs` builds and runs real C# (skipped without the .NET 10
 SDK): a graph shown as C# runs the same, tweaks, mistakes naming the file and line, a loop that
-never ends is stopped, printing, and typed fields and locals giving the same answers.
+never ends is stopped, printing, typed fields and locals giving the same answers, and a list
+with For each giving the same answer. `crates/tf_logic/tests/lists.rs`: list and array boxes,
+For each, While, Break, Continue, C#'s exceptions, shared lists and `else if`.
 
 Source of truth: `crates/tf_logic`, `crates/tf_csharp`, `scripting/TerraForge.Scripting`,
 `apps/terraforge/src/logic_ui.rs` and `apps/terraforge/src/csharp_ui.rs`. Change this page with them.

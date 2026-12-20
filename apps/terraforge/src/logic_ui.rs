@@ -101,7 +101,9 @@ pub fn pin_colour(ui: &egui::Ui, kind: PinKind) -> Color32 {
         PinKind::Int => Color32::from_rgb(70, 200, 205),
         PinKind::Double => Color32::from_rgb(120, 110, 230),
         PinKind::Char => Color32::from_rgb(230, 150, 205),
-        PinKind::Same => ui.visuals().weak_text_color(),
+        // A list's pins wear its items' colour.
+        PinKind::List(e) | PinKind::Array(e) => pin_colour(ui, e.kind()),
+        PinKind::Same | PinKind::Item => ui.visuals().weak_text_color(),
     }
 }
 
@@ -117,6 +119,7 @@ impl Look {
             colours: [PinKind::Flow, PinKind::Same]
                 .into_iter()
                 .chain(PinKind::VALUES)
+                .chain(PinKind::collections())
                 .map(|k| (k, pin_colour(ui, k)))
                 .collect(),
             typing: Typing::of(b),
@@ -130,10 +133,10 @@ impl Look {
     fn pin(&self, p: Option<&tf_logic::Pin>, resolved: PinKind, flow_help: &str) -> PinLook {
         match p {
             Some(p) => {
-                let kind = if p.kind == PinKind::Same {
-                    resolved
-                } else {
-                    p.kind
+                let kind = match p.kind {
+                    PinKind::Same => resolved,
+                    PinKind::Item => tf_logic::types::item_of(resolved),
+                    k => k,
                 };
                 PinLook {
                     name: p.name.into(),
@@ -679,7 +682,22 @@ impl EditorApp {
                             .selectable_value(&mut k.ty, None, "Follows its links")
                             .note("Follows its links\nThe type comes from what is linked in, as in C#: int and int make int, int and float make float.")
                             .changed();
-                        for t in PinKind::VALUES {
+                        let lists = matches!(k.op.word().group, tf_logic::Group::Lists | tf_logic::Group::Arrays)
+                            || k.op == Op::ForEach;
+                        let choices: Vec<PinKind> = if lists {
+                            PinKind::collections()
+                                .filter(|t| match k.op {
+                                    Op::NewList | Op::ListAdd | Op::ListInsert | Op::ListRemove
+                                    | Op::ListRemoveAt | Op::ListClear | Op::ListCount
+                                    | Op::ListContains | Op::ListIndexOf => matches!(t, PinKind::List(_)),
+                                    Op::NewArray | Op::ArrayLength => matches!(t, PinKind::Array(_)),
+                                    _ => true,
+                                })
+                                .collect()
+                        } else {
+                            PinKind::VALUES.to_vec()
+                        };
+                        for t in choices {
                             changed |= ui
                                 .selectable_value(&mut k.ty, Some(t), RichText::new(t.csharp()).monospace())
                                 .note(format!("{}\n{}", t.csharp(), t.plain()))
@@ -754,7 +772,99 @@ impl EditorApp {
 }
 
 /// An editor for one value. True when it changed.
+/// The items of a list or an array, each in its own row. Edits make a
+/// new list, so a list shared with something else is never changed here.
+fn items_editor(
+    ui: &mut egui::Ui,
+    label: &str,
+    old: Value,
+    items: tf_logic::Items,
+    v: &mut Value,
+) -> bool {
+    const SHOWN: usize = 50;
+    let array = matches!(old, Value::Array(_));
+    let mut list = items.to_vec();
+    let mut changed = false;
+    ui.label(format!("{label}: {}", items_word(array, list.len())));
+    let mut remove = None;
+    for (i, item) in list.iter_mut().enumerate().take(SHOWN) {
+        ui.horizontal(|ui| {
+            ui.add_space(12.0);
+            changed |= value_editor(ui, &format!("[{i}]"), item);
+            if !array
+                && ui
+                    .small_button("Remove")
+                    .note("Remove\nTakes this item out of the starting list.")
+                    .clicked()
+            {
+                remove = Some(i);
+            }
+        });
+    }
+    if list.len() > SHOWN {
+        ui.label(RichText::new(format!("and {} more", list.len() - SHOWN)).weak());
+    }
+    if let Some(i) = remove {
+        list.remove(i);
+        changed = true;
+    }
+    ui.horizontal(|ui| {
+        ui.add_space(12.0);
+        if array {
+            let mut len = list.len();
+            ui.label("Length");
+            if ui
+                .add(egui::DragValue::new(&mut len).range(0..=SHOWN))
+                .note("Length\nHow many slots the array has. It can't change while playing.")
+                .changed()
+            {
+                let blank = Value::array(items.elem, 1)
+                    .as_items()
+                    .and_then(|b| b.get(0))
+                    .unwrap_or(Value::Number(0.0));
+                list.resize(len, blank);
+                changed = true;
+            }
+        } else if list.len() < SHOWN
+            && ui
+                .small_button("Add item")
+                .note("Add item\nPuts one more item on the end of the starting list.")
+                .clicked()
+        {
+            list.push(
+                Value::array(items.elem, 1)
+                    .as_items()
+                    .and_then(|b| b.get(0))
+                    .unwrap_or(Value::Number(0.0)),
+            );
+            changed = true;
+        }
+    });
+    if changed {
+        let fresh = tf_logic::Items::new(items.elem, list);
+        *v = if array {
+            Value::Array(fresh)
+        } else {
+            Value::List(fresh)
+        };
+    }
+    changed
+}
+
+fn items_word(array: bool, n: usize) -> String {
+    match (array, n) {
+        (false, 0) => "empty".into(),
+        (false, 1) => "1 item".into(),
+        (false, n) => format!("{n} items"),
+        (true, 1) => "1 slot".into(),
+        (true, n) => format!("{n} slots"),
+    }
+}
+
 fn value_editor(ui: &mut egui::Ui, label: &str, v: &mut Value) -> bool {
+    if let Some(items) = v.as_items() {
+        return items_editor(ui, label, v.clone(), items.clone(), v);
+    }
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.label(label);
@@ -797,6 +907,7 @@ fn value_editor(ui: &mut egui::Ui, label: &str, v: &mut Value) -> bool {
                     changed |= ui.add(egui::DragValue::new(c).speed(0.1)).changed();
                 }
             }
+            Value::List(_) | Value::Array(_) => {}
             Value::Thing(t) => {
                 let word = |t: ThingRef| match t {
                     ThingRef::Me => "This thing",

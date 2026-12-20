@@ -9,13 +9,14 @@ use tf_graph::{Graph, InPin, NodeId, OutPin};
 use tf_physics::{Event, STEP};
 use tf_play::{Actions, PlayWorld, Problem};
 
+use crate::items::Items;
 use crate::names;
 use crate::node::{Behaviours, LogicNode, SCENE, ThingRef, Value};
 use crate::scripts::{
     ScriptCommand, ScriptError, ScriptEvent, ScriptInstance, ScriptStart, ScriptStep, Scripts,
 };
 use crate::types::{Typing, VarRef};
-use crate::vocab::{Op, PinKind};
+use crate::vocab::{Elem, Op, PinKind};
 
 mod arith;
 
@@ -123,6 +124,22 @@ enum Item {
     Run(NodeId),
     /// A Repeat's i is this, for the turn about to run.
     Index(NodeId, i32),
+    /// Where this loop's turns end: Break goes on from below it.
+    LoopEnd(NodeId),
+    /// Check this While's bool, and run another turn if it is true.
+    WhileCheck(NodeId),
+    /// Take this For each's next item, and run a turn with it.
+    Each(NodeId),
+}
+
+/// A For each on its way through a list.
+struct Going {
+    items: Items,
+    /// Lists are checked for changes; arrays aren't, as in C#.
+    list: bool,
+    version: u64,
+    next: usize,
+    item: Value,
 }
 
 /// One chain on its way: started by an event, perhaps waiting.
@@ -140,6 +157,8 @@ struct Task {
     locals: BTreeMap<NodeId, Value>,
     /// Each Repeat's i, for the turn running now.
     indices: BTreeMap<NodeId, i32>,
+    /// Each For each going now.
+    eaches: BTreeMap<NodeId, Going>,
 }
 
 /// What a chain did when it stopped running.
@@ -224,7 +243,9 @@ impl Game {
                                 if f.kind == PinKind::Thing {
                                     Value::Thing(ThingRef::Nobody)
                                 } else {
-                                    f.start.cast(f.kind)
+                                    // Each thing gets its own list, as each
+                                    // C# object gets its own `new List<int>()`.
+                                    f.start.cast(f.kind).fresh()
                                 }
                             })
                             .collect(),
@@ -730,6 +751,7 @@ impl Game {
                     wake: 0,
                     locals: BTreeMap::new(),
                     indices: BTreeMap::new(),
+                    eaches: BTreeMap::new(),
                 };
                 let same = |name: &str| k.name.trim().eq_ignore_ascii_case(name.trim());
                 match k.op {
@@ -850,6 +872,36 @@ impl Game {
                 Item::Index(id, i) => {
                     task.indices.insert(id, i);
                 }
+                Item::LoopEnd(id) => {
+                    task.eaches.remove(&id);
+                }
+                Item::WhileCheck(id) => {
+                    *runs += 1;
+                    if *runs > MAX_RUNS_A_STEP {
+                        return Err(self.error_at(graph, task, id, format!(
+                            "this While went round more than {MAX_RUNS_A_STEP} times in one step, so play paused. Something in Each time has to make its bool false, or use Break."
+                        )));
+                    }
+                    if self.input(graph, task, id, 1, runs)?.yes() {
+                        task.stack.push(Item::WhileCheck(id));
+                        task.stack.push(Item::Out(OutPin { node: id, pin: 0 }));
+                    }
+                }
+                Item::Each(id) => {
+                    let Some(g) = task.eaches.get_mut(&id) else {
+                        continue;
+                    };
+                    if g.list && g.items.version() != g.version {
+                        return Err(self.error_at(graph, task, id,
+                            "the list changed while For each was going through it, so play paused. C# stops here too (InvalidOperationException). Change the list after the loop, or go through it with Repeat and Get item.".into()));
+                    }
+                    if let Some(item) = g.items.get(g.next) {
+                        g.next += 1;
+                        g.item = item;
+                        task.stack.push(Item::Each(id));
+                        task.stack.push(Item::Out(OutPin { node: id, pin: 0 }));
+                    }
+                }
                 Item::Run(id) => {
                     *runs += 1;
                     if *runs > MAX_RUNS_A_STEP {
@@ -967,10 +1019,75 @@ impl Game {
                                 )));
                             }
                             task.stack.push(then(1));
+                            task.stack.push(Item::LoopEnd(id));
                             for turn in (0..n as i32).rev() {
                                 task.stack.push(then(0));
                                 task.stack.push(Item::Index(id, turn));
                             }
+                        }
+                        Op::While => {
+                            task.stack.push(then(1));
+                            task.stack.push(Item::LoopEnd(id));
+                            task.stack.push(Item::WhileCheck(id));
+                        }
+                        Op::ForEach => {
+                            let v = self.input(graph, task, id, 1, runs)?;
+                            let Some(items) = v.as_items().cloned() else {
+                                return Err(self.error_at(
+                                    graph,
+                                    task,
+                                    id,
+                                    "For each needs a list or an array linked to List or array."
+                                        .into(),
+                                ));
+                            };
+                            task.eaches.insert(
+                                id,
+                                Going {
+                                    list: matches!(v, Value::List(_)),
+                                    version: items.version(),
+                                    items,
+                                    next: 0,
+                                    item: Value::Number(0.0),
+                                },
+                            );
+                            task.stack.push(then(1));
+                            task.stack.push(Item::LoopEnd(id));
+                            task.stack.push(Item::Each(id));
+                        }
+                        Op::Break => {
+                            // Drop the rest of this turn and the turns
+                            // after it, down to the loop's end.
+                            while let Some(top) = task.stack.pop() {
+                                if let Item::LoopEnd(l) = top {
+                                    task.eaches.remove(&l);
+                                    break;
+                                }
+                            }
+                        }
+                        Op::Continue => {
+                            // Drop the rest of this turn only.
+                            while let Some(top) = task.stack.last() {
+                                if matches!(
+                                    top,
+                                    Item::Index(..)
+                                        | Item::LoopEnd(_)
+                                        | Item::WhileCheck(_)
+                                        | Item::Each(_)
+                                ) {
+                                    break;
+                                }
+                                task.stack.pop();
+                            }
+                        }
+                        Op::ListAdd
+                        | Op::ListInsert
+                        | Op::ListRemove
+                        | Op::ListRemoveAt
+                        | Op::ListClear
+                        | Op::SetItem => {
+                            self.change_list(graph, task, id, runs)?;
+                            task.stack.push(then(0));
                         }
                         Op::Wait => {
                             let s = self.input(graph, task, id, 1, runs)?.number();
@@ -1006,12 +1123,15 @@ impl Game {
         let typing = self.instances[task.instance].typing.clone();
         let want = typing.in_kind(graph, node, pin);
         let raw = match graph.source(InPin { node, pin }) {
+            // A list typed into a box is a new list each time, like a
+            // `new List<int> { 1, 2 }` written there in C#.
             None => n
                 .kind
                 .values
                 .get(pin)
                 .cloned()
                 .flatten()
+                .map(|v| v.fresh())
                 .or_else(|| Value::default_for(want)),
             Some(from) if from.node == task.event => {
                 task.event_values.get(from.pin.wrapping_sub(1)).cloned()
@@ -1037,6 +1157,11 @@ impl Game {
                     Some(Value::Int(
                         task.indices.get(&from.node).copied().unwrap_or(0),
                     ))
+                } else if src.kind.op == Op::ForEach {
+                    Some(task.eaches.get(&from.node).map_or_else(
+                        || Value::default_for(want).unwrap_or(Value::Number(0.0)),
+                        |g| g.item.clone(),
+                    ))
                 } else {
                     Some(self.value(graph, task, from.node, from.pin, runs)?)
                 }
@@ -1054,6 +1179,108 @@ impl Game {
         // shown in Things to fix, and turned into the right type here so
         // the game still runs.
         Ok(v.fit(want).unwrap_or_else(|| v.cast(want)))
+    }
+
+    /// Add to list, Remove at, Set item and the rest.
+    fn change_list(
+        &mut self,
+        graph: &Graph<LogicNode>,
+        task: &mut Task,
+        id: NodeId,
+        runs: &mut usize,
+    ) -> Result<(), LogicError> {
+        let Some(node) = graph.node(id) else {
+            return Ok(());
+        };
+        let op = node.kind.op;
+        let v = self.input(graph, task, id, 1, runs)?;
+        let Some(items) = v.as_items().cloned() else {
+            return Err(self.error_at(
+                graph,
+                task,
+                id,
+                "this box needs a list linked to List.".into(),
+            ));
+        };
+        let array = matches!(v, Value::Array(_));
+        let len = items.len() as i64;
+        let at = |me: &mut Self, task: &Task, runs: &mut usize| {
+            me.input(graph, task, id, 2, runs)
+                .map(|v| i64::from(v.int()))
+        };
+        let out = |at: i64, past: i64| {
+            if array {
+                format!(
+                    "{at} is past the end of the array, which has {len} slots (0 to {}). C# stops here too (IndexOutOfRangeException).",
+                    len - 1
+                )
+            } else if past == len {
+                format!(
+                    "{at} is past the end of the list, which has {len} items. C# stops here too (ArgumentOutOfRangeException)."
+                )
+            } else {
+                format!(
+                    "{at} is past the end of the list, which has {len} items (0 to {}). C# stops here too (ArgumentOutOfRangeException).",
+                    len - 1
+                )
+            }
+        };
+        let problem = match op {
+            Op::ListAdd => {
+                let item = self.input(graph, task, id, 2, runs)?;
+                items.change(|v| v.push(item));
+                None
+            }
+            Op::ListInsert => {
+                let i = at(self, task, runs)?;
+                let item = self.input(graph, task, id, 3, runs)?;
+                if (0..=len).contains(&i) {
+                    items.change(|v| v.insert(i as usize, item));
+                    None
+                } else {
+                    Some(out(i, len))
+                }
+            }
+            Op::ListRemove => {
+                let item = self.input(graph, task, id, 2, runs)?;
+                if let Some(i) = items.to_vec().iter().position(|x| same_item(x, &item)) {
+                    items.change(|v| v.remove(i));
+                }
+                None
+            }
+            Op::ListRemoveAt => {
+                let i = at(self, task, runs)?;
+                if (0..len).contains(&i) {
+                    items.change(|v| v.remove(i as usize));
+                    None
+                } else {
+                    Some(out(i, len - 1))
+                }
+            }
+            Op::ListClear => {
+                items.change(Vec::clear);
+                None
+            }
+            _ => {
+                let i = at(self, task, runs)?;
+                let item = self.input(graph, task, id, 3, runs)?;
+                if (0..len).contains(&i) {
+                    // Setting an array's slot isn't a change For each minds.
+                    if array {
+                        items.set(i as usize, item);
+                    } else {
+                        items.change(|v| v[i as usize] = item);
+                    }
+                    None
+                } else {
+                    Some(out(i, len - 1))
+                }
+            }
+        };
+        match problem {
+            Some(m) => Err(self.error_at(graph, task, id, m)),
+            None => Ok(()),
+        }
     }
 
     /// Set variable, Change variable, Count up and the rest.
@@ -1262,6 +1489,67 @@ impl Game {
                 };
                 found.unwrap_or_else(|| Value::default_for(kind).unwrap_or(Value::Number(0.0)))
             }
+            Op::NewList => {
+                let kind = self.instances[task.instance].typing.box_kind(node);
+                Value::default_for(kind).unwrap_or(Value::Number(0.0))
+            }
+            Op::NewArray => {
+                let len = self.input(graph, task, node, 0, runs)?.int();
+                let kind = self.instances[task.instance].typing.box_kind(node);
+                if len < 0 {
+                    return Err(self.error_at(graph, task, node, format!(
+                        "an array can't have {len} slots. C# stops here too (OverflowException)."
+                    )));
+                }
+                if len as usize > MAX_RUNS_A_STEP {
+                    return Err(self.error_at(graph, task, node, format!(
+                        "{len} slots is too big an array to make in one step. Use {MAX_RUNS_A_STEP} or fewer."
+                    )));
+                }
+                match kind.elem() {
+                    Some(e) => Value::array(e, len as usize),
+                    None => Value::array(Elem::Float, len as usize),
+                }
+            }
+            Op::ListCount | Op::ArrayLength => {
+                let v = self.input(graph, task, node, 0, runs)?;
+                Value::Int(v.as_items().map_or(0, |i| i.len() as i32))
+            }
+            Op::ListContains | Op::ListIndexOf => {
+                let v = self.input(graph, task, node, 0, runs)?;
+                let item = self.input(graph, task, node, 1, runs)?;
+                let at = v
+                    .as_items()
+                    .and_then(|i| i.to_vec().iter().position(|x| same_item(x, &item)));
+                if k.op == Op::ListContains {
+                    Value::YesNo(at.is_some())
+                } else {
+                    Value::Int(at.map_or(-1, |i| i as i32))
+                }
+            }
+            Op::GetItem => {
+                let v = self.input(graph, task, node, 0, runs)?;
+                let at = self.input(graph, task, node, 1, runs)?.int();
+                let array = matches!(v, Value::Array(_));
+                let items = v.as_items();
+                let len = items.map_or(0, Items::len);
+                match items.and_then(|i| usize::try_from(at).ok().and_then(|a| i.get(a))) {
+                    Some(item) => item,
+                    None => {
+                        let (what, ex) = if array {
+                            ("array, which has", "IndexOutOfRangeException")
+                        } else {
+                            ("list, which has", "ArgumentOutOfRangeException")
+                        };
+                        let unit = if array { "slots" } else { "items" };
+                        return Err(self.error_at(graph, task, node, if len == 0 {
+                            format!("the {what} no {unit}, so there is nothing at {at}. C# stops here too ({ex}).")
+                        } else {
+                            format!("{at} is past the end of the {what} {len} {unit} (0 to {}). C# stops here too ({ex}).", len - 1)
+                        }));
+                    }
+                }
+            }
             _ => Value::Number(0.0),
         };
         Ok(v)
@@ -1273,6 +1561,15 @@ impl Game {
             ThingRef::Id(id) => self.world.pose(id).map(|p| p.position),
             _ => None,
         }
+    }
+}
+
+/// C#'s `Equals` for list items: numbers and text by value, a list by
+/// being the same list.
+fn same_item(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::List(x), Value::List(y)) | (Value::Array(x), Value::Array(y)) => x.same(y),
+        _ => a == b,
     }
 }
 
