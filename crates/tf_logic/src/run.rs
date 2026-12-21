@@ -1189,8 +1189,6 @@ impl Game {
         Ok(())
     }
 
-    #[cold]
-    #[inline(never)]
     /// The layers a Ray or Things near box looks at: its Layers input, or
     /// Unity's `default` on a box saved before it had one.
     fn mask(
@@ -1230,6 +1228,8 @@ impl Game {
             })
     }
 
+    #[cold]
+    #[inline(never)]
     fn error_at(&self, graph: &Code, task: &Task, node: NodeId, message: String) -> LogicError {
         let inst = &self.instances[task.instance];
         LogicError {
