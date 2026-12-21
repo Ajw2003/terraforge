@@ -315,7 +315,7 @@ impl PlayWorld {
         }
         self.carry();
         for e in self.physics.events() {
-            if let Event::Touched { a, b } = e {
+            if let Event::Touched { a, b, .. } = e {
                 for t in [a, b].into_iter().flatten() {
                     if t != PLAYER {
                         self.touched.insert(t.0);
@@ -1071,7 +1071,9 @@ fn event_names(e: &Event, id: u64) -> bool {
     let is = |t: ThingId| t.0 == id;
     match *e {
         Event::Entered { zone, other } | Event::Left { zone, other } => is(zone) || is(other),
-        Event::Touched { a, b } => a.is_some_and(is) || b.is_some_and(is),
+        Event::Touched { a, b, .. } | Event::Untouched { a, b } => {
+            a.is_some_and(is) || b.is_some_and(is)
+        }
     }
 }
 

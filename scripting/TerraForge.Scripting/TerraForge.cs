@@ -319,6 +319,16 @@ namespace TerraForge
     /// <summary>How AddForce acts, as Unity's ForceMode.</summary>
     public enum ForceMode { Force, Acceleration, Impulse, VelocityChange }
 
+    /// <summary>Where and how hard something touched, from WhenSomethingTouches(Thing other, Touch touch),
+    /// as Unity's Collision: the point, the surface's normal (pointing away from other toward this
+    /// thing) and how fast they came together along it, in metres a second.</summary>
+    public struct Touch
+    {
+        public Position point;
+        public Position normal;
+        public float speed;
+    }
+
     /// <summary>What Physics.Raycast hit: the thing (null for the ground), where, the surface's normal and how far.</summary>
     public struct RaycastHit
     {
@@ -633,7 +643,8 @@ namespace TerraForge
     /// Game rules written in C#. Make a class that inherits this and add the methods you
     /// need, with the same names as the When boxes: WhenPlayStarts(), EveryStep(float seconds),
     /// WhenKeyPressed(string key), WhenKeyReleased(string key), WhenSomethingEnters(Thing other),
-    /// WhenSomethingLeaves(Thing other), WhenSomethingTouches(Thing other),
+    /// WhenSomethingLeaves(Thing other), WhenSomethingTouches(Thing other, Touch touch) (or just
+    /// Thing other), WhenSomethingStopsTouching(Thing other),
     /// WhenTimerEnds(string timer), WhenMessageArrives(string message) and
     /// WhenButtonPressed(string button). Phones have their own, listed in Phones.cs.
     /// </summary>

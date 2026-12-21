@@ -94,7 +94,7 @@ shows in Things to fix.
 
 | Group | Boxes |
 |---|---|
-| When | When play starts, Every step, When a key is pressed, When a key is let go, When something enters, When something leaves, When something touches this, When a timer ends, When a message arrives, When a button is pressed |
+| When | When play starts, Every step, When a key is pressed, When a key is let go, When something enters, When something leaves, When something touches this, When something stops touching this, When a timer ends, When a message arrives, When a button is pressed |
 | Do | Move, Set position, Push, Show text, Send message, Show screen, Hide screen, Start timer, Stop play, Destroy (`Destroy`), Hide and Show (`SetActive`), Play a sound (`PlaySound`), Write to the log (`Debug.Log`) |
 | Decide and wait | If (a No that goes straight to another If is `else if`), Repeat (with its counter `i`), While, For each (with its `Item`), Break, Continue, Wait |
 | Variables | Variable, Set variable, Change variable (`+=`), Take from variable (`-=`), Count up (`++`), Count down (`--`), Local variable, Field of (`thing.Get<Enemy>().health`), Set field of |
@@ -116,7 +116,12 @@ open; the rest start folded.
 
 - **When something enters / leaves** work on things set to **Trigger zone** in their Physics
   settings. **When something touches this** works on solid things, and fires when the player walks
-  into the thing or steps onto it.
+  into the thing or steps onto it, as Unity's `OnCollisionEnter`. Besides Other it gives
+  **Point** (where they touched), **Normal** (the surface's direction there, pointing away from
+  Other toward this thing, so up when this lands on the ground) and **Speed** (how fast they came
+  together, metres a second: a crash that only breaks above 5). **When something stops touching
+  this** (`OnCollisionExit`) fires when that thing moves away again (picture:
+  docs/design/unity-csharp/app-touches.png).
 - **Move** and **Set position** work on any thing; set it to **Moved by logic** for smooth bumps.
   **Push** works on things set to **Pushed by physics**.
 - **Wait** waits, then carries on; other chains keep running meanwhile.

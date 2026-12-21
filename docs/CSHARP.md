@@ -56,7 +56,8 @@ out:
 | `WhenPlayStarts()` | once, on the first step |
 | `EveryStep(float seconds)` | every fixed step, 60 a second |
 | `WhenSomethingEnters(Thing other)`, `WhenSomethingLeaves(Thing other)` | a thing goes in or out of this trigger zone |
-| `WhenSomethingTouches(Thing other)` | something touches this thing |
+| `WhenSomethingTouches(Thing other, Touch touch)` | something touches this thing: `touch.point`, `touch.normal` and `touch.speed`, as Unity's `Collision` (the one-parameter form still works) |
+| `WhenSomethingStopsTouching(Thing other)` | something stops touching this thing, as `OnCollisionExit` |
 | `WhenKeyPressed(string key)`, `WhenKeyReleased(string key)` | a key, such as `E` or `Space` |
 | `WhenMessageArrives(string message, float value)` | a message sent by a script or a graph, one step later, with its number (the one-parameter form still works) |
 | `WhenTimerEnds(string timer)` | a timer started with `StartTimer` |

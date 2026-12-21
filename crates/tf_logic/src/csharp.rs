@@ -147,7 +147,10 @@ fn event_params(op: Op) -> (&'static str, Option<&'static str>) {
         Op::PlayStarts => ("", None),
         Op::EveryStep => ("float seconds", None),
         Op::KeyPressed | Op::KeyReleased => ("string key", Some("key")),
-        Op::SomethingEnters | Op::SomethingLeaves | Op::SomethingTouches => ("Thing other", None),
+        Op::SomethingEnters | Op::SomethingLeaves | Op::SomethingStopsTouching => {
+            ("Thing other", None)
+        }
+        Op::SomethingTouches => ("Thing other, Touch touch", None),
         Op::TimerEnds => ("string timer", Some("timer")),
         Op::MessageArrives => ("string message, float value", Some("message")),
         Op::ButtonPressed => ("string button", Some("button")),
@@ -769,6 +772,13 @@ impl<'a> Writer<'a> {
                     .map_or_else(|| "default".into(), |p| p.name.trim().to_owned()),
                 Op::EveryStep => "seconds".into(),
                 Op::MessageArrives => "value".into(),
+                Op::SomethingTouches => match from.pin {
+                    2 => "touch.point",
+                    3 => "touch.normal",
+                    4 => "touch.speed",
+                    _ => "other",
+                }
+                .into(),
                 op if op.is_phone() => phones::event_value(op, from.pin),
                 _ => "other".into(),
             };

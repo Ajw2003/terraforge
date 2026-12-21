@@ -703,6 +703,14 @@ fn a_still_thing_hears_the_player_walk_into_it_once() {
     g.link(touches, 0, iff, 0);
     g.link(is_player, 0, iff, 1);
     g.link(iff, 0, add, 0);
+    // How hard the bump was, and the player walking away from it.
+    let speed = g.named(Op::SetVariable, "speed");
+    g.link(add, 0, speed, 0);
+    g.link(touches, 4, speed, 1);
+    let parts = g.add(Op::SomethingStopsTouching);
+    let parted = g.named(Op::ChangeVariable, "partings");
+    g.set(parted, 1, Value::Number(1.0));
+    g.link(parts, 0, parted, 0);
     let crate_settings = Settings {
         shape: Shape::Box,
         ..Settings::default()
@@ -729,7 +737,11 @@ fn a_still_thing_hears_the_player_walk_into_it_once() {
     run(&mut game, 180, &walk(1.0));
     assert!(game.error().is_none(), "{:?}", game.error());
     assert_eq!(game.variable("test:crate", 0, "bumps"), Some(1.0));
+    let speed = game.variable("test:crate", 0, "speed").unwrap_or(0.0);
+    assert!(speed > 1.0, "walked in at {speed}");
+    assert_eq!(game.variable("test:crate", 0, "partings"), Some(0.0));
     run(&mut game, 60, &walk(-1.0));
+    assert_eq!(game.variable("test:crate", 0, "partings"), Some(1.0));
     run(&mut game, 120, &walk(1.0));
     assert_eq!(game.variable("test:crate", 0, "bumps"), Some(2.0));
     assert!(game.world.touched().contains(&1));

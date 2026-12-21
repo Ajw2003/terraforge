@@ -482,6 +482,7 @@ pub enum Op {
     SomethingEnters,
     SomethingLeaves,
     SomethingTouches,
+    SomethingStopsTouching,
     TimerEnds,
     MessageArrives,
     ButtonPressed,
@@ -710,7 +711,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 195] = [
+    pub const ALL: [Op; 196] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::KeyPressed,
@@ -718,6 +719,7 @@ impl Op {
         Op::SomethingEnters,
         Op::SomethingLeaves,
         Op::SomethingTouches,
+        Op::SomethingStopsTouching,
         Op::TimerEnds,
         Op::MessageArrives,
         Op::ButtonPressed,
@@ -978,7 +980,24 @@ impl Op {
                 "When something touches this",
                 "WhenSomethingTouches",
                 G::Events,
-                "Starts its chain when something bumps into this solid thing. Other is what touched it.",
+                "Starts its chain when something bumps into this solid thing, as Unity's OnCollisionEnter. Other is what touched it (nothing for the ground), Point is where, Normal is the surface's direction there, pointing away from Other toward this thing, and Speed is how fast they came together, in metres a second.",
+                &[],
+                const {
+                    &[
+                        flow("Then"),
+                        pin("Other", Thing),
+                        pin("Point", Position),
+                        pin("Normal", Position),
+                        pin("Speed", Number),
+                    ]
+                },
+                None,
+            ),
+            Op::SomethingStopsTouching => w(
+                "When something stops touching this",
+                "WhenSomethingStopsTouching",
+                G::Events,
+                "Starts its chain when something that was touching this solid thing moves away from it, as Unity's OnCollisionExit. Other is what moved away.",
                 &[],
                 const { &[flow("Then"), pin("Other", Thing)] },
                 None,

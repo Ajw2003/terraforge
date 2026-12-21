@@ -42,6 +42,6 @@ pub use scripts::{
     ScriptAnswer, ScriptAsk, ScriptBody, ScriptCommand, ScriptError, ScriptEvent, ScriptInstance,
     ScriptMade, ScriptMessage, ScriptStart, ScriptStep, ScriptThing, Scripts,
 };
-pub use tf_physics::ForceMode;
+pub use tf_physics::{ForceMode, Touch};
 pub use types::{Typing, VarRef};
 pub use vocab::{Elem, Group, Op, Pin, PinKind, Word};

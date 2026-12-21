@@ -308,7 +308,12 @@ impl Scripts for ScriptHost {
                 let (kind, me, other) = match *e {
                     ScriptEvent::Enters { me, other } => ("enters", me, other),
                     ScriptEvent::Leaves { me, other } => ("leaves", me, other),
-                    ScriptEvent::Touches { me, other } => ("touches", me, other),
+                    ScriptEvent::Touches { me, other, touch } => {
+                        let (p, n) = (touch.point, touch.normal);
+                        return json!({ "kind": "touches", "me": me, "other": other,
+                            "touch": [p.x, p.y, p.z, n.x, n.y, n.z, touch.speed] });
+                    }
+                    ScriptEvent::StopsTouching { me, other } => ("untouches", me, other),
                 };
                 json!({ "kind": kind, "me": me, "other": other })
             })

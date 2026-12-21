@@ -647,8 +647,20 @@ namespace TerraForge
                     string kind = e.GetProperty("kind").GetString();
                     ulong me = e.GetProperty("me").GetUInt64();
                     Thing other = e.TryGetProperty("other", out var o) && o.ValueKind == JsonValueKind.Number ? new Thing(o.GetUInt64()) : null;
-                    string method = kind switch { "enters" => "WhenSomethingEnters", "leaves" => "WhenSomethingLeaves", _ => "WhenSomethingTouches" };
-                    foreach (var b in running.Where(b => b.me == me)) Call(b, method, other);
+                    string method = kind switch { "enters" => "WhenSomethingEnters", "leaves" => "WhenSomethingLeaves", "untouches" => "WhenSomethingStopsTouching", _ => "WhenSomethingTouches" };
+                    if (e.TryGetProperty("touch", out var t))
+                    {
+                        var touch = new Touch
+                        {
+                            point = new Position(t[0].GetSingle(), t[1].GetSingle(), t[2].GetSingle()),
+                            normal = new Position(t[3].GetSingle(), t[4].GetSingle(), t[5].GetSingle()),
+                            speed = t[6].GetSingle(),
+                        };
+                        // WhenSomethingTouches(Thing other) without the touch works too.
+                        foreach (var b in running.Where(b => b.me == me))
+                            if (!Call(b, method, other, touch)) Call(b, method, other);
+                    }
+                    else foreach (var b in running.Where(b => b.me == me)) Call(b, method, other);
                 }
                 foreach (var k in step.GetProperty("keys").EnumerateArray())
                 {

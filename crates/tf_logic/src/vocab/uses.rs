@@ -23,7 +23,10 @@ impl Op {
                 "On a trigger zone: closing the door again, stopping a sound when the player walks away."
             }
             Op::SomethingTouches => {
-                "On a solid thing: a ball hitting a wall, an enemy bumping the player."
+                "On a solid thing: a ball hitting a wall, an enemy bumping the player, a crash that only hurts above a set Speed, sparks at the Point."
+            }
+            Op::SomethingStopsTouching => {
+                "On a solid thing: a pressure plate that lifts when nothing stands on it, leaving the ground for a jump."
             }
             Op::TimerEnds => {
                 "Doing something later without waiting in a chain: a bomb that goes off, a round that ends."

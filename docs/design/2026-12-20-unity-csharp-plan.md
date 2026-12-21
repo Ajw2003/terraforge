@@ -258,5 +258,7 @@ Slice 2 comes as two PRs, so each is small enough to check properly.
   and Things near (`Physics.OverlapSphere`). C# scripts reach them through `thing.Rigidbody` and
   `Physics`; a script's ray is answered in the middle of its step, so the script host's protocol
   gains questions (`ask` and `answer`).
-- **5b, touching and layers:** When something stops touching (`OnCollisionExit`), where and how
-  hard a touch was, and layers for what hits what and what a ray sees.
+- **5b, touching:** When something stops touching (`OnCollisionExit`), and where and how hard a
+  touch was (Point, Normal, Speed; C#'s `Touch`).
+- **5c, layers:** layers for what hits what and what a ray sees, split from 5b because they add a
+  setting to every thing and a matrix to the project.

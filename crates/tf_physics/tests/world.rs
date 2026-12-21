@@ -242,6 +242,55 @@ fn a_falling_box_touches_the_ground_once() {
 }
 
 #[test]
+fn a_touch_says_where_and_how_hard_and_lifting_off_untouches() {
+    let mut w = World::new();
+    flat(&mut w);
+    let s = Settings {
+        shape: Shape::Box,
+        moves: Moves::PushedByPhysics,
+        bounce: 0.0,
+        ..Settings::default()
+    };
+    let shape = resolve(&s, &unit_points(), &[]).unwrap();
+    let id = ThingId(3);
+    w.add(id, &s, &shape, Pose::at(Vec3::new(16.0, 2.0, 16.0)), 1.0)
+        .unwrap();
+    let mut events = Vec::new();
+    for _ in 0..120 {
+        w.step();
+        events.extend(w.events());
+    }
+    // Seen from the box: the ground is below, so the normal points up.
+    let touch = events
+        .iter()
+        .find_map(|e| match *e {
+            Event::Touched { a, touch, .. } => Some(if a == Some(id) {
+                touch
+            } else {
+                touch.flipped()
+            }),
+            _ => None,
+        })
+        .expect("a touch");
+    assert!(touch.normal.y > 0.9, "{touch:?}");
+    assert!(touch.point.y.abs() < 0.1, "{touch:?}");
+    // It fell about 1.5 m: about 5.4 m/s.
+    assert!((4.0..7.0).contains(&touch.speed), "{touch:?}");
+    // Thrown up, it leaves the ground: one untouch.
+    w.set_velocity(id, Vec3::Y * 8.0);
+    let mut events = Vec::new();
+    for _ in 0..30 {
+        w.step();
+        events.extend(w.events());
+    }
+    let untouched = events
+        .iter()
+        .filter(|e| matches!(e, Event::Untouched { .. }))
+        .count();
+    assert_eq!(untouched, 1, "{events:?}");
+}
+
+#[test]
 fn the_same_setup_gives_the_same_result_twice() {
     let poses = || {
         let mut w = World::new();

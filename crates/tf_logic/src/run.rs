@@ -806,20 +806,31 @@ impl Game {
                     Op::SomethingLeaves,
                     vec![Value::Thing(as_ref(Some(other)))],
                 )),
-                Event::Touched { a, b } => {
+                Event::Touched { a, b, touch } => {
+                    let values = |other, t: tf_physics::Touch| {
+                        vec![
+                            Value::Thing(as_ref(other)),
+                            Value::Position(t.point.to_array()),
+                            Value::Position(t.normal.to_array()),
+                            Value::Number(t.speed),
+                        ]
+                    };
                     if let Some(x) = a {
-                        fired.push((
-                            Some(x.0),
-                            Op::SomethingTouches,
-                            vec![Value::Thing(as_ref(b))],
-                        ));
+                        fired.push((Some(x.0), Op::SomethingTouches, values(b, touch)));
                     }
                     if let Some(y) = b {
-                        fired.push((
-                            Some(y.0),
-                            Op::SomethingTouches,
-                            vec![Value::Thing(as_ref(a))],
-                        ));
+                        fired.push((Some(y.0), Op::SomethingTouches, values(a, touch.flipped())));
+                    }
+                }
+                Event::Untouched { a, b } => {
+                    for (me, other) in [(a, b), (b, a)] {
+                        if let Some(me) = me {
+                            fired.push((
+                                Some(me.0),
+                                Op::SomethingStopsTouching,
+                                vec![Value::Thing(as_ref(other))],
+                            ));
+                        }
                     }
                 }
             }
@@ -854,18 +865,25 @@ impl Game {
                     me: zone.0,
                     other: Some(other.0),
                 }),
-                Event::Touched { a, b } => {
-                    if let Some(x) = a {
-                        events.push(ScriptEvent::Touches {
-                            me: x.0,
-                            other: b.map(|t| t.0),
-                        });
+                Event::Touched { a, b, touch } => {
+                    for (me, other, touch) in [(a, b, touch), (b, a, touch.flipped())] {
+                        if let Some(me) = me {
+                            events.push(ScriptEvent::Touches {
+                                me: me.0,
+                                other: other.map(|t| t.0),
+                                touch,
+                            });
+                        }
                     }
-                    if let Some(y) = b {
-                        events.push(ScriptEvent::Touches {
-                            me: y.0,
-                            other: a.map(|t| t.0),
-                        });
+                }
+                Event::Untouched { a, b } => {
+                    for (me, other) in [(a, b), (b, a)] {
+                        if let Some(me) = me {
+                            events.push(ScriptEvent::StopsTouching {
+                                me: me.0,
+                                other: other.map(|t| t.0),
+                            });
+                        }
                     }
                 }
             }
@@ -1110,7 +1128,10 @@ impl Game {
                             }
                         }
                     }
-                    Op::SomethingEnters | Op::SomethingLeaves | Op::SomethingTouches => {
+                    Op::SomethingEnters
+                    | Op::SomethingLeaves
+                    | Op::SomethingTouches
+                    | Op::SomethingStopsTouching => {
                         for (who, op, values) in fired {
                             if *op == k.op && inst.me.is_some() && *who == inst.me {
                                 tasks.push(start(values.clone()));

@@ -71,9 +71,24 @@ pub struct ScriptStart {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ScriptEvent {
-    Enters { me: u64, other: Option<u64> },
-    Leaves { me: u64, other: Option<u64> },
-    Touches { me: u64, other: Option<u64> },
+    Enters {
+        me: u64,
+        other: Option<u64>,
+    },
+    Leaves {
+        me: u64,
+        other: Option<u64>,
+    },
+    /// `touch` is seen from `me`.
+    Touches {
+        me: u64,
+        other: Option<u64>,
+        touch: tf_physics::Touch,
+    },
+    StopsTouching {
+        me: u64,
+        other: Option<u64>,
+    },
 }
 
 /// One fixed step for the scripts.

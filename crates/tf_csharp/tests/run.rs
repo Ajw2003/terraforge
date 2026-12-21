@@ -1587,6 +1587,126 @@ fn physics_boxes_run_the_same_in_csharp() {
     assert_eq!(run(game).as_deref(), Some(want), "{cs}");
 }
 
+/// A ball bounced off the ground by its own rules: how hard it landed,
+/// which way the ground faced and how often it left, alike in C#.
+#[test]
+fn touches_and_stopping_touching_run_the_same_in_csharp() {
+    use tf_logic::{Field, PinKind};
+    let ball = Settings {
+        moves: Moves::PushedByPhysics,
+        bounce: 0.0,
+        ..Settings::default()
+    };
+    let world = || {
+        PlayWorld::new(
+            &PlayScene {
+                ground: Ground::flat(65, 65, 1.0, 0.0),
+                things: vec![SceneThing {
+                    id: 1,
+                    name: "ball".into(),
+                    key: "test:ball".into(),
+                    shape: resolve(&ball, &cube(), &[]).ok(),
+                    settings: ball,
+                    pose: Pose {
+                        position: Vec3::new(20.0, 3.0, 20.0),
+                        rotation: Quat::IDENTITY,
+                    },
+                    scale: 1.0,
+                }],
+                start: Vec3::new(32.0, 1.7, 40.0),
+                yaw: 0.0,
+                pitch: 0.0,
+                character: None,
+            },
+            PlayerKind::FreeCamera,
+            PlayerSettings::default(),
+        )
+    };
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    // void WhenSomethingTouches(Thing other, Touch touch) {
+    //   hard = (int)touch.speed; up = (int)touch.normal.Y;
+    //   Me.Rigidbody.linearVelocity = (0, 5, 0); ShowText(...);
+    // }
+    // void WhenSomethingStopsTouching(Thing other) { lifts += 1; }
+    let mut g: Graph<LogicNode> = Graph::new();
+    let touches = add(&mut g, Op::SomethingTouches, "");
+    let speed = add(&mut g, Op::ToInt, "");
+    link(&mut g, touches, 4, speed, 0);
+    let hard = add(&mut g, Op::SetVariable, "hard");
+    link(&mut g, touches, 0, hard, 0);
+    link(&mut g, speed, 0, hard, 1);
+    let parts = add(&mut g, Op::PositionParts, "");
+    link(&mut g, touches, 3, parts, 0);
+    let normal_y = add(&mut g, Op::ToInt, "");
+    link(&mut g, parts, 1, normal_y, 0);
+    let up = add(&mut g, Op::SetVariable, "up");
+    link(&mut g, hard, 0, up, 0);
+    link(&mut g, normal_y, 0, up, 1);
+    let me = add(&mut g, Op::Me, "");
+    let throw = add(&mut g, Op::SetVelocity, "");
+    g.node_mut(throw).unwrap().kind.values[2] = Some(Value::Position([0.0, 5.0, 0.0]));
+    link(&mut g, up, 0, throw, 0);
+    link(&mut g, me, 0, throw, 1);
+    let leaves = add(&mut g, Op::SomethingStopsTouching, "");
+    let lifts = add(&mut g, Op::ChangeVariable, "lifts");
+    g.node_mut(lifts).unwrap().kind.values[1] = Some(Value::Int(1));
+    link(&mut g, leaves, 0, lifts, 0);
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(&mut g, Op::TextWithValues, "{hard} {up} {lifts}");
+    link(&mut g, lifts, 0, show, 0);
+    link(&mut g, text, 0, show, 1);
+    let b = Behaviour {
+        name: "Bouncer".into(),
+        graph: g,
+        fields: vec![
+            Field::new("hard", PinKind::Int),
+            Field::new("up", PinKind::Int),
+            Field::new("lifts", PinKind::Int),
+        ],
+        ..Behaviour::default()
+    };
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    let run = |mut game: Game| {
+        for _ in 0..200 {
+            game.step_once(&Actions::default());
+        }
+        assert!(game.error().is_none(), "{:?}", game.error());
+        game.shown_text().map(str::to_owned)
+    };
+    let graphs = Behaviours::from([("test:ball".to_string(), vec![b.clone()])]);
+    let got = run(Game::new(world(), &graphs));
+    // Dropped 2.5 m it lands at about 7 m/s, then each throw brings it
+    // back at 5; the ground faces straight up; it left more than once.
+    let got = got.expect("text shown");
+    let n: Vec<i32> = got.split(' ').map(|w| w.parse().unwrap()).collect();
+    assert!((4..=5).contains(&n[0]) && n[1] == 1 && n[2] >= 2, "{got}");
+    if !have_dotnet() {
+        return;
+    }
+    let cs = csharp::text(&b);
+    assert!(
+        cs.contains("WhenSomethingTouches(Thing other, Touch touch)"),
+        "{cs}"
+    );
+    let scripts = Behaviours::from([(
+        "test:ball".to_string(),
+        vec![Behaviour::script(&b.name, cs.clone())],
+    )]);
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game), Some(got), "{cs}");
+}
+
 /// Coins that play a sound, tell the scene and destroy themselves: the
 /// graphs and the same rules in C# play alike.
 #[test]

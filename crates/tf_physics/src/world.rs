@@ -81,7 +81,7 @@ impl ForceMode {
 }
 
 /// Something that happened during a step.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
     /// `other` came into the trigger zone `zone`.
     Entered { zone: ThingId, other: ThingId },
@@ -91,7 +91,37 @@ pub enum Event {
     Touched {
         a: Option<ThingId>,
         b: Option<ThingId>,
+        /// Where and how hard, seen from `a`.
+        touch: Touch,
     },
+    /// Two solid things stopped touching, as Unity's OnCollisionExit.
+    Untouched {
+        a: Option<ThingId>,
+        b: Option<ThingId>,
+    },
+}
+
+/// Where two things touched and how hard, as Unity's Collision gives it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Touch {
+    /// The deepest contact point, in the world.
+    pub point: Vec3,
+    /// The surface's direction at the point, pointing away from the other
+    /// thing toward this one.
+    pub normal: Vec3,
+    /// How fast they came together along the normal, metres a second, from
+    /// their speeds just before the step (Unity's relativeVelocity along it).
+    pub speed: f32,
+}
+
+impl Touch {
+    /// The same touch seen from the other thing.
+    pub fn flipped(self) -> Self {
+        Self {
+            normal: -self.normal,
+            ..self
+        }
+    }
 }
 
 /// Why a thing could not be added.
@@ -276,6 +306,14 @@ impl World {
 
     /// Move the world on by one fixed step ([`crate::STEP`]).
     pub fn step(&mut self) {
+        // Speeds before the step, for how hard new touches were.
+        let before: std::collections::HashMap<RigidBodyHandle, Vec3> = self
+            .inner
+            .bodies
+            .iter()
+            .filter(|(_, b)| !b.is_fixed())
+            .map(|(h, b)| (h, from_r(b.linvel())))
+            .collect();
         let hooks = ();
         self.inner.step_with_events(&hooks, &self.collector);
         while let Ok(e) = self.collisions.try_recv() {
@@ -297,9 +335,50 @@ impl World {
                         Event::Left { zone, other }
                     });
                 }
-            } else if started && !self.walkers.contains(&a) && !self.walkers.contains(&b) {
-                self.events.push(Event::Touched { a: ta, b: tb });
+            } else if self.walkers.contains(&a) || self.walkers.contains(&b) {
+                // Walkers report their own touches.
+            } else if started {
+                let speed_of = |c: &Collider| {
+                    c.parent()
+                        .and_then(|h| before.get(&h).copied())
+                        .unwrap_or(Vec3::ZERO)
+                };
+                let touch = self.touch(a, b, speed_of(ca) - speed_of(cb));
+                self.events.push(Event::Touched {
+                    a: ta,
+                    b: tb,
+                    touch,
+                });
+            } else {
+                self.events.push(Event::Untouched { a: ta, b: tb });
             }
+        }
+    }
+
+    /// Where colliders `a` and `b` touch, seen from `a`, with `a`'s velocity
+    /// less `b`'s before the step.
+    fn touch(&self, a: ColliderHandle, b: ColliderHandle, closing: Vec3) -> Touch {
+        let Some(pair) = self.inner.contact_pair(a, b) else {
+            return Touch::default();
+        };
+        let Some((manifold, contact)) = pair.find_deepest_contact() else {
+            return Touch::default();
+        };
+        let Some(c1) = self.inner.colliders.get(pair.collider1) else {
+            return Touch::default();
+        };
+        let point = from_r(c1.position().transform_point(contact.local_p1));
+        // Rapier's normal points out of collider1, toward collider2.
+        let out_of_1 = from_r(manifold.data.normal).normalize_or_zero();
+        let normal = if pair.collider1 == a {
+            -out_of_1
+        } else {
+            out_of_1
+        };
+        Touch {
+            point,
+            normal,
+            speed: (-closing.dot(normal)).max(0.0),
         }
     }
 
