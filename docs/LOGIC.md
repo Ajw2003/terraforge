@@ -63,7 +63,7 @@ name:
 | A screen (Show screen, Hide screen) | The screens from Menus and HUD | Make it in Menus and HUD |
 | A button (When a button is pressed) | Every button on every screen, with its screen | Add it in Menus and HUD |
 | An object (Every copy of, Find by name) | The Library objects placed in the scene, and models | Find by name: **Another name...** for one thing, like Coin 12 |
-| A variable (Variable, Set variable, Change variable...) | These rules' fields and local variables | **New variable...** adds a field |
+| A variable (Variable, Set variable, Change variable...) | These rules' fields and local variables, then the values your screens show or set (like the HUD's Health) and UiScale | **New variable...** adds a field; picking a screen's value adds it as a public field too |
 | A message | Every message a box or a button sends or hears | **New message...** |
 | A timer | Every timer these rules start or hear | **New timer...** |
 | A key, axis, input button, phone button or force mode | The names Unity and your Controls know | Add a control under Controls |
