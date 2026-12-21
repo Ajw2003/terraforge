@@ -390,6 +390,8 @@ impl EditorApp {
                         self.texture_tool_options(ui);
                     } else if self.mode == Mode::Materials {
                         self.material_tool_options(ui);
+                    } else if self.mode == Mode::Logic {
+                        self.logic_tool_options(ui);
                     } else {
                         self.tool_options(ui);
                     }
@@ -873,6 +875,18 @@ impl EditorApp {
                 }
                 ui.separator();
                 self.undo_list_menu(ui);
+                if self.mode == Mode::Logic
+                    && self.logic.current().is_some_and(|b| b.script.is_none())
+                {
+                    ui.separator();
+                    if ui
+                        .button("Tidy up boxes")
+                        .note("Puts the open behaviour's boxes in neat columns. You can undo this.")
+                        .clicked()
+                    {
+                        self.tidy_logic();
+                    }
+                }
             });
             ui.menu_button("View", |ui| {
                 let mut focus = self.help.focus.is_some();
