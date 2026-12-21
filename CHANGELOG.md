@@ -7,6 +7,7 @@ pull request adds its line there in a file of its own in release-notes/next/
 
 ## 2026-12-21
 
+- Changed: version 0.10.0, with the editor layout (#124), picking names from lists (#123), the clearer guides (#125), the Logic layout fixes (#127) and the Release workflow's Linux built-game check moved out of the Mac job (#126), so the Mac disk image goes out again; release-notes/0.10.0.md gathers the lines from release-notes/next/, with a line for Mac users who had no 0.9.0 download and one saying 0.9.5 had no downloads, Cargo.toml, Cargo.lock, release-notes/
 - Fixed: three Logic layout bugs found building from source: `ui_kit::commit_text` dropped a typed name when the press that ended it changed what the panel shows (a row in the left column), and now commits on any press elsewhere in that same frame; the Logic list's rename box asked for focus every frame and never closed (`LogicState::rename_focus` asks once); the Add a box search counted the right-click menu's own click as a click elsewhere and closed at once (`Adder::age` skips its first frame); Space opens the search unless a text box has focus (`text_edit_focused`, not any focus) and in the canvas middle when the mouse is off it; tests with real mouse clicks and keys (`monkey::Harness::mouse_click`, `keyboard`, `press_key`), apps/terraforge/src/ui_kit.rs, apps/terraforge/src/logic_ui.rs, apps/terraforge/src/logic_ui/list.rs, apps/terraforge/src/logic_ui/adder.rs, apps/terraforge/src/logic_ui/layout_tests.rs, apps/terraforge/src/monkey/mod.rs
 
 ## 2026-12-20
