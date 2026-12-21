@@ -7,7 +7,7 @@ pull request adds its line there in a file of its own in release-notes/next/
 
 ## 2026-12-21
 
-- Changed: version 0.10.0, with the editor layout (#124), picking names from lists (#123), the clearer guides (#125) and the Release workflow's Linux built-game check moved out of the Mac job (#126), so the Mac disk image goes out again; release-notes/0.10.0.md gathers the lines from release-notes/next/, with a line for Mac users who had no 0.9.0 download, Cargo.toml, Cargo.lock, release-notes/
+- Changed: version 0.10.0, with the editor layout (#124), picking names from lists (#123), the clearer guides (#125) and the Release workflow's Linux built-game check moved out of the Mac job (#126), so the Mac disk image goes out again; release-notes/0.10.0.md gathers the lines from release-notes/next/, with a line for Mac users who had no 0.9.0 download and one saying 0.9.5 had no downloads, Cargo.toml, Cargo.lock, release-notes/
 
 ## 2026-12-20
 
