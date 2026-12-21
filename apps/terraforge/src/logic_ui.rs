@@ -26,6 +26,8 @@ mod controls;
 mod copy_tests;
 mod defs;
 mod fields;
+#[cfg(test)]
+mod layout_tests;
 mod list;
 mod names;
 /// The Set variable button in Add a box, for a guide's outline.
@@ -65,6 +67,8 @@ pub struct LogicState {
     pub locked: Option<NodeId>,
     /// The behaviour being renamed in the Logic list.
     pub renaming: Option<usize>,
+    /// Its name box takes the keyboard on the next frame.
+    pub rename_focus: bool,
     /// The Add a box search open on the canvas.
     pub adder: Option<adder::Adder>,
     /// Where the next added box goes, in graph units. Taken by `add_box`.
@@ -648,14 +652,18 @@ impl EditorApp {
                 }
             }
         }
-        // Space over the canvas opens the Add a box search at the mouse.
+        // Space opens the Add a box search: at the mouse when it is over
+        // the canvas, else in the middle of the canvas. Only typing in a
+        // box keeps Space for itself; a button or list row that still has
+        // focus from a click or Tab does not.
         let pointer = ui.input(|i| i.pointer.hover_pos());
-        if let Some(p) = pointer
-            && canvas_rect.contains(p)
-            && l.adder.is_none()
-            && !ui.ctx().egui_wants_keyboard_input()
+        if l.adder.is_none()
+            && !ui.ctx().text_edit_focused()
             && ui.input(|i| i.key_pressed(egui::Key::Space))
         {
+            let p = pointer
+                .filter(|p| canvas_rect.contains(*p))
+                .unwrap_or_else(|| canvas_rect.center());
             let g = l.view.to_graph(p);
             l.adder = Some(Adder::new(p, g));
         }

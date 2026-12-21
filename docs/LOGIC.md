@@ -27,7 +27,8 @@ picked, so the lists and the settings are never on the same side.
 3. Press **Add a behaviour**. It starts with a **When play starts** box. Double-click a behaviour
    (or press F2) to rename it.
 4. Add boxes where you work: right-click empty canvas and pick **Add a box here...**, or press
-   **Space** over the canvas, and type to search. Let go of a link over empty canvas and the
+   **Space** (the search opens at the mouse, or in the middle of the canvas when the mouse is
+   elsewhere), and type to search. Let go of a link over empty canvas and the
    search shows only boxes that can take it, and links the one you pick. Drag a field from the
    **Logic list** onto the canvas for Get or Set. The **Boxes** tab on the left lists every box
    too. Click a box to put it on the canvas, then drag from a pin to a pin to link

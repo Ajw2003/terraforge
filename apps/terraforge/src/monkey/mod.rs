@@ -267,6 +267,82 @@ impl<A: Target> Harness<A> {
         !typed.is_empty()
     }
 
+    /// Move the mouse to `pos` and click `button` there with real pointer
+    /// events, as a person does, then let two frames pass.
+    pub fn mouse_click(&mut self, pos: egui::Pos2, button: egui::PointerButton) {
+        let none = egui::Modifiers::NONE;
+        let press = |pressed| egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: none,
+        };
+        self.run_frame(vec![egui::Event::PointerMoved(pos)], none);
+        self.run_frame(vec![press(true)], none);
+        self.run_frame(vec![press(false)], none);
+        self.run_frame(Vec::new(), none);
+        self.run_frame(Vec::new(), none);
+    }
+
+    /// Move the mouse to `pos`, press `key` with the mouse there, then let
+    /// two frames pass.
+    pub fn key_at(&mut self, pos: egui::Pos2, key: egui::Key) {
+        let none = egui::Modifiers::NONE;
+        self.run_frame(vec![egui::Event::PointerMoved(pos)], none);
+        self.run_frame(vec![key_event(key, true, none)], none);
+        self.run_frame(vec![key_event(key, false, none)], none);
+        self.run_frame(Vec::new(), none);
+        self.run_frame(Vec::new(), none);
+    }
+
+    /// Type `text` as a keyboard does: for each letter a key press, the
+    /// letter as text, and the key let go, one frame each, to whatever has
+    /// the keyboard. Nothing is focused first; click a box before.
+    pub fn keyboard(&mut self, text: &str) {
+        let none = egui::Modifiers::NONE;
+        for c in text.chars() {
+            let key = egui::Key::from_name(&c.to_ascii_uppercase().to_string())
+                .or_else(|| (c == ' ').then_some(egui::Key::Space));
+            let mut down = Vec::new();
+            if let Some(k) = key {
+                down.push(key_event(k, true, none));
+            }
+            down.push(egui::Event::Text(c.to_string()));
+            self.run_frame(down, none);
+            if let Some(k) = key {
+                self.run_frame(vec![key_event(k, false, none)], none);
+            }
+        }
+    }
+
+    /// The widget that has the keyboard, if any.
+    pub fn ctx_focused(&self) -> Option<egui::Id> {
+        self.ctx.memory(|m| m.focused())
+    }
+
+    /// Is the control with keyboard focus a text box?
+    pub fn text_edit_focused(&self) -> bool {
+        self.ctx.text_edit_focused()
+    }
+
+    /// Move the mouse to `pos` and let a frame pass.
+    pub fn mouse_move(&mut self, pos: egui::Pos2) {
+        self.run_frame(vec![egui::Event::PointerMoved(pos)], egui::Modifiers::NONE);
+    }
+
+    /// Press and let go of one key, as a keyboard does.
+    pub fn press_key(&mut self, key: egui::Key) {
+        let none = egui::Modifiers::NONE;
+        self.run_frame(vec![key_event(key, true, none)], none);
+        self.run_frame(vec![key_event(key, false, none)], none);
+        self.run_frame(Vec::new(), none);
+    }
+
+    /// Where a control is on screen, if it is.
+    pub fn rect_of(&self, w: &Widget) -> Option<egui::Rect> {
+        self.find(w).and_then(|s| s.rect)
+    }
+
     /// The controls on screen now.
     pub fn seen(&self) -> &[Seen] {
         &self.seen
