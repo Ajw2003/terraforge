@@ -265,3 +265,13 @@ Slice 2 comes as two PRs, so each is small enough to check properly.
   section, Layers in the Logic list (names and what each bumps into, saved as the logic
   section's layers.json), five boxes, and Layers masks on Ray and Things near. The player stays
   on Default, and exports don't carry layers yet.
+
+## 13 How slice 6 is split
+- **6a, frames and speed:** Every frame (`Update`), After every step (`LateUpdate`), Game speed
+  and Set game speed (`Time.timeScale`), and C#'s `Time`. Every frame needs the script host to
+  hear about frames, not only steps, so it gets a `frame` line. At speed 0 the frame takes the
+  keys and screen buttons, so pause menus work.
+- **6b, a thing's life:** When this is made (`Awake`), When shown and When hidden (`OnEnable`,
+  `OnDisable`), When destroyed (`OnDestroy`), turning a behaviour on and off (`enabled`), Wait
+  until (`WaitUntil`), Stop waiting chains (`StopAllCoroutines`) and Repeat timer
+  (`InvokeRepeating`).

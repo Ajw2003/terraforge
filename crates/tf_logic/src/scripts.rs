@@ -125,6 +125,20 @@ pub struct ScriptStep {
     pub controls: Option<Vec<crate::input::Control>>,
     /// The layers' names, 32 of them, on the first step.
     pub layers: Option<Vec<String>>,
+    /// `Time.timeScale`.
+    pub speed: f32,
+}
+
+/// One frame for the scripts' EveryFrame, as Unity's Update.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScriptFrame {
+    /// How long the frame took, slowed by the game speed (`Time.deltaTime`).
+    pub seconds: f32,
+    /// `Time.timeScale`.
+    pub speed: f32,
+    /// At game speed 0, the keys and screen buttons pressed this frame.
+    pub keys: Vec<KeyChange>,
+    pub buttons: Vec<String>,
 }
 
 /// What the scripts did in a step.
@@ -174,6 +188,8 @@ pub enum ScriptCommand {
     Gravity(u64, bool),
     /// `thing.layer = n`.
     Layer(u64, u8),
+    /// `Time.timeScale = s`.
+    Speed(f32),
     /// `Physics.IgnoreLayerCollision(a, b, ignore)`.
     IgnoreLayers(u8, u8, bool),
 }
@@ -245,6 +261,14 @@ pub trait Scripts {
         _ask: &mut dyn FnMut(ScriptAsk) -> ScriptAnswer,
     ) -> Result<Vec<ScriptCommand>, ScriptError> {
         self.step(step)
+    }
+    /// A frame: the scripts' EveryFrame methods, after the frame's steps.
+    fn frame_asking(
+        &mut self,
+        _frame: &ScriptFrame,
+        _ask: &mut dyn FnMut(ScriptAsk) -> ScriptAnswer,
+    ) -> Result<Vec<ScriptCommand>, ScriptError> {
+        Ok(Vec::new())
     }
     /// Lines the scripts printed since the last call, oldest first.
     fn take_printed(&mut self) -> Vec<String> {

@@ -1845,6 +1845,113 @@ fn layers_run_the_same_in_csharp() {
     assert_eq!(run(game).as_deref(), Some(want), "{cs}");
 }
 
+/// Every frame, After every step and Game speed: a pause on P that a key
+/// read in Every frame lifts; alike in C#.
+#[test]
+fn frames_late_steps_and_game_speed_run_the_same_in_csharp() {
+    use tf_logic::{Field, KeyChange, PinKind, SCENE};
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    let set = |g: &mut Graph<LogicNode>, n, pin: usize, v: Value| {
+        g.node_mut(n).unwrap().kind.values[pin] = Some(v);
+    };
+    // void EveryStep(float seconds) { steps += 1; }
+    // void AfterEveryStep(float seconds) { seen = steps; ShowText(...); }
+    // void EveryFrame(float seconds) { frames += 1; if (Input.GetKeyDown(KeyCode.R)) { Time.timeScale = 1f; resumed += 1; } }
+    // void WhenKeyPressed(string key) { if (key == "P") Time.timeScale = 0f; }
+    let mut g: Graph<LogicNode> = Graph::new();
+    let every = add(&mut g, Op::EveryStep, "");
+    let steps = add(&mut g, Op::ChangeVariable, "steps");
+    set(&mut g, steps, 1, Value::Int(1));
+    link(&mut g, every, 0, steps, 0);
+    let late = add(&mut g, Op::AfterEveryStep, "");
+    let read = add(&mut g, Op::GetVariable, "steps");
+    let seen = add(&mut g, Op::SetVariable, "seen");
+    link(&mut g, late, 0, seen, 0);
+    link(&mut g, read, 0, seen, 1);
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(
+        &mut g,
+        Op::TextWithValues,
+        "{frames} {steps} {seen} {resumed}",
+    );
+    link(&mut g, seen, 0, show, 0);
+    link(&mut g, text, 0, show, 1);
+    let frame = add(&mut g, Op::EveryFrame, "");
+    let frames = add(&mut g, Op::ChangeVariable, "frames");
+    set(&mut g, frames, 1, Value::Int(1));
+    link(&mut g, frame, 0, frames, 0);
+    let r = add(&mut g, Op::KeyWentDown, "R");
+    let iff = add(&mut g, Op::If, "");
+    link(&mut g, frames, 0, iff, 0);
+    link(&mut g, r, 0, iff, 1);
+    let go = add(&mut g, Op::SetGameSpeed, "");
+    set(&mut g, go, 1, Value::Number(1.0));
+    link(&mut g, iff, 0, go, 0);
+    let resumed = add(&mut g, Op::ChangeVariable, "resumed");
+    set(&mut g, resumed, 1, Value::Int(1));
+    link(&mut g, go, 0, resumed, 0);
+    let p = add(&mut g, Op::KeyPressed, "P");
+    let stop = add(&mut g, Op::SetGameSpeed, "");
+    set(&mut g, stop, 1, Value::Number(0.0));
+    link(&mut g, p, 0, stop, 0);
+    let b = Behaviour {
+        name: "Pauser".into(),
+        graph: g,
+        fields: ["steps", "seen", "frames", "resumed"]
+            .into_iter()
+            .map(|n| Field::new(n, PinKind::Int))
+            .collect(),
+        ..Behaviour::default()
+    };
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    // 120 frames a second for one second: P on frame 20, R on frame 80.
+    let run = |mut game: Game| {
+        for f in 0..120 {
+            let keys = match f {
+                20 => vec![KeyChange::Pressed("P".into())],
+                21 => vec![KeyChange::Released("P".into())],
+                80 => vec![KeyChange::Pressed("R".into())],
+                81 => vec![KeyChange::Released("R".into())],
+                _ => Vec::new(),
+            };
+            let out = game.frame(1.0 / 120.0, &Actions::default(), &keys);
+            assert!(out.error.is_none(), "{:?}", out.error);
+        }
+        game.shown_text().map(str::to_owned)
+    };
+    let graphs = Behaviours::from([(SCENE.to_string(), vec![b.clone()])]);
+    let got = run(Game::new(world(), &graphs)).expect("text shown");
+    let n: Vec<i32> = got.split(' ').map(|w| w.parse().unwrap()).collect();
+    // Every frame ran each frame (the text is from the last step, a frame
+    // or two before the end); the pause from frame 20 to 80 held the steps
+    // at about 10, leaving about 30 of the 60; After every step saw each
+    // step's count; R resumed once.
+    assert!((116..=120).contains(&n[0]), "{got}");
+    assert!((28..=32).contains(&n[1]), "{got}");
+    assert_eq!((n[2], n[3]), (n[1], 1), "{got}");
+    if !have_dotnet() {
+        return;
+    }
+    let cs = csharp::text(&b);
+    let scripts = Behaviours::from([(
+        SCENE.to_string(),
+        vec![Behaviour::script(&b.name, cs.clone())],
+    )]);
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game), Some(got), "{cs}");
+}
+
 /// Coins that play a sound, tell the scene and destroy themselves: the
 /// graphs and the same rules in C# play alike.
 #[test]

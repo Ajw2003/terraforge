@@ -94,11 +94,11 @@ shows in Things to fix.
 
 | Group | Boxes |
 |---|---|
-| When | When play starts, Every step, When a key is pressed, When a key is let go, When something enters, When something leaves, When something touches this, When something stops touching this, When a timer ends, When a message arrives, When a button is pressed |
-| Do | Move, Set position, Push, Show text, Send message, Show screen, Hide screen, Start timer, Stop play, Destroy (`Destroy`), Hide and Show (`SetActive`), Play a sound (`PlaySound`), Write to the log (`Debug.Log`) |
+| When | When play starts, Every step, Every frame (`Update`), After every step (`LateUpdate`), When a key is pressed, When a key is let go, When something enters, When something leaves, When something touches this, When something stops touching this, When a timer ends, When a message arrives, When a button is pressed |
+| Do | Move, Set position, Push, Set game speed (`Time.timeScale =`), Show text, Send message, Show screen, Hide screen, Start timer, Stop play, Destroy (`Destroy`), Hide and Show (`SetActive`), Play a sound (`PlaySound`), Write to the log (`Debug.Log`) |
 | Decide and wait | If (a No that goes straight to another If is `else if`), Repeat (with its counter `i`), While, For each (with its `Item`), Break, Continue, Wait |
 | Variables | Variable, Set variable, Change variable (`+=`), Take from variable (`-=`), Count up (`++`), Count down (`--`), Local variable, Field of (`thing.Get<Enemy>().health`), Set field of |
-| Values | int, float, double, bool, string, char, Position, X, Y and Z of, Vector2, x and y of, Color, r, g, b and a of, This thing, The player, Nobody (`null`), Position of, Distance, Is the player, Random number, Seconds played |
+| Values | int, float, double, bool, string, char, Position, X, Y and Z of, Vector2, x and y of, Color, r, g, b and a of, This thing, The player, Nobody (`null`), Position of, Distance, Is the player, Random number, Seconds played, Game speed (`Time.timeScale`) |
 | Things and turning | Set rotation, Turn (`transform.Rotate`), Look at, Set size, Rotation of, Forward, right and up of, Size of, Name of, Every copy of (`FindAll`), Find by name (`Find`), Rotation from angles (`Rotation.Euler`), Angles of (`.EulerAngles`), Turn a position (`rotation * position`), Combine rotations (`a * b`), Rotation facing (`Rotation.LookRotation`), Make a copy (`Instantiate`), Attach to (`SetParent`), Let go (`SetParent(null)`), Parent of (`transform.parent`) |
 | Math | Add, Take away, Times, Divide, Remainder (`%`), Negative, Scale a position, Length of (`.Length`, `.magnitude`), Direction of (`.Normalized`, `.normalized`), Dot, Cross |
 | Mathf | Abs, Min, Max, Clamp, Round, Floor, Ceil, Round to int, Floor to int, Square root, Power, Sin, Cos, Lerp, Move towards, PI |
@@ -114,6 +114,18 @@ its C# line. A group's hover note says how many boxes it holds. The list, with p
 `crates/tf_logic/src/vocab.rs`; where to use each box is `vocab/uses.rs`. When and Do start
 open; the rest start folded.
 
+- **Every step, Every frame and After every step** (picture:
+  docs/design/unity-csharp/app-every-frame.png). Every step runs 60 times a second on every
+  computer, as Unity's `FixedUpdate`: things that move, bump or count belong there. **Every
+  frame** runs once each time the screen is drawn, as `Update`, so more often on a fast computer;
+  its Seconds is that frame's time (`Time.deltaTime`). Use it for what only has to look smooth,
+  like a camera easing after the player. **After every step** runs at the end of each step, after
+  every other chain of that step, as `LateUpdate`, for following something that just moved.
+  Every frame starts with the first step; a key goes down for one frame only, as `GetKeyDown`.
+- **Set game speed** (`Time.timeScale`) slows the game (0.3 for slow motion) or stops it (0 for a
+  pause menu). At 0, steps, timers and Wait stop, but Every frame, keys and screen buttons still
+  work, so a Resume button or Escape read in Every frame can set it back to 1. The editor's speed
+  buttons show the same speed.
 - **When something enters / leaves** work on things set to **Trigger zone** in their Physics
   settings. **When something touches this** works on solid things, and fires when the player walks
   into the thing or steps onto it, as Unity's `OnCollisionEnter`. Besides Other it gives

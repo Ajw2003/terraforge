@@ -11,6 +11,18 @@ impl Op {
             Op::PlayStarts => {
                 "Setting things up once: starting values, the first screen, a timer for the whole game."
             }
+            Op::EveryFrame => {
+                "What only needs to look smooth: a camera that eases after the player, a spinning coin, a pause menu that waits for a key while Game speed is 0."
+            }
+            Op::AfterEveryStep => {
+                "Following something after it has moved this step: a camera or a name tag that stays on a moving thing."
+            }
+            Op::GameSpeed => {
+                "Showing whether the game is paused, or slowing a timer with the game."
+            }
+            Op::SetGameSpeed => {
+                "Pause menus (0 to stop, 1 to go on), slow motion when something big happens."
+            }
             Op::EveryStep => {
                 "Anything that must keep happening, like moving a thing a little each step or checking a distance. Keep it light: it runs 60 times a second."
             }

@@ -79,7 +79,10 @@ impl LogicError {
 
 /// What came in for one step: events, keys and messages, read once and
 /// handed to the graphs and the scripts alike.
+#[derive(Default)]
 struct Inputs {
+    /// A frame's run of Every frame, with its seconds, not a step.
+    frame: Option<f32>,
     first: bool,
     events: Vec<Event>,
     fired: Vec<(Option<u64>, Op, Vec<Value>)>,
@@ -524,8 +527,70 @@ impl Game {
                 break;
             }
         }
+        // Frames start with the first step, which starts the rules.
+        if out.error.is_none() && !self.stop && !self.world.clock.paused && self.started {
+            out.error = self.run_frame(seconds);
+        }
         out.problems = self.world.take_problems();
         out
+    }
+
+    /// Every frame's chains and methods, once after this frame's steps, as
+    /// Unity's Update. At Game speed 0 no step runs, so the frame takes the
+    /// keys and screen buttons: a pause menu still works.
+    fn run_frame(&mut self, seconds: f32) -> Option<LogicError> {
+        if self.error.is_some() {
+            return None;
+        }
+        let speed = self.world.clock.speed.max(0.0);
+        let mut inputs = Inputs {
+            frame: Some(seconds.max(0.0) * speed),
+            ..Default::default()
+        };
+        if speed == 0.0 {
+            inputs.keys = std::mem::take(&mut self.keys);
+            inputs.buttons = std::mem::take(&mut self.buttons);
+            // shortcut: axes ease by a step per frame here, as C#'s Input does.
+            self.controls.begin_step(&inputs.keys, STEP);
+        }
+        let now = self.world.clock.steps;
+        let behaviours = Arc::clone(&self.behaviours);
+        let mut result = self.run_rules(&behaviours, now, &inputs);
+        if result.is_ok() && self.scripts.is_some() {
+            result = self.run_scripts_frame(now, &inputs);
+        }
+        // A key goes down once: later frames before the next step don't
+        // see it go down again, as Unity's GetKeyDown.
+        self.controls.clear_edges();
+        self.free_destroyed();
+        match result {
+            Ok(()) => None,
+            Err(e) => {
+                self.world.clock.paused = true;
+                self.error = Some(e.clone());
+                Some(e)
+            }
+        }
+    }
+
+    /// The C# behaviours' EveryFrame, and what they asked for.
+    fn run_scripts_frame(&mut self, now: u64, inputs: &Inputs) -> Result<(), LogicError> {
+        let frame = crate::scripts::ScriptFrame {
+            seconds: inputs.frame.unwrap_or(0.0),
+            speed: self.world.clock.speed,
+            keys: inputs.keys.clone(),
+            buttons: inputs.buttons.clone(),
+        };
+        let Some(scripts) = self.scripts.as_mut() else {
+            return Ok(());
+        };
+        let world = &self.world;
+        let mut ask = |q: crate::ScriptAsk| answer(world, q);
+        let commands = match scripts.frame_asking(&frame, &mut ask) {
+            Ok(c) => c,
+            Err(e) => return Err(self.script_error(e)),
+        };
+        self.apply_commands(now, commands)
     }
 
     /// The mouse over the game view this frame, for the Keys and mouse boxes
@@ -849,6 +914,7 @@ impl Game {
             buttons: std::mem::take(&mut self.buttons),
             values: std::mem::take(&mut self.ui_values),
             phone_events,
+            frame: None,
         }
     }
 
@@ -920,6 +986,7 @@ impl Game {
             controls: std::mem::take(&mut self.controls_changed)
                 .then(|| self.controls.controls().to_vec()),
             layers: inputs.first.then(|| self.world.layers().names.clone()),
+            speed: self.world.clock.speed,
             mouse: (
                 Some(self.controls.position.to_array()),
                 self.controls.moved.to_array(),
@@ -935,6 +1002,11 @@ impl Game {
             Ok(c) => c,
             Err(e) => return Err(self.script_error(e)),
         };
+        self.apply_commands(now, commands)
+    }
+
+    /// Do what the scripts asked for, in order.
+    fn apply_commands(&mut self, now: u64, commands: Vec<ScriptCommand>) -> Result<(), LogicError> {
         for c in commands {
             match c {
                 ScriptCommand::Set(id, p) => {
@@ -1021,6 +1093,7 @@ impl Game {
                 ScriptCommand::Gravity(id, on) => {
                     self.world.set_gravity(id, on);
                 }
+                ScriptCommand::Speed(s) => self.world.clock.speed = s.max(0.0),
                 ScriptCommand::Layer(id, layer) => {
                     self.world.set_layer(id, layer);
                 }
@@ -1045,12 +1118,18 @@ impl Game {
         inputs: &Inputs,
     ) -> Result<(), LogicError> {
         let mut tasks: Vec<Task> = Vec::new();
+        // After every step's chains start after all the others.
+        let mut late: Vec<Task> = Vec::new();
+        let frame = inputs.frame;
         // Chains that were waiting carry on first, in the order they waited.
-        let (ready, still): (Vec<Task>, Vec<Task>) = std::mem::take(&mut self.waiting)
-            .into_iter()
-            .partition(|t| t.wake <= now);
-        self.waiting = still;
-        tasks.extend(ready);
+        // Waits and timers count steps, so a frame wakes none.
+        if frame.is_none() {
+            let (ready, still): (Vec<Task>, Vec<Task>) = std::mem::take(&mut self.waiting)
+                .into_iter()
+                .partition(|t| t.wake <= now);
+            self.waiting = still;
+            tasks.extend(ready);
+        }
         let fired = &inputs.fired;
         let keys = &inputs.keys;
         let messages = &inputs.messages;
@@ -1069,7 +1148,7 @@ impl Game {
             let ended: Vec<String> = inst
                 .timers
                 .iter()
-                .filter(|(_, end)| **end <= now)
+                .filter(|(_, end)| frame.is_none() && **end <= now)
                 .map(|(n, _)| n.clone())
                 .collect();
             for n in &ended {
@@ -1101,8 +1180,15 @@ impl Game {
                 };
                 let same = |name: &str| k.name.trim().eq_ignore_ascii_case(name.trim());
                 match k.op {
+                    Op::EveryFrame => {
+                        if let Some(seconds) = frame {
+                            tasks.push(start(vec![Value::Number(seconds)]));
+                        }
+                    }
+                    Op::PlayStarts | Op::EveryStep | Op::AfterEveryStep if frame.is_some() => {}
                     Op::PlayStarts if first || inst.fresh => tasks.push(start(vec![])),
                     Op::EveryStep => tasks.push(start(vec![Value::Number(STEP)])),
+                    Op::AfterEveryStep => late.push(start(vec![Value::Number(STEP)])),
                     Op::KeyPressed | Op::KeyReleased => {
                         for c in keys {
                             let hit = match c {
@@ -1153,8 +1239,11 @@ impl Game {
                     _ => {}
                 }
             }
-            inst.fresh = false;
+            if frame.is_none() {
+                inst.fresh = false;
+            }
         }
+        tasks.extend(late);
 
         for mut task in tasks {
             if self.stop {
@@ -1403,6 +1492,11 @@ impl Game {
                             if !ok {
                                 return Err(self.error_at(graph, task, id, "only things set to Pushed by physics can be pushed. Change its Moves in the Physics section.".into()));
                             }
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SetGameSpeed => {
+                            let speed = self.input(graph, task, id, 1, runs)?.number();
+                            self.world.clock.speed = speed.max(0.0);
                             go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::SetLayer => {
@@ -2475,6 +2569,7 @@ impl Game {
                 Value::Number(a + (b - a) * t)
             }
             Op::SecondsPlayed => Value::Number(self.world.clock.seconds() as f32),
+            Op::GameSpeed => Value::Number(self.world.clock.speed),
             Op::IsKeyHeld => Value::YesNo(self.controls.held(&k.name)),
             Op::KeyWentDown => Value::YesNo(self.controls.went_down(&k.name)),
             Op::KeyWentUp => Value::YesNo(self.controls.went_up(&k.name)),

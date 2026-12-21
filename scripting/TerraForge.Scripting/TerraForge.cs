@@ -363,6 +363,23 @@ namespace TerraForge
         public static void IgnoreLayerCollision(int layer1, int layer2, bool ignore = true) => Host.IgnoreLayers(layer1, layer2, ignore);
     }
 
+    /// <summary>Unity's Time: how long play has run, a step's or a frame's seconds, and the game's speed.</summary>
+    public static class Time
+    {
+        /// <summary>Seconds of play so far, slowed by timeScale.</summary>
+        public static float time => Host.Step * Host.StepSeconds;
+        /// <summary>In EveryFrame the frame's seconds, slowed by timeScale; elsewhere a step's.</summary>
+        public static float deltaTime => Host.InFrame ? Host.FrameSeconds : Host.StepSeconds;
+        /// <summary>A step's seconds: 1/60.</summary>
+        public static float fixedDeltaTime => Host.StepSeconds;
+        /// <summary>How fast the game runs: 1 normal, 0.5 half, 0 stopped.</summary>
+        public static float timeScale
+        {
+            get => Host.Speed;
+            set => Host.SetSpeed(value);
+        }
+    }
+
     /// <summary>Unity's LayerMask: layer numbers and masks from the names under Layers in the Logic list.</summary>
     public static class LayerMask
     {
@@ -506,6 +523,15 @@ namespace TerraForge
             foreach (var c in own)
                 if (Axis(c.name) == Axis(name)) return c;
             return null;
+        }
+
+        /// <summary>Once a frame has seen them, keys that went down or up and the mouse's movement are forgotten.</summary>
+        internal static void ClearEdges()
+        {
+            down.Clear();
+            up.Clear();
+            delta = default;
+            wheel = 0f;
         }
 
         internal static void BeginStep(IEnumerable<(bool pressed, string key)> changes, Vector2? at, Vector2 moved, float notches)
@@ -690,6 +716,7 @@ namespace TerraForge
     /// <summary>
     /// Game rules written in C#. Make a class that inherits this and add the methods you
     /// need, with the same names as the When boxes: WhenPlayStarts(), EveryStep(float seconds),
+    /// EveryFrame(float seconds) (Unity's Update), AfterEveryStep(float seconds) (LateUpdate),
     /// WhenKeyPressed(string key), WhenKeyReleased(string key), WhenSomethingEnters(Thing other),
     /// WhenSomethingLeaves(Thing other), WhenSomethingTouches(Thing other, Touch touch) (or just
     /// Thing other), WhenSomethingStopsTouching(Thing other),

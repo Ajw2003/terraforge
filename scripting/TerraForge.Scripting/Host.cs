@@ -18,6 +18,16 @@ namespace TerraForge
     internal static partial class Host
     {
         internal const float StepSeconds = 1f / 60f;
+        internal static bool InFrame;
+        internal static float FrameSeconds;
+        internal static float Speed = 1f;
+
+        internal static void SetSpeed(float speed)
+        {
+            Speed = Math.Max(0f, speed);
+            float s = Speed;
+            commands.Add(w => w.WriteNumber("speed", s));
+        }
         internal static ulong Step;
         internal static ulong PlayerId;
 
@@ -546,6 +556,7 @@ namespace TerraForge
                     var root = doc.RootElement;
                     if (root.TryGetProperty("start", out var start)) reply = Start(start);
                     else if (root.TryGetProperty("step", out var step)) reply = RunStep(step);
+                    else if (root.TryGetProperty("frame", out var frame)) reply = RunFrame(frame);
                     else if (root.TryGetProperty("quit", out _)) return 0;
                     else reply = Error(null, "TerraForge sent a line this script host doesn't know.", null, null);
                 }
@@ -627,9 +638,45 @@ namespace TerraForge
             Input.BeginStep(changes, at, moved, wheel);
         }
 
+        /// <summary>A frame: EveryFrame, as Unity's Update. At speed 0 the frame also takes the keys and screen buttons.</summary>
+        static string RunFrame(JsonElement frame)
+        {
+            commands.Clear();
+            FrameSeconds = frame.GetProperty("seconds").GetSingle();
+            Speed = frame.GetProperty("speed").GetSingle();
+            InFrame = true;
+            try
+            {
+                var changes = new List<(bool, string)>();
+                foreach (var k in frame.GetProperty("keys").EnumerateArray()) changes.Add((k[0].GetString() == "down", k[1].GetString()));
+                if (Speed <= 0f) Input.BeginStep(changes, null, default, 0f);
+                foreach (var (pressed, key) in changes)
+                    foreach (var b in running) Call(b, pressed ? "WhenKeyPressed" : "WhenKeyReleased", key);
+                foreach (var pressed in frame.GetProperty("buttons").EnumerateArray())
+                    foreach (var b in running) Call(b, "WhenButtonPressed", pressed.GetString());
+                foreach (var b in running) Call(b, "EveryFrame", FrameSeconds);
+                foreach (var b in running)
+                {
+                    foreach (var (name, value) in b.Vars.TakeChanged()) Value(name, value);
+                    SendPublicFields(b);
+                }
+                Input.ClearEdges();
+            }
+            catch (ScriptFailed failed)
+            {
+                return failed.Reply;
+            }
+            finally
+            {
+                InFrame = false;
+            }
+            return CommandsReply();
+        }
+
         static string RunStep(JsonElement step)
         {
             Step = step.GetProperty("n").GetUInt64();
+            if (step.TryGetProperty("speed", out var speed)) Speed = speed.GetSingle();
             playerPosition = Pos(step.GetProperty("player"), 0);
             if (step.TryGetProperty("yaw", out var yaw)) playerYaw = yaw.GetSingle();
             foreach (var t in step.GetProperty("moved").EnumerateArray()) ReadThing(t);
@@ -740,6 +787,7 @@ namespace TerraForge
                 }
                 RunPhoneEvents();
                 foreach (var b in running) Call(b, "EveryStep", StepSeconds);
+                foreach (var b in running) Call(b, "AfterEveryStep", StepSeconds);
                 foreach (var b in running)
                 {
                     foreach (var (name, value) in b.Vars.TakeChanged()) Value(name, value);
@@ -750,6 +798,12 @@ namespace TerraForge
             {
                 return failed.Reply;
             }
+            return CommandsReply();
+        }
+
+        /// <summary>The commands the scripts gave, as the reply line.</summary>
+        static string CommandsReply()
+        {
             using var ms = new MemoryStream();
             using (var w = new Utf8JsonWriter(ms))
             {

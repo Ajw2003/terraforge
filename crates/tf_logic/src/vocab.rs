@@ -477,6 +477,8 @@ pub enum Op {
     // ---- Events ----
     PlayStarts,
     EveryStep,
+    EveryFrame,
+    AfterEveryStep,
     KeyPressed,
     KeyReleased,
     SomethingEnters,
@@ -529,6 +531,8 @@ pub enum Op {
     Or,
     Random,
     SecondsPlayed,
+    GameSpeed,
+    SetGameSpeed,
     // ---- Variables ----
     GetVariable,
     SetVariable,
@@ -716,9 +720,11 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 201] = [
+    pub const ALL: [Op; 205] = [
         Op::PlayStarts,
         Op::EveryStep,
+        Op::EveryFrame,
+        Op::AfterEveryStep,
         Op::KeyPressed,
         Op::KeyReleased,
         Op::SomethingEnters,
@@ -777,6 +783,8 @@ impl Op {
         Op::IsPlayer,
         Op::Random,
         Op::SecondsPlayed,
+        Op::GameSpeed,
+        Op::SetGameSpeed,
         Op::Add,
         Op::Subtract,
         Op::Multiply,
@@ -946,6 +954,24 @@ impl Op {
                 "EveryStep",
                 G::Events,
                 "Starts its chain sixty times a second while playing. Seconds is the length of one step.",
+                &[],
+                const { &[flow("Then"), pin("Seconds", Number)] },
+                None,
+            ),
+            Op::EveryFrame => w(
+                "Every frame",
+                "EveryFrame",
+                G::Events,
+                "Starts its chain once each time the screen is drawn, as Unity's Update: as often as the screen allows, so more often on a fast computer. Seconds is how long the frame took, slowed by Game speed (Unity's Time.deltaTime). Use it for what you see, like a smooth camera or a turning sign; things that move or bump belong in Every step, which runs the same on every computer.",
+                &[],
+                const { &[flow("Then"), pin("Seconds", Number)] },
+                None,
+            ),
+            Op::AfterEveryStep => w(
+                "After every step",
+                "AfterEveryStep",
+                G::Events,
+                "Starts its chain at the end of each step, after every Every step and other chain of that step has run, as Unity's LateUpdate. Seconds is the length of one step.",
                 &[],
                 const { &[flow("Then"), pin("Seconds", Number)] },
                 None,
@@ -1377,6 +1403,24 @@ impl Op {
                 "How long play has been running.",
                 &[],
                 const { &[pin("Seconds", Number)] },
+                None,
+            ),
+            Op::GameSpeed => w(
+                "Game speed",
+                "Time.timeScale",
+                G::Values,
+                "How fast the game runs: 1 is normal, 0.5 half speed, 0 stopped, as Unity's Time.timeScale.",
+                &[],
+                const { &[pin("Speed", Number)] },
+                None,
+            ),
+            Op::SetGameSpeed => w(
+                "Set game speed",
+                "Time.timeScale =",
+                G::Actions,
+                "Changes how fast the game runs, then goes on along Then: 0 stops it for a pause menu, 0.3 is slow motion, 1 is normal. At 0, steps, timers and Wait stop; Every frame, keys and screen buttons still work, so a button can start it again.",
+                const { &[GO, pin("Speed", Number)] },
+                THEN,
                 None,
             ),
             Op::GetVariable => w(

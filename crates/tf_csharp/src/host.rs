@@ -10,8 +10,8 @@ use std::time::Duration;
 use serde_json::{Value as Json, json};
 use tf_core::glam::Vec3;
 use tf_logic::{
-    KeyChange, ScriptAnswer, ScriptAsk, ScriptCommand, ScriptError, ScriptEvent, ScriptStart,
-    ScriptStep, Scripts,
+    KeyChange, ScriptAnswer, ScriptAsk, ScriptCommand, ScriptError, ScriptEvent, ScriptFrame,
+    ScriptStart, ScriptStep, Scripts,
 };
 
 use crate::dotnet::{Dotnet, command};
@@ -319,14 +319,7 @@ impl Scripts for ScriptHost {
                 json!({ "kind": kind, "me": me, "other": other })
             })
             .collect();
-        let keys: Vec<Json> = step
-            .keys
-            .iter()
-            .map(|k| match k {
-                KeyChange::Pressed(n) => json!(["down", n]),
-                KeyChange::Released(n) => json!(["up", n]),
-            })
-            .collect();
+        let keys: Vec<Json> = step.keys.iter().map(key_json).collect();
         let moved: Vec<Json> = step
             .moved
             .iter()
@@ -355,6 +348,7 @@ impl Scripts for ScriptHost {
             "keys": keys,
             // The layers' 32 names, on the first step.
             "layers": step.layers,
+            "speed": step.speed,
             // [[name, [keys], [negative keys]]], when they changed.
             "controls": step.controls.as_ref().map(|cs| {
                 cs.iter()
@@ -388,8 +382,40 @@ impl Scripts for ScriptHost {
             self.step_timeout
         };
         self.steps += 1;
-        self.send(&line)?;
-        // The scripts may ask physics questions before they answer the step.
+        self.exchange(&line, timeout, ask)
+    }
+
+    fn frame_asking(
+        &mut self,
+        frame: &ScriptFrame,
+        ask: &mut dyn FnMut(ScriptAsk) -> ScriptAnswer,
+    ) -> Result<Vec<ScriptCommand>, ScriptError> {
+        // Before the first step, the scripts haven't started.
+        if self.steps == 0 {
+            return Ok(Vec::new());
+        }
+        let keys: Vec<Json> = frame.keys.iter().map(key_json).collect();
+        let line = json!({ "frame": {
+            "seconds": frame.seconds,
+            "speed": frame.speed,
+            "keys": keys,
+            "buttons": frame.buttons,
+        }});
+        let timeout = self.step_timeout;
+        self.exchange(&line, timeout, ask)
+    }
+}
+
+impl ScriptHost {
+    /// Send a line and wait for its commands, answering the scripts'
+    /// physics questions meanwhile.
+    fn exchange(
+        &mut self,
+        line: &Json,
+        timeout: Duration,
+        ask: &mut dyn FnMut(ScriptAsk) -> ScriptAnswer,
+    ) -> Result<Vec<ScriptCommand>, ScriptError> {
+        self.send(line)?;
         let reply = loop {
             let reply = self.receive(timeout)?;
             match reply.get("ask") {
@@ -404,6 +430,14 @@ impl Scripts for ScriptHost {
             return Err(e);
         }
         Ok(commands(&reply))
+    }
+}
+
+/// A key change as the step and frame lines carry it: `["down", "Space"]`.
+fn key_json(k: &KeyChange) -> Json {
+    match k {
+        KeyChange::Pressed(n) => json!(["down", n]),
+        KeyChange::Released(n) => json!(["up", n]),
     }
 }
 
@@ -521,6 +555,8 @@ pub fn commands(reply: &Json) -> Vec<ScriptCommand> {
             if let (Some(id), Some(f), Some(mode)) = (id(a), vec3(a, 1), mode) {
                 out.push(ScriptCommand::Force(id, f, mode));
             }
+        } else if let Some(s) = c.get("speed").and_then(Json::as_f64) {
+            out.push(ScriptCommand::Speed(s as f32));
         } else if let Some(a) = c.get("layer") {
             let layer = a
                 .get(1)

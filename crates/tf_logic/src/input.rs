@@ -265,6 +265,16 @@ impl InputState {
     }
 
     /// A new step: these keys went down or up since the last one.
+    /// Forget which keys went down or up and how far the mouse moved, once
+    /// a frame has seen them, so the next frame without a step doesn't see
+    /// them again.
+    pub fn clear_edges(&mut self) {
+        self.down.clear();
+        self.up.clear();
+        self.moved = Vec2::ZERO;
+        self.wheel = 0.0;
+    }
+
     pub fn begin_step(&mut self, changes: &[KeyChange], seconds: f32) {
         self.down.clear();
         self.up.clear();

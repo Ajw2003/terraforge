@@ -145,7 +145,7 @@ pub fn lines(b: &Behaviour) -> Vec<Line> {
 fn event_params(op: Op) -> (&'static str, Option<&'static str>) {
     match op {
         Op::PlayStarts => ("", None),
-        Op::EveryStep => ("float seconds", None),
+        Op::EveryStep | Op::EveryFrame | Op::AfterEveryStep => ("float seconds", None),
         Op::KeyPressed | Op::KeyReleased => ("string key", Some("key")),
         Op::SomethingEnters | Op::SomethingLeaves | Op::SomethingStopsTouching => {
             ("Thing other", None)
@@ -390,6 +390,11 @@ impl<'a> Writer<'a> {
                     }
                     _ => self.line(Some(id), format!("{call};")),
                 }
+                self.chain(event, then);
+            }
+            Op::SetGameSpeed => {
+                let s = format!("Time.timeScale = {};", arg(self, 1));
+                self.line(Some(id), s);
                 self.chain(event, then);
             }
             Op::SetLayer => {
@@ -802,7 +807,7 @@ impl<'a> Writer<'a> {
                     .pins
                     .get(from.pin.wrapping_sub(1))
                     .map_or_else(|| "default".into(), |p| p.name.trim().to_owned()),
-                Op::EveryStep => "seconds".into(),
+                Op::EveryStep | Op::EveryFrame | Op::AfterEveryStep => "seconds".into(),
                 Op::MessageArrives => "value".into(),
                 Op::SomethingTouches => match from.pin {
                     2 => "touch.point",
@@ -1011,6 +1016,7 @@ impl<'a> Writer<'a> {
             Op::ReadInt | Op::ReadFloat => format!("{}({})", k.op.word().csharp, a(0)),
             Op::Random => format!("Random({}, {})", a(0), a(1)),
             Op::SecondsPlayed => "SecondsPlayed".into(),
+            Op::GameSpeed => "Time.timeScale".into(),
             Op::IsKeyHeld | Op::KeyWentDown | Op::KeyWentUp => {
                 let key = crate::input::key_code(&k.name)
                     .map_or_else(|| string(k.name.trim()), |c| format!("KeyCode.{c}"));

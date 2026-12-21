@@ -39,8 +39,8 @@ pub use run::{
     Game, GameFrame, KeyChange, LogicError, MAX_RUNS_A_STEP, ScreenChange, SoundPlay, find_sound,
 };
 pub use scripts::{
-    ScriptAnswer, ScriptAsk, ScriptBody, ScriptCommand, ScriptError, ScriptEvent, ScriptInstance,
-    ScriptMade, ScriptMessage, ScriptStart, ScriptStep, ScriptThing, Scripts,
+    ScriptAnswer, ScriptAsk, ScriptBody, ScriptCommand, ScriptError, ScriptEvent, ScriptFrame,
+    ScriptInstance, ScriptMade, ScriptMessage, ScriptStart, ScriptStep, ScriptThing, Scripts,
 };
 pub use tf_physics::{ALL_LAYERS, DEFAULT_RAYCAST, ForceMode, Layers, Touch};
 pub use types::{Typing, VarRef};
