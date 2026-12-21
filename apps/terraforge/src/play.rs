@@ -38,6 +38,58 @@ pub struct PlayState {
     pub settings: PlayerSettings,
     /// Phones through Drop Motion, kept between plays (phones_ui.rs).
     pub phones: crate::phones_ui::PhonesState,
+    /// Where saved values (PlayerPrefs) go instead of the user's data
+    /// folder, for tests.
+    pub saved_dir: Option<std::path::PathBuf>,
+}
+
+/// The file a game's saved values (PlayerPrefs) live in, between plays.
+struct SavedFile {
+    path: Option<std::path::PathBuf>,
+    /// Changed since it was last written.
+    dirty: bool,
+    written: Option<std::time::Instant>,
+}
+
+impl SavedFile {
+    fn read(path: Option<std::path::PathBuf>) -> (Self, tf_logic::SavedValues) {
+        let values = path
+            .as_deref()
+            .and_then(|p| std::fs::read(p).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let file = Self {
+            path,
+            dirty: false,
+            written: None,
+        };
+        (file, values)
+    }
+
+    /// Writes the values when they changed, at most once a second unless
+    /// `now`. A message when the file couldn't be written.
+    fn keep(&mut self, values: &tf_logic::SavedValues, now: bool) -> Option<String> {
+        let soon = self
+            .written
+            .is_some_and(|t| t.elapsed().as_secs_f32() < 1.0);
+        let path = self.path.as_ref()?;
+        if !self.dirty || (soon && !now) {
+            return None;
+        }
+        self.dirty = false;
+        self.written = Some(std::time::Instant::now());
+        // Written beside and renamed, so a crash never leaves half a file.
+        let part = path.with_extension("json.part");
+        let done = path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| {
+                std::fs::write(&part, serde_json::to_vec_pretty(values).unwrap_or_default())
+            })
+            .and_then(|()| std::fs::rename(&part, path));
+        done.err()
+            .map(|e| format!("The game's saved values couldn't be kept: {e}."))
+    }
 }
 
 pub struct Session {
@@ -63,6 +115,8 @@ pub struct Session {
     pub ui_laid: Vec<(usize, tf_ui::Laid)>,
     /// Mouse buttons the game saw go down, so each gets its let go.
     buttons_down: [bool; 3],
+    /// Where the game's saved values are kept between plays.
+    saved: SavedFile,
     /// Shift, Control and Alt last frame.
     mods: egui::Modifiers,
 }
@@ -235,6 +289,21 @@ impl EditorApp {
         }
     }
 
+    /// The file this game's saved values (PlayerPrefs) are kept in: one for
+    /// each game name, in the user's data folder, as Unity keeps PlayerPrefs
+    /// for each product.
+    fn saved_path(&self) -> Option<std::path::PathBuf> {
+        let name = match &self.game {
+            Some(g) if !g.info.name.trim().is_empty() => g.info.name.clone(),
+            _ => self.game_name(),
+        };
+        let dir = match &self.play.saved_dir {
+            Some(d) => d.clone(),
+            None => eframe::storage_dir("TerraForge")?.join("saved"),
+        };
+        Some(dir.join(format!("{}.json", crate::build_game::file_name(&name))))
+    }
+
     pub fn start_play(&mut self) {
         if self.playing() {
             return;
@@ -311,6 +380,8 @@ impl EditorApp {
             }
         };
         let mut game = game;
+        let (saved, values) = SavedFile::read(self.saved_path());
+        game.set_saved(values);
         game.set_phones(self.play.phones.hub.clone());
         game.set_controls(&self.logic.controls);
         let scripts = game.running_scripts();
@@ -321,6 +392,7 @@ impl EditorApp {
             editor_camera: self.camera.clone(),
             mouse_held: false,
             buttons_down: [false; 3],
+            saved,
             mods: egui::Modifiers::NONE,
             note,
             told_slow: false,
@@ -345,9 +417,13 @@ impl EditorApp {
     }
 
     pub fn stop_play(&mut self, ctx: Option<&egui::Context>) {
-        let Some(s) = self.play.session.take() else {
+        let Some(mut s) = self.play.session.take() else {
             return;
         };
+        s.saved.dirty |= s.game.take_saved_changed();
+        if let Some(m) = s.saved.keep(s.game.saved(), true) {
+            self.notices.push(m);
+        }
         self.camera = s.editor_camera;
         // Things hidden for editing were drawn while playing: draw again.
         self.models.play_poses = None;
@@ -578,6 +654,10 @@ impl EditorApp {
         }
         if let Some(line) = s.game.take_printed().pop() {
             s.printed = Some(line);
+        }
+        s.saved.dirty |= s.game.take_saved_changed();
+        if let Some(m) = s.saved.keep(s.game.saved(), false) {
+            self.notices.push(m);
         }
         let sounds = s.game.take_sounds();
         if let Some(e) = frame.error {
@@ -1235,6 +1315,52 @@ mod tests {
             (44.0..=51.0).contains(&moved.x),
             "drawn 5 m further each step: moved {moved}"
         );
+    }
+
+    #[test]
+    fn saved_values_last_from_one_play_to_the_next() {
+        use tf_graph::{InPin, OutPin};
+        use tf_logic::{Behaviour, LogicNode, Op, SavedValue, Value};
+        let dir = std::env::temp_dir().join(format!("tf_saved_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut a = editor();
+        a.play.saved_dir = Some(dir.clone());
+        // When play starts: PlayerPrefs.SetInt("plays", PlayerPrefs.GetInt("plays", 0) + 1).
+        let mut rules = Behaviour::new("Counter");
+        let g = &mut rules.graph;
+        let start = g.add(LogicNode::new(Op::PlayStarts), [0.0, 0.0]);
+        let mut load = LogicNode::new(Op::LoadInt);
+        load.values[0] = Some(Value::Text("plays".into()));
+        load.values[1] = Some(Value::Int(0));
+        let load = g.add(load, [0.0, 0.0]);
+        let mut plus = LogicNode::new(Op::Add);
+        plus.values[1] = Some(Value::Int(1));
+        let plus = g.add(plus, [0.0, 0.0]);
+        let mut save = LogicNode::new(Op::SaveInt);
+        save.values[1] = Some(Value::Text("plays".into()));
+        let save = g.add(save, [0.0, 0.0]);
+        let mut link = |a, ap, b, bp| {
+            g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+                .unwrap();
+        };
+        link(start, 0, save, 0);
+        link(load, 0, plus, 0);
+        link(plus, 0, save, 2);
+        a.logic
+            .behaviours
+            .insert(tf_logic::SCENE.into(), vec![rules]);
+        for _ in 0..2 {
+            a.start_play();
+            let s = a.play.session.as_mut().unwrap();
+            s.game.step_once(&Actions::default());
+            assert!(s.game.error().is_none(), "{:?}", s.game.error());
+            a.stop_play(None);
+        }
+        let file = dir.join("My game.json");
+        let saved: tf_logic::SavedValues =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(saved.get("plays"), Some(&SavedValue::Int(2)));
     }
 
     fn walk_ahead(a: &mut EditorApp, steps: usize) {

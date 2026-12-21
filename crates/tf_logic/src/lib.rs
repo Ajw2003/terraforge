@@ -23,6 +23,7 @@ pub mod others;
 pub mod plan;
 pub mod rotation;
 pub mod run;
+pub mod saved;
 pub mod scripts;
 pub mod search;
 pub mod types;
@@ -38,6 +39,7 @@ pub use others::{link_scene, scene_issues};
 pub use run::{
     Game, GameFrame, KeyChange, LogicError, MAX_RUNS_A_STEP, ScreenChange, SoundPlay, find_sound,
 };
+pub use saved::{SavedValue, SavedValues};
 pub use scripts::{
     ScriptAnswer, ScriptAsk, ScriptBody, ScriptCommand, ScriptError, ScriptEvent, ScriptFrame,
     ScriptInstance, ScriptMade, ScriptMessage, ScriptStart, ScriptStep, ScriptThing, Scripts,

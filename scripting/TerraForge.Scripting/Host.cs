@@ -31,6 +31,49 @@ namespace TerraForge
         internal static ulong Step;
         internal static ulong PlayerId;
 
+        /// <summary>PlayerPrefs: what is saved under each key, an int, a float or a string.</summary>
+        internal static readonly Dictionary<string, object> Saved = new Dictionary<string, object>();
+
+        internal static void Save(string key, object value)
+        {
+            if (key == null) throw new ArgumentNullException(nameof(key));
+            Saved[key] = value;
+            string kind = value is int ? "int" : value is float ? "float" : "string";
+            commands.Add(w =>
+            {
+                w.WriteStartArray("save");
+                w.WriteStringValue(key);
+                w.WriteStartObject();
+                if (value is int i) w.WriteNumber(kind, i);
+                else if (value is float f) w.WriteNumber(kind, f);
+                else w.WriteString(kind, (string)value);
+                w.WriteEndObject();
+                w.WriteEndArray();
+            });
+        }
+
+        internal static void DeleteSaved(string key)
+        {
+            if (key != null && Saved.Remove(key)) commands.Add(w => w.WriteString("delete_saved", key));
+        }
+
+        internal static void DeleteAllSaved()
+        {
+            Saved.Clear();
+            commands.Add(w => w.WriteBoolean("delete_all_saved", true));
+        }
+
+        static void ReadSaved(JsonElement step)
+        {
+            if (!step.TryGetProperty("saved", out var all) || all.ValueKind != JsonValueKind.Object) return;
+            Saved.Clear();
+            foreach (var entry in all.EnumerateObject())
+                foreach (var v in entry.Value.EnumerateObject())
+                    Saved[entry.Name] = v.Name == "int" ? v.Value.GetInt32()
+                        : v.Name == "float" ? v.Value.GetSingle()
+                        : (object)(v.Value.GetString() ?? "");
+        }
+
         static readonly Dictionary<ulong, Position> positions = new Dictionary<ulong, Position>();
         static readonly Dictionary<ulong, Rotation> rotations = new Dictionary<ulong, Rotation>();
         static readonly Dictionary<ulong, float> sizes = new Dictionary<ulong, float>();
@@ -685,6 +728,7 @@ namespace TerraForge
                 foreach (var g in away.EnumerateArray()) gone.Add(g.GetUInt64());
             ReadPhones(step);
             ReadInput(step);
+            ReadSaved(step);
             commands.Clear();
             setThisStep.Clear();
             gravitySet.Clear();

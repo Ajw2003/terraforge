@@ -2051,6 +2051,133 @@ fn a_things_life_runs_the_same_in_csharp() {
     assert_eq!(run(game).as_deref(), Some(want), "{cs}");
 }
 
+/// Saved values (PlayerPrefs): loading what an earlier play saved, saving,
+/// a load of the wrong type and a delete, alike in the graph and in C#.
+#[test]
+fn saved_values_run_the_same_in_csharp() {
+    use tf_logic::{Field, PinKind, SavedValue, SavedValues};
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    let set = |g: &mut Graph<LogicNode>, n, pin: usize, v: Value| {
+        g.node_mut(n).unwrap().kind.values[pin] = Some(v);
+    };
+    let text = |s: &str| Value::Text(s.into());
+    // void WhenPlayStarts() {
+    //     best = PlayerPrefs.GetInt("best", 0) + 1; PlayerPrefs.SetInt("best", best);
+    //     PlayerPrefs.SetFloat("volume", 0.5f); wrong = PlayerPrefs.GetInt("volume", -1);
+    //     name = PlayerPrefs.GetString("name", "") + "!"; PlayerPrefs.SetString("name", name);
+    //     PlayerPrefs.DeleteKey("gone"); ShowText($"{best} {wrong} {name}"); }
+    let mut g: Graph<LogicNode> = Graph::new();
+    let start = add(&mut g, Op::PlayStarts, "");
+    let load_best = add(&mut g, Op::LoadInt, "");
+    set(&mut g, load_best, 0, text("best"));
+    set(&mut g, load_best, 1, Value::Int(0));
+    let plus = add(&mut g, Op::Add, "");
+    link(&mut g, load_best, 0, plus, 0);
+    set(&mut g, plus, 1, Value::Int(1));
+    let set_best = add(&mut g, Op::SetVariable, "best");
+    link(&mut g, start, 0, set_best, 0);
+    link(&mut g, plus, 0, set_best, 1);
+    let best = add(&mut g, Op::GetVariable, "best");
+    let save_best = add(&mut g, Op::SaveInt, "");
+    set(&mut g, save_best, 1, text("best"));
+    link(&mut g, set_best, 0, save_best, 0);
+    link(&mut g, best, 0, save_best, 2);
+    let volume = add(&mut g, Op::SaveFloat, "");
+    set(&mut g, volume, 1, text("volume"));
+    set(&mut g, volume, 2, Value::Number(0.5));
+    link(&mut g, save_best, 0, volume, 0);
+    let load_wrong = add(&mut g, Op::LoadInt, "");
+    set(&mut g, load_wrong, 0, text("volume"));
+    set(&mut g, load_wrong, 1, Value::Int(-1));
+    let set_wrong = add(&mut g, Op::SetVariable, "wrong");
+    link(&mut g, volume, 0, set_wrong, 0);
+    link(&mut g, load_wrong, 0, set_wrong, 1);
+    let load_name = add(&mut g, Op::LoadString, "");
+    set(&mut g, load_name, 0, text("name"));
+    set(&mut g, load_name, 1, text(""));
+    let join = add(&mut g, Op::Join, "");
+    link(&mut g, load_name, 0, join, 0);
+    set(&mut g, join, 1, text("!"));
+    let set_name = add(&mut g, Op::SetVariable, "name");
+    link(&mut g, set_wrong, 0, set_name, 0);
+    link(&mut g, join, 0, set_name, 1);
+    let name = add(&mut g, Op::GetVariable, "name");
+    let save_name = add(&mut g, Op::SaveString, "");
+    set(&mut g, save_name, 1, text("name"));
+    link(&mut g, set_name, 0, save_name, 0);
+    link(&mut g, name, 0, save_name, 2);
+    let delete = add(&mut g, Op::DeleteSaved, "");
+    set(&mut g, delete, 1, text("gone"));
+    link(&mut g, save_name, 0, delete, 0);
+    let has = add(&mut g, Op::HasSaved, "");
+    set(&mut g, has, 0, text("gone"));
+    let set_has = add(&mut g, Op::SetVariable, "has");
+    link(&mut g, delete, 0, set_has, 0);
+    link(&mut g, has, 0, set_has, 1);
+    let show = add(&mut g, Op::ShowText, "");
+    let line = add(&mut g, Op::TextWithValues, "{best} {wrong} {name} {has}");
+    link(&mut g, set_has, 0, show, 0);
+    link(&mut g, line, 0, show, 1);
+    let b = Behaviour {
+        name: "Saver".into(),
+        graph: g,
+        fields: vec![
+            Field::new("best", PinKind::Int),
+            Field::new("wrong", PinKind::Int),
+            Field::new("name", PinKind::Text),
+            Field::new("has", PinKind::YesNo),
+        ],
+        ..Behaviour::default()
+    };
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    let before: SavedValues = [
+        ("best".to_owned(), SavedValue::Int(7)),
+        ("name".to_owned(), SavedValue::String("Eden".into())),
+        ("gone".to_owned(), SavedValue::Float(2.0)),
+    ]
+    .into();
+    let after: SavedValues = [
+        ("best".to_owned(), SavedValue::Int(8)),
+        ("name".to_owned(), SavedValue::String("Eden!".into())),
+        ("volume".to_owned(), SavedValue::Float(0.5)),
+    ]
+    .into();
+    let run = |mut game: Game| {
+        game.set_saved(before.clone());
+        for _ in 0..3 {
+            game.step_once(&Actions::default());
+        }
+        assert!(game.error().is_none(), "{:?}", game.error());
+        assert!(game.take_saved_changed());
+        assert_eq!(game.saved(), &after);
+        game.shown_text().map(str::to_owned)
+    };
+    let want = "8 -1 Eden! False";
+    assert_eq!(
+        run(Game::new(world(), &on_door(b.clone()))).as_deref(),
+        Some(want)
+    );
+    if !have_dotnet() {
+        return;
+    }
+    let cs = csharp::text(&b);
+    assert!(cs.contains("PlayerPrefs.SetInt(\"best\", best);"), "{cs}");
+    let scripts = on_door(Behaviour::script(&b.name, cs.clone()));
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game).as_deref(), Some(want), "{cs}");
+}
+
 /// Coins that play a sound, tell the scene and destroy themselves: the
 /// graphs and the same rules in C# play alike.
 #[test]

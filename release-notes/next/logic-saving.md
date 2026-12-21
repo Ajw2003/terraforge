@@ -1,0 +1,1 @@
+- New: Values that stay when the game closes, as Unity's PlayerPrefs: Save and Load an int, a float or a string under a key you name, check whether one is saved, and delete one or all of them. A high score or the last level reached is there the next time you play. C# scripts get PlayerPrefs too.

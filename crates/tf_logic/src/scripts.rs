@@ -137,6 +137,9 @@ pub struct ScriptStep {
     pub layers: Option<Vec<String>>,
     /// `Time.timeScale`.
     pub speed: f32,
+    /// Every saved value (`PlayerPrefs`), on the first step and after the
+    /// boxes change one.
+    pub saved: Option<crate::SavedValues>,
 }
 
 /// One frame for the scripts' EveryFrame, as Unity's Update.
@@ -202,6 +205,12 @@ pub enum ScriptCommand {
     Speed(f32),
     /// `Physics.IgnoreLayerCollision(a, b, ignore)`.
     IgnoreLayers(u8, u8, bool),
+    /// `PlayerPrefs.SetInt`, `SetFloat` or `SetString`.
+    Save(String, crate::SavedValue),
+    /// `PlayerPrefs.DeleteKey`.
+    DeleteSaved(String),
+    /// `PlayerPrefs.DeleteAll`.
+    DeleteAllSaved,
 }
 
 /// A question a C# script asks physics in the middle of its step, as

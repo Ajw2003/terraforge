@@ -19,6 +19,29 @@ impl Op {
             Op::WhenDestroyed => {
                 "An enemy that drops a coin or adds to the score when it is destroyed."
             }
+            Op::SaveInt => {
+                "A high score, the last level reached or coins collected, kept for the next time the game opens."
+            }
+            Op::SaveFloat => {
+                "Settings with a point in them, like the music volume or the mouse speed."
+            }
+            Op::SaveString => {
+                "The player's name, or one of your structs turned into text for a save slot."
+            }
+            Op::LoadInt => {
+                "Reading the high score or the level reached when play starts, with 0 the first time."
+            }
+            Op::LoadFloat => {
+                "Reading a setting back when play starts, with its normal value as Default."
+            }
+            Op::LoadString => "Reading back the player's name or a save slot.",
+            Op::HasSaved => {
+                "Telling the first time the game is played from a game that was played before, or whether a save slot is used."
+            }
+            Op::DeleteSaved => "Emptying one save slot, or a Reset high score button.",
+            Op::DeleteAllSaved => {
+                "A Start again from nothing button that forgets everything the game saved."
+            }
             Op::StartRepeatingTimer => {
                 "Something that happens again and again: a spawner every 3 seconds, a clock that ticks."
             }

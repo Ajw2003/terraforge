@@ -91,6 +91,8 @@ behaviours; `SendMessage("Hit")` still sends to everything.
 `enabled = false` stops a behaviour's event methods (not its waiting ones), `await WaitUntil(() => doorOpen)` waits a
 step at a time, `StopAllCoroutines()` ends its waiting methods, and `StartRepeatingTimer("spawn", 1f, 3f)` and
 `StopTimer("spawn")` are Unity's `InvokeRepeating` and `CancelInvoke` for `WhenTimerEnds`.
+`PlayerPrefs` keeps ints, floats and strings between plays (`SetInt`, `GetInt("best", 0)`, `HasKey`, `DeleteKey`,
+`DeleteAll`), shared with the graphs' Saving boxes.
 `Time.time`, `Time.deltaTime` (a frame's seconds in `EveryFrame`, a step's elsewhere), `Time.fixedDeltaTime`
 and `Time.timeScale` (set it to 0 to pause) are Unity's `Time`.
 Unity's `Input` reads keys, the mouse, axes and buttons as the step saw them: `Input.GetKey(KeyCode.Space)`,
@@ -170,6 +172,9 @@ scripts did:
   `[thing or null, px, py, pz, nx, ny, nz, distance]` or null), `{"ask": {"near": [x, y, z, r]}}`
   (the things' ids) and `{"ask": {"body": id}}` (`[vx, vy, vz, sx, sy, sz, mass, pushed, gravity]`
   or null).
+- The first step, and any step after the graphs change a saved value, carries `"saved": {key: {"int": 3}}`
+  (or `{"float": 0.5}`, `{"string": "..."}`); `PlayerPrefs` answers with `{"save": [key, {"int": 3}]}`,
+  `{"delete_saved": key}` and `{"delete_all_saved": true}` commands.
 - An error is `{"error": {"class", "message", "file", "line"}}`; `{"quit": true}` ends it.
 - `--describe` prints each class's tweaks and `[Action]` methods.
 

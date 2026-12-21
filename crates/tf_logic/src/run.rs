@@ -315,6 +315,12 @@ pub struct Game {
     logged: Vec<String>,
     error: Option<LogicError>,
     seed: u64,
+    /// Values kept between plays (PlayerPrefs).
+    saved: crate::SavedValues,
+    /// Saved values changed since the app last wrote them.
+    saved_changed: bool,
+    /// The scripts haven't heard the saved values as they are now.
+    saved_for_scripts: bool,
     scripts: Option<Box<dyn Scripts>>,
     script_instances: Vec<ScriptInstance>,
     script_names: Vec<(String, usize, String)>,
@@ -399,6 +405,9 @@ impl Game {
             logged: Vec::new(),
             error: None,
             seed: 0x9E37_79B9_7F4A_7C15,
+            saved: Default::default(),
+            saved_changed: false,
+            saved_for_scripts: true,
             scripts: None,
             script_instances: Vec::new(),
             script_names: Vec::new(),
@@ -617,6 +626,28 @@ impl Game {
     pub fn set_controls(&mut self, controls: &[crate::input::Control]) {
         self.controls.set_controls(controls);
         self.controls_changed = true;
+    }
+
+    /// The values saved in earlier plays (PlayerPrefs). Call it before the
+    /// first step.
+    pub fn set_saved(&mut self, saved: crate::SavedValues) {
+        self.saved = saved;
+        self.saved_for_scripts = true;
+    }
+
+    /// Every saved value as it is now.
+    pub fn saved(&self) -> &crate::SavedValues {
+        &self.saved
+    }
+
+    /// True once after the saved values change, so the app writes them.
+    pub fn take_saved_changed(&mut self) -> bool {
+        std::mem::take(&mut self.saved_changed)
+    }
+
+    fn save(&mut self, key: String, value: crate::SavedValue) {
+        self.saved.insert(key, value);
+        self.saved_changed = true;
     }
 
     /// Keys held, the mouse and the axes as the last step saw them.
@@ -1014,6 +1045,7 @@ impl Game {
                 .then(|| self.controls.controls().to_vec()),
             layers: inputs.first.then(|| self.world.layers().names.clone()),
             speed: self.world.clock.speed,
+            saved: std::mem::take(&mut self.saved_for_scripts).then(|| self.saved.clone()),
             mouse: (
                 Some(self.controls.position.to_array()),
                 self.controls.moved.to_array(),
@@ -1121,6 +1153,17 @@ impl Game {
                     self.world.set_gravity(id, on);
                 }
                 ScriptCommand::Speed(s) => self.world.clock.speed = s.max(0.0),
+                ScriptCommand::Save(key, value) => {
+                    self.saved.insert(key, value);
+                    self.saved_changed = true;
+                }
+                ScriptCommand::DeleteSaved(key) => {
+                    self.saved_changed |= self.saved.remove(&key).is_some();
+                }
+                ScriptCommand::DeleteAllSaved => {
+                    self.saved_changed |= !self.saved.is_empty();
+                    self.saved.clear();
+                }
                 ScriptCommand::Layer(id, layer) => {
                     self.world.set_layer(id, layer);
                 }
@@ -1556,6 +1599,34 @@ impl Game {
                             };
                             if !ok {
                                 return Err(self.error_at(graph, task, id, "only things set to Pushed by physics can be pushed. Change its Moves in the Physics section.".into()));
+                            }
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SaveInt | Op::SaveFloat | Op::SaveString => {
+                            let key = self.input(graph, task, id, 1, runs)?.text();
+                            let v = self.input(graph, task, id, 2, runs)?;
+                            let v = match op {
+                                Op::SaveInt => crate::SavedValue::Int(v.int()),
+                                Op::SaveFloat => crate::SavedValue::Float(v.number()),
+                                _ => crate::SavedValue::String(v.text()),
+                            };
+                            self.save(key, v);
+                            self.saved_for_scripts = true;
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::DeleteSaved => {
+                            let key = self.input(graph, task, id, 1, runs)?.text();
+                            if self.saved.remove(&key).is_some() {
+                                self.saved_changed = true;
+                                self.saved_for_scripts = true;
+                            }
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::DeleteAllSaved => {
+                            if !self.saved.is_empty() {
+                                self.saved.clear();
+                                self.saved_changed = true;
+                                self.saved_for_scripts = true;
                             }
                             go(&mut task.stack, graph.plan, id, 0);
                         }
@@ -2672,6 +2743,21 @@ impl Game {
             }
             Op::SecondsPlayed => Value::Number(self.world.clock.seconds() as f32),
             Op::GameSpeed => Value::Number(self.world.clock.speed),
+            Op::LoadInt | Op::LoadFloat | Op::LoadString => {
+                use crate::SavedValue as S;
+                let key = self.input(graph, task, node, 0, runs)?.text();
+                let default = self.input(graph, task, node, 1, runs)?;
+                match (k.op, self.saved.get(&key)) {
+                    (Op::LoadInt, Some(S::Int(i))) => Value::Int(*i),
+                    (Op::LoadFloat, Some(S::Float(f))) => Value::Number(*f),
+                    (Op::LoadString, Some(S::String(t))) => Value::Text(t.clone()),
+                    _ => default,
+                }
+            }
+            Op::HasSaved => {
+                let key = self.input(graph, task, node, 0, runs)?.text();
+                Value::YesNo(self.saved.contains_key(&key))
+            }
             Op::RulesOn => Value::YesNo(self.instances[task.instance].on),
             Op::IsKeyHeld => Value::YesNo(self.controls.held(&k.name)),
             Op::KeyWentDown => Value::YesNo(self.controls.went_down(&k.name)),

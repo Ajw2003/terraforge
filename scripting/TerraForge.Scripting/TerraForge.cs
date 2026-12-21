@@ -380,6 +380,26 @@ namespace TerraForge
         }
     }
 
+    /// <summary>Unity's PlayerPrefs: ints, floats and strings kept under a key, even after the game closes.</summary>
+    public static class PlayerPrefs
+    {
+        public static void SetInt(string key, int value) => Host.Save(key, value);
+        public static void SetFloat(string key, float value) => Host.Save(key, value);
+        public static void SetString(string key, string value) => Host.Save(key, value ?? "");
+        /// <summary>What is saved under key, or defaultValue when nothing is or it isn't an int.</summary>
+        public static int GetInt(string key, int defaultValue = 0) =>
+            key != null && Host.Saved.TryGetValue(key, out var v) && v is int i ? i : defaultValue;
+        public static float GetFloat(string key, float defaultValue = 0f) =>
+            key != null && Host.Saved.TryGetValue(key, out var v) && v is float f ? f : defaultValue;
+        public static string GetString(string key, string defaultValue = "") =>
+            key != null && Host.Saved.TryGetValue(key, out var v) && v is string t ? t : defaultValue;
+        public static bool HasKey(string key) => key != null && Host.Saved.ContainsKey(key);
+        public static void DeleteKey(string key) => Host.DeleteSaved(key);
+        public static void DeleteAll() => Host.DeleteAllSaved();
+        /// <summary>Saved values are written when play stops and after each change, so Save has nothing more to do.</summary>
+        public static void Save() { }
+    }
+
     /// <summary>Unity's LayerMask: layer numbers and masks from the names under Layers in the Logic list.</summary>
     public static class LayerMask
     {

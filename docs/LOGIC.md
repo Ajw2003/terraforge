@@ -381,6 +381,23 @@ Unity; on anything else it pauses play and says so. Show as C# writes `thing.Rig
   Layers mask: Ray starts at -5, Unity's `DefaultRaycastLayers` (everything but Ignore Raycast),
   and Things near at -1, every layer. Changing the layers is one step in History.
 
+## Saved values
+
+Unity's PlayerPrefs, in the Saving group (picture: docs/design/unity-csharp/app-saving.png): values
+that stay when play stops and when the game closes, like a high score or the last level reached.
+Each is kept under a key you name, as an `int`, a `float` or a `string`:
+
+- **Save int**, **Save float** and **Save string** (`PlayerPrefs.SetInt`, `SetFloat`,
+  `SetString`). Saving under a key again replaces what was there, whatever its type.
+- **Load int**, **Load float** and **Load string** (`GetInt`, `GetFloat`, `GetString`) give what
+  is saved under Key, or **Default** when nothing is, or it was saved as another type.
+- **Has saved value** (`HasKey`), **Delete saved value** (`DeleteKey`) and **Delete all saved
+  values** (`DeleteAll`).
+- Each game keeps its own saved values, by its name (the one in the Build tab, or the scene's), in
+  a file in your user data folder (`saved/<game name>.json`, beside TerraForge's settings), as
+  Unity keeps PlayerPrefs for each product. The file is written a moment after a value changes and
+  when play stops, so playing in the editor and the built game share them on the same computer.
+
 ## Lists and arrays
 
 A variable's type can be one value, a `List` or an array, picked beside its type in the

@@ -368,10 +368,12 @@ pub enum Group {
     Input,
     /// Velocity, forces, gravity, rays and overlaps: Unity's Rigidbody and Physics.
     Physics,
+    /// Values kept between plays: Unity's PlayerPrefs.
+    Saving,
 }
 
 impl Group {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Events,
         Self::Input,
         Self::Physics,
@@ -389,6 +391,7 @@ impl Group {
         Self::Arrays,
         Self::Methods,
         Self::Types,
+        Self::Saving,
         Self::Phones,
     ];
 
@@ -412,6 +415,7 @@ impl Group {
             Self::Things => "Things and turning",
             Self::Input => "Keys and mouse",
             Self::Physics => "Physics",
+            Self::Saving => "Saving",
         }
     }
 
@@ -463,6 +467,9 @@ impl Group {
             }
             Self::Physics => {
                 "Moving things with physics and asking physics what is where, as Unity's Rigidbody and Physics do: velocity, forces, gravity, rays and things near a point. Works on things whose Moves is Pushed by physics."
+            }
+            Self::Saving => {
+                "Values that stay when the game closes, as Unity's PlayerPrefs: a high score, the volume, the last level reached. Each is saved under a key you name, as an int, a float or a string."
             }
             Self::Input => {
                 "Reading the keys, the mouse, axes and buttons yourself, as Unity's Input class does: is a key held, where the mouse is, Horizontal and Vertical, Fire1 and Jump. Usually read in Every step."
@@ -663,6 +670,16 @@ pub enum Op {
     AttachTo,
     Detach,
     ParentOf,
+    // ---- Saving: Unity's PlayerPrefs ----
+    SaveInt,
+    SaveFloat,
+    SaveString,
+    LoadInt,
+    LoadFloat,
+    LoadString,
+    HasSaved,
+    DeleteSaved,
+    DeleteAllSaved,
     FieldOf,
     SetFieldOf,
     CallOn,
@@ -730,7 +747,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 215] = [
+    pub const ALL: [Op; 224] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::EveryFrame,
@@ -908,6 +925,15 @@ impl Op {
         Op::SizeOf,
         Op::NameOf,
         Op::ParentOf,
+        Op::SaveInt,
+        Op::SaveFloat,
+        Op::SaveString,
+        Op::LoadInt,
+        Op::LoadFloat,
+        Op::LoadString,
+        Op::HasSaved,
+        Op::DeleteSaved,
+        Op::DeleteAllSaved,
         Op::EveryCopyOf,
         Op::FindByName,
         Op::MakeRotation,
@@ -2997,6 +3023,87 @@ impl Op {
                         pin("Pass through", YesNo),
                     ]
                 },
+                THEN,
+                None,
+            ),
+            Op::SaveInt => w(
+                "Save int",
+                "PlayerPrefs.SetInt",
+                G::Saving,
+                "Keeps a whole number under Key, even after the game closes, as Unity's PlayerPrefs.SetInt, then goes on along Then. Saving under a key again replaces what was there.",
+                const { &[GO, pin("Key", Text), pin("Value", Int)] },
+                THEN,
+                None,
+            ),
+            Op::SaveFloat => w(
+                "Save float",
+                "PlayerPrefs.SetFloat",
+                G::Saving,
+                "Keeps a number with a point under Key, even after the game closes, as Unity's PlayerPrefs.SetFloat, then goes on along Then.",
+                const { &[GO, pin("Key", Text), pin("Value", Number)] },
+                THEN,
+                None,
+            ),
+            Op::SaveString => w(
+                "Save string",
+                "PlayerPrefs.SetString",
+                G::Saving,
+                "Keeps text under Key, even after the game closes, as Unity's PlayerPrefs.SetString, then goes on along Then.",
+                const { &[GO, pin("Key", Text), pin("Value", Text)] },
+                THEN,
+                None,
+            ),
+            Op::LoadInt => w(
+                "Load int",
+                "PlayerPrefs.GetInt",
+                G::Saving,
+                "The whole number saved under Key, as Unity's PlayerPrefs.GetInt. Gives Default when nothing is saved there, or what is saved there isn't an int.",
+                const { &[pin("Key", Text), pin("Default", Int)] },
+                const { &[pin("Value", Int)] },
+                None,
+            ),
+            Op::LoadFloat => w(
+                "Load float",
+                "PlayerPrefs.GetFloat",
+                G::Saving,
+                "The float saved under Key, as Unity's PlayerPrefs.GetFloat. Gives Default when nothing is saved there, or what is saved there isn't a float.",
+                const { &[pin("Key", Text), pin("Default", Number)] },
+                const { &[pin("Value", Number)] },
+                None,
+            ),
+            Op::LoadString => w(
+                "Load string",
+                "PlayerPrefs.GetString",
+                G::Saving,
+                "The text saved under Key, as Unity's PlayerPrefs.GetString. Gives Default when nothing is saved there, or what is saved there isn't a string.",
+                const { &[pin("Key", Text), pin("Default", Text)] },
+                const { &[pin("Value", Text)] },
+                None,
+            ),
+            Op::HasSaved => w(
+                "Has saved value",
+                "PlayerPrefs.HasKey",
+                G::Saving,
+                "True when something is saved under Key, of any type, as Unity's PlayerPrefs.HasKey.",
+                const { &[pin("Key", Text)] },
+                const { &[pin("Has", YesNo)] },
+                None,
+            ),
+            Op::DeleteSaved => w(
+                "Delete saved value",
+                "PlayerPrefs.DeleteKey",
+                G::Saving,
+                "Forgets what is saved under Key, as Unity's PlayerPrefs.DeleteKey, then goes on along Then.",
+                const { &[GO, pin("Key", Text)] },
+                THEN,
+                None,
+            ),
+            Op::DeleteAllSaved => w(
+                "Delete all saved values",
+                "PlayerPrefs.DeleteAll",
+                G::Saving,
+                "Forgets every value this game saved, as Unity's PlayerPrefs.DeleteAll, then goes on along Then.",
+                const { &[GO] },
                 THEN,
                 None,
             ),

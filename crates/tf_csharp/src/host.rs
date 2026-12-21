@@ -352,6 +352,8 @@ impl Scripts for ScriptHost {
             // The layers' 32 names, on the first step.
             "layers": step.layers,
             "speed": step.speed,
+            // {key: {"int": 3}}, on the first step and after the boxes change one.
+            "saved": step.saved,
             // [[name, [keys], [negative keys]]], when they changed.
             "controls": step.controls.as_ref().map(|cs| {
                 cs.iter()
@@ -558,6 +560,18 @@ pub fn commands(reply: &Json) -> Vec<ScriptCommand> {
             if let (Some(id), Some(f), Some(mode)) = (id(a), vec3(a, 1), mode) {
                 out.push(ScriptCommand::Force(id, f, mode));
             }
+        } else if let Some(a) = c.get("save") {
+            let key = a.get(0).and_then(Json::as_str);
+            let value = a
+                .get(1)
+                .and_then(|v| serde_json::from_value(v.clone()).ok());
+            if let (Some(key), Some(value)) = (key, value) {
+                out.push(ScriptCommand::Save(key.to_owned(), value));
+            }
+        } else if let Some(key) = c.get("delete_saved").and_then(Json::as_str) {
+            out.push(ScriptCommand::DeleteSaved(key.to_owned()));
+        } else if c.get("delete_all_saved").is_some() {
+            out.push(ScriptCommand::DeleteAllSaved);
         } else if let Some(s) = c.get("speed").and_then(Json::as_f64) {
             out.push(ScriptCommand::Speed(s as f32));
         } else if let Some(a) = c.get("layer") {

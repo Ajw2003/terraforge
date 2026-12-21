@@ -87,7 +87,7 @@ Have = works now. Partial = some of it. Missing = not there. Elsewhere = another
 | Set an element's text, colour or picture by name | None | Missing |
 | **Scenes and saving** | | |
 | `SceneManager.LoadScene` (levels), `DontDestroyOnLoad` | One scene plays at a time | Missing |
-| `PlayerPrefs` (save and load between launches) | None | Missing |
+| `PlayerPrefs` (save and load between launches) | Saving group: Save, Load and Delete for int, float and string | Have |
 | `JsonUtility` (save a struct) | None | Missing |
 | **AI and the rest** | | |
 | `NavMeshAgent` (walk to a point around walls) | None | Missing |
@@ -277,3 +277,7 @@ Slice 2 comes as two PRs, so each is small enough to check properly.
   (`InvokeRepeating`). Built: When shown, hidden and destroyed run at the step after the change,
   as collision events do, so graphs and C# hear them alike; Stop timer (`CancelInvoke`) came with
   the repeating timer.
+- **7a, saved values:** the Saving group, Unity's `PlayerPrefs` (Save int, float and string, Load
+  int, float and string with a default, Has saved value, Delete saved value, Delete all saved
+  values), kept for each game's name in the user data folder. 7b brings Load scene, Keep between
+  scenes and `JsonUtility` for save slots of your structs.

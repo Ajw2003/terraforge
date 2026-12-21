@@ -394,6 +394,25 @@ impl<'a> Writer<'a> {
                 }
                 self.chain(event, then);
             }
+            Op::SaveInt | Op::SaveFloat | Op::SaveString => {
+                let s = format!(
+                    "{}({}, {});",
+                    k.op.word().csharp,
+                    arg(self, 1),
+                    arg(self, 2)
+                );
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::DeleteSaved => {
+                let s = format!("PlayerPrefs.DeleteKey({});", arg(self, 1));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::DeleteAllSaved => {
+                self.line(Some(id), "PlayerPrefs.DeleteAll();".into());
+                self.chain(event, then);
+            }
             Op::SetGameSpeed => {
                 let s = format!("Time.timeScale = {};", arg(self, 1));
                 self.line(Some(id), s);
@@ -1046,6 +1065,10 @@ impl<'a> Writer<'a> {
             Op::Random => format!("Random({}, {})", a(0), a(1)),
             Op::SecondsPlayed => "SecondsPlayed".into(),
             Op::GameSpeed => "Time.timeScale".into(),
+            Op::LoadInt | Op::LoadFloat | Op::LoadString => {
+                format!("{}({}, {})", k.op.word().csharp, a(0), a(1))
+            }
+            Op::HasSaved => format!("PlayerPrefs.HasKey({})", a(0)),
             Op::RulesOn => "enabled".into(),
             Op::IsKeyHeld | Op::KeyWentDown | Op::KeyWentUp => {
                 let key = crate::input::key_code(&k.name)
