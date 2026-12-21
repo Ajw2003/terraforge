@@ -910,6 +910,7 @@ impl PlayWorld {
             scale,
             settings,
             shape,
+            start: pose,
             before: pose,
             now: pose,
             aim: None,

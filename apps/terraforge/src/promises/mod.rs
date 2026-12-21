@@ -20,6 +20,8 @@ pub mod play;
 pub mod stage;
 #[cfg(test)]
 mod tests;
+pub mod things;
+pub mod values;
 
 /// One thing a setting says it does, and how that is checked.
 pub struct Promise {
@@ -46,6 +48,7 @@ pub enum Keep {
     /// failed on; once it passes the tests fail until it is moved back to
     /// `Check`, so a fixed promise can't quietly break again. Adding one is
     /// a change people see in review.
+    #[allow(dead_code)] // none today: every promise found broken has been fixed
     KnownBroken(Box<dyn Fn() -> stage::R + Send + Sync>, &'static str),
 }
 

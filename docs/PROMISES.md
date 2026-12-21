@@ -18,7 +18,7 @@ checked that the setting someone picked was the one the game used.
 cargo test -p terraforge promises
 ```
 
-81 promises, run a few at a time, in about 6 seconds. They run in every
+237 promises, run a few at a time, in about 11 seconds. They run in every
 `cargo test`, and the Checks workflow runs them on their own first (the
 "Promises" step), so a broken one is the first thing a pull request shows:
 
@@ -40,8 +40,9 @@ Inspector > Physics > Moves: "Pushed by physics" on a Model-mode model
 | Inspector > Physics, on a Model-mode model and on a placed Library object | Solid, Trigger zone, each Moves option, Weight, Bounce, Grip, Show shapes, Can skip on water, and "Play gets every Physics setting the Inspector shows" |
 | Inspector > Physics > Shape (on models, whose shapes are known exactly) | Automatic, Box, Ball, Capsule, Exact |
 | Top bar > How you play | First-person, Third-person, Free camera |
-| Play strip | Stop, Pause, Go on, Step, Normal, Half, Quarter |
-| Logic mode, every box (43) | each box's help line, such as "Wait: waits this many seconds, then goes on. Other chains keep running meanwhile." |
+| Play strip | Stop, Pause, Go on, Step, Normal, Half, Quarter, Phones |
+| Logic mode, every box (195) | each box's help line, such as "Wait: waits this many seconds, then goes on. Other chains keep running meanwhile." Events, actions, loops, maths, text, lists and arrays, your own methods, enums and structs, things while playing, physics, keys and the mouse, and phones (with a pretend phone added from the Phones tab while playing) |
+| Logic mode, boxes picked from a list | Show screen, Hide screen, When a button is pressed, Every copy of and Find by name keep working after the screen, button or model they point at is renamed |
 
 Physics promises are kept by **both** a model and a placed object, because
 their settings reach Play by different roads; the 0.7.0 bug was on the
@@ -100,26 +101,21 @@ again. Adding one shows up in review.
 A setting that is offered but not done in Play at all is `NotYet`, with the
 reason, and printed on every run.
 
-Today:
+Today none is known to be broken. Bounce, Grip and When something touches
+this by the player were, when the promises were first written; the physics
+fixes in 0.9.0 mended them, and they are checked like the rest.
 
-- **Bounce** (`KnownBroken`): "1 bounces back as high as it fell". Dropped
-  3 m with Bounce 1, a model comes back about 0.1 m and a boulder about 0.5 m.
-  Physics averages a thing's bounce with the ground's, and the ground has none.
-- **Grip** (`KnownBroken`): "0 slides like ice". Pushed to 4 m/s with Grip 0
-  it slides about 0.2 m. Physics averages a thing's grip with the ground's
-  (0.7).
-- **When something touches this, by the player** (`KnownBroken`): the player
-  walking into a solid thing never starts it. The player's body stops just
-  short of what it walks into, so physics never sees them touch. (A thing
-  falling on it does start it.)
 - **Can skip on water** (`NotYet`): Play doesn't float or skip things on water
   yet; the setting only goes into the exports.
 
 ## Adding a promise
 
 1. Find the place: `promises/physics.rs` (Inspector > Physics),
-   `promises/play.rs` (How you play, the strip), `promises/logic.rs` (Logic
-   boxes), or a new file for a new area, added to `all()` in `promises/mod.rs`.
+   `promises/play.rs` (How you play, the strip), `promises/logic.rs` (the
+   list of Logic boxes, events, actions and helpers), `promises/values.rs`
+   (maths, text, lists, loops, methods, enums, structs, rotations) and
+   `promises/things.rs` (things, screens, sounds, physics, keys, the mouse
+   and phones), or a new file for a new area, added to `all()` in `promises/mod.rs`.
 2. Write the promise: where it is, the words on its control as on screen
    (sliders go by their hover note), what it says, and a check.
 3. The check uses `Stage` (`promises/stage.rs`): `Stage::new()`, `add` a
@@ -146,4 +142,11 @@ Today:
   `crates/tf_csharp`'s tests, which need the .NET SDK.
 - **Hills.** Promises run on flat ground. Walking on slopes is not promised
   yet.
+- **The pick lists themselves.** A box that points at a screen, button or
+  object is set up the way picking it from its list sets it (its fixed key),
+  then the thing is renamed; the list's drop-down isn't clicked.
+- **Sound you hear.** With no sound card, Play a sound is checked by the
+  sound the game asks the mixer for, from where, not by listening.
+- **A real phone's stick.** The pretend phone has no stick, so Phone stick is
+  fed the message Drop Motion sends for a real phone's stick.
 

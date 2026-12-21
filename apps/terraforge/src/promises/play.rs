@@ -29,7 +29,32 @@ pub fn promises() -> Vec<Promise> {
     for v in SPEEDS {
         out.push(speed(v));
     }
+    out.push(strip(
+        "Phones",
+        "Play with phones' tilt and touch. Opens the Phones tab beside the Inspector.",
+        phones,
+    ));
     out
+}
+
+/// Phones on the strip opens the Phones tab, and a pretend phone added
+/// there while playing joins the game.
+fn phones() -> R {
+    let mut r = super::stage::Rules::new();
+    let joins = r.add(tf_logic::Op::PhoneJoins);
+    r.keep((joins, 0), "joined", None);
+    let s = super::things::with_phone(
+        r,
+        vec![super::logic::field("joined", tf_logic::PinKind::Number)],
+    )?;
+    want(
+        s.h.app.layout_state.right_tab == crate::layout::RightTab::Phones,
+        || "Phones should open the Phones tab beside the Inspector".into(),
+    )?;
+    want(
+        s.game().variable(tf_logic::SCENE, 0, "joined") == Some(1.0),
+        || "a pretend phone added from the Phones tab while playing should join the game".into(),
+    )
 }
 
 fn strip(control: &'static str, says: &'static str, f: fn() -> R) -> Promise {

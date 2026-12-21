@@ -55,32 +55,18 @@ pub fn promises() -> Vec<Promise> {
             "Weight (kg): how heavy it is. Heavy things are harder to push.",
             weight,
         ));
-        out.push(Promise {
-            keep: Keep::KnownBroken(
-                Box::new(move || bounce(owner)),
-                "Bounce 1 comes back up far less than it fell. Physics averages a \
-                 thing's bounce with the ground's, and the ground has none.",
-            ),
-            ..on(
-                owner,
-                BOUNCE,
-                "Bounce: 0 lands without bouncing; 1 bounces back as high as it fell.",
-                bounce,
-            )
-        });
-        out.push(Promise {
-            keep: Keep::KnownBroken(
-                Box::new(move || grip(owner)),
-                "Grip 0 doesn't slide like ice. Physics averages a thing's grip with \
-                 the ground's (0.7), so Grip 0 still grips at 0.35.",
-            ),
-            ..on(
-                owner,
-                GRIP,
-                "Grip: how much it grips what it touches: 0 slides like ice, 1 sticks.",
-                grip,
-            )
-        });
+        out.push(on(
+            owner,
+            BOUNCE,
+            "Bounce: 0 lands without bouncing; 1 bounces back as high as it fell.",
+            bounce,
+        ));
+        out.push(on(
+            owner,
+            GRIP,
+            "Grip: how much it grips what it touches: 0 slides like ice, 1 sticks.",
+            grip,
+        ));
         out.push(on(
             owner,
             "",

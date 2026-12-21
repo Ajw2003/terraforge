@@ -3,8 +3,8 @@
 //! that box, presses Play and watches what the game does.
 
 use super::stage::{Owner, Prop, R, Rules, Stage, cube, want};
-use super::{Keep, Promise};
-use tf_logic::{Op, SCENE, ThingRef, Value};
+use super::{Keep, Promise, things, values};
+use tf_logic::{Behaviour, Field, Op, PinKind, SCENE, ThingRef, Value};
 
 pub fn promises() -> Vec<Promise> {
     let mut out: Vec<Promise> = Op::ALL
@@ -26,19 +26,35 @@ pub fn promises() -> Vec<Promise> {
         control: w.title,
         on: "the player",
         says: w.help,
-        keep: Keep::KnownBroken(
-            Box::new(player_touches),
-            "The player bumping into a thing never starts it: the player's body \
-             stops just short of what it walks into, so physics never sees them touch.",
-        ),
+        keep: Keep::Check(Box::new(player_touches)),
     });
+    // Boxes that point at a screen, a button or an object are set by
+    // picking it from a list, and keep working when it is renamed.
+    for (op, f) in [
+        (Op::ShowScreen, things::show_screen_renamed as fn() -> R),
+        (Op::HideScreen, things::hide_screen_renamed),
+        (Op::ButtonPressed, things::button_renamed),
+        (Op::EveryCopyOf, things::every_copy_renamed),
+        (Op::FindByName, things::find_renamed),
+    ] {
+        out.push(Promise {
+            place: "Logic > box settings > pick from the list",
+            control: op.word().title,
+            on: "a renamed pick",
+            says: "Renaming the screen, button or object never breaks the box.",
+            keep: Keep::Check(Box::new(f)),
+        });
+    }
     out
 }
 
 /// Every box has its check here. A new box stops this from building until
 /// its check is added.
 fn check(op: Op) -> R {
+    use things as t;
+    use values as v;
     match op {
+        // ---- Events ----
         Op::PlayStarts => play_starts(),
         Op::EveryStep => every_step(),
         Op::KeyPressed => key(true),
@@ -47,21 +63,58 @@ fn check(op: Op) -> R {
         Op::SomethingTouches => touches(),
         Op::TimerEnds | Op::StartTimer => timer(),
         Op::MessageArrives | Op::SendMessage => message(),
+        Op::ButtonPressed => t::button_pressed(),
+        // ---- Actions ----
         Op::MoveBy => move_by(),
         Op::SetPosition | Op::MakePosition => set_position(),
         Op::Push => push(),
         Op::ShowText | Op::Text => show_text(),
+        Op::ShowScreen | Op::HideScreen => t::show_and_hide_screen(),
         Op::StopPlay => stop_play(),
+        Op::Destroy => t::destroy(),
+        Op::Hide | Op::Show => t::hide_and_show(),
+        Op::PlaySound => t::play_sound(),
+        Op::DebugLog => v::debug_log(),
+        // ---- Flow ----
         Op::If | Op::YesNo => if_box(),
+        Op::Switch => v::switch(),
         Op::Repeat => repeat(),
+        Op::While => v::while_box(),
+        Op::ForEach => v::for_each(),
+        Op::Break => v::break_box(),
+        Op::Continue => v::continue_box(),
         Op::Wait => wait(),
+        // ---- Values and maths ----
         Op::Number => number(),
+        Op::Int | Op::Double | Op::Char => v::literals(),
         Op::Me | Op::PositionOf => me(),
         Op::ThePlayer | Op::IsPlayer | Op::Distance => the_player(),
-        Op::Add => sum(Op::Add, 7.0, 2.0, 9.0),
+        Op::Nobody => v::nobody(),
+        Op::PositionParts => v::position_parts(),
+        Op::MakeVector2 | Op::Vector2Parts => v::vector2(),
+        Op::MakeColor | Op::ColorParts => v::color(),
+        Op::Add => sum(Op::Add, 7.0, 2.0, 9.0).and_then(|_| v::add_any_type()),
         Op::Subtract => sum(Op::Subtract, 7.0, 2.0, 5.0),
         Op::Multiply => sum(Op::Multiply, 7.0, 2.0, 14.0),
-        Op::Divide => sum(Op::Divide, 7.0, 2.0, 3.5).and_then(|_| sum(Op::Divide, 7.0, 0.0, 0.0)),
+        Op::Divide => v::divide(),
+        Op::Remainder => v::remainder(),
+        Op::Negate => v::negate(),
+        Op::Scale => v::scale(),
+        Op::VectorLength => v::vector_length(),
+        Op::Normalize => v::normalize(),
+        Op::Dot => v::dot(),
+        Op::Cross => v::cross(),
+        Op::Abs => v::abs(),
+        Op::Min | Op::Max => v::min_max(),
+        Op::Clamp => v::clamp(),
+        Op::Round | Op::RoundToInt => v::round(),
+        Op::Floor | Op::FloorToInt => v::floor(),
+        Op::Ceil => v::ceil(),
+        Op::Sqrt => v::sqrt(),
+        Op::Pow => v::pow(),
+        Op::Sin | Op::Cos | Op::Pi => v::trig(),
+        Op::Lerp => v::lerp(),
+        Op::MoveTowards => v::move_towards(),
         Op::IsMore => yes_no(
             Op::IsMore,
             &[(3.0, 2.0, true), (2.0, 3.0, false), (2.0, 2.0, false)],
@@ -70,14 +123,270 @@ fn check(op: Op) -> R {
             Op::IsLess,
             &[(2.0, 3.0, true), (3.0, 2.0, false), (2.0, 2.0, false)],
         ),
-        Op::IsEqual => yes_no(Op::IsEqual, &[(2.0, 2.0, true), (2.0, 3.0, false)]),
+        Op::IsEqual => yes_no(Op::IsEqual, &[(2.0, 2.0, true), (2.0, 3.0, false)])
+            .and_then(|_| v::same_for_any_type()),
+        Op::IsNotEqual => yes_no(Op::IsNotEqual, &[(2.0, 2.0, false), (2.0, 3.0, true)]),
+        Op::AtLeast => yes_no(
+            Op::AtLeast,
+            &[(3.0, 2.0, true), (2.0, 2.0, true), (2.0, 3.0, false)],
+        ),
+        Op::AtMost => yes_no(
+            Op::AtMost,
+            &[(2.0, 3.0, true), (2.0, 2.0, true), (3.0, 2.0, false)],
+        ),
         Op::Not => not(),
         Op::And => both(Op::And, [false, false, false, true]),
         Op::Or => both(Op::Or, [false, true, true, true]),
+        Op::PickOne => v::pick_one(),
         Op::Random => random(),
         Op::SecondsPlayed => seconds_played(),
+        // ---- Text and turning one type into another ----
+        Op::Join => v::join(),
+        Op::TextWithValues => v::text_with_values(),
+        Op::TextLength | Op::ToUpper | Op::ToLower | Op::TextContains | Op::Replace => {
+            v::text_methods()
+        }
+        Op::Substring => v::substring(),
+        Op::ToInt | Op::ToFloat | Op::ToDouble | Op::ToText => v::convert(),
+        Op::ReadInt | Op::ReadFloat => v::read_from_text(),
+        // ---- Variables ----
         Op::GetVariable | Op::SetVariable | Op::ChangeVariable => variables(),
+        Op::LocalVariable => v::local_variable(),
+        Op::TakeFromVariable | Op::CountUp | Op::CountDown => v::count(),
+        // ---- Lists and arrays ----
+        Op::NewList | Op::ListAdd | Op::ListCount | Op::GetItem => v::list_add(),
+        Op::ListInsert => v::list_insert(),
+        Op::ListRemove | Op::ListRemoveAt | Op::ListClear => v::list_remove(),
+        Op::ListContains | Op::ListIndexOf => v::list_find(),
+        Op::SetItem => v::set_item(),
+        Op::ListSort | Op::ListReverse => v::sort_and_reverse(),
+        Op::NewArray | Op::ArrayLength => v::array(),
+        // ---- Your own methods, enums and structs ----
+        Op::Method | Op::Call | Op::Return => v::method(),
+        Op::EnumValue => v::enum_value(),
+        Op::NewStruct | Op::StructFields | Op::SetStructField => v::structs(),
+        // ---- Phones ----
+        Op::PhoneJoins | Op::PhoneLeaves | Op::PhoneJoined | Op::PhonesJoined => t::phone_joins(),
+        Op::PhoneSwung | Op::PhoneSwingSpeed => t::phone_swing(),
+        Op::PhoneShaken => t::phone_shake(),
+        Op::PhoneThrows => t::phone_throw(),
+        Op::PhoneButtonPressed | Op::PhoneButtonReleased | Op::PhoneButtonHeld => t::phone_button(),
+        Op::BuzzPhone => t::buzz_phone(),
+        Op::RecentrePhone | Op::PhoneTurn | Op::PhonePointer => t::phone_turn(),
+        Op::PhoneTilt | Op::PhoneTwist => t::phone_tilt(),
+        Op::PhoneStick => t::phone_stick(),
+        // ---- Things while playing ----
+        Op::MakeRotation | Op::RotationAngles => v::rotation_angles(),
+        Op::TurnPosition | Op::CombineRotations | Op::LookRotation => v::rotation_maths(),
+        Op::SetRotation | Op::RotationOf => t::set_rotation(),
+        Op::Turn => t::turn(),
+        Op::LookAt => t::look_at(),
+        Op::Directions => t::directions(),
+        Op::SetSize | Op::SizeOf => t::size(),
+        Op::MakeCopy => t::make_copy(),
+        Op::AttachTo | Op::Detach | Op::ParentOf => t::attach(),
+        Op::NameOf | Op::FindByName => t::names(),
+        Op::EveryCopyOf => t::every_copy(),
+        Op::FieldOf | Op::SetFieldOf | Op::CallOn => t::other_behaviours(),
+        Op::SendMessageTo => t::send_message_to(),
+        // ---- Physics ----
+        Op::VelocityOf | Op::SetVelocity | Op::UseGravity => t::velocity(),
+        Op::AddForce => t::add_force(),
+        Op::SpinOf | Op::SetSpin => t::spin(),
+        Op::MassOf => t::mass(),
+        Op::CastRay => t::ray(),
+        Op::ThingsNear => t::things_near(),
+        // ---- Keys and mouse ----
+        Op::IsKeyHeld | Op::KeyWentDown | Op::KeyWentUp => t::keys(),
+        Op::IsMouseButtonHeld => t::mouse_button(),
+        Op::MousePosition | Op::MouseMovement => t::mouse_pointer(),
+        Op::MouseWheel => t::mouse_wheel(),
+        Op::Axis | Op::AxisRaw => t::axis(),
+        Op::MoveInput => t::move_input(),
+        Op::IsInputButtonHeld | Op::InputButtonWentDown | Op::InputButtonWentUp => {
+            t::input_button()
+        }
     }
+}
+
+// ---- Shared helpers ---------------------------------------------------------
+
+/// A public field, as the Inspector's Fields section makes them.
+pub fn field(name: &str, kind: PinKind) -> Field {
+    let mut f = Field::new(name, kind);
+    f.public = true;
+    f
+}
+
+/// Rules with these fields, refused when Logic would list Things to fix
+/// (Play would stop on them too).
+pub fn behaviour(r: Rules, fields: Vec<Field>) -> Result<Behaviour, String> {
+    let mut b = r.done("Rules");
+    b.fields = fields;
+    fixable(&b)?;
+    Ok(b)
+}
+
+/// Fail with Logic's Things to fix, if it lists any.
+pub fn fixable(b: &Behaviour) -> R {
+    let issues = tf_logic::check(b);
+    want(issues.is_empty(), || {
+        format!(
+            "Logic lists Things to fix: {}",
+            issues
+                .iter()
+                .map(|i| i.message.as_str())
+                .collect::<Vec<_>>()
+                .join("; ")
+        )
+    })
+}
+
+/// Play a behaviour on the scene for `seconds`; stopped rules fail.
+pub fn on_scene(b: Behaviour, seconds: f32) -> Result<Stage, String> {
+    let mut s = Stage::new();
+    s.start_player(1.7);
+    s.rules(SCENE, b);
+    s.play()?;
+    s.wait(seconds);
+    stopped(&s)?;
+    Ok(s)
+}
+
+/// Fail when the game rules stopped play with a mistake.
+pub fn stopped(s: &Stage) -> R {
+    match s.game().error() {
+        Some(e) => Err(format!("the game rules stopped: {}", e.line())),
+        None => Ok(()),
+    }
+}
+
+/// The value of a field of the scene's rules.
+pub fn val(s: &Stage, name: &str) -> Option<Value> {
+    s.game().field_value(SCENE, 0, name)
+}
+
+/// The same value, with floats close enough (NaN is NaN).
+pub fn close(a: &Value, b: &Value) -> bool {
+    let f = |x: f32, y: f32| (x.is_nan() && y.is_nan()) || x == y || (x - y).abs() < 1e-3;
+    let all = |x: &[f32], y: &[f32]| x.len() == y.len() && x.iter().zip(y).all(|(x, y)| f(*x, *y));
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => f(*x, *y),
+        (Value::Double(x), Value::Double(y)) => (x - y).abs() < 1e-9 || x == y,
+        (Value::Position(x), Value::Position(y)) => all(x, y),
+        (Value::Vector2(x), Value::Vector2(y)) => all(x, y),
+        (Value::Color(x), Value::Color(y)) => all(x, y),
+        (Value::Rotation(x), Value::Rotation(y)) => {
+            // q and -q turn the same way.
+            let n: Vec<f32> = y.iter().map(|v| -v).collect();
+            all(x, y) || all(x, &n)
+        }
+        (Value::List(x), Value::List(y)) | (Value::Array(x), Value::Array(y)) => {
+            let (x, y) = (x.to_vec(), y.to_vec());
+            x.len() == y.len() && x.iter().zip(&y).all(|(a, b)| close(a, b))
+        }
+        _ => a == b,
+    }
+}
+
+/// Field `name` holds `want`.
+pub fn is(s: &Stage, name: &str, want_v: Value, what: &str) -> R {
+    let got = val(s, name);
+    want(got.as_ref().is_some_and(|g| close(g, &want_v)), || {
+        format!(
+            "{what}: expected {}, the game has {}",
+            show(&want_v),
+            got.as_ref().map_or("nothing".into(), show)
+        )
+    })
+}
+
+/// A value as people would write it.
+pub fn show(v: &Value) -> String {
+    match v {
+        Value::List(i) | Value::Array(i) => {
+            format!(
+                "[{}]",
+                i.to_vec().iter().map(show).collect::<Vec<_>>().join(", ")
+            )
+        }
+        Value::Text(t) => format!("\"{t}\""),
+        v => format!("{v:?}"),
+    }
+}
+
+/// A box giving `v`, as a person would make it: a value box, or a
+/// Position, Vector2 or Color box with its numbers typed in.
+pub fn lit(r: &mut Rules, v: Value) -> super::stage::Box {
+    let parts = |r: &mut Rules, op: Op, xs: &[f32]| {
+        let b = r.add(op);
+        for (i, x) in xs.iter().enumerate() {
+            r.set(b, i, Value::Number(*x));
+        }
+        b
+    };
+    match v {
+        Value::Number(_) => r.value(Op::Number, v),
+        Value::Int(_) => r.value(Op::Int, v),
+        Value::Double(_) => r.value(Op::Double, v),
+        Value::Char(_) => r.value(Op::Char, v),
+        Value::Text(_) => r.value(Op::Text, v),
+        Value::YesNo(_) => r.value(Op::YesNo, v),
+        Value::Position(p) => parts(r, Op::MakePosition, &p),
+        Value::Vector2(p) => parts(r, Op::MakeVector2, &p),
+        Value::Color(p) => parts(r, Op::MakeColor, &p),
+        Value::Thing(ThingRef::Me) => r.add(Op::Me),
+        Value::Thing(ThingRef::Player) => r.add(Op::ThePlayer),
+        Value::Thing(_) => r.add(Op::Nobody),
+        v => panic!("no box types {v:?}"),
+    }
+}
+
+/// One game with a box of `op` for each case: its inputs come from value
+/// boxes, and its output `out` must be the case's answer.
+pub fn gives(op: Op, out: usize, cases: &[(&[Value], Value)]) -> R {
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let mut fields = Vec::new();
+    for (n, (ins, _)) in cases.iter().enumerate() {
+        let b = r.add(op);
+        for (pin, v) in ins.iter().enumerate() {
+            let l = lit(&mut r, v.clone());
+            r.link(l, 0, b, pin);
+        }
+        let name = format!("r{n}");
+        r.keep((start, 0), &name, Some((b, out)));
+        fields.push(field(&name, cases[n].1.kind()));
+    }
+    let s = on_scene(behaviour(r, fields)?, 0.1)?;
+    let title = op.word().title;
+    for (n, (ins, want_v)) in cases.iter().enumerate() {
+        let what = format!(
+            "{title} of {}",
+            ins.iter().map(show).collect::<Vec<_>>().join(" and ")
+        );
+        is(&s, &format!("r{n}"), want_v.clone(), &what)?;
+    }
+    Ok(())
+}
+
+/// Rules that must stop play with a mistake whose words have `words`, as
+/// C# throws.
+pub fn stops(r: Rules, fields: Vec<Field>, words: &str, what: &str) -> R {
+    let mut s = Stage::new();
+    s.start_player(1.7);
+    s.rules(SCENE, behaviour(r, fields)?);
+    s.click("Play")?;
+    s.wait(0.1);
+    let e = s.game().error().map(|e| e.line());
+    want(e.as_deref().is_some_and(|e| e.contains(words)), || {
+        format!("{what} should stop play saying \"{words}\"; it said {e:?}")
+    })
+}
+
+/// The rules ran the chain that sets `name` to 1.
+pub fn ran(s: &Stage, key: &str, name: &str) -> bool {
+    s.game().variable(key, 0, name) == Some(1.0)
 }
 
 /// Play the scene with these rules on the scene for `seconds`.
@@ -150,7 +459,7 @@ fn key(pressed: bool) -> R {
     let secs = r.add(Op::SecondsPlayed);
     r.link(secs, 0, set, 1);
     let mut s = scene(r, 0.5)?;
-    want(var(&s, "at").is_none(), || {
+    want(var(&s, "at").unwrap_or(0.0) == 0.0, || {
         "the key's chain ran before the key was touched".into()
     })?;
     // Hold E for half a second.
@@ -158,7 +467,7 @@ fn key(pressed: bool) -> R {
     s.wait(0.2);
     let at = var(&s, "at");
     let word = if pressed { "pressed" } else { "let go" };
-    want(at.is_some(), || {
+    want(at.unwrap_or(0.0) > 0.0, || {
         format!("E was {word}, but the box's chain didn't start")
     })?;
     let at = at.unwrap_or_default();
@@ -187,17 +496,17 @@ fn zone() -> R {
     let is = r.add(Op::If);
     r.link(enters, 0, is, 0);
     r.link(player, 0, is, 1);
-    r.keep((is, 0), "player in", None);
+    r.keep((is, 0), "playerIn", None);
     let leaves = r.add(Op::SomethingLeaves);
     r.keep((leaves, 0), "left", None);
     let (mut s, p) = prop_with(Owner::Model, 6.0, &["Trigger zone"], r)?;
     s.play()?;
     s.h.hold(&["W"], 120);
-    want(s.variable(&p.key, "player in") == Some(1.0), || {
+    want(ran(&s, &p.key, "playerIn"), || {
         "the player walked into the zone, but When something enters didn't start with the player as Other".into()
     })?;
     s.h.hold(&["W"], 120);
-    want(s.variable(&p.key, "left") == Some(1.0), || {
+    want(ran(&s, &p.key, "left"), || {
         "the player walked out of the zone, but When something leaves didn't start".into()
     })
 }
@@ -225,11 +534,11 @@ fn touches() -> R {
     s.physics(&ball, &["Pushed by physics"])?;
     s.play()?;
     s.wait(0.2);
-    want(s.variable(&target.key, "touched").is_none(), || {
+    want(!ran(&s, &target.key, "touched"), || {
         "When something touches this started before anything touched it".into()
     })?;
     s.wait(1.5);
-    want(s.variable(&target.key, "touched") == Some(1.0), || {
+    want(ran(&s, &target.key, "touched"), || {
         "a ball fell on it, but When something touches this didn't start".into()
     })
 }
@@ -242,7 +551,7 @@ pub fn player_touches() -> R {
     let (mut s, p) = prop_with(Owner::Model, 4.0, &[], r)?;
     s.play()?;
     s.h.hold(&["W"], 120);
-    want(s.variable(&p.key, "touched") == Some(1.0), || {
+    want(ran(&s, &p.key, "touched"), || {
         "the player walked into it and stopped against it, but When something touches this didn't start".into()
     })
 }
@@ -279,7 +588,7 @@ fn message() -> R {
         1.0,
         "Send message \"go\" should start When a message arrives \"go\"",
     )?;
-    want(var(&s, "wrong").is_none(), || {
+    want(!ran(&s, SCENE, "wrong"), || {
         "a message nobody sent arrived".into()
     })
 }
@@ -399,7 +708,7 @@ fn if_box() -> R {
             1.0,
             &format!("If with {went} should go along {went}"),
         )?;
-        want(var(&s, not).is_none(), || {
+        want(!ran(&s, SCENE, not), || {
             format!("If with {went} also went along {not}")
         })?;
     }
@@ -410,7 +719,7 @@ fn repeat() -> R {
     let mut r = Rules::new();
     let start = r.add(Op::PlayStarts);
     let rep = r.add(Op::Repeat);
-    r.set(rep, 1, Value::Number(5.0));
+    r.set(rep, 1, Value::Int(5));
     r.link(start, 0, rep, 0);
     let n = r.named(Op::ChangeVariable, "n");
     r.set(n, 1, Value::Number(1.0));
@@ -495,14 +804,14 @@ fn the_player() -> R {
     let go = r.add(Op::If);
     r.link(start, 0, go, 0);
     r.link(is, 0, go, 1);
-    r.keep((go, 0), "player is player", None);
+    r.keep((go, 0), "playerIsPlayer", None);
     // A thing is not the player.
     let other = r.add(Op::IsPlayer);
     r.set(other, 0, Value::Thing(ThingRef::Nobody));
     let go2 = r.add(Op::If);
     r.link(start, 0, go2, 0);
     r.link(other, 0, go2, 1);
-    r.keep((go2, 0), "nobody is player", None);
+    r.keep((go2, 0), "nobodyIsPlayer", None);
     // Distance from the player to a point 3 m above them.
     let ppos = r.add(Op::PositionOf);
     r.link(player, 0, ppos, 0);
@@ -512,11 +821,11 @@ fn the_player() -> R {
     let s = scene(r, 0.2)?;
     expect(
         &s,
-        "player is player",
+        "playerIsPlayer",
         1.0,
         "Is the player of The player should be yes",
     )?;
-    want(var(&s, "nobody is player").is_none(), || {
+    want(!ran(&s, SCENE, "nobodyIsPlayer"), || {
         "Is the player said yes for no thing at all".into()
     })?;
     let feet = s.game().world.player_position();
@@ -551,7 +860,7 @@ fn yes_no(op: Op, cases: &[(f32, f32, bool)]) -> R {
         r.link(x, 0, go, 1);
         r.keep((go, 0), "yes", None);
         let s = scene(r, 0.2)?;
-        let got = var(&s, "yes").is_some();
+        let got = ran(&s, SCENE, "yes");
         want(got == yes, || {
             format!(
                 "{} with {a} and {b} said {}",
@@ -574,7 +883,7 @@ fn not() -> R {
         r.link(x, 0, go, 1);
         r.keep((go, 0), "yes", None);
         let s = scene(r, 0.2)?;
-        want(var(&s, "yes").is_some() == !v, || {
+        want(ran(&s, SCENE, "yes") == !v, || {
             format!("Not of {v} gave {v}")
         })?;
     }
@@ -596,7 +905,7 @@ fn both(op: Op, table: [bool; 4]) -> R {
         r.link(x, 0, go, 1);
         r.keep((go, 0), "yes", None);
         let s = scene(r, 0.2)?;
-        let got = var(&s, "yes").is_some();
+        let got = ran(&s, SCENE, "yes");
         want(got == table[i], || {
             format!("{} of {a} and {b} gave {got}", op.word().title)
         })?;
@@ -663,7 +972,7 @@ fn variables() -> R {
     r.link(set, 0, ch, 0);
     let get = r.named(Op::GetVariable, "x");
     r.keep((ch, 0), "y", Some((get, 0)));
-    let fresh = r.named(Op::GetVariable, "never set");
+    let fresh = r.named(Op::GetVariable, "neverSet");
     let then = r.keep((start, 0), "fresh", Some((fresh, 0)));
     let _ = then;
     let s = scene(r, 0.2)?;

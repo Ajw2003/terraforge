@@ -333,6 +333,12 @@ impl<A: Target> Harness<A> {
         self.run_frame(vec![egui::Event::PointerMoved(pos)], egui::Modifiers::NONE);
     }
 
+    /// Let one frame pass with these raw events, such as a mouse wheel
+    /// turn or a mouse button going down.
+    pub fn events(&mut self, events: Vec<egui::Event>) {
+        self.run_frame(events, egui::Modifiers::NONE);
+    }
+
     /// Press and let go of one key, as a keyboard does.
     pub fn press_key(&mut self, key: egui::Key) {
         let none = egui::Modifiers::NONE;
