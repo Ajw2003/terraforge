@@ -315,7 +315,18 @@ in **Every step**, as a Unity script reads `Input` in `Update`:
   Unity's buttons (Jump) takes that button's place. A control with no name or no keys, two with
   one name, and a box naming a control that isn't there are Things to fix. Changing the controls
   is one step in History.
-- Gamepads come next (slice 4b).
+- **Gamepads** (the first one plugged in, through the gilrs library) read as Unity's joystick
+  (picture: docs/design/unity-csharp/app-gamepad.png).
+  Its buttons are keys named Pad A, Pad B, Pad X, Pad Y, Pad LB, Pad RB, Pad Back, Pad Start, Pad
+  Left Stick, Pad Right Stick, Pad LT, Pad RT and Pad Up, Down, Left and Right, in the key lists
+  and in your own controls ("F, Pad X"). The first ten are Unity's `KeyCode.JoystickButton0` to
+  `JoystickButton9`, in that order, and Show as C# writes them that way. Unity's default buttons
+  take the pad as Unity does: Jump on Pad Y, Fire1 and Submit on Pad A, Fire2 and Cancel on Pad B,
+  Fire3 on Pad X. The left stick moves Horizontal and Vertical too: whichever of keys and stick is
+  pushed further wins, and the stick ignores the middle 0.19 as Unity's dead zone, with no easing.
+  Axis also reads Pad Left X, Pad Left Y, Pad Right X and Pad Right Y (-1 to 1, up positive) and
+  Pad Left Trigger and Pad Right Trigger (0 to 1). The player's own walk still uses WASD; read the
+  stick in your rules to move with it.
 
 ## Physics
 

@@ -1740,3 +1740,86 @@ fn published_scripts_run_without_the_dotnet_command() {
     assert!((game.world.pose(7).unwrap().position.y - 3.0).abs() < 0.2);
     assert_eq!(game.shown_text(), Some("Up"));
 }
+
+#[test]
+fn a_gamepad_reads_the_same_in_csharp() {
+    use tf_logic::input::Pad;
+    use tf_logic::{Field, KeyChange, PinKind, SCENE};
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    // void EveryStep(float seconds) {
+    //   fire = Input.GetButton("Fire1"); a = Input.GetKey(KeyCode.JoystickButton0);
+    //   h = Input.GetAxis("Horizontal"); rt = Input.GetAxis("Pad Right Trigger");
+    //   go = Vector2.ClampMagnitude(new Vector2(GetAxisRaw("Horizontal"), GetAxisRaw("Vertical")), 1f);
+    //   ShowText($"{fire} {a} {h} {rt} {go}");
+    // }
+    let mut g: Graph<LogicNode> = Graph::new();
+    let mut last = add(&mut g, Op::EveryStep, "");
+    let mut fields = Vec::new();
+    for (field, op, name, kind) in [
+        ("fire", Op::IsInputButtonHeld, "Fire1", PinKind::YesNo),
+        ("a", Op::IsKeyHeld, "JoystickButton0", PinKind::YesNo),
+        ("h", Op::Axis, "Horizontal", PinKind::Number),
+        ("rt", Op::Axis, "Pad Right Trigger", PinKind::Number),
+        ("go", Op::MoveInput, "", PinKind::Vector2),
+    ] {
+        let v = add(&mut g, op, name);
+        let set = add(&mut g, Op::SetVariable, field);
+        link(&mut g, last, 0, set, 0);
+        link(&mut g, v, 0, set, 1);
+        last = set;
+        fields.push(Field::new(field, kind));
+    }
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(&mut g, Op::TextWithValues, "{fire} {a} {h} {rt} {go}");
+    link(&mut g, last, 0, show, 0);
+    link(&mut g, text, 0, show, 1);
+    let b = Behaviour {
+        name: "Pad".into(),
+        graph: g,
+        fields,
+        ..Behaviour::default()
+    };
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    let cs = csharp::text(&b);
+    assert!(cs.contains("Input.GetKey(KeyCode.JoystickButton0)"), "{cs}");
+    // The A button and the left stick pushed fully up and right: Move input
+    // is no longer than 1.
+    let run = |mut game: Game| {
+        game.pad(Pad {
+            left: tf_core::glam::Vec2::new(1.0, 1.0),
+            right: tf_core::glam::Vec2::ZERO,
+            left_trigger: 0.0,
+            right_trigger: 0.5,
+        });
+        game.frame(
+            1.0 / 60.0,
+            &Actions::default(),
+            &[KeyChange::Pressed("Pad A".into())],
+        );
+        assert!(game.error().is_none(), "{:?}", game.error());
+        game.shown_text().map(str::to_owned)
+    };
+    let graphs = Behaviours::from([(SCENE.to_string(), vec![b.clone()])]);
+    let want = "True True 1 0.5 (0.71, 0.71)";
+    assert_eq!(run(Game::new(world(), &graphs)).as_deref(), Some(want));
+    if !have_dotnet() {
+        return;
+    }
+    let scripts = Behaviours::from([(
+        SCENE.to_string(),
+        vec![Behaviour::script(&b.name, cs.clone())],
+    )]);
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game).as_deref(), Some(want), "{cs}");
+}

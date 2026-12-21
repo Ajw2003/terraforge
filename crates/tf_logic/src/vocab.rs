@@ -2627,9 +2627,9 @@ impl Op {
             ),
             Op::MoveInput => w(
                 "Move input",
-                "new Vector2(Input.GetAxisRaw(\"Horizontal\"), Input.GetAxisRaw(\"Vertical\")).normalized",
+                "Vector2.ClampMagnitude(new Vector2(Input.GetAxisRaw(\"Horizontal\"), Input.GetAxisRaw(\"Vertical\")), 1f)",
                 G::Input,
-                "WASD or the arrow keys as one direction: x is right, y is forward, no longer than 1 so diagonals aren't faster.",
+                "WASD, the arrow keys or a gamepad's left stick as one direction: x is right, y is forward, no longer than 1 so diagonals aren't faster. A stick pushed halfway gives half.",
                 &[],
                 const { &[pin("Move", Vector2)] },
                 None,
