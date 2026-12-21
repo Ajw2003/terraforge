@@ -27,6 +27,10 @@ pub struct Adder {
     pub search: String,
     /// True until the search box has had the keyboard once.
     pub fresh: bool,
+    /// Frames it has been open. The click that opened it (on the
+    /// right-click menu's item) is still in the input on its first frame,
+    /// and must not count as a click elsewhere that closes it.
+    pub age: u32,
 }
 
 impl Adder {
@@ -38,6 +42,7 @@ impl Adder {
             field: None,
             search: String::new(),
             fresh: true,
+            age: 0,
         }
     }
 }
@@ -166,9 +171,11 @@ impl EditorApp {
                     });
                 });
             });
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) || r.response.clicked_elsewhere() {
+        let clicked_outside = a.age > 0 && r.response.clicked_elsewhere();
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) || clicked_outside {
             close = true;
         }
+        a.age = a.age.saturating_add(1);
         if let Some(op) = chosen {
             self.logic.adder = None;
             self.logic.next_at = Some(a.at);
