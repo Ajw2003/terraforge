@@ -253,6 +253,14 @@ fn name_screen(a: &mut EditorApp, name: &str) {
     a.game_ui.label(format!("Changed the {name} screen"));
 }
 
+/// Type Coins: {Score} under What it says for the picked text, as Make a
+/// main menu and a HUD says.
+fn type_coins(a: &mut EditorApp) {
+    if let Some((t, _)) = a.game_ui.picked_mut().and_then(|e| e.kind.text_mut()) {
+        *t = "Coins: {Score}".into();
+    }
+}
+
 /// Change the picked model, as the Inspector does.
 fn the_model(a: &mut EditorApp, f: impl FnOnce(&mut tf_model::Model)) {
     match a
@@ -727,8 +735,11 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "Menus""#),
                 P(r#"click Button "Add a ready-made screen""#),
                 P(r#"click Button "Main menu""#),
+                P(r#"click Button "Add a ready-made screen""#),
+                P(r#"click Button "HUD""#),
             ],
             &[CantRunHere],
+            &[P(r#"click Button "Text: Score""#), Do(type_coins)],
             &[NEXT],
             &[
                 P(r#"click Button "Logic""#),
