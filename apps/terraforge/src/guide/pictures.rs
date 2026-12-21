@@ -30,6 +30,21 @@ pub enum Area {
     Bottom,
 }
 
+impl Area {
+    /// Where it is, in words, beside the map.
+    pub fn words(self) -> &'static str {
+        match self {
+            TopBar => "Top bar",
+            Tools => "Tool shelf",
+            Library => "Left, top",
+            View => "Middle",
+            Inspector => "Inspector",
+            Right => "Left, bottom",
+            Bottom => "Bottom",
+        }
+    }
+}
+
 /// One thing to do, drawn in the close-up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Do {
@@ -51,8 +66,6 @@ pub enum Do {
     Slider(&'static str),
     /// Pick a colour in this colour box.
     Colour(&'static str),
-    /// Hold this button down.
-    Hold(&'static str),
     /// Keys, such as "W A S D" or "Ctrl+S".
     Keys(&'static str),
     /// Read this, nothing to press.
@@ -69,8 +82,10 @@ pub enum Do {
     DragBox,
     /// Drag a handle's arrow.
     Gizmo,
-    /// Drag from one box's right dot to another's left dot.
-    Link(&'static str, &'static str),
+    /// Drag from a named dot on one Logic box to a named dot on another:
+    /// (box, its dot, other box, its dot), as "Then on If to Go on Show
+    /// screen" in the words.
+    Wire(&'static str, &'static str, &'static str, &'static str),
 }
 
 impl Do {
@@ -84,13 +99,13 @@ impl Do {
             | Do::Open(n)
             | Do::Slider(n)
             | Do::Colour(n)
-            | Do::Hold(n)
             | Do::Keys(n)
             | Do::Look(n)
             | Do::Code(n)
             | Do::Type(n, _) => vec![n],
             Do::Menu(a, b) | Do::Choose(a, b) => vec![a, b],
-            Do::Stroke | Do::Click | Do::Points | Do::DragBox | Do::Gizmo | Do::Link(..) => {
+            Do::Wire(a, b, c, d) => vec![a, b, c, d],
+            Do::Stroke | Do::Click | Do::Points | Do::DragBox | Do::Gizmo => {
                 vec![]
             }
         }
@@ -99,7 +114,7 @@ impl Do {
     /// Ground, handles and boxes take two rows.
     fn rows(self) -> f32 {
         match self {
-            Do::Stroke | Do::Click | Do::Points | Do::DragBox | Do::Gizmo | Do::Link(..) => 2.0,
+            Do::Stroke | Do::Click | Do::Points | Do::DragBox | Do::Gizmo | Do::Wire(..) => 2.0,
             Do::Menu(..) => 1.6,
             Do::Choose(..) => 1.4,
             _ => 1.0,
@@ -129,9 +144,15 @@ use Do::*;
 pub fn pictures(id: &str) -> Option<&'static [Pic]> {
     Some(match id {
         "new_terrain" => &[
-            p!(&[TopBar], &[Press("Terrain"), Keys("W A S D")]),
-            p!(&[Inspector], &[Press("New hilly terrain"), Press("Apply")]),
-            p!(&[Tools, View], &[Tool("Sculpt ground"), Stroke]),
+            p!(&[TopBar, View], &[Press("Terrain"), Keys("W A S D")]),
+            p!(
+                &[Inspector, View],
+                &[Press("New hilly terrain"), Press("Apply")]
+            ),
+            p!(
+                &[Tools, Inspector, View],
+                &[Tool("Sculpt ground"), Press("Raise"), Stroke]
+            ),
             p!(
                 &[TopBar],
                 &[Menu("File", "Save scene"), Type("name", "Coin hunt")]
@@ -149,11 +170,15 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             ),
             p!(
                 &[Inspector],
-                &[Open("Chosen layer"), Choose("Looks like", "material")]
+                &[Open("Chosen layer"), Choose("Looks like", "Stone")]
             ),
             p!(
-                &[Inspector],
-                &[Open("Whole terrain"), Press("Auto paint by slope")]
+                &[Inspector, View],
+                &[
+                    Open("Whole terrain"),
+                    Press("Auto paint by slope"),
+                    Press("Apply")
+                ]
             ),
         ],
         "bring_in_heightmap" => &[
@@ -163,23 +188,23 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
                 &[Open("Heightmap files"), Slider("Height of white (m)")]
             ),
             p!(
-                &[Inspector],
+                &[Inspector, View],
                 &[Press("Import heightmap (.raw or .png)"), Press("Apply")]
             ),
-            p!(
-                &[Inspector],
-                &[
-                    Choose("New terrain size", "1025 x 1025 points"),
-                    Press("New hilly terrain")
-                ],
-            ),
+            p!(&[View], &[Look("1025 x 1025")]),
             p!(&[TopBar], &[Press("Play"), Keys("W A S D")]),
         ],
         "lake_and_river" => &[
             p!(&[TopBar, Tools], &[Press("Terrain"), Tool("Add a lake")]),
             p!(&[View], &[Click, Press("Apply")]),
-            p!(&[Tools, View], &[Tool("Draw a river"), Points]),
-            p!(&[Inspector], &[Press("Lake 1"), Press("Clear pond")]),
+            p!(
+                &[Tools, View],
+                &[Tool("Draw a river"), Points, Press("Apply")]
+            ),
+            p!(
+                &[Library, Inspector],
+                &[Press("Lake 1"), Press("Clear pond")]
+            ),
             p!(&[Tools, View], &[Tool("Test ripples"), Click]),
         ],
         "sky_and_weather" => &[
@@ -195,7 +220,7 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             ),
             p!(&[Inspector, View], &[Press("Pine forest"), Stroke]),
             p!(
-                &[Library, View],
+                &[Tools, Library, View],
                 &[Tool("Scatter objects"), Press("Pine tree"), Stroke]
             ),
             p!(&[Tools, View], &[Tool("Erase objects"), Stroke]),
@@ -209,7 +234,10 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
                 &[Inspector],
                 &[Press("Add Meadow valley"), Press("Add Lake shore")]
             ),
-            p!(&[Inspector], &[Tick("slope"), Look("What it places")]),
+            p!(
+                &[Inspector],
+                &[Open("Where Meadow valley grows"), Tick("Slope")]
+            ),
             p!(
                 &[Inspector, View],
                 &[Press("Preview the biomes"), Press("Apply")]
@@ -223,14 +251,28 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             p!(&[TopBar, Tools], &[Press("Scene"), Tool("Select")]),
             p!(&[View], &[DragBox]),
             p!(&[Inspector], &[Press("Copy"), Keys("Ctrl+C")]),
-            p!(&[View], &[Press("Paste"), Click]),
+            p!(&[Inspector, View], &[Press("Paste"), Click]),
         ],
         "game_prop" => &[
-            p!(&[TopBar, Inspector], &[Tool("Look around"), Press("Add")]),
-            p!(&[Inspector, View], &[Press("Edit shape"), Press("Extrude")]),
+            p!(
+                &[Tools, Inspector],
+                &[
+                    Tool("Look around"),
+                    Choose("Add a shape", "Cube"),
+                    Press("Add")
+                ]
+            ),
+            p!(
+                &[Inspector, Tools, View],
+                &[Press("Edit shape"), Tool("Select"), Press("Extrude")]
+            ),
             p!(
                 &[Inspector],
-                &[Open("Modifiers"), Choose("Add a modifier", "Mirror")]
+                &[
+                    Press("Whole models"),
+                    Open("Modifiers"),
+                    Choose("Add a modifier...", "Mirror")
+                ]
             ),
             p!(
                 &[Inspector],
@@ -251,12 +293,19 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             ),
             p!(
                 &[Inspector],
-                &[Open("Clean up the mesh"), Press("Merge close points")]
+                &[
+                    Open("Clean up the mesh"),
+                    Press("Merge close points"),
+                    Press("Apply")
+                ]
             ),
-            p!(&[Library, View], &[Tool("Scatter objects"), Stroke]),
+            p!(&[Tools, Library, View], &[Tool("Scatter objects"), Stroke]),
         ],
         "paint_a_texture" => &[
-            p!(&[TopBar, Tools], &[Press("Model"), Tool("Paint texture")]),
+            p!(
+                &[TopBar, Library, Tools],
+                &[Press("Model"), Tool("Paint texture")]
+            ),
             p!(
                 &[Inspector],
                 &[Choose("picture size", "1024"), Press("Start painting")]
@@ -276,21 +325,24 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             p!(&[TopBar], &[Menu("File", "Save scene")]),
         ],
         "texture_from_boxes" => &[
-            p!(&[TopBar, Library], &[Press("Materials"), Press("Textures")]),
+            p!(&[TopBar, View], &[Press("Materials"), Press("Textures")]),
             p!(&[Library], &[Press("Stone")]),
-            p!(&[Tools, View], &[Press("Noise"), Link("Noise", "Picture")]),
-            p!(&[Inspector], &[Slider("setting")]),
+            p!(&[Tools, View], &[Press("Noise")]),
+            p!(&[Inspector], &[Slider("Detail")]),
             p!(
                 &[Inspector],
                 &[Open("Use it"), Press("Make a material from this")]
             ),
         ],
         "make_a_material" => &[
-            p!(&[TopBar], &[Press("Materials")]),
+            p!(&[TopBar, View], &[Press("Materials")]),
             p!(&[Library], &[Press("New material")]),
             p!(
-                &[Tools, View],
-                &[Press("Colour"), Link("Colour", "Material")]
+                &[Tools, Inspector, View],
+                &[
+                    Press("Colour"),
+                    Wire("new box", "Colour", "Material output", "Base colour")
+                ]
             ),
             p!(
                 &[Inspector],
@@ -299,17 +351,24 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         ],
         "rig_a_character" => &[
             p!(&[TopBar], &[Press("Characters and Rigging")]),
-            p!(&[Right], &[Press("Practice person"), Press("Next step")]),
             p!(
-                &[Right, View],
-                &[Press("Place joint markers"), Press("Place these markers")]
+                &[Inspector, Right],
+                &[Press("Practice person"), Press("Next step")]
             ),
             p!(
-                &[Right],
-                &[Press("Make skeleton and skin"), Press("Make this skeleton")]
+                &[Inspector, Tools],
+                &[Press("Place joint markers"), Tool("Move joint markers")]
             ),
             p!(
-                &[Right],
+                &[Right, Inspector],
+                &[
+                    Press("Next step"),
+                    Press("Make skeleton and skin"),
+                    Press("Make this skeleton")
+                ]
+            ),
+            p!(
+                &[Inspector],
                 &[
                     Open("Ready-made poses"),
                     Press("Waving"),
@@ -317,7 +376,7 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
                 ]
             ),
             p!(
-                &[Right, TopBar],
+                &[Inspector, TopBar],
                 &[
                     Press("New clip from the pose"),
                     Choose("next to Play", "Third-person")
@@ -332,7 +391,7 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
                 &[Press("Play"), Keys("Space"), Press("Shot camera")]
             ),
             p!(
-                &[Bottom, View],
+                &[Bottom, Inspector],
                 &[Press("Key camera from this view"), Keys("K")]
             ),
             p!(&[Inspector], &[Open("Render out"), Press("Render movie")]),
@@ -344,8 +403,12 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         ],
         "fall_and_roll" => &[
             p!(
-                &[TopBar, Inspector],
-                &[Choose("Add a shape", "Ball (rings)"), Press("Add")]
+                &[Tools, Inspector],
+                &[
+                    Choose("Add a shape", "Ball (rings)"),
+                    Press("Add"),
+                    Keys("F")
+                ]
             ),
             p!(&[Tools, View], &[Tool("Move"), Gizmo]),
             p!(&[Inspector], &[Open("Physics"), Press("Pushed by physics")]),
@@ -354,20 +417,23 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         "choose_player" => &[
             p!(&[TopBar], &[Choose("Next to Play", "Third-person")]),
             p!(
-                &[TopBar, Right],
+                &[TopBar, Inspector],
                 &[Press("Characters and Rigging"), Press("Practice person")]
             ),
             p!(
-                &[Right],
+                &[Right, Inspector],
                 &[Press("Place joint markers"), Press("Make this skeleton")]
             ),
-            p!(&[Library, View], &[Tool("Move"), Gizmo]),
+            p!(
+                &[Library, Tools, View],
+                &[Press("Practice person"), Tool("Move"), Gizmo]
+            ),
             p!(&[TopBar], &[Press("Play"), Keys("W A S D")]),
             p!(&[TopBar], &[Press("Stop"), Keys("Esc")]),
         ],
         "make_a_coin" => &[
             p!(
-                &[TopBar, Inspector],
+                &[Tools, Inspector],
                 &[
                     Tool("Look around"),
                     Choose("Add a shape", "Cylinder"),
@@ -391,23 +457,41 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             p!(
                 &[Library, View],
                 &[
-                    Press("When something enters"),
-                    Link("When something enters", "If")
+                    Wire("When something enters", "Then", "If", "Go"),
+                    Wire("When something enters", "Other", "Is the player", "Thing"),
+                    Wire("Is the player", "Yes or no", "If", "Is it so"),
                 ]
             ),
             p!(
-                &[Library, Inspector],
-                &[Press("Play a sound"), Choose("Play a sound", "Coin")]
-            ),
-            p!(
-                &[Library, View],
-                &[Press("Send message"), Link("Send message", "Destroy")]
-            ),
-            p!(
-                &[Library, View],
+                &[Library, View, Inspector],
                 &[
-                    Press("Change variable"),
-                    Link("When a message arrives", "Change variable")
+                    Press("Play a sound"),
+                    Wire("If", "Yes", "Play a sound", "Go"),
+                    Choose("Sound", "Coin")
+                ]
+            ),
+            p!(
+                &[Library, View, Inspector],
+                &[
+                    Wire("Play a sound", "Then", "Send message", "Go"),
+                    Wire("Send message", "Then", "Destroy", "Go"),
+                    Choose("Message", "New message...")
+                ]
+            ),
+            p!(
+                &[Library],
+                &[
+                    Press("Logic list"),
+                    Choose("Game rules on", "The whole scene"),
+                    Press("Add a behaviour")
+                ],
+            ),
+            p!(
+                &[Library, View, Inspector],
+                &[
+                    Press("When a message arrives"),
+                    Wire("When a message arrives", "Then", "Change variable", "Go"),
+                    Choose("Message", "Coin")
                 ],
             ),
             p!(&[TopBar], &[Press("Play"), Keys("F5")]),
@@ -418,28 +502,56 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
                 &[
                     Press("Add a ready-made screen"),
                     Press("Message"),
-                    Type("Name", "You win")
+                    Type("name", "You win")
                 ]
             ),
             p!(
-                &[Library, View],
-                &[Press("Is at least"), Link("Is at least", "If")]
-            ),
-            p!(
-                &[Library, View],
-                &[Press("Start timer"), Type("Seconds", "60")]
+                &[Library, View, Inspector],
+                &[Press("Message"), Type("What it says", "Time's up")]
             ),
             p!(
                 &[Library, View],
                 &[
-                    Press("When a timer ends"),
-                    Link("When a timer ends", "Show screen")
+                    Open("Decide and wait"),
+                    Press("If"),
+                    Wire("Change variable", "Then", "If", "Go")
+                ]
+            ),
+            p!(
+                &[Library, View, Inspector],
+                &[
+                    Wire("Variable", "Value", "Is at least", "A"),
+                    Wire("Is at least", "Result", "If", "Is it so"),
+                    Type("B", "5")
+                ]
+            ),
+            p!(
+                &[Library, View, Inspector],
+                &[
+                    Press("Show screen"),
+                    Wire("If", "Yes", "Show screen", "Go"),
+                    Choose("Screen", "You win")
+                ]
+            ),
+            p!(
+                &[Library, View, Inspector],
+                &[
+                    Press("Start timer"),
+                    Wire("Set variable", "Then", "Start timer", "Go"),
+                    Type("Seconds", "60")
+                ]
+            ),
+            p!(
+                &[Library, View, Inspector],
+                &[
+                    Wire("When a timer ends", "Then", "Show screen", "Go"),
+                    Choose("Screen", "Time's up")
                 ]
             ),
             p!(&[TopBar], &[Press("Play"), Keys("Esc")]),
         ],
         "place_coins" => &[
-            p!(&[Library, View], &[Tool("Look around"), Press("Coin")]),
+            p!(&[Tools, Library], &[Tool("Look around"), Press("Coin")]),
             p!(&[Inspector], &[Press("Duplicate"), Keys("Shift+D")]),
             p!(&[View], &[Gizmo, Press("Duplicate")]),
             p!(&[TopBar], &[Press("Play"), Keys("F5")]),
@@ -450,7 +562,7 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
                 &[Press("Logic"), Choose("Game rules on", "The whole scene")]
             ),
             p!(&[Library], &[Press("Add a C# script")]),
-            p!(&[View], &[Code("Show(...)")]),
+            p!(&[View], &[Code("ShowText(...)")]),
             p!(&[Inspector], &[Press("Check the script")]),
             p!(&[TopBar], &[Press("Play"), Keys("F5")]),
         ],
@@ -464,15 +576,16 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
                 ],
             ),
             p!(
-                &[View, Inspector],
-                &[Click, Type("What it says", "Coin hunt")]
+                &[Library, View, Inspector],
+                &[Press("Main menu"), Click, Type("What it says", "Coin hunt")]
             ),
-            p!(&[View], &[Press("Phone on its side"), Press("Ultra-wide")]),
+            p!(&[View], &[Choose("Look at it on", "Phone on its side")]),
             p!(
-                &[Library, View],
+                &[Library, View, Inspector],
                 &[
-                    Press("Set variable"),
-                    Link("When a button is pressed", "Set variable")
+                    Wire("When a button is pressed", "Then", "Set variable", "Go"),
+                    Choose("Button", "Play"),
+                    Type("To", "0")
                 ],
             ),
             p!(&[TopBar], &[Press("Play"), Keys("Enter")]),
@@ -480,7 +593,7 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         "painted_look" => &[
             p!(&[TopBar, Library], &[Press("Scene"), Press("Look")]),
             p!(&[Inspector], &[Press("Ink on paper")]),
-            p!(&[Inspector, View], &[Hold("Before")]),
+            p!(&[Inspector, View], &[Press("Before"), Press("After")]),
             p!(
                 &[Inspector],
                 &[Open("Bands, lines and paper"), Slider("Outline width")]
@@ -490,10 +603,10 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         "make_an_effect" => &[
             p!(&[TopBar], &[Press("Effects")]),
             p!(
-                &[Inspector],
-                &[Open("Start from a preset"), Press("Sparks")]
+                &[Inspector, View],
+                &[Open("Start from a preset"), Press("Sparks"), Press("Apply")]
             ),
-            p!(&[Inspector], &[Slider("how many"), Press("Start")]),
+            p!(&[Inspector], &[Open("How they look"), Press("Start again")]),
             p!(&[Inspector], &[Open("Files"), Press("Save effect...")]),
         ],
         "scene_sound" => &[
@@ -512,16 +625,23 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             ),
             p!(
                 &[Inspector, Bottom],
-                &[Press("Animate"), Press("Add a sound file...")]
+                &[
+                    Press("Animate"),
+                    Open("Add a track"),
+                    Press("Add a sound file...")
+                ]
             ),
         ],
         "make_a_sound" => &[
             p!(&[TopBar, Inspector], &[Press("Sound"), Press("Pickup")]),
-            p!(&[Inspector], &[Slider("Pitch"), Slider("Fade out")]),
+            p!(
+                &[Inspector],
+                &[Slider("Pitch"), Open("Timing"), Slider("Fade out")]
+            ),
             p!(&[Inspector], &[Press("Vary"), Press("Randomise")]),
             p!(
                 &[Inspector],
-                &[Type("Save", "Coin"), Press("Save to Library")]
+                &[Type("Name", "Coin"), Press("Save to Library")]
             ),
             p!(
                 &[Library, View],
@@ -530,10 +650,20 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         ],
         "render_pictures" => &[
             p!(&[TopBar, Tools], &[Press("Scene"), Tool("Render images")]),
-            p!(&[Library], &[Press("Pine tree"), Press("Boulder")]),
+            p!(
+                &[Library],
+                &[Press("Pine tree"), Keys("Ctrl+click"), Press("Boulder")]
+            ),
             p!(&[Inspector], &[Press("Item icons"), Tick("256 px")]),
             p!(&[Inspector], &[Press("Preview")]),
-            p!(&[Inspector], &[Press("Choose..."), Press("Save pictures")]),
+            p!(
+                &[Inspector],
+                &[
+                    Press("Save pictures"),
+                    Open("More settings"),
+                    Press("Choose…")
+                ]
+            ),
         ],
         "save_and_open" => &[
             p!(&[TopBar], &[Menu("File", "Save scene"), Keys("Ctrl+S")]),
@@ -559,8 +689,12 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         ],
         "playtest" => &[
             p!(
-                &[TopBar, Inspector],
-                &[Press("Logic"), Look("Things to fix")]
+                &[TopBar, View, Library],
+                &[
+                    Press("Logic"),
+                    Look("Things to fix"),
+                    Choose("Game rules on", "The whole scene")
+                ]
             ),
             p!(&[TopBar], &[Press("Play"), Keys("F5")]),
             p!(
@@ -573,7 +707,7 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             p!(&[TopBar, Right], &[Menu("File", "Build your game...")]),
             p!(
                 &[Right],
-                &[Type("game's name", "Coin hunt"), Press("Choose...")]
+                &[Type("Game name", "Coin hunt"), Press("Choose...")]
             ),
             p!(&[Right], &[Look("Before you build")]),
             p!(&[Right], &[Press("Build game")]),
@@ -588,12 +722,15 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             p!(&[Bottom], &[Look("unity-import.txt")]),
         ],
         "send_model_unity" => &[
-            p!(&[TopBar], &[Press("Model")]),
+            p!(&[TopBar, Library], &[Press("Model")]),
             p!(
                 &[Inspector],
                 &[Open("Export"), Press("Export for Unity (.fbx)")]
             ),
-            p!(&[Tools, Library], &[Tool("Prepare models")]),
+            p!(
+                &[Tools, Library],
+                &[Tool("Prepare models"), Press("Boulder")]
+            ),
             p!(
                 &[Inspector],
                 &[Open("Send to Unity"), Press("Send to Unity")]
@@ -606,7 +743,7 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
                 &[Inspector],
                 &[Open("Export for Unity"), Press("Export for Unity")]
             ),
-            p!(&[Library, Inspector], &[Press("Textures"), Open("Use it")]),
+            p!(&[View, Inspector], &[Press("Textures"), Open("Use it")]),
         ],
         "send_look_effect_unity" => &[
             p!(&[TopBar, Library], &[Press("Scene"), Press("Look")]),
@@ -709,8 +846,15 @@ pub fn show(
 ) {
     let (areas, does) = picture_for(def, i, step);
     let rows: f32 = does.iter().map(|d| d.rows()).sum();
-    let height = (rows * ROW + 16.0).max(MAP.y + 26.0);
-    let width = (ui.available_width() - 6.0).max(200.0);
+    let width = (ui.available_width() - 6.0).max(160.0);
+    // In a narrow column the map sits above what to do, so names keep the
+    // whole width; in a wide one, beside it.
+    let stacked = width < 380.0;
+    let height = if stacked {
+        MAP.y + 22.0 + rows * ROW + 8.0
+    } else {
+        (rows * ROW + 16.0).max(MAP.y + 26.0)
+    };
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
     let ink = Ink::new(ui.visuals());
     let painter = ui.painter_at(rect);
@@ -723,15 +867,31 @@ pub fn show(
     );
     let map = Rect::from_min_size(rect.min + Vec2::new(8.0, 8.0), MAP);
     where_map(&painter, map, &areas, &ink);
+    // The map in words, beside it: a small map alone is hard to read.
+    let mut wy = map.top() + 2.0;
     painter.text(
-        map.left_bottom() + Vec2::new(0.0, 4.0),
+        Pos2::new(map.right() + 10.0, wy),
         Align2::LEFT_TOP,
         "Where",
         FontId::proportional(11.0),
         ink.faint,
     );
-    let mut y = rect.top() + 8.0;
-    let left = map.right() + 14.0;
+    wy += 15.0;
+    for a in &areas {
+        painter.text(
+            Pos2::new(map.right() + 10.0, wy),
+            Align2::LEFT_TOP,
+            a.words(),
+            FontId::proportional(12.0),
+            ink.blue,
+        );
+        wy += 15.0;
+    }
+    let (mut y, left) = if stacked {
+        (map.bottom() + 12.0, rect.left() + 8.0)
+    } else {
+        (rect.top() + 8.0, map.right() + 14.0 + 110.0)
+    };
     let room = Rect::from_min_max(Pos2::new(left, rect.top()), rect.max - Vec2::new(8.0, 0.0));
     for d in &does {
         let h = d.rows() * ROW;
@@ -900,9 +1060,20 @@ fn arrow(p: &egui::Painter, from: Pos2, to: Pos2, colour: Color32) {
     ));
 }
 
-/// A Logic box with its dots.
-fn logic_box(p: &egui::Painter, at: Pos2, w: f32, text: &str, ink: &Ink, colour: Color32) -> Rect {
-    let r = Rect::from_min_size(at, Vec2::new(w, 20.0));
+/// A Logic box drawn with its title and one named dot: on its right edge
+/// (where a link starts) or its left edge (where it ends).
+#[allow(clippy::too_many_arguments)]
+fn wire_box(
+    p: &egui::Painter,
+    at: Pos2,
+    w: f32,
+    title: &str,
+    dot: &str,
+    left: bool,
+    ink: &Ink,
+    colour: Color32,
+) -> Rect {
+    let r = Rect::from_min_size(at, Vec2::new(w, 34.0));
     p.rect(
         r,
         4.0,
@@ -912,14 +1083,32 @@ fn logic_box(p: &egui::Painter, at: Pos2, w: f32, text: &str, ink: &Ink, colour:
     );
     let clip = p.with_clip_rect(r.shrink(2.0));
     clip.text(
-        r.left_center() + Vec2::new(9.0, 0.0),
-        Align2::LEFT_CENTER,
-        text,
+        r.left_top() + Vec2::new(6.0, 3.0),
+        Align2::LEFT_TOP,
+        title,
         FontId::proportional(11.0),
         ink.text,
     );
-    p.circle_filled(r.left_center(), 3.5, Color32::WHITE);
-    p.circle_filled(r.right_center(), 3.5, Color32::WHITE);
+    let y = r.bottom() - 8.0;
+    if left {
+        p.circle_filled(Pos2::new(r.left(), y), 3.5, ink.gold);
+        clip.text(
+            Pos2::new(r.left() + 7.0, y),
+            Align2::LEFT_CENTER,
+            dot,
+            FontId::proportional(11.0),
+            ink.gold,
+        );
+    } else {
+        p.circle_filled(Pos2::new(r.right(), y), 3.5, ink.gold);
+        clip.text(
+            Pos2::new(r.right() - 7.0, y),
+            Align2::RIGHT_CENTER,
+            dot,
+            FontId::proportional(11.0),
+            ink.gold,
+        );
+    }
     r
 }
 
@@ -930,11 +1119,6 @@ fn draw_do(p: &egui::Painter, r: Rect, d: Do, ink: &Ink, shown: &dyn Fn(&str) ->
         Press(n) => {
             let c = control(p, at, max, &shown(n), ink, 4.0);
             mouse(p, c.right_bottom() - Vec2::new(8.0, 9.0));
-        }
-        Hold(n) => {
-            let c = control(p, at, max - 60.0, &shown(n), ink, 4.0);
-            mouse(p, c.right_bottom() - Vec2::new(8.0, 9.0));
-            note(p, c.right_center() + Vec2::new(10.0, 0.0), "hold", ink);
         }
         Tool(n) => {
             let icon = Rect::from_min_size(at, Vec2::splat(22.0));
@@ -1340,33 +1524,37 @@ fn draw_do(p: &egui::Painter, r: Rect, d: Do, ink: &Ink, shown: &dyn Fn(&str) ->
             );
             note(p, c + Vec2::new(46.0, -22.0), "drag an arrow", ink);
         }
-        Link(a, b) => {
+        Wire(a, from, b, to) => {
             let w = ((max - 26.0) / 2.0).min(130.0);
-            let ra = logic_box(p, at + Vec2::new(4.0, 22.0), w, a, ink, ink.blue);
-            let rb = logic_box(
+            let ra = wire_box(
+                p,
+                at + Vec2::new(4.0, 14.0),
+                w,
+                a,
+                from,
+                false,
+                ink,
+                ink.blue,
+            );
+            let rb = wire_box(
                 p,
                 Pos2::new(ra.right() + 18.0, at.y + 4.0),
                 w,
                 b,
+                to,
+                true,
                 ink,
                 ink.gold,
             );
+            let (pa, pb) = (
+                ra.right_bottom() - Vec2::new(0.0, 8.0),
+                rb.left_bottom() - Vec2::new(0.0, 8.0),
+            );
             p.add(Shape::line(
-                vec![
-                    ra.right_center(),
-                    ra.right_center() + Vec2::new(9.0, 0.0),
-                    rb.left_center() - Vec2::new(9.0, 0.0),
-                    rb.left_center(),
-                ],
+                vec![pa, pa + Vec2::new(9.0, 0.0), pb - Vec2::new(9.0, 0.0), pb],
                 Stroke::new(2.0, ink.gold),
             ));
-            mouse(p, rb.left_center());
-            note(
-                p,
-                Pos2::new(rb.left(), rb.bottom() + 10.0),
-                "drag dot to dot",
-                ink,
-            );
+            mouse(p, pb);
         }
     }
 }

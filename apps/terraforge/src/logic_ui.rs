@@ -545,10 +545,38 @@ impl EditorApp {
         }
     }
 
+    /// Where a box added from the Boxes list lands: the middle of the view,
+    /// stepped down past the boxes already there, so a new box never hides
+    /// under (or on top of) another one.
+    pub(crate) fn free_spot(&self, node: &LogicNode) -> [f32; 2] {
+        let c = self.logic.view.paste_spot(None);
+        let Some(b) = self.logic.current() else {
+            return c;
+        };
+        let size = crate::graph_view::node_size(node);
+        let mut pos = [c[0] - size[0] * 0.5, c[1] - size[1] * 0.5];
+        let overlaps = |pos: [f32; 2]| {
+            b.graph.nodes().iter().any(|n| {
+                let s = crate::graph_view::node_size(&n.kind);
+                pos[0] < n.pos[0] + s[0] + 20.0
+                    && n.pos[0] < pos[0] + size[0] + 20.0
+                    && pos[1] < n.pos[1] + s[1] + 20.0
+                    && n.pos[1] < pos[1] + size[1] + 20.0
+            })
+        };
+        for _ in 0..200 {
+            if !overlaps(pos) {
+                break;
+            }
+            pos[1] += 40.0;
+        }
+        pos
+    }
+
     pub fn add_box(&mut self, op: Op) {
         let at = match self.logic.next_at.take() {
             Some(at) => at,
-            None => self.logic.view.paste_spot(None),
+            None => self.free_spot(&LogicNode::new(op)),
         };
         let Some(b) = self.logic.current_mut() else {
             return;
@@ -559,11 +587,26 @@ impl EditorApp {
         {
             node.name = m.name.clone();
         }
+        // A new variable box names a number field these rules already have,
+        // so it never quietly adds a second one spelled differently ("score"
+        // beside "Score"). Another can be picked from its list.
+        if matches!(
+            op,
+            Op::GetVariable | Op::SetVariable | Op::ChangeVariable | Op::CountUp | Op::CountDown
+        ) && let Some(f) = b
+            .fields
+            .iter()
+            .find(|f| f.kind == tf_logic::PinKind::Number)
+        {
+            node.name = f.name.clone();
+        }
         let id = b.graph.add(node, at);
+        let size = crate::graph_view::node_size(&LogicNode::new(op));
         let added = b.declare_missing();
         b.sync_boxes();
         self.logic.note_auto_fields(&added);
         self.logic.view.selected = [id].into();
+        self.logic.view.show_area(at, size);
         self.logic.label(format!("Added {}", op.word().title));
         if let Some(name) = added.first() {
             self.message = format!(

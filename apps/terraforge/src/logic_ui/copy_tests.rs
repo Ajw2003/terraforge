@@ -97,7 +97,7 @@ fn picking_another_variable_on_a_copy_leaves_the_first_box_alone() {
     let (first, copy) = box_and_copy(&mut h, Op::SetVariable);
     assert_eq!(
         (name(&h, first), name(&h, copy)),
-        ("score".into(), "score".into())
+        ("Score".into(), "Score".into())
     );
     // A second variable to pick.
     h.app
@@ -114,7 +114,7 @@ fn picking_another_variable_on_a_copy_leaves_the_first_box_alone() {
     assert_eq!(name(&h, copy), "health");
     assert_eq!(
         name(&h, first),
-        "score",
+        "Score",
         "the box it was copied from keeps its variable"
     );
 
@@ -125,10 +125,10 @@ fn picking_another_variable_on_a_copy_leaves_the_first_box_alone() {
     assert!(h.type_letters(&typed, "lives"));
     wait(&mut h);
     assert_eq!(name(&h, copy), "lives");
-    assert_eq!(name(&h, first), "score");
+    assert_eq!(name(&h, first), "Score");
     let b = h.app.logic.current().unwrap();
     assert!(b.field("lives").is_some(), "the new variable is a field");
-    assert!(b.field("score").is_some(), "the first box's field stays");
+    assert!(b.field("Score").is_some(), "the first box's field stays");
 }
 
 #[test]

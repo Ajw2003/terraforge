@@ -374,6 +374,6 @@ fn write_to_the_log_gives_lines_to_read() {
 fn new_boxes_have_csharp_lines() {
     assert_eq!(csharp::example(Op::Sqrt), "Mathf.Sqrt(9f)");
     assert_eq!(csharp::example(Op::ListSort), "scores.Sort();");
-    assert_eq!(csharp::example(Op::TextWithValues), r#"$"Score: {score}""#);
+    assert_eq!(csharp::example(Op::TextWithValues), r#"$"Score: {Score}""#);
     assert_eq!(csharp::example(Op::MakeColor), "new Color(1f, 0f, 0f, 1f)");
 }

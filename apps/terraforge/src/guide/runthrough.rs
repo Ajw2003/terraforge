@@ -225,24 +225,23 @@ fn link_start(a: &mut EditorApp) {
     wire(a, "When a button is pressed", 0, "Set variable", 0);
 }
 
-fn link_win(a: &mut EditorApp) {
-    name_box(a, "Variable", "Score");
+fn link_at_least(a: &mut EditorApp) {
     number_box(a, "Is at least", 1, 5.0);
-    name_box(a, "Show screen", "You win");
-    wire(a, "Change variable", 0, "If", 0);
     wire(a, "Variable", 0, "Is at least", 0);
     wire(a, "Is at least", 0, "If", 1);
+}
+
+fn link_win(a: &mut EditorApp) {
+    name_box(a, "Show screen", "You win");
     wire(a, "If", 0, "Show screen", 0);
 }
 
 fn link_clock(a: &mut EditorApp) {
-    name_box(a, "Start timer", "Clock");
     number_box(a, "Start timer", 1, 60.0);
     wire(a, "Set variable", 0, "Start timer", 0);
 }
 
 fn link_lose(a: &mut EditorApp) {
-    name_box(a, "When a timer ends", "Clock");
     name_box(a, "Show screen", "Time's up");
     wire(a, "When a timer ends", 0, "Show screen", 0);
 }
@@ -697,6 +696,8 @@ static RUNS: &[Run] = &[
                 ),
                 P(r#"click Button "The whole scene""#),
                 P(r#"click Button "Add a behaviour""#),
+            ],
+            &[
                 P(r#"click Button "Boxes""#),
                 P(r#"click Button "When a message arrives""#),
                 P(r#"click DisclosureTriangle "Variables""#),
@@ -751,6 +752,8 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "Add a ready-made screen""#),
                 P(r#"click Button "Message""#),
                 Do(|a| name_screen(a, "You win")),
+            ],
+            &[
                 P(r#"click Button "Add a ready-made screen""#),
                 P(r#"click Button "Message""#),
                 Do(|a| name_screen(a, "Time's up")),
@@ -761,10 +764,18 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "Boxes""#),
                 P(r#"click DisclosureTriangle "Decide and wait""#),
                 P(r#"click Button "If""#),
+                Do(|a| wire(a, "Change variable", 0, "If", 0)),
+                P("wait 3"),
+            ],
+            &[
                 P(r#"click DisclosureTriangle "Variables""#),
                 P(r#"click Button "Variable""#),
                 P(r#"click DisclosureTriangle "Compare and logic""#),
                 P(r#"click Button "Is at least""#),
+                Do(link_at_least),
+                P("wait 3"),
+            ],
+            &[
                 P(r#"click DisclosureTriangle "Do""#),
                 P(r#"click Button "Show screen""#),
                 Do(link_win),
@@ -859,7 +870,9 @@ static RUNS: &[Run] = &[
             &[P(r#"click Button "Item icons""#), NEXT],
             &[P(r#"click Button "Preview""#)],
             &[
-                P(r#"click Button "Stop""#),
+                // Stop a preview still being made; with a graphics card it
+                // is already done.
+                Any(&[r#"click Button "Stop""#, "wait 1"]),
                 P(r#"click Button "Save pictures""#),
             ],
         ],
