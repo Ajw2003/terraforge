@@ -134,7 +134,21 @@ impl EditorApp {
                 self.add_script(&current);
             }
         });
-        if names.is_empty() {
+        if names.is_empty() && current == tf_logic::PLAYER {
+            ui.label(
+                RichText::new(
+                    "The player walks, jumps and animates by built-in code. Show as boxes puts that code here as boxes you can read and change.",
+                )
+                .weak(),
+            );
+            if ui
+                .small_button("Show as boxes")
+                .note("Show as boxes\nAdds Player movement and Player animation: boxes that do what the built-in code does, so you can see how the player moves and change it.")
+                .clicked()
+            {
+                self.show_player_code();
+            }
+        } else if names.is_empty() {
             ui.label(RichText::new("No behaviours here yet. Press Add a behaviour.").weak());
         }
         let f2 =

@@ -173,6 +173,9 @@ pub(crate) struct Walking {
 
 pub(crate) struct Player {
     pub kind: PlayerKind,
+    /// Game rules walk it (a Walk the player box), so a step leaves its
+    /// walking and turning to them and only moves the camera.
+    pub driven: bool,
     pub settings: PlayerSettings,
     pub yaw: f32,
     pub pitch: f32,
@@ -228,6 +231,7 @@ impl Player {
         };
         Self {
             kind,
+            driven: false,
             settings,
             yaw,
             pitch: pitch.clamp(-PITCH_LIMIT, PITCH_LIMIT),
@@ -274,6 +278,70 @@ impl Player {
         Vec3::new(forward.x * cp, sp, forward.z * cp)
     }
 
+    /// Start a fixed step: remember where the walker was, for drawing
+    /// between steps, before game rules can walk it.
+    pub fn begin_step(&mut self) {
+        if let Body::Walking(w) = &mut self.body {
+            w.before_feet = w.walker.feet();
+            w.before_facing = w.facing;
+        }
+    }
+
+    /// Walk one fixed step at `velocity` across the ground (x and z, metres
+    /// a second), jumping at `jump` metres a second upwards if given: what
+    /// the built-in controller does each step, for game rules that walk the
+    /// player themselves. Gives how fast it really moved across the ground,
+    /// which is less when something is in the way. None for the free camera.
+    pub fn walk(&mut self, world: &mut World, velocity: Vec2, jump: Option<f32>) -> Option<Vec2> {
+        let Body::Walking(w) = &mut self.body else {
+            return None;
+        };
+        w.velocity = velocity;
+        w.walker.settings = self.settings.walker;
+        let from = w.walker.feet();
+        w.walker.step_moving(world, velocity, jump);
+        let moved = (w.walker.feet() - from) / STEP;
+        Some(Vec2::new(moved.x, moved.z))
+    }
+
+    /// Set the walking player's velocity: across the ground (x and z) and
+    /// up (y). False for the free camera.
+    pub fn set_velocity(&mut self, v: Vec3) -> bool {
+        let Body::Walking(w) = &mut self.body else {
+            return false;
+        };
+        w.velocity = Vec2::new(v.x, v.z);
+        w.walker.set_vertical_speed(v.y);
+        true
+    }
+
+    /// The up speed a jump starts with, to rise as high as the walker's
+    /// jump height. None for the free camera.
+    pub fn jump_speed(&self) -> Option<f32> {
+        match &self.body {
+            Body::Walking(w) => Some(w.walker.jump_speed()),
+            Body::Free(_) => None,
+        }
+    }
+
+    /// Which way the walking body faces, radians, as [`Motion::facing`].
+    pub fn facing(&self) -> Option<f32> {
+        match &self.body {
+            Body::Walking(w) => Some(w.facing),
+            Body::Free(_) => None,
+        }
+    }
+
+    pub fn set_facing(&mut self, facing: f32) -> bool {
+        match &mut self.body {
+            Body::Walking(w) => {
+                w.facing = facing;
+                true
+            }
+            Body::Free(_) => false,
+        }
+    }
+
     /// One fixed step. Call before the physics world steps.
     pub fn step(&mut self, world: &mut World, a: &Actions) {
         self.before = self.eye();
@@ -289,78 +357,83 @@ impl Player {
                 *eye += dir * speed * STEP;
             }
             Body::Walking(w) => {
-                w.before_feet = w.walker.feet();
-                w.before_facing = w.facing;
                 w.running = a.run;
                 w.walker.settings = s.walker;
-                // Speed up towards the wanted speed, and slow down to a stop.
-                let along = right * moving.x + forward * moving.y;
-                let run = if a.run { s.run_times } else { 1.0 };
-                let wanted = Vec2::new(along.x, along.z) * s.walker.speed * run;
-                let grounded = w.walker.on_ground();
-                let accel = s.acceleration.max(0.0)
-                    * if grounded {
-                        1.0
+                if !self.driven {
+                    w.before_feet = w.walker.feet();
+                    w.before_facing = w.facing;
+                    // Speed up towards the wanted speed, and slow down to a stop.
+                    let along = right * moving.x + forward * moving.y;
+                    let run = if a.run { s.run_times } else { 1.0 };
+                    let wanted = Vec2::new(along.x, along.z) * s.walker.speed * run;
+                    let grounded = w.walker.on_ground();
+                    let accel = s.acceleration.max(0.0)
+                        * if grounded {
+                            1.0
+                        } else {
+                            s.air_control.clamp(0.0, 1.0)
+                        };
+                    // Unity's Vector2.MoveTowards, as the Move towards box works it
+                    // out, so the player's own boxes match this to the bit.
+                    let change = wanted - w.velocity;
+                    let most = accel * STEP;
+                    let sq = change.length_squared();
+                    w.velocity = if sq == 0.0 || (most >= 0.0 && sq <= most * most) {
+                        wanted
                     } else {
-                        s.air_control.clamp(0.0, 1.0)
+                        w.velocity + change / sq.sqrt() * most
                     };
-                let change = wanted - w.velocity;
-                let most = accel * STEP;
-                w.velocity += if change.length() <= most {
-                    change
-                } else {
-                    change.normalize() * most
-                };
-                // Jumps: pressed now, or a moment ago; on the ground, or a
-                // moment after leaving it.
-                if a.jump && !w.jump_held {
-                    w.jump_wanted = s.jump_buffer_seconds.max(STEP);
-                } else {
-                    w.jump_wanted -= STEP;
-                }
-                w.jump_held = a.jump;
-                if grounded && w.walker.vertical_speed() <= 0.0 {
-                    w.since_ground = 0.0;
-                    w.jumped = false;
-                } else {
-                    w.since_ground += STEP;
-                }
-                let can_jump = !w.jumped && w.since_ground <= s.coyote_seconds;
-                let jump = (w.jump_wanted > 0.0 && can_jump).then(|| {
-                    w.jump_wanted = 0.0;
-                    w.jumped = true;
-                    w.cut = false;
-                    w.walker.jump_speed()
-                });
-                // Letting go early makes a lower jump.
-                if jump.is_none()
-                    && w.jumped
-                    && !a.jump
-                    && !w.cut
-                    && w.walker.vertical_speed() > 0.0
-                {
-                    let v = w.walker.vertical_speed();
-                    w.walker.set_vertical_speed(v * 0.5);
-                    w.cut = true;
-                }
-                let from = w.walker.feet();
-                w.walker.step_moving(world, w.velocity, jump);
-                // Something in the way: don't keep pushing at full speed.
-                let moved = (w.walker.feet() - from) / STEP;
-                let moved = Vec2::new(moved.x, moved.z);
-                if moved.length() < w.velocity.length() * 0.5 {
-                    w.velocity = moved;
-                }
-                // Face where it walks, turning at a set speed.
-                if kind == PlayerKind::ThirdPerson {
-                    if w.velocity.length() > 0.1 {
-                        let target = w.velocity.x.atan2(w.velocity.y);
-                        let most = s.turn_degrees.to_radians() * STEP;
-                        let turn = turn_between(w.facing, target).clamp(-most, most);
-                        w.facing += turn;
+                    // Jumps: pressed now, or a moment ago; on the ground, or a
+                    // moment after leaving it.
+                    if a.jump && !w.jump_held {
+                        w.jump_wanted = s.jump_buffer_seconds.max(STEP);
+                    } else {
+                        w.jump_wanted -= STEP;
                     }
-                } else {
-                    w.facing = self.yaw + PI;
+                    w.jump_held = a.jump;
+                    if grounded && w.walker.vertical_speed() <= 0.0 {
+                        w.since_ground = 0.0;
+                        w.jumped = false;
+                    } else {
+                        w.since_ground += STEP;
+                    }
+                    let can_jump = !w.jumped && w.since_ground <= s.coyote_seconds;
+                    let jump = (w.jump_wanted > 0.0 && can_jump).then(|| {
+                        w.jump_wanted = 0.0;
+                        w.jumped = true;
+                        w.cut = false;
+                        w.walker.jump_speed()
+                    });
+                    // Letting go early makes a lower jump.
+                    if jump.is_none()
+                        && w.jumped
+                        && !a.jump
+                        && !w.cut
+                        && w.walker.vertical_speed() > 0.0
+                    {
+                        let v = w.walker.vertical_speed();
+                        w.walker.set_vertical_speed(v * 0.5);
+                        w.cut = true;
+                    }
+                    let from = w.walker.feet();
+                    w.walker.step_moving(world, w.velocity, jump);
+                    // Something in the way: don't keep pushing at full speed.
+                    let moved = (w.walker.feet() - from) / STEP;
+                    let moved = Vec2::new(moved.x, moved.z);
+                    if moved.length() < w.velocity.length() * 0.5 {
+                        w.velocity = moved;
+                    }
+                    // Face where it walks, turning at a set speed.
+                    if kind == PlayerKind::ThirdPerson {
+                        if w.velocity.length() > 0.1 {
+                            let target = w.velocity.x.atan2(w.velocity.y);
+                            let most = s.turn_degrees.to_radians() * STEP;
+                            let turn = turn_between(w.facing, target).clamp(-most, most);
+                            w.facing += turn;
+                        }
+                    } else {
+                        w.facing = self.yaw + PI;
+                    }
                 }
                 // The camera stays out of hills and walls.
                 if kind == PlayerKind::ThirdPerson {
