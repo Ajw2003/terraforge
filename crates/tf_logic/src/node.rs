@@ -422,14 +422,15 @@ impl LogicNode {
                 "Jump".into()
             }
             Op::LocalVariable => "temp".into(),
-            Op::TextWithValues => "Score: {score}".into(),
+            Op::TextWithValues => "Score: {Score}".into(),
             _ if op.is_phone() && w.named.is_some() => "A".into(),
             // Picked from a list in the box's settings (see crate::links).
             _ if crate::links::Kind::of(op).is_some() => String::new(),
             _ if w.named.is_some() => match w.named {
                 Some("Message") => "Open".into(),
                 Some("Timer") => "Timer".into(),
-                _ => "score".into(),
+                // The HUD's ready-made "Score: {Score}" reads this name.
+                _ => "Score".into(),
             },
             _ => String::new(),
         };

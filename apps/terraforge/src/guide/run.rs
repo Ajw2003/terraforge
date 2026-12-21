@@ -19,6 +19,9 @@ impl EditorApp {
     /// Start a guide on its own (not part of a path).
     pub fn start_guide(&mut self, def: &GuideDef) {
         self.guide = Some(RunningGuide::start(def));
+        // Show its steps, also when Performance or Build was the tab on
+        // show (a path goes on from Play-test to Build your game).
+        self.help.tab = crate::help::HelpTab::Guide;
         self.guides.picker_open = false;
         self.guides.list_open = false;
         self.message = format!(

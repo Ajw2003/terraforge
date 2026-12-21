@@ -67,8 +67,8 @@ fn guides_and_steps_are_short() {
     for g in ALL {
         let n = g.steps.len();
         assert!(
-            (3..=6).contains(&n),
-            "{} has {n} steps; a guide has 3 to 6",
+            (3..=8).contains(&n),
+            "{} has {n} steps; a guide has 3 to 8",
             g.title
         );
         for s in g.steps {

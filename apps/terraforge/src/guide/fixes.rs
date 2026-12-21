@@ -97,7 +97,7 @@ pub const VARIABLE: GuideDef = GuideDef {
         },
         Step {
             name: "Add a behaviour",
-            how: "Pick The whole scene under Game rules on, then press Add a behaviour. If rules are already open, this ticks by itself.",
+            how: "In Logic list on the left, pick The whole scene under Game rules on, then press Add a behaviour. If rules are already open, this ticks by itself.",
             sign: Sign::When("a set of rules is open", in_logic_with_rules),
             place: pointing(
                 Mode::Logic,
@@ -107,7 +107,7 @@ pub const VARIABLE: GuideDef = GuideDef {
         },
         Step {
             name: "Add a {box} box",
-            how: "Open {group} under Add a box on the left and press {box}.",
+            how: "Press Boxes on the left, open {group} and press {box}. The new box lands in the middle.",
             sign: Sign::When("the open rules have a {box} box", has_set_box),
             place: pointing(Mode::Logic, Spot::Named("logic.add.set_variable"), "Next"),
         },

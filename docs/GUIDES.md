@@ -117,7 +117,7 @@ code for the release checks.
 
 A guide is a `GuideDef` in `guide/list.rs`, added to `ALL`.
 
-- **One job, 3 to 6 steps**, named for what you make ("Plant a forest"),
+- **One job, 3 to 8 steps**, named for what you make ("Plant a forest"),
   not for a tab. A step's `how` is 45 words at most. Use the names on
   screen exactly, in the order you meet them, and say when something can be
   undone. Tests check the lengths.
@@ -155,8 +155,17 @@ in blue (top bar, Tool shelf, Library, the view, the Inspector, the help
 slot at the foot of the left column, the bottom), and a close-up of what to do there in gold,
 with the mouse: the button with its name, a menu and its item, a tool, a
 box to tick or type in, a list to pick from, a slider, keys, a stroke or a
-click on the ground, a handle's arrow, or two Logic boxes linked dot to
-dot. Gold is what to do; blue is where it is.
+click on the ground, a handle's arrow, or two Logic boxes linked by their
+named dots ("Then on If to Go on Show screen"). Gold is what to do; blue is
+where it is. The lit places are named in words beside the map, and in a
+narrow column the map sits above the close-up. In Characters and Rigging the
+guide's one line keeps its picture too.
+
+Every step is written for someone with no experience, from its words and
+picture alone: it says where each control is (top bar, Tool shelf, Logic list
+or Boxes on the left, the Inspector, the top of the 3D view for Apply), names
+the dots a link joins, says when to pick from a list rather than type, and
+ends with "Then press Next step" when TerraForge can't see it done.
 
 Each guide's pictures are a list in `pictures()`, one `p!(areas, does)`
 for each step. They are drawn by code, never shipped as picture files, so

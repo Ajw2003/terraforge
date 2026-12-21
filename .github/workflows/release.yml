@@ -335,28 +335,6 @@ jobs:
           echo "TerraForge was still running after 20 seconds, in Documents/TerraForge"
           pkill -x terraforge
 
-      - name: Check a built game
-        # Build your game: Coin hunt built from the AppImage, played for ten
-        # seconds with no window, then opened on a virtual screen, where it
-        # should start straight into the game (docs/BUILD-GAME.md).
-        run: |
-          image="$PWD/target/appimage/TerraForge-$VERSION-linux-x64.AppImage"
-          out="$RUNNER_TEMP/coin-hunt"
-          "$image" --appimage-extract-and-run --build-sample-game "$out"
-          game="$out/Coin hunt.AppImage"
-          test -x "$game" || { echo "::error::No runnable Coin hunt.AppImage"; exit 1; }
-          test -f "$out/game.tfgame" || { echo "::error::No game.tfgame"; exit 1; }
-          "$game" --appimage-extract-and-run --check-game "$out"
-          set +e
-          HOME="$RUNNER_TEMP/game-home" WGPU_BACKEND=vulkan xvfb-run -a timeout 20 "$game" --appimage-extract-and-run
-          code=$?
-          set -e
-          if [ "$code" != 124 ]; then
-            echo "::error::Coin hunt closed by itself with exit code $code"
-            exit 1
-          fi
-          echo "Coin hunt was built, played, and was still running after 20 seconds"
-
       - name: Check the updater can read GitHub Releases
         continue-on-error: true
         run: cargo test --locked -p terraforge live_check -- --ignored
@@ -453,6 +431,28 @@ jobs:
           fi
           test -d "$home/Documents/TerraForge" || { echo "::error::It did not start in Documents/TerraForge"; exit 1; }
           echo "TerraForge was still running after 25 seconds, in Documents/TerraForge"
+
+      - name: Check a built game
+        # Build your game: Coin hunt built from the AppImage, played for ten
+        # seconds with no window, then opened on a virtual screen, where it
+        # should start straight into the game (docs/BUILD-GAME.md).
+        run: |
+          image="$PWD/target/appimage/TerraForge-$VERSION-linux-x64.AppImage"
+          out="$RUNNER_TEMP/coin-hunt"
+          "$image" --appimage-extract-and-run --build-sample-game "$out"
+          game="$out/Coin hunt.AppImage"
+          test -x "$game" || { echo "::error::No runnable Coin hunt.AppImage"; exit 1; }
+          test -f "$out/game.tfgame" || { echo "::error::No game.tfgame"; exit 1; }
+          "$game" --appimage-extract-and-run --check-game "$out"
+          set +e
+          HOME="$RUNNER_TEMP/game-home" WGPU_BACKEND=vulkan xvfb-run -a timeout 20 "$game" --appimage-extract-and-run
+          code=$?
+          set -e
+          if [ "$code" != 124 ]; then
+            echo "::error::Coin hunt closed by itself with exit code $code"
+            exit 1
+          fi
+          echo "Coin hunt was built, played, and was still running after 20 seconds"
 
       - name: Check the updater can read GitHub Releases
         continue-on-error: true

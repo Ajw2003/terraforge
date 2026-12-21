@@ -315,6 +315,10 @@ impl EditorApp {
             .strong(),
         );
         ui.label(RichText::new(as_shown(ui.ctx(), &running.fill(step.how))).small());
+        // The step's picture too: the Rigging steps share this slot, and
+        // the words alone don't show where to look.
+        let ctx = ui.ctx().clone();
+        super::pictures::show(ui, def, running.step, step, &|t| as_shown(&ctx, t));
         ui.horizontal(|ui| {
             let next_label = if running.is_last_step() {
                 "Finish guide"

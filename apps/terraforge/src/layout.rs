@@ -430,6 +430,13 @@ impl EditorApp {
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_centered(|ui| {
+            // A narrow window packs the top bar tighter, so Play, Undo and
+            // Saved all keep their own room.
+            if ui.ctx().content_rect().width() < NARROW_TOP_BAR {
+                let s = ui.spacing_mut();
+                s.button_padding.x = s.button_padding.x.min(6.0);
+                s.item_spacing.x = s.item_spacing.x.min(4.0);
+            }
             // While playing, nothing else is edited: Stop first.
             let editing = !self.playing();
             ui.add_enabled_ui(editing, |ui| self.menus(ui));
@@ -469,6 +476,10 @@ impl EditorApp {
             {
                 self.open_right_tab(RightTab::Phones);
             }
+            // A narrow window can't fit Undo and Redo after the modes and
+            // Play: they stay in the Edit menu (Ctrl+Z, Ctrl+Y) so they
+            // never cover Play.
+            let undo_fits = ui.available_width() > 320.0;
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
                     .button("Settings")
@@ -489,6 +500,9 @@ impl EditorApp {
                     }
                 }
                 self.save_state_button(ui);
+                if !undo_fits {
+                    return;
+                }
                 if ui
                     .add_enabled(self.history.can_redo(), egui::Button::new("Redo"))
                     .note("Do the last undone change again. Ctrl+Y")

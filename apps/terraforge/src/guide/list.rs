@@ -1,4 +1,4 @@
-//! Every built-in guide. Each one is one job of 3 to 6 steps, named for
+//! Every built-in guide. Each one is one job of 3 to 8 steps, named for
 //! what you make. The rules for writing one are in docs/GUIDES.md; tests in
 //! `guide/tests.rs` check the length of each step and that every mode and
 //! tool is in a guide, and `guide/runthrough.rs` presses the buttons each
@@ -20,25 +20,25 @@ pub const NEW_TERRAIN: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Go to Terrain mode",
-            how: "Press Terrain in the top bar. Hold the right mouse button and use W A S D to fly around the ground.",
+            how: "Press Terrain in the top bar. To look around the 3D view, hold the right mouse button and press W A S D to fly.",
             sign: Sign::Mode(Mode::Terrain),
             place: at(Mode::Terrain),
         },
         Step {
             name: "Start flat or with hills",
-            how: "In the Inspector, press New flat terrain or New hilly terrain. Check the preview, then press Apply. You can undo this. Terrain graph in the Tool shelf builds ground from linked steps instead.",
+            how: "In the Inspector, press New flat terrain or New hilly terrain. Blue shows the new ground. Press Apply at the top of the 3D view to keep it. Terrain graph in the Tool shelf builds ground from linked steps instead.",
             sign: Sign::Change(Part::Ground, "Made a new"),
             place: at(Mode::Terrain),
         },
         Step {
             name: "Shape the ground",
-            how: "Pick Sculpt ground in the Tool shelf. Use Raise and Lower for shape, then Smooth to soften it. Hold the left mouse button over the ground.",
+            how: "Pick Sculpt ground in the Tool shelf. Raise is picked in the Inspector: hold the left mouse button over the ground and drag to build hills. Lower digs, and Smooth softens.",
             sign: Sign::Change(Part::Ground, ""),
             place: with(Mode::Terrain, Tool::Sculpt),
         },
         Step {
             name: "Save the scene",
-            how: "Press File > Save scene (Ctrl+S) and give it a name, such as Coin hunt. Everything you make from here on is kept in this one file.",
+            how: "Press File in the top bar, then Save scene (Ctrl+S). Give it a name, such as Coin hunt, and save. Everything you make from here on is kept in this one file.",
             sign: Sign::Said("Saved the scene to"),
             place: None,
         },
@@ -60,25 +60,25 @@ pub const PAINT_GROUND: GuideDef = GuideDef {
         },
         Step {
             name: "Paint a layer",
-            how: "Under Layers in the Inspector, click Dirt. Hold the left mouse button over the ground and drag. Remove under the brush kinds takes it off again.",
+            how: "Under Layers in the Inspector, click Dirt. Hold the left mouse button over the ground and drag to paint. To take paint off, hold Shift as you drag.",
             sign: Sign::Change(Part::GroundPaint, "Painted"),
             place: with(Mode::PaintScatter, Tool::Paint),
         },
         Step {
             name: "Add a layer of your own",
-            how: "Open New layer, type a name such as Moss and press Add layer. A terrain can have up to 16 layers.",
+            how: "In the Inspector, open New layer, type a name such as Moss in its box and press Add layer. A terrain can have up to 16 layers.",
             sign: Sign::Change(Part::GroundPaint, "Added layer"),
             place: with(Mode::PaintScatter, Tool::Paint),
         },
         Step {
             name: "Choose how it looks",
-            how: "Open Chosen layer and pick a material, texture or A picture file under Looks like. You can undo this.",
+            how: "In the Inspector, open Chosen layer and click the list beside Looks like. Pick a texture such as Stone, a material, or A picture file... You can undo this.",
             sign: Sign::Change(Part::MaterialUses, ""),
             place: with(Mode::PaintScatter, Tool::Paint),
         },
         Step {
             name: "Let the slopes paint for you",
-            how: "Open Whole terrain and press Auto paint by slope. Check the preview, then press Apply. Steep ground gets rock, flat ground gets grass.",
+            how: "In the Inspector, open Whole terrain and press Auto paint by slope. Blue shows the change: press Apply at the top of the 3D view to keep it. Steep ground gets rock, flat ground grass.",
             sign: Sign::Change(Part::GroundPaint, "Auto painted"),
             place: with(Mode::PaintScatter, Tool::Paint),
         },
@@ -100,25 +100,25 @@ pub const BRING_IN_HEIGHTMAP: GuideDef = GuideDef {
         },
         Step {
             name: "Say how high white is",
-            how: "Open Heightmap files in the Inspector. Set Height of white (m): how high the whitest part of the picture stands. Black is 0 m.",
+            how: "In the Inspector, open Heightmap files. Set Height of white (m): how high the whitest part of the picture stands, such as 100. Black is 0 m. Then press Next step.",
             sign: Sign::You,
             place: at(Mode::Terrain),
         },
         Step {
             name: "Bring it in",
-            how: "Press Import heightmap (.raw or .png) and pick the file. Check the preview, then press Apply. You can undo this.",
+            how: "Press Import heightmap (.raw or .png) and pick your picture, or sample-heightmap.png in the practice folder. Press Apply at the top of the 3D view to keep it. You can undo this.",
             sign: Sign::Change(Part::Ground, "Imported"),
             place: at(Mode::Terrain),
         },
         Step {
-            name: "Make it bigger if you need to",
-            how: "Big worlds: set Detail to Full in Settings, pick a New terrain size such as 1025 x 1025 points, then New flat or New hilly terrain. TerraForge keeps big ground in chunks, so undo stays quick.",
+            name: "Check how big it is",
+            how: "The ground gets one point for each pixel, 1 m apart, so a 1025 x 1025 picture makes ground 1 km across. For a bigger world, bring in a bigger picture. Then press Next step.",
             sign: Sign::You,
             place: at(Mode::Terrain),
         },
         Step {
             name: "Walk on it",
-            how: "Press Play (F5) and walk with W A S D. Press F5 again to stop. Nothing you do while playing changes the ground.",
+            how: "Press Play in the top bar (F5) and walk with W A S D. Press F5 again to stop. Nothing you do while playing changes the ground.",
             sign: Sign::Playing,
             place: None,
         },
@@ -140,25 +140,25 @@ pub const LAKE_AND_RIVER: GuideDef = GuideDef {
         },
         Step {
             name: "Fill a valley with water",
-            how: "Click low ground in the 3D view. The water fills up to where you clicked; the Inspector says how deep. Press Apply (Enter). You can undo this.",
+            how: "Click low ground in the 3D view. Water fills that hollow to Water depth where you click, set in the Inspector. Press Apply at the top of the 3D view, or Enter. You can undo this.",
             sign: Sign::Change(Part::Water, "Added Lake"),
             place: with(Mode::Terrain, Tool::Lake),
         },
         Step {
             name: "Draw a river into it",
-            how: "Pick Draw a river (key 4). Click two or more points along the ground, ending in the lake, then press Apply. Dig a bed for it makes the river cut its own channel.",
+            how: "Pick Draw a river in the Tool shelf (key 4). Click points along the ground from high to low, ending in the lake. Press Apply at the top of the 3D view, or Enter.",
             sign: Sign::Change(Part::Water, "Added River"),
             place: with(Mode::Terrain, Tool::River),
         },
         Step {
             name: "Change how the water looks",
-            how: "Under Lakes and rivers in the Inspector, pick Lake 1, then press a look such as Clear pond.",
+            how: "Click Lake 1 in the Scene list on the left. In the Inspector under Presets, press a look such as Clear pond.",
             sign: Sign::Change(Part::Water, "Changed"),
             place: at(Mode::Terrain),
         },
         Step {
             name: "Test the ripples",
-            how: "Pick Test ripples (key 5) and click the water. Shift+click skips a stone across it. Ripples are only a test, so they never change the scene.",
+            how: "Pick Test ripples in the Tool shelf (key 5) and click the water. Shift+click skips a stone across it. Ripples are only a test, so they never change the scene.",
             sign: Sign::When("ripples are on the water", |a| !a.water.ripples.is_empty()),
             place: with(Mode::Terrain, Tool::Ripple),
         },
@@ -186,13 +186,13 @@ pub const SKY_AND_WEATHER: GuideDef = GuideDef {
         },
         Step {
             name: "Set the time of day",
-            how: "Drag Time of day, or open Time presets and press Sunset.",
+            how: "In the Inspector, drag Time of day, or open Time presets and press Sunset.",
             sign: Sign::Change(Part::Weather, ""),
             place: at(Mode::SkyWeather),
         },
         Step {
             name: "Add some wind",
-            how: "Open Wind and drag Wind strength. Plants sway and the water gets waves.",
+            how: "In the Inspector, open Wind and drag Wind strength. Plants sway and the water gets waves.",
             sign: Sign::Change(Part::Weather, "wind"),
             place: at(Mode::SkyWeather),
         },
@@ -220,13 +220,13 @@ pub const PLANT_A_FOREST: GuideDef = GuideDef {
         },
         Step {
             name: "Scatter trees and rocks",
-            how: "Pick Scatter objects (key 4). Click Pine tree in the Library on the left, then drag over the ground. Density sets how close they grow.",
+            how: "Pick Scatter objects in the Tool shelf (key 4). Click Pine tree in the Library on the left, then hold the left mouse button over the ground and drag. Density in the Inspector sets how close.",
             sign: Sign::Change(Part::Objects, "Scattered"),
             place: with(Mode::PaintScatter, Tool::Scatter),
         },
         Step {
             name: "Erase what you don't want",
-            how: "Pick Erase objects (key 5) and drag over objects to take them away. Ctrl+Z puts them back.",
+            how: "Pick Erase objects in the Tool shelf (key 5) and drag over objects to take them away. Ctrl+Z puts them back.",
             sign: Sign::Change(Part::Objects, "Erased"),
             place: with(Mode::PaintScatter, Tool::Erase),
         },
@@ -242,7 +242,7 @@ pub const BIOMES: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Open the Biomes tool",
-            how: "Pick Paint and Scatter at the top, then Biomes in the Tool shelf (key 7).",
+            how: "Press Paint and Scatter in the top bar, then Biomes in the Tool shelf (key 7).",
             sign: Sign::Tool(Tool::Biomes),
             place: with(Mode::PaintScatter, Tool::Biomes),
         },
@@ -254,19 +254,19 @@ pub const BIOMES: GuideDef = GuideDef {
         },
         Step {
             name: "Say where and what",
-            how: "Pick a biome in the list. Under Where it grows, tick height, slope, wetness or distance from water and set from and to. Under What it places, change or add plants, objects and paint.",
+            how: "Click a biome under Biomes in this scene. Open Where Meadow valley grows: tick Height, Slope, Wetness or Distance from water and set from and to. What Meadow valley places holds its plants, objects and paint.",
             sign: Sign::You,
             place: with(Mode::PaintScatter, Tool::Biomes),
         },
         Step {
             name: "Preview and apply",
-            how: "Press Preview the biomes. Blue shows what they add, and the Inspector says how much. Press Apply (Enter) to keep it or Cancel (Esc). Ctrl+Z undoes it in one step.",
+            how: "Press Preview the biomes in the Inspector. Blue shows what they add. Press Apply, in the Inspector or at the top of the 3D view, to keep it, or Cancel. Ctrl+Z undoes it in one step.",
             sign: Sign::Change(Part::Biomes, "Applied"),
             place: with(Mode::PaintScatter, Tool::Biomes),
         },
         Step {
             name: "Sculpt and keep it right",
-            how: "With Keep biomes up to date on, sculpting or changing water runs the biomes again where the ground changed. What you painted, moved or deleted by hand stays.",
+            how: "Tick Keep biomes up to date in the Inspector. Now sculpting or changing water runs the biomes again where the ground changed. What you painted, moved or deleted by hand stays.",
             sign: Sign::You,
             place: with(Mode::PaintScatter, Tool::Biomes),
         },
@@ -288,7 +288,7 @@ pub const COPY_THE_WORLD: GuideDef = GuideDef {
         },
         Step {
             name: "Drag a box",
-            how: "Drag over the ground in the 3D view. Shift+drag adds to what is picked; Ctrl+drag takes away. What a box picks in the Inspector chooses ground, things or both.",
+            how: "Hold the left mouse button and drag a box over the ground in the 3D view. Shift+drag adds to what is picked; Ctrl+drag takes away. What a box picks, in the Inspector, chooses ground, things or both.",
             sign: Sign::Change(Part::Selection, "Selected"),
             place: with(Mode::Scene, Tool::Select),
         },
@@ -300,7 +300,7 @@ pub const COPY_THE_WORLD: GuideDef = GuideDef {
         },
         Step {
             name: "Paste it somewhere else",
-            how: "Press Paste (Ctrl+V). A ghost follows the mouse: click the ground where it goes. Match the ground there blends its edges in. You can undo this.",
+            how: "Press Paste in the Inspector (Ctrl+V). A copy follows the mouse: click the ground where it goes. Pasted ground in the Inspector sets how it blends in. You can undo this.",
             sign: Sign::Change(Part::Selection, "Pasted"),
             place: with(Mode::Scene, Tool::Select),
         },
@@ -318,37 +318,37 @@ pub const GAME_PROP: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Start from a shape",
-            how: "Press Model in the top bar, then Look around (key 1). Under Add a shape in the Inspector, choose a shape (a cube suits most props) and press Add.",
+            how: "Press Model in the top bar, then Look around in the Tool shelf (key 1). In the Inspector under Add a shape, pick Cube and press Add. Press F to bring the view to it.",
             sign: Sign::Change(Part::Models, "Added"),
             place: with(Mode::Model, Tool::Look),
         },
         Step {
             name: "Edit the shape",
-            how: "Press Edit shape (Tab). Pick faces with the Select tool, then use Extrude, Inset, Bevel and Loop cut in the Inspector, or the Knife tool. Each shows a preview: set the amount, then press Apply.",
+            how: "Press Edit shape in the Inspector (Tab), then Faces under Pick. Pick Select in the Tool shelf and click the cube's top face. Under Shape tools, press Extrude, set the amount and press Apply. Knife cuts new edges.",
             sign: Sign::Change(Part::Models, ""),
             place: with(Mode::Model, Tool::Select),
         },
         Step {
             name: "Mirror and round off",
-            how: "Back in Whole models, open Modifiers and pick Mirror under Add a modifier, so you build one half only. Bevel softens the edges. Modifiers change nothing until you apply them.",
+            how: "Press Whole models in the Inspector. Open Modifiers, click Add a modifier... and pick Mirror, so you build one half only. Round edges (Bevel) softens the edges. Modifiers change nothing until you apply them.",
             sign: Sign::Change(Part::Models, ""),
             place: at(Mode::Model),
         },
         Step {
             name: "Give it materials",
-            how: "Open Materials and press Add a material slot for each colour or texture. In Edit shape, pick faces and press Give picked faces this material.",
+            how: "In the Inspector, open Materials and press Add a material slot for each colour. In Edit shape, pick faces and press Give picked faces this material.",
             sign: Sign::Change(Part::Models, ""),
             place: at(Mode::Model),
         },
         Step {
             name: "Lay out the UV map",
-            how: "In Edit shape, open UV map and press Smart project, or mark seams on edges and press Unwrap. The UV map square shows the result and how much it stretches.",
+            how: "In Edit shape, open UV map in the Inspector and press Smart project. The UV map square shows the result and how much it stretches.",
             sign: Sign::Change(Part::Models, ""),
             place: at(Mode::Model),
         },
         Step {
             name: "Check it for problems",
-            how: "Open Check for problems and press Check this model. It finds holes, flipped faces and doubled points, and says how to fix each one. No problems found means it is ready.",
+            how: "In the Inspector, open Check for problems and press Check this model. It finds holes, flipped faces and doubled points, and says how to fix each one. No problems found means it is ready.",
             sign: Sign::When("Check this model has run", |a| a.models.findings.is_some()),
             place: at(Mode::Model),
         },
@@ -376,19 +376,19 @@ pub const GAME_READY: GuideDef = GuideDef {
         },
         Step {
             name: "Set its detail levels",
-            how: "Open Detail levels (LODs) and press Balanced. Far from the camera, the game then draws a lighter copy. You can undo this.",
+            how: "In the Inspector, open Detail levels (LODs) and press Balanced. Far from the camera, the game then draws a lighter copy. You can undo this.",
             sign: Sign::Change(Part::Library, "Detail levels"),
             place: with(Mode::Scene, Tool::Prepare),
         },
         Step {
             name: "Clean up the mesh",
-            how: "Open Clean up the mesh and press Merge close points. Check the preview, then press Apply. If there is nothing to fix, it says so: press Close.",
+            how: "In the Inspector, open Clean up the mesh and press Merge close points. Check the preview, then press Apply under it. If there is nothing to fix, it says so: press Close. Then press Next step.",
             sign: Sign::You,
             place: with(Mode::Scene, Tool::Prepare),
         },
         Step {
             name: "Place it in the world",
-            how: "Press Paint and Scatter in the top bar, then Scatter objects (key 4). Click the model in the Library on the left and drag over the ground.",
+            how: "Press Paint and Scatter in the top bar, then Scatter objects in the Tool shelf (key 4). Click the model in the Library on the left and drag over the ground.",
             sign: Sign::Change(Part::Objects, "Scattered"),
             place: with(Mode::PaintScatter, Tool::Scatter),
         },
@@ -404,31 +404,31 @@ pub const PAINT_A_TEXTURE: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Pick Paint texture",
-            how: "Press Model in the top bar, pick a model, then Paint texture in the Tool shelf (key 7).",
+            how: "Press Model in the top bar and click your model in the In the scene list on the left. Then pick Paint texture in the Tool shelf (key 7).",
             sign: Sign::Tool(Tool::PaintTexture),
             place: with(Mode::Model, Tool::PaintTexture),
         },
         Step {
             name: "Start painting",
-            how: "Pick 1024 for the picture size, then press Start painting. A model with no UV map yet asks you to press Unwrap UVs now first.",
+            how: "In the Inspector, pick 1024 for the picture size, then press Start painting. A model with no UV map yet asks you to press Unwrap UVs now first.",
             sign: Sign::Change(Part::Painting, "Started painting"),
             place: with(Mode::Model, Tool::PaintTexture),
         },
         Step {
             name: "Paint on it",
-            how: "Pick Soft round and hold the left mouse button over the model. Tick Left-right to paint both sides at once.",
+            how: "In the Inspector, pick Soft round, then hold the left mouse button over the model and drag. Tick Left-right to paint both sides at once.",
             sign: Sign::Change(Part::Painting, "on"),
             place: with(Mode::Model, Tool::PaintTexture),
         },
         Step {
             name: "Add a smart material",
-            how: "Open Layers, pick Mossy rock in the smart materials list and press Add smart material. It settles into corners and edges by itself.",
+            how: "In the Inspector, open Layers, pick Mossy rock in the smart materials list and press Add smart material. It settles into corners and edges by itself.",
             sign: Sign::Change(Part::Painting, "smart material"),
             place: with(Mode::Model, Tool::PaintTexture),
         },
         Step {
             name: "Save the scene",
-            how: "Press File > Save scene (Ctrl+S). The painting is kept in the scene, so the model looks painted in Play and in your built game.",
+            how: "Press File in the top bar, then Save scene (Ctrl+S). The painting is kept in the scene, so the model looks painted in Play and in your built game.",
             sign: Sign::Said("Saved the scene to"),
             place: None,
         },
@@ -444,7 +444,7 @@ pub const TEXTURE_FROM_BOXES: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Open the texture maker",
-            how: "Press Materials in the top bar, then Textures at the top of the list on the left.",
+            how: "Press Materials in the top bar, then Textures at the top of the middle of the window.",
             sign: Sign::When("the Textures page is open", |a| {
                 a.mode == Mode::Materials && a.textures.open
             }),
@@ -452,25 +452,25 @@ pub const TEXTURE_FROM_BOXES: GuideDef = GuideDef {
         },
         Step {
             name: "Start from a preset",
-            how: "Under Start from a preset on the left, press Stone. You can undo this.",
+            how: "Under Start from a preset on the left, press Stone. Its boxes fill the middle. You can undo this.",
             sign: Sign::Change(Part::Textures, "preset"),
             place: at(Mode::Materials),
         },
         Step {
             name: "Add a box",
-            how: "In the Tool shelf, press Noise. The new box is picked, so its settings are in the Inspector. Drag from a box's right dot to another's left dot to link them.",
+            how: "Under Add node, on the far left, press Noise. The new box lands in the middle and is picked, so its settings are in the Inspector.",
             sign: Sign::Change(Part::Textures, "Added"),
             place: at(Mode::Materials),
         },
         Step {
             name: "Change it",
-            how: "Drag a setting of the picked box in the Inspector and watch the picture change.",
+            how: "In the Inspector, drag Detail and watch the box's picture change. To use it, drag from its right dot to a left dot on another box.",
             sign: Sign::Change(Part::Textures, "Changed"),
             place: at(Mode::Materials),
         },
         Step {
             name: "Use it",
-            how: "Open Use it and press Make a material from this. The new material is in Materials mode, ready to put on a model or a ground layer.",
+            how: "In the Inspector, open Use it and press Make a material from this. The new material is in Materials mode, ready to put on a model or a ground layer.",
             sign: Sign::Change(Part::Materials, "from a texture"),
             place: at(Mode::Materials),
         },
@@ -486,7 +486,7 @@ pub const MAKE_A_MATERIAL: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Go to Materials",
-            how: "Press Materials in the top bar. If the texture maker shows, press Materials at the top of the list on the left.",
+            how: "Press Materials in the top bar. If the texture maker shows, press Materials at the top of the middle of the window.",
             sign: Sign::When("the Materials page is open", |a| {
                 a.mode == Mode::Materials && !a.textures.open
             }),
@@ -500,13 +500,13 @@ pub const MAKE_A_MATERIAL: GuideDef = GuideDef {
         },
         Step {
             name: "Give it a colour",
-            how: "In the Tool shelf, press Colour. The new box is picked: choose its colour in the Inspector, then link it to the material's Colour dot.",
+            how: "Under Add node on the far left, press Colour. In the Inspector, click the colour under Colour and pick one. Then drag from the new box's Colour dot to Base colour on Material output.",
             sign: Sign::Change(Part::Materials, "Added"),
             place: at(Mode::Materials),
         },
         Step {
             name: "Use it on something",
-            how: "Open Use this material on and tick an object, such as Boulder, or a ground layer.",
+            how: "In the Inspector, open Use this material on and tick an object, such as Boulder, or a ground layer.",
             sign: Sign::Change(Part::MaterialUses, "Used"),
             place: at(Mode::Materials),
         },
@@ -530,31 +530,31 @@ pub const RIG_A_CHARACTER: GuideDef = GuideDef {
         },
         Step {
             name: "Bring in a character",
-            how: "Press Practice person, or bring in your own model. Then press Next step in the Rigging steps until Pick the body type.",
+            how: "In the Inspector, press Practice person, or bring in your own model. Then press Next step in the Rigging steps, under this guide, until Pick the body type.",
             sign: Sign::Change(Part::Characters, "Brought in"),
             place: at(Mode::Characters),
         },
         Step {
             name: "Place the joint markers",
-            how: "Press Place joint markers, check them, then press Place these markers. Drag any that sit wrong with Move joint markers. For extra heads, wings or legs, Add joints adds a joint where you click.",
+            how: "In the Inspector, press Place joint markers. Drag any dot that sits wrong with Move joint markers in the Tool shelf. For extra heads, wings or legs, Add joints adds a joint where you click.",
             sign: Sign::Change(Part::Characters, "joint markers"),
             place: with(Mode::Characters, Tool::Markers),
         },
         Step {
             name: "Make the skeleton",
-            how: "Press Next step, then Make skeleton and skin, then Make this skeleton.",
+            how: "In the Rigging steps, press Next step. Then, in the Inspector, press Make skeleton and skin, then Make this skeleton.",
             sign: Sign::Change(Part::Characters, "skeleton"),
             place: at(Mode::Characters),
         },
         Step {
             name: "Try a pose",
-            how: "Press Next step. Open Ready-made poses, pick Waving and press Use this pose. Pose bones lets you drag bones yourself.",
+            how: "In the Rigging steps, press Next step. In the Inspector, open Ready-made poses, pick Waving and press Use this pose. Pose bones in the Tool shelf lets you drag bones yourself.",
             sign: Sign::Change(Part::Characters, "Posed"),
             place: with(Mode::Characters, Tool::Pose),
         },
         Step {
             name: "Make a clip",
-            how: "Press Next step, then New clip from the pose. Play shows it moving. Pick Third-person next to Play in the top bar to walk as this character.",
+            how: "In the Rigging steps, press Next step, then New clip from the pose in the Inspector. Play shows it moving. Pick Third-person next to Play in the top bar to walk as this character.",
             sign: Sign::Change(Part::Characters, "clip"),
             place: at(Mode::Characters),
         },
@@ -582,19 +582,19 @@ pub const SHORT_SHOT: GuideDef = GuideDef {
         },
         Step {
             name: "Watch it",
-            how: "Press Play or Space. Pick Shot camera at the top of the Timeline to see what the movie shows.",
+            how: "Press Play on the Timeline at the bottom, or Space. Press Shot camera, beside Look through on the Timeline, to see what the movie shows.",
             sign: Sign::When("the Timeline plays", |a| a.tl.play.playing),
             place: at(Mode::Animate),
         },
         Step {
             name: "Change the camera",
-            how: "Move the play head, fly the view where you want it, then press Key camera from this view (K). Pick a key to choose how it moves, such as Smooth start and stop.",
+            how: "Drag along the Timeline's seconds to move the play head. Fly the view where you want it (right mouse and W A S D), then press Key camera from this view in the Inspector, or K.",
             sign: Sign::Change(Part::Timeline, ""),
             place: at(Mode::Animate),
         },
         Step {
             name: "Render the movie",
-            how: "In the Inspector under Render out, pick a size and Video, then press Render movie. The bottom bar says where the file went.",
+            how: "In the Inspector, open Render out, pick a size and Video, then press Render movie. The bottom bar says where the file went. Then press Next step.",
             sign: Sign::You,
             place: at(Mode::Animate),
         },
@@ -612,13 +612,13 @@ pub const WALK_AROUND: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Choose how to play",
-            how: "Next to Play in the top bar, pick First-person, Third-person or Free camera. Third-person plays as the scene's character, or a practice person.",
+            how: "Next to Play in the top bar, click the list and pick First-person, Third-person or Free camera. Third-person plays as the scene's character, or a practice person. Then press Next step.",
             sign: Sign::You,
             place: None,
         },
         Step {
             name: "Press Play",
-            how: "Press Play or F5. Walk with W A S D and the mouse, and jump with Space. Whatever moves while you play is put back when you stop.",
+            how: "Press Play in the top bar, or F5. Walk with W A S D and the mouse, and jump with Space. Whatever moves while you play is put back when you stop.",
             sign: Sign::Playing,
             place: None,
         },
@@ -640,25 +640,25 @@ pub const FALL_AND_ROLL: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Add a ball",
-            how: "Press Model in the top bar, then Look around (key 1). Under Add a shape, pick Ball (rings) and press Add. You can undo this.",
+            how: "Press Model in the top bar, then Look around in the Tool shelf (key 1). In the Inspector under Add a shape, pick Ball (rings) and press Add. Press F to bring the view to it.",
             sign: Sign::Change(Part::Models, "Added"),
             place: with(Mode::Model, Tool::Look),
         },
         Step {
             name: "Lift it up",
-            how: "Pick Move (W) and drag the green arrow up, so the ball starts in the air. Turn, Resize, and Move, turn and resize work the same way.",
+            how: "Pick Move in the Tool shelf (W) and drag the green arrow up in the 3D view, so the ball starts in the air. Turn, Resize, and Move, turn and resize work the same way.",
             sign: Sign::Change(Part::Models, ""),
             place: with(Mode::Model, Tool::Move),
         },
         Step {
             name: "Let physics move it",
-            how: "Open Physics in the Inspector and pick Pushed by physics. Show shapes draws the shape it bumps with.",
+            how: "In the Inspector, open Physics and press Pushed by physics. Show shapes draws the shape it bumps with.",
             sign: Sign::Change(Part::Physics, "Changed physics"),
             place: at(Mode::Model),
         },
         Step {
             name: "Play it",
-            how: "Press Play (F5). The ball falls and rolls down the slope. Press F5 again to stop; it goes back to where it was.",
+            how: "Press Play in the top bar (F5). The ball falls and rolls down the slope. Press F5 again to stop; it goes back to where it was.",
             sign: Sign::Playing,
             place: None,
         },
@@ -674,7 +674,7 @@ pub const CHOOSE_PLAYER: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Pick Third-person",
-            how: "Next to Play in the top bar, pick Third-person: you walk as your character, with the camera behind it. First-person and Free camera are the other ways to play.",
+            how: "Next to Play in the top bar, click the list and pick Third-person: you walk as your character, with the camera behind it. First-person and Free camera are the other ways to play.",
             sign: Sign::When("Third-person is picked", |a| {
                 a.play.kind == tf_play::PlayerKind::ThirdPerson
             }),
@@ -682,19 +682,19 @@ pub const CHOOSE_PLAYER: GuideDef = GuideDef {
         },
         Step {
             name: "Bring in a character",
-            how: "Press Characters and Rigging in the top bar, then Practice person, or Open a model file... for your own. A scene has one character, and it is the player.",
+            how: "Press Characters and Rigging in the top bar, then Practice person in the Inspector, or Open a model file... for your own. A scene has one character, and it is the player.",
             sign: Sign::Change(Part::Characters, "Brought in"),
             place: at(Mode::Characters),
         },
         Step {
             name: "Give it a skeleton",
-            how: "Press Next step in the Rigging steps until Place joint markers, press it, then Place these markers. Press Next step, Make skeleton and skin, then Make this skeleton. Now its legs walk.",
+            how: "In the Rigging steps, press Next step until Pick the body type, then press Place joint markers in the Inspector. Press Next step, then Make skeleton and skin and Make this skeleton. Now its legs walk.",
             sign: Sign::Change(Part::Characters, "skeleton"),
             place: at(Mode::Characters),
         },
         Step {
             name: "Move it to the start",
-            how: "Press Model in the top bar and click the character, or pick it in the In the scene list. Pick Move (W) and drag the arrows to where the game starts.",
+            how: "Press Model in the top bar and click Practice person in the In the scene list on the left. Pick Move in the Tool shelf (W) and drag the arrows to where the game starts.",
             sign: Sign::Change(Part::Characters, "Moved"),
             place: with(Mode::Model, Tool::Move),
         },
@@ -722,19 +722,19 @@ pub const MAKE_A_COIN: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Add a cylinder",
-            how: "Press Model in the top bar, then Look around (key 1). Under Add a shape in the Inspector, pick Cylinder and press Add. It lands on the ground in the middle of the view.",
+            how: "Press Model in the top bar, then Look around in the Tool shelf (key 1). In the Inspector under Add a shape, pick Cylinder and press Add. Press F to bring the view to it.",
             sign: Sign::Change(Part::Models, "Added"),
             place: with(Mode::Model, Tool::Look),
         },
         Step {
             name: "Squash it into a coin",
-            how: "Pick Resize (R) and drag the green handle down until the cylinder is thin, like a coin. Pick Move (W) and lift it a little off the ground.",
+            how: "Pick Resize in the Tool shelf (R) and drag the green handle down until the cylinder is thin, like a coin. Then pick Move (W) and drag it a few steps away from your player, a little off the ground.",
             sign: Sign::Change(Part::Models, ""),
             place: with(Mode::Model, Tool::Resize),
         },
         Step {
             name: "Make it gold",
-            how: "Open Materials in the Inspector, click the colour box beside Material and pick a gold yellow. The coin changes colour straight away.",
+            how: "In the Inspector, open Materials, click the colour box beside Material and pick a gold yellow. The coin changes colour straight away.",
             sign: Sign::When("the coin has a colour of its own", |a| {
                 a.models.doc.active_model().is_some_and(|m| {
                     m.mesh
@@ -747,7 +747,7 @@ pub const MAKE_A_COIN: GuideDef = GuideDef {
         },
         Step {
             name: "Name it Coin",
-            how: "Type Coin in the Name box at the top of the Inspector. Logic mode lists it as Model: Coin, so you can find it to give it rules.",
+            how: "In the Inspector, type Coin in the Name box near the top. Logic mode lists it as Model: Coin, so you can find it to give it rules.",
             sign: Sign::When("a model is called Coin", |a| {
                 a.models.doc.list.models.iter().any(|m| m.name == "Coin")
             }),
@@ -755,7 +755,7 @@ pub const MAKE_A_COIN: GuideDef = GuideDef {
         },
         Step {
             name: "Let the player pass through",
-            how: "Open Physics and tick Trigger zone. The player walks through it instead of bumping into it, and its rules hear when something enters.",
+            how: "In the Inspector, open Physics and tick Trigger zone. The player walks through it instead of bumping into it, and its rules hear when something enters.",
             sign: Sign::Change(Part::Physics, ""),
             place: at(Mode::Model),
         },
@@ -771,37 +771,43 @@ pub const COIN_AND_SCORE: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Give the coin rules",
-            how: "Press Logic in the top bar. Under Game rules on, pick Model: Coin, then press Add a behaviour. Rules on a model go with it, so copies of the coin get them too.",
+            how: "Press Logic in the top bar. In Logic list on the left, pick Model: Coin under Game rules on, then press Add a behaviour. Rules on a model go with it, so copies of the coin get them too.",
             sign: Sign::Change(Part::Logic, "Added Rules"),
             place: at(Mode::Logic),
         },
         Step {
             name: "Notice the player",
-            how: "Press Boxes on the left, then When something enters, If and Is the player. Link them: drag from a box's right dot to the next box's left dot, so only the player picks the coin up.",
+            how: "Press Boxes on the left. Add When something enters, then open Decide and wait for If and Values for Is the player. Link the dots: Then to Go, Other to Thing, and Yes or no to Is it so.",
             sign: Sign::Change(Part::Logic, "Added Is the player"),
             place: at(Mode::Logic),
         },
         Step {
             name: "Play the Coin sound",
-            how: "Open Do and press Play a sound. Link Yes on If to it. In the Inspector, pick Coin, the sound from Make a sound. It plays where the coin is.",
+            how: "Open Do under Boxes and press Play a sound. Link Yes on If to Go on Play a sound. In the Inspector, pick Coin in the Sound list: the sound from Make a sound.",
             sign: Sign::Change(Part::Logic, "Added Play a sound"),
             place: at(Mode::Logic),
         },
         Step {
             name: "Tell the scene, then go",
-            how: "Press Send message and name it Coin, then press Destroy. Link them after Play a sound. Destroy with nothing on its Thing dot removes this coin and frees it from memory.",
+            how: "Press Send message, then Destroy. Link Then on Play a sound to Go on Send message, and Then on Send message to Go on Destroy. Click Send message, pick New message... in the Inspector's Message list and type Coin.",
             sign: Sign::Change(Part::Logic, "Added Destroy"),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Count coins in the scene",
-            how: "Pick The whole scene under Game rules on and press Add a behaviour. Add When a message arrives named Coin and Change variable named Score with By 1, and link them. One score for every coin.",
+            name: "Give the scene rules",
+            how: "Press Logic list on the left, pick The whole scene under Game rules on, and press Add a behaviour. The scene's rules keep one score for every coin.",
+            sign: Sign::Change(Part::Logic, "Added Rules"),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add 1 for each coin",
+            how: "Press Boxes and add When a message arrives, then open Variables for Change variable. Link Then to Go. Click When a message arrives and pick Coin in the Inspector's Message list. Change variable adds 1 to Score.",
             sign: Sign::Change(Part::Logic, "Added Change variable"),
             place: at(Mode::Logic),
         },
         Step {
             name: "Try it",
-            how: "Press Play (F5) and walk into the coin. You hear it, it goes, and the score goes up. If nothing happens, Things to fix in the Inspector names the missing link.",
+            how: "Press Play in the top bar (F5) and walk into the coin. You hear it, it goes, and the score goes up. If nothing happens, Things to fix under the Logic canvas names the missing link.",
             sign: Sign::Playing,
             place: None,
         },
@@ -816,8 +822,16 @@ pub const WIN_AND_LOSE: GuideDef = GuideDef {
     practice: Some(&practice::COIN_GAME),
     steps: &[
         Step {
-            name: "Make the win and lose screens",
-            how: "In Menus and HUD, press Add a ready-made screen and pick Message, twice. Name one You win and the other Time's up in the Inspector, and click each one's text to change what it says.",
+            name: "Make a You win screen",
+            how: "Press Menus and HUD in the top bar. Under Screens on the left, press Add a ready-made screen and pick Message. In the Inspector, type You win in the box at the top, the screen's name.",
+            sign: Sign::When("there is a screen called You win", |a| {
+                a.game_ui.doc.screens.iter().any(|s| s.name == "You win")
+            }),
+            place: at(Mode::GameUi),
+        },
+        Step {
+            name: "Make a Time's up screen",
+            how: "Press Add a ready-made screen and pick Message again, and name it Time's up in the Inspector. Click its text on the canvas and, under What it says, change it to Time's up.",
             sign: Sign::When("there are screens called You win and Time's up", |a| {
                 let has = |n: &str| a.game_ui.doc.screens.iter().any(|s| s.name == n);
                 has("You win") && has("Time's up")
@@ -825,26 +839,38 @@ pub const WIN_AND_LOSE: GuideDef = GuideDef {
             place: at(Mode::GameUi),
         },
         Step {
-            name: "Win at 5 coins",
-            how: "In Logic, open The whole scene's rules. After Change variable, add If. Add Variable named Score and Is at least with 5, link them into If, and link Yes to Show screen named You win.",
+            name: "Decide after each coin",
+            how: "Press Logic in the top bar and pick The whole scene under Game rules on. Press Boxes, open Decide and wait and press If. Link Then on Change variable to Go on If.",
+            sign: Sign::Change(Part::Logic, "Added If"),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Check the score is 5",
+            how: "Open Variables and press Variable: it reads Score. Open Compare and logic and press Is at least. Link Value to A, and Result to Is it so on If. Click Is at least and type 5 in B in the Inspector.",
+            sign: Sign::Change(Part::Logic, "Added Is at least"),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Show You win",
+            how: "Open Do and press Show screen. Link Yes on If to Go on Show screen. In the Inspector, pick You win in the Screen list.",
             sign: Sign::Change(Part::Logic, "Added Show screen"),
             place: at(Mode::Logic),
         },
         Step {
             name: "Start a 60 second clock",
-            how: "After Set variable on the Play button, add Start timer. Name it Clock and set Seconds to 60. The clock starts when the player presses Play on the main menu.",
+            how: "Press Start timer and link Then on Set variable, after When a button is pressed, to its Go. In the Inspector, type 60 in Seconds. The clock starts when the player presses Play on the main menu.",
             sign: Sign::Change(Part::Logic, "Added Start timer"),
             place: at(Mode::Logic),
         },
         Step {
             name: "Lose when the clock ends",
-            how: "Add When a timer ends named Clock, then Show screen named Time's up, and link them. A Message screen pauses the game while it is up.",
+            how: "Press When a timer ends, then Show screen, and link Then to Go. In the Inspector, pick Time's up in the new Show screen's Screen list. Both timer boxes use the timer called Timer.",
             sign: Sign::Change(Part::Logic, "Added When a timer ends"),
             place: at(Mode::Logic),
         },
         Step {
             name: "Try both",
-            how: "Press Play (F5) and Play on the menu. Pick up every coin to win. Play again and wait for the clock to lose. Esc stops playing.",
+            how: "Press Play in the top bar (F5), then Play on the menu. Pick up every coin to win. Play again and wait for the clock to lose. Esc stops playing.",
             sign: Sign::Playing,
             place: None,
         },
@@ -860,7 +886,7 @@ pub const PLACE_COINS: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Pick the coin",
-            how: "Press Model in the top bar, pick Look around (key 1) and click the coin, or Coin in the In the scene list.",
+            how: "Press Model in the top bar, then Look around in the Tool shelf (key 1). Click Coin in the In the scene list on the left.",
             sign: Sign::When("the coin is picked in Model mode", |a| {
                 a.mode == Mode::Model
                     && a.models
@@ -872,13 +898,13 @@ pub const PLACE_COINS: GuideDef = GuideDef {
         },
         Step {
             name: "Duplicate it",
-            how: "Press Duplicate (Shift+D). The copy has the coin's rules, physics and colour, and Move is picked so you can place it.",
+            how: "Press Duplicate in the Inspector (Shift+D). The copy has the coin's rules, physics and colour, and Move is picked so you can place it.",
             sign: Sign::Change(Part::Models, "Duplicated"),
             place: at(Mode::Model),
         },
         Step {
             name: "Spread them out",
-            how: "Drag the arrows to move the copy somewhere else. Duplicate and move again until there are five coins, some easy to find and some hidden.",
+            how: "Drag the arrows in the 3D view to move the copy somewhere else. Duplicate and move again until there are five coins, some easy to find and some hidden.",
             sign: Sign::When("there are five coins", |a| {
                 a.models
                     .doc
@@ -893,7 +919,7 @@ pub const PLACE_COINS: GuideDef = GuideDef {
         },
         Step {
             name: "Check all five count",
-            how: "Press Play (F5), then Play on the menu, and walk through each coin. Each one plays its sound and goes, and the score goes up by 1.",
+            how: "Press Play in the top bar (F5), then Play on the menu, and walk through each coin. Each one plays its sound and goes, and the score goes up by 1.",
             sign: Sign::Playing,
             place: None,
         },
@@ -909,31 +935,31 @@ pub const RULE_IN_CSHARP: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Go to Logic",
-            how: "Press Logic in the top bar. Under Game rules on, pick what the rules belong to, such as The whole scene.",
+            how: "Press Logic in the top bar. In Logic list on the left, pick what the rules belong to under Game rules on, such as The whole scene.",
             sign: Sign::Mode(Mode::Logic),
             place: at(Mode::Logic),
         },
         Step {
             name: "Add a script",
-            how: "Press Add a C# script. It starts as a small script that works, so you can change it a bit at a time. You can undo this.",
+            how: "In Logic list, press Add a C# script. It starts as a small script that works, so you can change it a bit at a time. You can undo this.",
             sign: Sign::Change(Part::Logic, "Added Script"),
             place: at(Mode::Logic),
         },
         Step {
             name: "Change it",
-            how: "In the middle, change the words inside Show(...) to your own. Show as C# on a Logic graph shows the same rules written in C#.",
+            how: "In the middle, change the words inside ShowText(...) to your own. Show as C# on a Logic graph shows the same rules written in C#.",
             sign: Sign::Change(Part::Logic, "Edited"),
             place: at(Mode::Logic),
         },
         Step {
             name: "Check it",
-            how: "Press Check the script. The bottom bar says if there is a mistake and on which line.",
+            how: "Press Check the script. The bottom bar says if there is a mistake and on which line. Then press Next step.",
             sign: Sign::You,
             place: at(Mode::Logic),
         },
         Step {
             name: "Play it",
-            how: "Press Play (F5). Your words show in the strip above the view. docs/CSHARP.md says how to get .NET if Play asks for it.",
+            how: "Press Play in the top bar (F5). Your words show in the strip above the view. docs/CSHARP.md says how to get .NET if Play asks for it.",
             sign: Sign::Playing,
             place: None,
         },
@@ -949,31 +975,31 @@ pub const GAME_UI: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Add the ready-made screens",
-            how: "Press Menus and HUD in the top bar. In the list on the left, press Add a ready-made screen and pick Main menu, then do the same for HUD. You can undo each one.",
+            how: "Press Menus and HUD in the top bar. Under Screens on the left, press Add a ready-made screen and pick Main menu, then do the same for HUD. You can undo each one.",
             sign: Sign::Change(Part::Screens, "Added the"),
             place: at(Mode::GameUi),
         },
         Step {
             name: "Name your game",
-            how: "Open Main menu, click the title on the canvas and type your game's name under What it says in the Inspector.",
+            how: "Click Main menu under Screens on the left, then click the title text on the canvas. In the Inspector under What it says, type your game's name.",
             sign: Sign::Change(Part::Screens, ""),
             place: at(Mode::GameUi),
         },
         Step {
             name: "Look at it on other screens",
-            how: "Pick Phone on its side and Ultra-wide in Look at it on, above the canvas. Everything stays in its corner. Checks in the Inspector says if any text gets too small.",
+            how: "Above the canvas, click the list beside Look at it on and pick Phone on its side, then Ultra-wide. Everything stays in its corner. Checks in the Inspector says if text gets too small. Then press Next step.",
             sign: Sign::You,
             place: at(Mode::GameUi),
         },
         Step {
             name: "Start the score at 0",
-            how: "In Logic mode, pick The whole scene and open its rules, or press Add a behaviour. Add When a button is pressed named Play, then Set variable named Score with To 0, and link them.",
+            how: "Press Logic and pick The whole scene under Game rules on. In Boxes, add When a button is pressed, then open Variables for Set variable. Link Then to Go. In the Inspector, pick Play as the Button, and set To to 0.",
             sign: Sign::Change(Part::Logic, "Added Set variable"),
             place: at(Mode::Logic),
         },
         Step {
             name: "Play it from the menu",
-            how: "Press Play (F5). The main menu shows over the waiting game: press Play on it, or use the arrow keys and Enter. The HUD's Score: {Score} shows the score. Quit stops playing.",
+            how: "Press Play in the top bar (F5). The main menu shows over the waiting game: press Play on it, or use the arrow keys and Enter. The HUD's Score: {Score} shows the score. Quit stops playing.",
             sign: Sign::Playing,
             place: None,
         },
@@ -1005,13 +1031,13 @@ pub const PAINTED_LOOK: GuideDef = GuideDef {
         },
         Step {
             name: "Compare",
-            how: "Hold Before to see the scene without the look, and let go to see it again.",
+            how: "Beside Show in the Inspector, press Before to see the scene without the look, then After to see it again. Then press Next step.",
             sign: Sign::You,
             place: at(Mode::Scene),
         },
         Step {
             name: "Make it yours",
-            how: "Open Bands, lines and paper and drag Outline width or Light bands.",
+            how: "In the Inspector, open Bands, lines and paper and drag Outline width or Light bands.",
             sign: Sign::Change(Part::Look, "changed"),
             place: at(Mode::Scene),
         },
@@ -1039,19 +1065,19 @@ pub const MAKE_AN_EFFECT: GuideDef = GuideDef {
         },
         Step {
             name: "Start from a preset",
-            how: "Open Start from a preset and press Sparks. Press Apply (Enter) to use it, or Add to my effect to keep what you had too.",
+            how: "In the Inspector, open Start from a preset and press Sparks. Press Apply in the middle of the window (Enter) to use it, or Add to my effect to keep what you had too.",
             sign: Sign::Change(Part::Effect, ""),
             place: at(Mode::Effects),
         },
         Step {
             name: "Change it",
-            how: "Pick an emitter in the Inspector and change how many, how fast or what colour. Press Start again to watch it from the beginning.",
+            how: "The picked emitter's settings are in the Inspector. Open How they look to change the colour, or How they move for the speed. Press Start again at the top to watch it from the beginning.",
             sign: Sign::Change(Part::Effect, "Changed"),
             place: at(Mode::Effects),
         },
         Step {
             name: "Save the effect",
-            how: "Open Files and press Save effect... Give it a name: it is saved as a .tfx.json file, and Open effect... brings it back.",
+            how: "In the Inspector, open Files and press Save effect... Give it a name: it is saved as a .tfx.json file, and Open effect... brings it back. Then press Next step.",
             sign: Sign::You,
             place: at(Mode::Effects),
         },
@@ -1067,31 +1093,31 @@ pub const SCENE_SOUND: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Add a sound",
-            how: "Press Model in the top bar, then Look around (key 1). Press Add a sound... in the Inspector and pick a WAV, OGG, MP3 or FLAC file. You can undo it.",
+            how: "Press Model in the top bar, then Look around in the Tool shelf (key 1). Press Add a sound... in the Inspector and pick a WAV, OGG, MP3 or FLAC file. You can undo it.",
             sign: Sign::Change(Part::Sound, ""),
             place: with(Mode::Model, Tool::Look),
         },
         Step {
             name: "Move it",
-            how: "With the sound picked, choose the Move tool (W) and drag the arrows in the 3D view. Each drag is one undo step.",
+            how: "With the sound picked, choose Move in the Tool shelf (W) and drag the arrows in the 3D view. Each drag is one undo step. Then press Next step.",
             sign: Sign::You,
             place: with(Mode::Model, Tool::Move),
         },
         Step {
             name: "Set how far it reaches",
-            how: "In the Inspector, set Full volume within and Silent beyond. The two rings in the 3D view show them. Press Play to hear it.",
+            how: "In the Inspector, drag Full volume within and Silent beyond. The two rings in the 3D view show them. Press Play to hear it. Then press Next step.",
             sign: Sign::You,
             place: at(Mode::Model),
         },
         Step {
             name: "Turn on weather sound",
-            how: "Press Sky and Weather in the top bar and open the Sound section. Weather sound follows rain, wind, nearby water and the time of day.",
+            how: "Press Sky and Weather in the top bar and open Sound in the Inspector. Weather sound follows rain, wind, nearby water and the time of day.",
             sign: Sign::Mode(Mode::SkyWeather),
             place: at(Mode::SkyWeather),
         },
         Step {
             name: "Put a sound on the Timeline",
-            how: "Press Animate, add a Sound track in the Inspector, then press Add a sound file... with the play head where it should start. Render movie puts the sound into the MP4.",
+            how: "Press Animate. In the Inspector, open Add a track and add a Sound track, then press Add a sound file... with the play head where it should start. Render movie puts the sound into the MP4.",
             sign: Sign::Change(Part::Timeline, ""),
             place: at(Mode::Animate),
         },
@@ -1107,25 +1133,25 @@ pub const MAKE_A_SOUND: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Pick a preset",
-            how: "Press Sound in the top bar, then a preset in the Inspector: Pickup suits a coin, Jump a jump. It plays straight away. You can undo it.",
+            how: "Press Sound in the top bar, then a preset under Start from in the Inspector: Pickup suits a coin, Jump a jump. It plays straight away. You can undo it.",
             sign: Sign::Mode(Mode::Sound),
             place: at(Mode::Sound),
         },
         Step {
             name: "Change two sliders",
-            how: "Drag Pitch and Fade out. The sound plays again when you let go of a slider.",
+            how: "In the Inspector, drag Pitch. Then open Timing and drag Fade out. The sound plays again when you let go of a slider.",
             sign: Sign::Change(Part::Sound, ""),
             place: at(Mode::Sound),
         },
         Step {
             name: "Vary it",
-            how: "Press Vary for a sound that is nearly the same, or Randomise for a new one of the same kind. Ctrl+Z goes back.",
+            how: "In the Inspector, press Vary for a sound that is nearly the same, or Randomise for a new one of the same kind. Ctrl+Z goes back.",
             sign: Sign::Change(Part::Sound, ""),
             place: at(Mode::Sound),
         },
         Step {
             name: "Save it to the Library",
-            how: "Type a name under Save, such as Coin, and press Save to Library (or Save over the Library sound, if you made one before). Play a sound boxes find it by this name.",
+            how: "In the Inspector under Save, type a name in Name, such as Coin, and press Save to Library (or Save over the Library sound, if you made one before). Play a sound boxes find it by this name.",
             sign: Sign::Said("Saved"),
             place: at(Mode::Sound),
         },
@@ -1153,26 +1179,38 @@ pub const RENDER_PICTURES: GuideDef = GuideDef {
         },
         Step {
             name: "Pick what to picture",
-            how: "Click objects in the Library on the left to highlight them, such as Pine tree and Boulder.",
+            how: "Click objects in the Library on the left to highlight them, such as Pine tree, then Ctrl+click Boulder. Then press Next step.",
             sign: Sign::You,
             place: with(Mode::Scene, Tool::RenderImages),
         },
         Step {
             name: "Choose the kind of picture",
-            how: "In the Inspector, pick Item icons and tick 256 px. Draw an outline and Drop shadow help icons read at a small size.",
+            how: "In the Inspector, press Item icons and tick 256 px. Draw an outline and Drop shadow help icons read at a small size. Then press Next step.",
             sign: Sign::You,
             place: with(Mode::Scene, Tool::RenderImages),
         },
         Step {
             name: "Look before saving",
-            how: "Press Preview. The pictures show in the Inspector, and nothing is saved yet.",
-            sign: Sign::Said("Making a preview"),
+            how: "Press Preview in the Inspector. The pictures show in the Inspector, and nothing is saved yet.",
+            sign: Sign::When(
+                "the bottom bar says the preview is being made or ready",
+                |a| {
+                    a.message.starts_with("Making a preview")
+                        || a.message.starts_with("Preview ready")
+                },
+            ),
             place: with(Mode::Scene, Tool::RenderImages),
         },
         Step {
             name: "Save them",
-            how: "Press Choose... to pick a folder, then Save pictures. The bottom bar says where they went.",
-            sign: Sign::Said("Saving pictures"),
+            how: "Press Save pictures in the Inspector. They go to exports/art; for another folder, open More settings and press Choose… beside Folder. The bottom bar says where they went.",
+            sign: Sign::When(
+                "the bottom bar says the pictures are being saved or saved",
+                |a| {
+                    a.message.starts_with("Saving pictures")
+                        || (a.message.starts_with("Saved ") && a.message.contains("picture"))
+                },
+            ),
             place: with(Mode::Scene, Tool::RenderImages),
         },
     ],
@@ -1189,25 +1227,25 @@ pub const SAVE_AND_OPEN: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Save the scene",
-            how: "Press File > Save scene (Ctrl+S) and give it a name. The top bar then says Saved.",
+            how: "Press File in the top bar, then Save scene (Ctrl+S), and give it a name. The top bar then says Saved, near Settings.",
             sign: Sign::Said("Saved the scene to"),
             place: None,
         },
         Step {
             name: "Make a change",
-            how: "Change anything, such as a weather preset. The top bar says Not saved, and TerraForge keeps a copy in the autosave folder every few minutes.",
+            how: "Change anything, such as a weather preset in Sky and Weather. The top bar says Not saved, and TerraForge keeps a copy in the autosave folder every few minutes.",
             sign: Sign::When("there are changes not saved", |a| a.has_unsaved_changes()),
             place: None,
         },
         Step {
             name: "Open a scene",
-            how: "Press File > Open scene... (Ctrl+O) and pick your scene. Changes you didn't save go to the autosave first, and File > Open an autosave... brings them back.",
+            how: "Press File, then Open scene... (Ctrl+O), and pick your scene. Changes you didn't save go to the autosave first, and File > Open an autosave... brings them back.",
             sign: Sign::Said("Opened"),
             place: None,
         },
         Step {
             name: "Pick up next time",
-            how: "Press View > Where you left off. It shows your scene, mode and guide, with a note for next time, and opens by itself when TerraForge starts.",
+            how: "Press View in the top bar, then Where you left off. It shows your scene, mode and guide, with a note for next time, and opens by itself when TerraForge starts.",
             sign: Sign::When("Where you left off is open", |a| a.left_off_open),
             place: None,
         },
@@ -1229,19 +1267,19 @@ pub const SEND_TO_ENGINE: GuideDef = GuideDef {
         },
         Step {
             name: "Export the whole scene",
-            how: "Press File > Export whole scene (.glb). Blender, Godot, Unreal and Unity (with glTFast) open it. The bottom bar says where it went.",
+            how: "Press File in the top bar, then Export whole scene (.glb). Blender, Godot, Unreal and Unity (with glTFast) open it. The bottom bar says where it went.",
             sign: Sign::Said("Saved"),
             place: at(Mode::Scene),
         },
         Step {
             name: "Or a folder for your engine",
-            how: "Press File > Export scene for Godot, Export scene for Unreal or Export scene as USD (.usda). The folder has a note on how to open it.",
+            how: "Press File, then Export scene for Godot, Export scene for Unreal or Export scene as USD (.usda). The folder has a note on how to open it.",
             sign: Sign::Said("Saved the ground and"),
             place: at(Mode::Scene),
         },
         Step {
             name: "Unity",
-            how: "Add the TerraForge companion package to your Unity project, then open TerraForge > Open TerraForge window. Its Start here page takes it from there.",
+            how: "Add the TerraForge companion package to your Unity project, then in Unity open TerraForge > Open TerraForge window. Its Start here page takes it from there. Then press Next step.",
             sign: Sign::You,
             place: None,
         },
@@ -1263,7 +1301,7 @@ pub const CHECK_PERFORMANCE: GuideDef = GuideDef {
         },
         Step {
             name: "Pick Phone",
-            how: "Press Phone next to Will this view fit on. Picking a target goes in the undo list, so Ctrl+Z picks the one before.",
+            how: "In the Performance tab, press Phone next to Will this view fit on. Picking a target goes in the undo list, so Ctrl+Z picks the one before.",
             sign: Sign::When("Phone is picked", |a| {
                 a.perf.budgets.picked().name == "Phone"
             }),
@@ -1271,19 +1309,19 @@ pub const CHECK_PERFORMANCE: GuideDef = GuideDef {
         },
         Step {
             name: "Read the lights",
-            how: "Each count has a light and a word: Fine, Close or Over. Hover a count to see what it means. Move the camera: the counts follow what a game camera there would see.",
+            how: "Each count has a light and a word: Fine, Close or Over. Hover a count to see what it means. Move the camera: the counts follow what a game camera there would see. Then press Next step.",
             sign: Sign::You,
             place: None,
         },
         Step {
             name: "Follow one piece of advice",
-            how: "When a light says Over, the box under it names the biggest causes and what to do. For example, pick Far scenery detail levels for a model in Prepare models, and watch the light change.",
+            how: "When a light says Over, the box under it names the biggest causes and what to do. For example, pick Far scenery detail levels for a model in Prepare models, and watch the light change. Then press Next step.",
             sign: Sign::You,
             place: with(Mode::Scene, Tool::Prepare),
         },
         Step {
             name: "Change a budget",
-            how: "Open Change the budgets and drag one number. The lights move with it. Ctrl+Z undoes it, and Reset to the starting numbers puts every number back.",
+            how: "In the Performance tab, open Change the budgets and drag one number. The lights move with it. Ctrl+Z undoes it, and Reset to the starting numbers puts every number back.",
             sign: Sign::Change(Part::Budgets, "budget"),
             place: None,
         },
@@ -1299,7 +1337,7 @@ pub const PLAYTEST: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Check the rules",
-            how: "Press Logic in the top bar. Things to fix in the Inspector names any box with a missing link or name. Pick each set of rules under Game rules on and fix what it lists.",
+            how: "Press Logic in the top bar. Things to fix, in the strip under the canvas, names any box with a missing link or pick. Pick each set of rules under Game rules on, such as The whole scene, and fix what it lists.",
             sign: Sign::When("the game rules have nothing to fix", |a| {
                 a.mode == Mode::Logic && crate::build_game::rules_to_fix(a) == 0
             }),
@@ -1307,19 +1345,19 @@ pub const PLAYTEST: GuideDef = GuideDef {
         },
         Step {
             name: "Play it start to end",
-            how: "Press Play (F5), start from the main menu and play as a player would: win once and lose once. Anything that goes wrong is listed in Notices.",
+            how: "Press Play in the top bar (F5), start from the main menu and play as a player would: win once and lose once. Anything that goes wrong is listed in Notices, at the bottom right.",
             sign: Sign::Playing,
             place: None,
         },
         Step {
             name: "Check it runs smoothly",
-            how: "Press Ctrl+Shift+P for Performance. Each count says Fine, Close or Over for the computer you pick. Fix anything that says Over: the box under it says how.",
+            how: "Press Ctrl+Shift+P: Performance opens as a tab beside Guide. Each count says Fine, Close or Over for the computer you pick, and the box under Over says how to fix it. Press Guide to come back here.",
             sign: Sign::Said("Performance is open"),
             place: None,
         },
         Step {
             name: "Save the scene",
-            how: "Press File > Save scene (Ctrl+S). The top bar says Saved.",
+            how: "Press File in the top bar, then Save scene (Ctrl+S). The top bar says Saved.",
             sign: Sign::Said("Saved the scene to"),
             place: None,
         },
@@ -1341,25 +1379,25 @@ pub const BUILD_GAME: GuideDef = GuideDef {
         },
         Step {
             name: "Name it and pick an icon",
-            how: "Type your game's name, such as Coin hunt. Press Choose... beside Icon for a square PNG picture, or keep Terra Forge's. Pick Full screen or In a window.",
+            how: "In the Build tab, type your game's name in Game name, such as Coin hunt. Press Choose... beside Icon for a square PNG picture, or keep Terra Forge's. Pick Full screen or In a window.",
             sign: Sign::Change(Part::Build, ""),
             place: None,
         },
         Step {
             name: "Read Before you build",
-            how: "Each line says Fine, Close or Over: the game rules, a screen shown at start, the sounds and scripts it needs, and how heavy the scene is. Fix anything that says Over first.",
+            how: "Under Before you build, each line says Fine, Close or Over: the game rules, a screen shown at start, the sounds and scripts it needs, and how heavy the scene is. Fix anything Over, then press Next step.",
             sign: Sign::You,
             place: None,
         },
         Step {
             name: "Press Build game",
-            how: "Press Build game. It makes a folder in builds, beside your scene, with the player program and your game in it. The bottom bar says where it went and how big it is.",
+            how: "Press Build game in the Build tab. It makes a folder in builds, beside your scene, with the player program and your game in it. The bottom bar says where it went and how big it is.",
             sign: Sign::Said("Built"),
             place: None,
         },
         Step {
             name: "Play the built game",
-            how: "Press Play the built game. It opens like any program, at your main menu. Give the whole folder to a friend: they need nothing else to play it.",
+            how: "Press Play the built game in the Build tab. It opens like any program, at your main menu. Give the whole folder to a friend: they need nothing else to play it.",
             sign: Sign::Said("Started"),
             place: None,
         },
@@ -1383,13 +1421,13 @@ pub const SEND_TERRAIN_UNITY: GuideDef = GuideDef {
         },
         Step {
             name: "Export for Unity",
-            how: "Open Heightmap files in the Inspector and press Export terrain for Unity, or use the File menu. The bottom bar says where the files went.",
+            how: "In the Inspector, open Heightmap files and press Export terrain for Unity, or use the File menu. The bottom bar says where the files went.",
             sign: Sign::Said("Saved the terrain to"),
             place: at(Mode::Terrain),
         },
         Step {
             name: "Bring it into Unity",
-            how: "In that folder, unity-import.txt has the settings for Unity's terrain import: the size, the height and how the bytes are laid out. The TerraForge companion package in Unity reads them for you.",
+            how: "In that folder, unity-import.txt has the settings for Unity's terrain import: the size, the height and how the bytes are laid out. The TerraForge companion package in Unity reads them for you. Press Next step.",
             sign: Sign::You,
             place: None,
         },
@@ -1405,25 +1443,25 @@ pub const SEND_MODEL_UNITY: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Go to Model mode",
-            how: "Press Model in the top bar and pick the model to send.",
+            how: "Press Model in the top bar and click the model to send in the In the scene list on the left.",
             sign: Sign::Mode(Mode::Model),
             place: at(Mode::Model),
         },
         Step {
             name: "Export it as .fbx",
-            how: "Open Export in the Inspector and press Export for Unity (.fbx). Drag the file into Unity's Assets.",
+            how: "In the Inspector, open Export and press Export for Unity (.fbx). Drag the file into Unity's Assets.",
             sign: Sign::Said("Saved"),
             place: at(Mode::Model),
         },
         Step {
             name: "Or send a Library model",
-            how: "Press Scene in the top bar, then Prepare models in the Tool shelf (key 3), and click a model in the Library.",
+            how: "Press Scene in the top bar, then Prepare models in the Tool shelf (key 3), and click a model in the Library on the left, such as Boulder.",
             sign: Sign::Tool(Tool::Prepare),
             place: with(Mode::Scene, Tool::Prepare),
         },
         Step {
             name: "Send it to the project",
-            how: "Open Send to Unity and press Pick the Unity project. Then press Check what will be written, read the list, and press Send to Unity.",
+            how: "In the Inspector, open Send to Unity and press Pick the Unity project. Then press Check what will be written, read the list, and press Send to Unity. Then press Next step.",
             sign: Sign::You,
             place: with(Mode::Scene, Tool::Prepare),
         },
@@ -1439,7 +1477,7 @@ pub const SEND_LOOKS_UNITY: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Go to Materials",
-            how: "Press Materials in the top bar. If the texture maker shows, press Materials at the top of the list on the left.",
+            how: "Press Materials in the top bar. If the texture maker shows, press Materials at the top of the middle of the window.",
             sign: Sign::When("the Materials page is open", |a| {
                 a.mode == Mode::Materials && !a.textures.open
             }),
@@ -1453,13 +1491,13 @@ pub const SEND_LOOKS_UNITY: GuideDef = GuideDef {
         },
         Step {
             name: "Export the material",
-            how: "Open Export for Unity and press Export for Unity. The README in exports/unity_materials says how to set it up; it needs Unity's URP.",
+            how: "In the Inspector, open Export for Unity and press Export for Unity. The README in exports/unity_materials says how to set it up; it needs Unity's URP. Then press Next step.",
             sign: Sign::You,
             place: at(Mode::Materials),
         },
         Step {
             name: "Export a texture",
-            how: "Press Textures at the top of the list, open Use it and press Export for Unity. A painted model's texture set is in Model mode, under Paint texture's Save for Unity.",
+            how: "Press Textures at the top of the middle, then in the Inspector open Use it and press Export for Unity. A painted model's texture set is in Model mode, under Paint texture's Save for Unity.",
             sign: Sign::When("the Textures page is open", |a| {
                 a.mode == Mode::Materials && a.textures.open
             }),
@@ -1491,7 +1529,7 @@ pub const SEND_LOOK_AND_EFFECT_UNITY: GuideDef = GuideDef {
         },
         Step {
             name: "Export the look",
-            how: "Press File > Export look for Unity (look.json). The TerraForge package in Unity draws the same style.",
+            how: "Press File in the top bar, then Export look for Unity (look.json). The TerraForge package in Unity draws the same style. Then press Next step.",
             sign: Sign::You,
             place: at(Mode::Scene),
         },
@@ -1503,7 +1541,7 @@ pub const SEND_LOOK_AND_EFFECT_UNITY: GuideDef = GuideDef {
         },
         Step {
             name: "Export the effect",
-            how: "Open Files and press Export for Unity. It writes Unity Particle Systems with their pictures and shapes. The bottom bar says where it went.",
+            how: "In the Inspector, open Files and press Export for Unity. It writes Unity Particle Systems with their pictures and shapes. The bottom bar says where it went. Then press Next step.",
             sign: Sign::You,
             place: at(Mode::Effects),
         },
@@ -1531,13 +1569,13 @@ pub const SEND_SHOT_UNITY: GuideDef = GuideDef {
         },
         Step {
             name: "Export the timeline",
-            how: "Open Unity in the Inspector and press Export timeline for Unity. The folder holds timeline.json and the character.",
+            how: "In the Inspector, open Unity and press Export timeline for Unity. The folder holds timeline.json and the character.",
             sign: Sign::Said("Saved"),
             place: at(Mode::Animate),
         },
         Step {
             name: "Export the character alone",
-            how: "In Characters and Rigging or Animate mode, press File > Export character for Unity (.glb). It holds the model, skeleton and clips.",
+            how: "In Characters and Rigging or Animate mode, press File in the top bar, then Export character for Unity (.glb). It holds the model, skeleton and clips. Then press Next step.",
             sign: Sign::You,
             place: None,
         },
@@ -1553,13 +1591,13 @@ pub const SEND_SCREENS: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Make or open a screen",
-            how: "Press Menus and HUD in the top bar. Press Add a ready-made screen and pick Main menu, or use the screens you made.",
+            how: "Press Menus and HUD in the top bar. Under Screens on the left, press Add a ready-made screen and pick Main menu, or use the screens you made.",
             sign: Sign::Change(Part::Screens, "Added the"),
             place: at(Mode::GameUi),
         },
         Step {
             name: "Export them",
-            how: "Press File > Export game UI for Godot and Unity. It writes every screen to exports/game_ui.",
+            how: "Press File in the top bar, then Export game UI for Godot and Unity. It writes every screen to exports/game_ui.",
             sign: Sign::Said("Exported"),
             place: at(Mode::GameUi),
         },
