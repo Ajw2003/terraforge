@@ -1707,6 +1707,144 @@ fn touches_and_stopping_touching_run_the_same_in_csharp() {
     assert_eq!(run(game), Some(got), "{cs}");
 }
 
+/// Layers: a crate on its own layer that a ray told to look at Default
+/// passes, then moved to Default and hit; alike in C#.
+#[test]
+fn layers_run_the_same_in_csharp() {
+    use tf_logic::{Field, Layers, PinKind, SCENE};
+    let crate_settings = Settings {
+        layer: 8,
+        ..Settings::default()
+    };
+    let world = || {
+        let mut w = PlayWorld::new(
+            &PlayScene {
+                ground: Ground::flat(65, 65, 1.0, 0.0),
+                things: vec![SceneThing {
+                    id: 1,
+                    name: "crate".into(),
+                    key: "test:crate".into(),
+                    shape: resolve(&crate_settings, &cube(), &[]).ok(),
+                    settings: crate_settings,
+                    pose: Pose {
+                        position: Vec3::new(20.0, 0.0, 20.0),
+                        rotation: Quat::IDENTITY,
+                    },
+                    scale: 1.0,
+                }],
+                start: Vec3::new(32.0, 1.7, 40.0),
+                yaw: 0.0,
+                pitch: 0.0,
+                character: None,
+            },
+            PlayerKind::FreeCamera,
+            PlayerSettings::default(),
+        );
+        let mut layers = Layers::default();
+        layers.names[8] = "Crate".into();
+        w.set_layers(&layers);
+        w
+    };
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    let set = |g: &mut Graph<LogicNode>, n, pin: usize, v: Value| {
+        g.node_mut(n).unwrap().kind.values[pin] = Some(v);
+    };
+    // void WhenPlayStarts() {
+    //   was = crate.layer;
+    //   bool rayHit = Physics.Raycast((20, 5, 20), (0, -1, 0), out RaycastHit rayInfo, 10f, LayerMask.GetMask("Default"));
+    //   first = (int)rayInfo.distance;
+    //   crate.layer = LayerMask.NameToLayer("Default"); await Wait(0.1f);
+    //   bool ray2Hit = Physics.Raycast(..., 10f); second = (int)ray2Info.distance;
+    //   ShowText($"{was} {first} {second}");
+    // }
+    let mut g: Graph<LogicNode> = Graph::new();
+    let start = add(&mut g, Op::PlayStarts, "");
+    let crate_ = add(&mut g, Op::FindByName, "crate");
+    let layer_of = add(&mut g, Op::LayerOf, "");
+    link(&mut g, crate_, 0, layer_of, 0);
+    let was = add(&mut g, Op::SetVariable, "was");
+    link(&mut g, start, 0, was, 0);
+    link(&mut g, layer_of, 0, was, 1);
+    let mask = add(&mut g, Op::LayerMask, "Default");
+    let ray = add(&mut g, Op::CastRay, "");
+    set(&mut g, ray, 1, Value::Position([20.0, 5.0, 20.0]));
+    set(&mut g, ray, 2, Value::Position([0.0, -1.0, 0.0]));
+    set(&mut g, ray, 3, Value::Number(10.0));
+    link(&mut g, was, 0, ray, 0);
+    link(&mut g, mask, 0, ray, 4);
+    let d1 = add(&mut g, Op::ToInt, "");
+    link(&mut g, ray, 5, d1, 0);
+    let first = add(&mut g, Op::SetVariable, "first");
+    link(&mut g, ray, 0, first, 0);
+    link(&mut g, d1, 0, first, 1);
+    let default = add(&mut g, Op::LayerNamed, "Default");
+    let move_it = add(&mut g, Op::SetLayer, "");
+    link(&mut g, first, 0, move_it, 0);
+    link(&mut g, crate_, 0, move_it, 1);
+    link(&mut g, default, 0, move_it, 2);
+    let wait = add(&mut g, Op::Wait, "");
+    set(&mut g, wait, 1, Value::Number(0.1));
+    link(&mut g, move_it, 0, wait, 0);
+    let ray2 = add(&mut g, Op::CastRay, "");
+    set(&mut g, ray2, 1, Value::Position([20.0, 5.0, 20.0]));
+    set(&mut g, ray2, 2, Value::Position([0.0, -1.0, 0.0]));
+    set(&mut g, ray2, 3, Value::Number(10.0));
+    link(&mut g, wait, 0, ray2, 0);
+    let d2 = add(&mut g, Op::ToInt, "");
+    link(&mut g, ray2, 5, d2, 0);
+    let second = add(&mut g, Op::SetVariable, "second");
+    link(&mut g, ray2, 0, second, 0);
+    link(&mut g, d2, 0, second, 1);
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(&mut g, Op::TextWithValues, "{was} {first} {second}");
+    link(&mut g, second, 0, show, 0);
+    link(&mut g, text, 0, show, 1);
+    let b = Behaviour {
+        name: "Layered".into(),
+        graph: g,
+        fields: vec![
+            Field::new("was", PinKind::Int),
+            Field::new("first", PinKind::Int),
+            Field::new("second", PinKind::Int),
+        ],
+        ..Behaviour::default()
+    };
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    let run = |mut game: Game| {
+        for _ in 0..30 {
+            game.step_once(&Actions::default());
+        }
+        assert!(game.error().is_none(), "{:?}", game.error());
+        game.shown_text().map(str::to_owned)
+    };
+    let graphs = Behaviours::from([(SCENE.to_string(), vec![b.clone()])]);
+    // On Crate it is passed: the ground, 5 m down. On Default: its top, 4 m.
+    let want = "8 5 4";
+    assert_eq!(run(Game::new(world(), &graphs)).as_deref(), Some(want));
+    if !have_dotnet() {
+        return;
+    }
+    let cs = csharp::text(&b);
+    assert!(cs.contains("LayerMask.GetMask(\"Default\")"), "{cs}");
+    let scripts = Behaviours::from([(
+        SCENE.to_string(),
+        vec![Behaviour::script(&b.name, cs.clone())],
+    )]);
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game).as_deref(), Some(want), "{cs}");
+}
+
 /// Coins that play a sound, tell the scene and destroy themselves: the
 /// graphs and the same rules in C# play alike.
 #[test]

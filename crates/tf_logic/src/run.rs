@@ -919,6 +919,7 @@ impl Game {
             attached: self.world.attached().collect(),
             controls: std::mem::take(&mut self.controls_changed)
                 .then(|| self.controls.controls().to_vec()),
+            layers: inputs.first.then(|| self.world.layers().names.clone()),
             mouse: (
                 Some(self.controls.position.to_array()),
                 self.controls.moved.to_array(),
@@ -1019,6 +1020,12 @@ impl Game {
                 }
                 ScriptCommand::Gravity(id, on) => {
                     self.world.set_gravity(id, on);
+                }
+                ScriptCommand::Layer(id, layer) => {
+                    self.world.set_layer(id, layer);
+                }
+                ScriptCommand::IgnoreLayers(a, b, ignore) => {
+                    self.world.ignore_layers(a, b, ignore);
                 }
                 ScriptCommand::Buzz(seat, strength, seconds) => {
                     self.buzz(seat, strength, seconds);
@@ -1184,6 +1191,45 @@ impl Game {
 
     #[cold]
     #[inline(never)]
+    /// The layers a Ray or Things near box looks at: its Layers input, or
+    /// Unity's `default` on a box saved before it had one.
+    fn mask(
+        &mut self,
+        graph: &Code,
+        task: &Task,
+        node: NodeId,
+        pin: usize,
+        default: u32,
+        runs: &mut usize,
+    ) -> Result<u32, LogicError> {
+        let typed = graph
+            .node(node)
+            .and_then(|n| n.kind.values.get(pin))
+            .is_some_and(Option::is_some);
+        if graph.plan.source(node, pin).is_none() && !typed {
+            return Ok(default);
+        }
+        Ok(self.input(graph, task, node, pin, runs)?.int() as u32)
+    }
+
+    /// A layer number from a box, checked to be one of the 32.
+    fn layer_number(
+        &self,
+        graph: &Code,
+        task: &Task,
+        node: NodeId,
+        layer: i32,
+    ) -> Result<u8, LogicError> {
+        u8::try_from(layer)
+            .ok()
+            .filter(|&l| l < tf_physics::LAYERS)
+            .ok_or_else(|| {
+                self.error_at(graph, task, node, format!(
+                    "there is no layer {layer}: layers go from 0 to 31. A Layer box gives -1 for a name that isn't one of your layers."
+                ))
+            })
+    }
+
     fn error_at(&self, graph: &Code, task: &Task, node: NodeId, message: String) -> LogicError {
         let inst = &self.instances[task.instance];
         LogicError {
@@ -1359,6 +1405,36 @@ impl Game {
                             }
                             go(&mut task.stack, graph.plan, id, 0);
                         }
+                        Op::SetLayer => {
+                            let thing = self.input(graph, task, id, 1, runs)?.thing();
+                            let layer = self.input(graph, task, id, 2, runs)?.int();
+                            let layer = self.layer_number(graph, task, id, layer)?;
+                            match thing {
+                                ThingRef::Id(t) if self.world.set_layer(t, layer) => {}
+                                ThingRef::Player => {
+                                    return Err(self.error_at(
+                                        graph,
+                                        task,
+                                        id,
+                                        "the player stays on Default. Set the layer of a thing."
+                                            .into(),
+                                    ));
+                                }
+                                _ => {
+                                    return Err(self.error_at(graph, task, id, "there is no thing to move to a layer: the Thing is null or gone. In C# this is a NullReferenceException.".into()));
+                                }
+                            }
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::IgnoreLayers => {
+                            let a = self.input(graph, task, id, 1, runs)?.int();
+                            let b = self.input(graph, task, id, 2, runs)?.int();
+                            let pass = self.input(graph, task, id, 3, runs)?.yes();
+                            let a = self.layer_number(graph, task, id, a)?;
+                            let b = self.layer_number(graph, task, id, b)?;
+                            self.world.ignore_layers(a, b, pass);
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
                         Op::SetVelocity | Op::SetSpin | Op::AddForce | Op::UseGravity => {
                             let thing = self.input(graph, task, id, 1, runs)?.thing();
                             let v = self.input(graph, task, id, 2, runs)?;
@@ -1399,7 +1475,9 @@ impl Game {
                             let from = Vec3::from(self.input(graph, task, id, 1, runs)?.position());
                             let dir = Vec3::from(self.input(graph, task, id, 2, runs)?.position());
                             let length = self.input(graph, task, id, 3, runs)?.number();
-                            let hit = self.world.raycast(from, dir, length);
+                            let mask =
+                                self.mask(graph, task, id, 4, tf_physics::DEFAULT_RAYCAST, runs)?;
+                            let hit = self.world.raycast(from, dir, length, mask);
                             let player = PlayWorld::player_id();
                             task.results.insert(id, Value::YesNo(hit.is_some()));
                             let h = hit.unwrap_or(tf_physics::Hit {
@@ -2187,13 +2265,28 @@ impl Game {
                     }
                 }
             }
+            Op::LayerOf => match self.input(graph, task, node, 0, runs)?.thing() {
+                ThingRef::Player => Value::Int(0),
+                ThingRef::Id(t) => match self.world.layer(t) {
+                    Some(l) => Value::Int(i32::from(l)),
+                    None => {
+                        return Err(self.error_at(graph, task, node, "there is no thing to read the layer of: it is gone. In C# this is a NullReferenceException.".into()));
+                    }
+                },
+                _ => {
+                    return Err(self.error_at(graph, task, node, "there is no thing to read the layer of: the Thing is null. In C# this is a NullReferenceException.".into()));
+                }
+            },
+            Op::LayerNamed => Value::Int(self.world.layers().layer(&k.name).map_or(-1, i32::from)),
+            Op::LayerMask => Value::Int(self.world.layers().mask(k.name.split(',')) as i32),
             Op::ThingsNear => {
                 let centre = Vec3::from(self.input(graph, task, node, 0, runs)?.position());
                 let radius = self.input(graph, task, node, 1, runs)?.number();
+                let mask = self.mask(graph, task, node, 2, tf_physics::ALL_LAYERS, runs)?;
                 let player = PlayWorld::player_id();
                 let things: Vec<Value> = self
                     .world
-                    .overlap_sphere(centre, radius)
+                    .overlap_sphere(centre, radius, mask)
                     .into_iter()
                     .map(|i| {
                         Value::Thing(if i == player {
@@ -3188,14 +3281,22 @@ fn command_error(e: &tf_play::ThingError, verb: &str) -> ScriptError {
 fn answer(world: &PlayWorld, q: crate::ScriptAsk) -> crate::ScriptAnswer {
     use crate::{ScriptAnswer, ScriptAsk, ScriptBody};
     match q {
-        ScriptAsk::Ray { from, dir, max } => ScriptAnswer::Ray(
+        ScriptAsk::Ray {
+            from,
+            dir,
+            max,
+            mask,
+        } => ScriptAnswer::Ray(
             world
-                .raycast(from, dir, max)
+                .raycast(from, dir, max, mask)
                 .map(|h| (h.thing.map(|t| t.0), h.point, h.normal, h.distance)),
         ),
-        ScriptAsk::Near { centre, radius } => {
-            ScriptAnswer::Near(world.overlap_sphere(centre, radius))
-        }
+        ScriptAsk::Near {
+            centre,
+            radius,
+            mask,
+        } => ScriptAnswer::Near(world.overlap_sphere(centre, radius, mask)),
+        ScriptAsk::Layer(id) => ScriptAnswer::Layer(world.layer(id)),
         ScriptAsk::Body(id) => ScriptAnswer::Body(world.velocity(id).map(|velocity| {
             let player = id == PlayWorld::player_id();
             ScriptBody {

@@ -345,14 +345,55 @@ namespace TerraForge
         /// The first solid thing, the player or the ground along a line. Things the line starts inside and
         /// trigger zones are passed through, as in Unity.
         /// </summary>
-        public static bool Raycast(Position origin, Position direction, out RaycastHit hitInfo, float maxDistance = float.PositiveInfinity) =>
-            Host.Raycast(origin, direction, out hitInfo, maxDistance);
+        public static bool Raycast(Position origin, Position direction, out RaycastHit hitInfo, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers) =>
+            Host.Raycast(origin, direction, out hitInfo, maxDistance, layerMask);
 
-        public static bool Raycast(Position origin, Position direction, float maxDistance = float.PositiveInfinity) =>
-            Host.Raycast(origin, direction, out _, maxDistance);
+        public static bool Raycast(Position origin, Position direction, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers) =>
+            Host.Raycast(origin, direction, out _, maxDistance, layerMask);
 
         /// <summary>Every thing reaching into a ball, nearest first: solid things, trigger zones and the player.</summary>
-        public static List<Thing> OverlapSphere(Position position, float radius) => Host.OverlapSphere(position, radius);
+        public static List<Thing> OverlapSphere(Position position, float radius, int layerMask = AllLayers) => Host.OverlapSphere(position, radius, layerMask);
+
+        /// <summary>Every layer but Ignore Raycast, as Unity's.</summary>
+        public const int DefaultRaycastLayers = ~(1 << 2);
+        /// <summary>Every layer.</summary>
+        public const int AllLayers = -1;
+
+        /// <summary>Things on layers a and b pass through each other (or bump again with false), while playing.</summary>
+        public static void IgnoreLayerCollision(int layer1, int layer2, bool ignore = true) => Host.IgnoreLayers(layer1, layer2, ignore);
+    }
+
+    /// <summary>Unity's LayerMask: layer numbers and masks from the names under Layers in the Logic list.</summary>
+    public static class LayerMask
+    {
+        static string[] names = new string[32];
+
+        internal static void SetNames(string[] all) => names = all;
+
+        /// <summary>The number of the layer with this name, or -1.</summary>
+        public static int NameToLayer(string layerName)
+        {
+            string want = (layerName ?? "").Trim();
+            if (want.Length == 0) return -1;
+            for (int i = 0; i < names.Length; i++)
+                if (string.Equals(names[i], want, StringComparison.OrdinalIgnoreCase)) return i;
+            return -1;
+        }
+
+        /// <summary>The name of layer number layer, or "".</summary>
+        public static string LayerToName(int layer) => layer >= 0 && layer < names.Length ? names[layer] ?? "" : "";
+
+        /// <summary>The layers with these names together, for Physics.Raycast and OverlapSphere.</summary>
+        public static int GetMask(params string[] layerNames)
+        {
+            int mask = 0;
+            foreach (var n in layerNames)
+            {
+                int l = NameToLayer(n);
+                if (l >= 0) mask |= 1 << l;
+            }
+            return mask;
+        }
     }
 
     /// <summary>
@@ -572,6 +613,13 @@ namespace TerraForge
 
         /// <summary>Its physics body: velocity, spin, forces and gravity, as Unity's GetComponent&lt;Rigidbody&gt;().</summary>
         public Rigidbody Rigidbody => new Rigidbody(Id);
+
+        /// <summary>Which layer it is on, 0 to 31, as Unity's gameObject.layer. The player is on Default (0).</summary>
+        public int layer
+        {
+            get => Host.Layer(Id);
+            set => Host.SetLayer(Id, value);
+        }
 
         /// <summary>
         /// The behaviour of this class on the thing, to read or set its public fields and call its public

@@ -290,7 +290,8 @@ impl EditorApp {
         let scene = self.play_scene();
         self.flush_logic_edits();
         self.flush_game_ui_edits();
-        let world = PlayWorld::new(&scene, self.play.kind, self.play.settings);
+        let mut world = PlayWorld::new(&scene, self.play.kind, self.play.settings);
+        world.set_layers(&self.logic.layers);
         let note = world.problems.first().cloned();
         for p in &world.problems {
             self.notices.push(p.message());

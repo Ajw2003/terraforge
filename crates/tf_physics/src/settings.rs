@@ -78,6 +78,8 @@ pub struct Settings {
     pub trigger_zone: bool,
     /// Skips across water when it hits it fast and flat.
     pub can_skip_on_water: bool,
+    /// Its layer, 0 to 31 ([`crate::Layers`]), as Unity's `gameObject.layer`.
+    pub layer: u8,
 }
 
 impl Default for Settings {
@@ -91,6 +93,7 @@ impl Default for Settings {
             grip: 0.6,
             trigger_zone: false,
             can_skip_on_water: false,
+            layer: 0,
         }
     }
 }

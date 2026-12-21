@@ -261,4 +261,7 @@ Slice 2 comes as two PRs, so each is small enough to check properly.
 - **5b, touching:** When something stops touching (`OnCollisionExit`), and where and how hard a
   touch was (Point, Normal, Speed; C#'s `Touch`).
 - **5c, layers:** layers for what hits what and what a ray sees, split from 5b because they add a
-  setting to every thing and a matrix to the project.
+  setting to every thing and a matrix to the project. Built: a Layer in every thing's Physics
+  section, Layers in the Logic list (names and what each bumps into, saved as the logic
+  section's layers.json), five boxes, and Layers masks on Ray and Things near. The player stays
+  on Default, and exports don't carry layers yet.

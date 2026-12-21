@@ -293,6 +293,7 @@ impl Scripts for ScriptHost {
             ScriptAsk::Ray { .. } => ScriptAnswer::Ray(None),
             ScriptAsk::Near { .. } => ScriptAnswer::Near(Vec::new()),
             ScriptAsk::Body(_) => ScriptAnswer::Body(None),
+            ScriptAsk::Layer(_) => ScriptAnswer::Layer(None),
         })
     }
 
@@ -352,6 +353,8 @@ impl Scripts for ScriptHost {
             "gone": step.gone,
             "events": events,
             "keys": keys,
+            // The layers' 32 names, on the first step.
+            "layers": step.layers,
             // [[name, [keys], [negative keys]]], when they changed.
             "controls": step.controls.as_ref().map(|cs| {
                 cs.iter()
@@ -404,22 +407,33 @@ impl Scripts for ScriptHost {
     }
 }
 
-/// A script's question: `{"ray": [x, y, z, dx, dy, dz, max]}`,
-/// `{"near": [x, y, z, radius]}` or `{"body": id}`.
+/// A script's question: `{"ray": [x, y, z, dx, dy, dz, max, mask]}`,
+/// `{"near": [x, y, z, radius, mask]}`, `{"body": id}` or `{"layer": id}`.
 fn question(q: &Json) -> Option<ScriptAsk> {
     let n = |a: &Json, i: usize| a.get(i).and_then(Json::as_f64).map(|f| f as f32);
+    // The mask comes as a C# int: -1 is every layer.
+    let mask = |a: &Json, i: usize, default: u32| {
+        a.get(i)
+            .and_then(Json::as_i64)
+            .map_or(default, |m| m as i32 as u32)
+    };
     if let Some(a) = q.get("ray") {
         return Some(ScriptAsk::Ray {
             from: vec3(a, 0)?,
             dir: vec3(a, 3)?,
             max: n(a, 6).unwrap_or(f32::INFINITY),
+            mask: mask(a, 7, tf_logic::DEFAULT_RAYCAST),
         });
     }
     if let Some(a) = q.get("near") {
         return Some(ScriptAsk::Near {
             centre: vec3(a, 0)?,
             radius: n(a, 3)?,
+            mask: mask(a, 4, tf_logic::ALL_LAYERS),
         });
+    }
+    if let Some(id) = q.get("layer").and_then(Json::as_u64) {
+        return Some(ScriptAsk::Layer(id));
     }
     q.get("body").and_then(Json::as_u64).map(ScriptAsk::Body)
 }
@@ -429,7 +443,10 @@ fn question(q: &Json) -> Option<ScriptAsk> {
 /// pushed, gravity]` or null.
 fn answer_json(a: &ScriptAnswer) -> Json {
     match a {
-        ScriptAnswer::Ray(None) | ScriptAnswer::Body(None) => Json::Null,
+        ScriptAnswer::Ray(None) | ScriptAnswer::Body(None) | ScriptAnswer::Layer(None) => {
+            Json::Null
+        }
+        ScriptAnswer::Layer(Some(l)) => json!(l),
         ScriptAnswer::Ray(Some((thing, p, n, d))) => {
             json!([thing, p.x, p.y, p.z, n.x, n.y, n.z, d])
         }
@@ -503,6 +520,23 @@ pub fn commands(reply: &Json) -> Vec<ScriptCommand> {
                 .and_then(tf_logic::ForceMode::named);
             if let (Some(id), Some(f), Some(mode)) = (id(a), vec3(a, 1), mode) {
                 out.push(ScriptCommand::Force(id, f, mode));
+            }
+        } else if let Some(a) = c.get("layer") {
+            let layer = a
+                .get(1)
+                .and_then(Json::as_u64)
+                .and_then(|l| u8::try_from(l).ok());
+            if let (Some(id), Some(layer)) = (id(a), layer) {
+                out.push(ScriptCommand::Layer(id, layer));
+            }
+        } else if let Some(a) = c.get("ignore_layers") {
+            let l = |i: usize| {
+                a.get(i)
+                    .and_then(Json::as_u64)
+                    .and_then(|l| u8::try_from(l).ok())
+            };
+            if let (Some(x), Some(y), Some(on)) = (l(0), l(1), a.get(2).and_then(Json::as_bool)) {
+                out.push(ScriptCommand::IgnoreLayers(x, y, on));
             }
         } else if let Some(a) = c.get("gravity") {
             if let (Some(id), Some(on)) = (id(a), a.get(1).and_then(Json::as_bool)) {

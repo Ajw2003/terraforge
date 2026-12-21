@@ -61,6 +61,11 @@ impl Default for WalkerSettings {
     }
 }
 
+/// The player's layer: Default.
+// shortcut: the player is always on Default; give it a setting when games need
+// a player layer of their own.
+const PLAYER_LAYER: u8 = 0;
+
 pub struct Walker {
     pub settings: WalkerSettings,
     id: ThingId,
@@ -88,7 +93,8 @@ impl Walker {
             ColliderBuilder::capsule_y(Self::half_straight(&settings), settings.radius)
                 .user_data(id.0 as u128 + 1)
                 .active_events(ActiveEvents::COLLISION_EVENTS)
-                .active_collision_types(ActiveCollisionTypes::all()),
+                .active_collision_types(ActiveCollisionTypes::all())
+                .collision_groups(world.groups(PLAYER_LAYER)),
         );
         world.walkers.push(collider);
         Self {
@@ -202,7 +208,8 @@ impl Walker {
         let shape = SharedShape::capsule_y(Self::half_straight(&s), s.radius);
         let filter = QueryFilter::default()
             .exclude_sensors()
-            .exclude_rigid_body(self.body);
+            .exclude_rigid_body(self.body)
+            .groups(world.groups(PLAYER_LAYER));
         let queries = world.inner.query_pipeline_with_filter(filter);
         let try_move = |from: Vec3, by: Vec3, hits: &mut Vec<CharacterCollision>| {
             let pose = rapier3d::math::Pose::from_translation(to_r(from));
@@ -297,7 +304,8 @@ impl Walker {
         let limit = (s.max_climb_degrees + SLIDE_MARGIN_DEGREES).to_radians();
         let filter = QueryFilter::default()
             .exclude_sensors()
-            .exclude_rigid_body(self.body);
+            .exclude_rigid_body(self.body)
+            .groups(world.groups(PLAYER_LAYER));
         let queries = world.inner.query_pipeline_with_filter(filter);
         let pose = rapier3d::math::Pose::from_translation(to_r(self.center));
         let options = rapier3d::parry::query::ShapeCastOptions {
@@ -403,7 +411,9 @@ fn near(
     aabb.mins -= rapier3d::math::Vector::splat(reach);
     aabb.maxs += rapier3d::math::Vector::splat(reach);
     let dispatcher = inner.narrow_phase.query_dispatcher();
-    let mut filter = QueryFilter::default().exclude_sensors();
+    let mut filter = QueryFilter::default()
+        .exclude_sensors()
+        .groups(world.groups(PLAYER_LAYER));
     if let Some(body) = skip {
         filter = filter.exclude_rigid_body(body);
     }

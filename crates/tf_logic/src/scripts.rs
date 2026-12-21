@@ -123,6 +123,8 @@ pub struct ScriptStep {
     pub mouse: (Option<[f32; 2]>, [f32; 2], f32),
     /// The game's own controls, when they changed since the last step.
     pub controls: Option<Vec<crate::input::Control>>,
+    /// The layers' names, 32 of them, on the first step.
+    pub layers: Option<Vec<String>>,
 }
 
 /// What the scripts did in a step.
@@ -170,15 +172,31 @@ pub enum ScriptCommand {
     Force(u64, Vec3, tf_physics::ForceMode),
     /// `rigidbody.useGravity = on`.
     Gravity(u64, bool),
+    /// `thing.layer = n`.
+    Layer(u64, u8),
+    /// `Physics.IgnoreLayerCollision(a, b, ignore)`.
+    IgnoreLayers(u8, u8, bool),
 }
 
 /// A question a C# script asks physics in the middle of its step, as
 /// Unity's `Physics.Raycast` and `rigidbody.linearVelocity` read it at once.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ScriptAsk {
-    Ray { from: Vec3, dir: Vec3, max: f32 },
-    Near { centre: Vec3, radius: f32 },
+    /// `mask` is the layers the ray sees.
+    Ray {
+        from: Vec3,
+        dir: Vec3,
+        max: f32,
+        mask: u32,
+    },
+    Near {
+        centre: Vec3,
+        radius: f32,
+        mask: u32,
+    },
     Body(u64),
+    /// A thing's layer.
+    Layer(u64),
 }
 
 /// A thing's physics body, as a script reads it.
@@ -202,6 +220,8 @@ pub enum ScriptAnswer {
     Near(Vec<u64>),
     /// None for a thing that isn't there.
     Body(Option<ScriptBody>),
+    /// None for a thing that isn't there.
+    Layer(Option<u8>),
 }
 
 /// A mistake in a script: where, if known, and what.

@@ -12,6 +12,7 @@ use tf_logic::Behaviours;
 use tf_logic::input::Controls;
 use tf_look::LookSettings;
 use tf_paint::{PaintDoc, PaintUndo};
+use tf_physics::Layers;
 use tf_scatter::{Placements, Pool};
 use tf_select::{Clipboard, Selection};
 use tf_sound::SceneSound;
@@ -80,8 +81,9 @@ pub struct Snapshot {
     pub painting: Option<PaintUndo>,
     /// Physics settings of objects and models.
     pub physics: Option<PhysicsMap>,
-    /// Game rules: every behaviour in the scene, and the game's own controls.
-    pub logic: Option<(Behaviours, Controls)>,
+    /// Game rules: every behaviour in the scene, the game's own controls
+    /// and its layers.
+    pub logic: Option<(Behaviours, Controls, Layers)>,
     /// Game UI: the screens made in Menus and HUD.
     pub ui: Option<Box<tf_ui::UiDoc>>,
     /// Biomes: their rules (when they changed) and the record of what the
@@ -246,9 +248,9 @@ impl Snapshot {
         }
     }
 
-    pub fn logic(b: Behaviours, c: Controls) -> Self {
+    pub fn logic(b: Behaviours, c: Controls, l: Layers) -> Self {
         Self {
-            logic: Some((b, c)),
+            logic: Some((b, c, l)),
             ..Default::default()
         }
     }
@@ -404,10 +406,11 @@ impl Snapshot {
                 .map(|m| Box::new(std::mem::replace(scene.models, *m))),
             painting: self.painting.map(|u| u.swap(scene.painting)),
             physics: self.physics.map(|p| std::mem::replace(scene.physics, p)),
-            logic: self.logic.map(|(b, c)| {
+            logic: self.logic.map(|(b, c, l)| {
                 (
                     std::mem::replace(scene.logic, b),
                     std::mem::replace(scene.controls, c),
+                    std::mem::replace(scene.layers, l),
                 )
             }),
             ui: self.ui.map(|d| Box::new(std::mem::replace(scene.ui, *d))),
@@ -451,6 +454,7 @@ pub struct SceneParts<'a> {
     pub physics: &'a mut PhysicsMap,
     pub logic: &'a mut Behaviours,
     pub controls: &'a mut Controls,
+    pub layers: &'a mut Layers,
     pub ui: &'a mut tf_ui::UiDoc,
     pub biomes: &'a mut BiomeState,
     pub sound: &'a mut SceneSound,
@@ -732,6 +736,7 @@ mod tests {
         physics: PhysicsMap,
         logic: Behaviours,
         controls: Controls,
+        layers: Layers,
         ui: tf_ui::UiDoc,
         biomes: BiomeState,
         sound: SceneSound,
@@ -767,6 +772,7 @@ mod tests {
                 physics: PhysicsMap::new(),
                 logic: Behaviours::new(),
                 controls: Controls::new(),
+                layers: Layers::default(),
                 ui: tf_ui::UiDoc::default(),
                 biomes: BiomeState::default(),
                 sound: SceneSound::default(),
@@ -802,6 +808,7 @@ mod tests {
                 physics: &mut self.physics,
                 logic: &mut self.logic,
                 controls: &mut self.controls,
+                layers: &mut self.layers,
                 ui: &mut self.ui,
                 biomes: &mut self.biomes,
                 sound: &mut self.sound,

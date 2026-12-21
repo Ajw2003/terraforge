@@ -392,6 +392,21 @@ impl<'a> Writer<'a> {
                 }
                 self.chain(event, then);
             }
+            Op::SetLayer => {
+                let s = format!("{}.layer = {};", arg(self, 1), arg(self, 2));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::IgnoreLayers => {
+                let s = format!(
+                    "Physics.IgnoreLayerCollision({}, {}, {});",
+                    arg(self, 1),
+                    arg(self, 2),
+                    arg(self, 3)
+                );
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
             Op::SetVelocity | Op::SetSpin | Op::UseGravity => {
                 let field = match k.op {
                     Op::SetVelocity => "linearVelocity",
@@ -423,8 +438,13 @@ impl<'a> Writer<'a> {
                     format!("ray{}", taken + 1)
                 };
                 self.calls.insert(id, base.clone());
+                let mask = if self.given(id, 4, tf_physics::DEFAULT_RAYCAST as i32) {
+                    format!(", {}", arg(self, 4))
+                } else {
+                    String::new()
+                };
                 let s = format!(
-                    "bool {base}Hit = Physics.Raycast({}, {}, out RaycastHit {base}Info, {});",
+                    "bool {base}Hit = Physics.Raycast({}, {}, out RaycastHit {base}Info, {}{mask});",
                     arg(self, 1),
                     arg(self, 2),
                     arg(self, 3)
@@ -735,6 +755,18 @@ impl<'a> Writer<'a> {
     }
 
     /// The C# for input `pin` of box `id`.
+    /// Whether input `pin` of box `id` is linked, or set to a number other
+    /// than C#'s `default` for that argument, so it must be written.
+    fn given(&self, id: NodeId, pin: usize, default: i32) -> bool {
+        self.graph.source(InPin { node: id, pin }).is_some()
+            || self
+                .graph
+                .node(id)
+                .and_then(|n| n.kind.values.get(pin))
+                .and_then(Option::as_ref)
+                .is_some_and(|v| v.int() != default)
+    }
+
     fn expr(&self, event: NodeId, id: NodeId, pin: usize) -> String {
         let Some(node) = self.graph.node(id) else {
             return "default".into();
@@ -865,7 +897,25 @@ impl<'a> Writer<'a> {
             Op::VelocityOf => format!("{}.Rigidbody.linearVelocity", a(0)),
             Op::SpinOf => format!("{}.Rigidbody.angularVelocity", a(0)),
             Op::MassOf => format!("{}.Rigidbody.mass", a(0)),
+            Op::ThingsNear if self.given(from.node, 2, -1) => {
+                format!("Physics.OverlapSphere({}, {}, {})", a(0), a(1), a(2))
+            }
             Op::ThingsNear => format!("Physics.OverlapSphere({}, {})", a(0), a(1)),
+            Op::LayerOf => format!("{}.layer", a(0)),
+            Op::LayerNamed => format!(
+                "LayerMask.NameToLayer({})",
+                literal_in(None, &Value::Text(k.name.trim().to_owned()))
+            ),
+            Op::LayerMask => {
+                let names: Vec<String> = k
+                    .name
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty())
+                    .map(|n| literal_in(None, &Value::Text(n.to_owned())))
+                    .collect();
+                format!("LayerMask.GetMask({})", names.join(", "))
+            }
             Op::CallOn => self
                 .calls
                 .get(&from.node)

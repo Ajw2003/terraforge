@@ -21,6 +21,7 @@ shares its settings. A change is one step in History.
 | **Trigger zone** | Not solid; game rules hear when something goes in or comes out. | yes |
 | **Shape** | Automatic, Box, Ball, Capsule or Exact (see below). | yes |
 | **Moves** | Stays still, Pushed by physics, or Moved by logic. | yes |
+| **Layer** | Which of the game's layers it is on, as Unity's `gameObject.layer`, picked from the layers named under Layers in the Logic list. Layers can pass through each other, and rays can look at some only. The player and the ground are on Default. Exports don't carry the layer yet. | yes |
 | **Weight** | In kilograms, for things pushed by physics. | Full only |
 | **Bounce** | 0 is a dead stop, 1 bounces back as high. When two things meet, the bouncier one decides. | Full only |
 | **Grip** | 0 is ice, 1 is rubber. When two things meet, the slipperier one decides. The ground lets each thing's own Bounce and Grip decide. | Full only |

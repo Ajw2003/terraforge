@@ -92,7 +92,10 @@ Keys and mouse boxes (docs/LOGIC.md), and the game's own Controls from the Inspe
 `thing.Rigidbody` is Unity's Rigidbody: `linearVelocity`, `angularVelocity`, `mass`, `useGravity` and
 `AddForce(force, ForceMode.Impulse)`, with the same rules as the Physics boxes. `Physics.Raycast(origin,
 direction, out RaycastHit hit, maxDistance)` gives `hit.thing`, `hit.point`, `hit.normal` and `hit.distance`, and
-`Physics.OverlapSphere(position, radius)` gives a `List<Thing>` (Unity gives colliders).
+`Physics.OverlapSphere(position, radius)` gives a `List<Thing>` (Unity gives colliders). Both take Unity's
+`layerMask` last (`Physics.DefaultRaycastLayers` and `Physics.AllLayers` when left out). `thing.layer` reads
+and sets a thing's layer, `LayerMask.NameToLayer`, `LayerToName` and `GetMask` use the names under Layers in
+the Logic list, and `Physics.IgnoreLayerCollision(a, b)` makes two layers pass through each other while playing.
 `Console.WriteLine` and `Debug.Log` show their last line in the strip above the view while playing. A behaviour's public `int`, `float`, `double`
 and `bool` fields show in screens' fill-ins and bars by name (case, spaces and punctuation
 ignored), and a screen's slider or toggle sets the public fields of that name. `Vars["name"]`

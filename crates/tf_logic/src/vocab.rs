@@ -662,6 +662,11 @@ pub enum Op {
     MassOf,
     CastRay,
     ThingsNear,
+    LayerOf,
+    SetLayer,
+    LayerNamed,
+    LayerMask,
+    IgnoreLayers,
     // ---- Input ----
     IsKeyHeld,
     KeyWentDown,
@@ -711,7 +716,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 196] = [
+    pub const ALL: [Op; 201] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::KeyPressed,
@@ -908,6 +913,11 @@ impl Op {
         Op::MassOf,
         Op::CastRay,
         Op::ThingsNear,
+        Op::LayerOf,
+        Op::SetLayer,
+        Op::LayerNamed,
+        Op::LayerMask,
+        Op::IgnoreLayers,
     ];
 
     pub fn word(self) -> Word {
@@ -2747,13 +2757,14 @@ impl Op {
                 "Ray",
                 "Physics.Raycast",
                 G::Physics,
-                "Looks along a line from a point and finds the first solid thing, the player or the ground it hits, as Unity's Physics.Raycast, then goes on along Then. Hit is false when nothing is within Length. Things the line starts inside and trigger zones are passed through.",
+                "Looks along a line from a point and finds the first solid thing, the player or the ground it hits, as Unity's Physics.Raycast, then goes on along Then. Hit is false when nothing is within Length. Things the line starts inside and trigger zones are passed through. Layers, from a Layer mask box, limits it to those layers; its starting -5 is Unity's DefaultRaycastLayers, every layer but Ignore Raycast.",
                 const {
                     &[
                         GO,
                         pin("From", Position),
                         pin("Direction", Position),
                         pin("Length", Number),
+                        pin("Layers", Int),
                     ]
                 },
                 const {
@@ -2772,9 +2783,67 @@ impl Op {
                 "Things near",
                 "Physics.OverlapSphere",
                 G::Physics,
-                "Every thing reaching into a ball around a point, nearest first, as Unity's Physics.OverlapSphere: solid things, trigger zones and the player. The ground isn't a thing.",
-                const { &[pin("Centre", Position), pin("Radius", Number)] },
+                "Every thing reaching into a ball around a point, nearest first, as Unity's Physics.OverlapSphere: solid things, trigger zones and the player. The ground isn't a thing. Layers, from a Layer mask box, limits it to those layers; its starting -1 is every layer.",
+                const {
+                    &[
+                        pin("Centre", Position),
+                        pin("Radius", Number),
+                        pin("Layers", Int),
+                    ]
+                },
                 const { &[pin("Things", List(Elem::Thing))] },
+                None,
+            ),
+            Op::LayerOf => w(
+                "Layer of",
+                "thing.layer",
+                G::Physics,
+                "Which layer a thing is on, 0 to 31, as Unity's gameObject.layer. The player is on Default (0).",
+                const { &[pin("Thing", Thing)] },
+                const { &[pin("Layer", Int)] },
+                None,
+            ),
+            Op::SetLayer => w(
+                "Set layer",
+                "thing.layer =",
+                G::Physics,
+                "Moves a thing to another layer, 0 to 31, then goes on along Then. What it touches and which rays see it follow at once.",
+                const { &[GO, pin("Thing", Thing), pin("Layer", Int)] },
+                THEN,
+                None,
+            ),
+            Op::LayerNamed => w(
+                "Layer",
+                "LayerMask.NameToLayer",
+                G::Physics,
+                "The number of the layer with this name, as Unity's LayerMask.NameToLayer: -1 when there is none. Name layers under Layers in the Logic list.",
+                &[],
+                const { &[pin("Layer", Int)] },
+                Some("Layer"),
+            ),
+            Op::LayerMask => w(
+                "Layer mask",
+                "LayerMask.GetMask",
+                G::Physics,
+                "Some layers together, for Ray and Things near, as Unity's LayerMask.GetMask(\"Ground\", \"Enemy\"). Type the layers' names with commas between them.",
+                &[],
+                const { &[pin("Layers", Int)] },
+                Some("Layers"),
+            ),
+            Op::IgnoreLayers => w(
+                "Layers pass through",
+                "Physics.IgnoreLayerCollision",
+                G::Physics,
+                "Makes things on two layers pass through each other (Pass through yes) or bump again (no) while playing, as Unity's Physics.IgnoreLayerCollision, then goes on along Then.",
+                const {
+                    &[
+                        GO,
+                        pin("Layer A", Int),
+                        pin("Layer B", Int),
+                        pin("Pass through", YesNo),
+                    ]
+                },
+                THEN,
                 None,
             ),
             Op::ParentOf => w(

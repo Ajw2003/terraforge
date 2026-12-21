@@ -267,13 +267,14 @@ namespace TerraForge
 
         static Thing ThingOrNull(JsonElement e) => e.ValueKind == JsonValueKind.Number ? new Thing(e.GetUInt64()) : null;
 
-        internal static bool Raycast(Position from, Position dir, out RaycastHit hit, float max)
+        internal static bool Raycast(Position from, Position dir, out RaycastHit hit, float max, int layerMask)
         {
             var a = Ask(w =>
             {
                 w.WriteStartArray("ray");
                 foreach (var f in new[] { from.X, from.Y, from.Z, dir.X, dir.Y, dir.Z }) w.WriteNumberValue(f);
                 if (float.IsFinite(max)) w.WriteNumberValue(max); else w.WriteNullValue();
+                w.WriteNumberValue(layerMask);
                 w.WriteEndArray();
             });
             if (a is not JsonElement r)
@@ -291,12 +292,13 @@ namespace TerraForge
             return true;
         }
 
-        internal static List<Thing> OverlapSphere(Position centre, float radius)
+        internal static List<Thing> OverlapSphere(Position centre, float radius, int layerMask)
         {
             var a = Ask(w =>
             {
                 w.WriteStartArray("near");
                 foreach (var f in new[] { centre.X, centre.Y, centre.Z, radius }) w.WriteNumberValue(f);
+                w.WriteNumberValue(layerMask);
                 w.WriteEndArray();
             });
             var found = new List<Thing>();
@@ -334,6 +336,46 @@ namespace TerraForge
             gravitySet.TryGetValue(id, out var on) ? on : Body(id, "gravity")[8].GetBoolean();
 
         static readonly Dictionary<ulong, bool> gravitySet = new Dictionary<ulong, bool>();
+        static readonly Dictionary<ulong, int> layerSet = new Dictionary<ulong, int>();
+
+        /// <summary>A thing's layer, as Unity's gameObject.layer.</summary>
+        internal static int Layer(ulong id)
+        {
+            if (layerSet.TryGetValue(id, out var l)) return l;
+            if (Ask(w => w.WriteNumber("layer", id)) is not JsonElement a)
+                throw new NullReferenceException("There is no thing to read the layer of: the Thing is gone.");
+            return a.GetInt32();
+        }
+
+        internal static void SetLayer(ulong id, int layer)
+        {
+            if (id == PlayerId)
+                throw new InvalidOperationException("The player stays on Default. Set the layer of a thing.");
+            if (layer < 0 || layer > 31)
+                throw new ArgumentException($"There is no layer {layer}: layers go from 0 to 31. LayerMask.NameToLayer gives -1 for a name that isn't one of your layers.");
+            layerSet[id] = layer;
+            commands.Add(w =>
+            {
+                w.WriteStartArray("layer");
+                w.WriteNumberValue(id);
+                w.WriteNumberValue(layer);
+                w.WriteEndArray();
+            });
+        }
+
+        internal static void IgnoreLayers(int a, int b, bool ignore)
+        {
+            if (a < 0 || a > 31 || b < 0 || b > 31)
+                throw new ArgumentException("There is no such layer: layers go from 0 to 31.");
+            commands.Add(w =>
+            {
+                w.WriteStartArray("ignore_layers");
+                w.WriteNumberValue(a);
+                w.WriteNumberValue(b);
+                w.WriteBooleanValue(ignore);
+                w.WriteEndArray();
+            });
+        }
 
         /// <summary>Only things physics pushes have a velocity, forces and gravity, as only a Rigidbody does.</summary>
         static void MustBePushed(ulong id)
@@ -571,6 +613,8 @@ namespace TerraForge
                 moved = new Vector2(m[2].GetSingle(), m[3].GetSingle());
                 wheel = m[4].GetSingle();
             }
+            if (step.TryGetProperty("layers", out var ls) && ls.ValueKind == JsonValueKind.Array)
+                LayerMask.SetNames(ls.EnumerateArray().Select(n => n.GetString() ?? "").ToArray());
             if (step.TryGetProperty("controls", out var cs) && cs.ValueKind == JsonValueKind.Array)
             {
                 var own = new List<(string, string[], string[])>();
@@ -597,6 +641,7 @@ namespace TerraForge
             commands.Clear();
             setThisStep.Clear();
             gravitySet.Clear();
+            layerSet.Clear();
             // Copies made last step start now, before anything else runs.
             var starting = fresh.ToList();
             fresh.Clear();

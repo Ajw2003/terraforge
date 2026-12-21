@@ -420,6 +420,21 @@ impl Op {
             Op::ThingsNear => {
                 "Explosions that push everything close by, pickups that pull coins in, an enemy that notices what is around it."
             }
+            Op::LayerOf => {
+                "Telling enemies from walls when a ray hits something: check whether its layer is Enemy."
+            }
+            Op::SetLayer => {
+                "A ghost power that walks through walls, a dead enemy that the player's bullets stop hitting."
+            }
+            Op::LayerNamed => {
+                "Comparing with Layer of, or giving Set layer and Layers pass through a layer by its name."
+            }
+            Op::LayerMask => {
+                "A ray that only looks for the ground under the feet, an explosion that only pushes enemies."
+            }
+            Op::IgnoreLayers => {
+                "Bullets that pass through their own team, a door that lets the player through once a key is found."
+            }
             Op::CallOn => {
                 "Letting the other thing decide: a bullet calls TakeDamage(10) on what it hits, and the enemy's own method takes the health, plays the hurt sound and checks for 0."
             }

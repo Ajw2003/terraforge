@@ -347,6 +347,16 @@ Unity; on anything else it pauses play and says so. Show as C# writes `thing.Rig
   point, nearest first: solid things, trigger zones and the player. The ground isn't a thing.
 - Physics answers from the last step: a thing made or moved this step is seen by rays from the
   next one, as in Unity.
+- **Layers**, as Unity's (picture: docs/design/unity-csharp/app-layers.png). Every thing is on
+  one of 32 layers, picked in its Physics section; the player and the ground are on Default.
+  **Layers** in the Logic list names them (Unity's Default, TransparentFX, Ignore Raycast, Water
+  and UI are there already and keep their names) and, for each, which layers it **bumps into**:
+  untick one and things on the two pass through each other, as Unity's layer collision matrix.
+  **Layer of** (`thing.layer`), **Set layer**, **Layer** (`LayerMask.NameToLayer`, -1 for no such
+  name), **Layer mask** (`LayerMask.GetMask("Ground", "Enemy")`, names with commas) and **Layers
+  pass through** (`Physics.IgnoreLayerCollision`, while playing). Ray and Things near take a
+  Layers mask: Ray starts at -5, Unity's `DefaultRaycastLayers` (everything but Ignore Raycast),
+  and Things near at -1, every layer. Changing the layers is one step in History.
 
 ## Lists and arrays
 

@@ -169,6 +169,7 @@ pub struct World {
     /// walkers report their own (`Walker::step`), because a character
     /// controller keeps a gap and never makes a contact with still things.
     pub(crate) walkers: Vec<ColliderHandle>,
+    layers: crate::Layers,
 }
 
 impl Default for World {
@@ -193,7 +194,70 @@ impl World {
             collector: ChannelEventCollector::new(collision_send, force_send, tear_send),
             events: Vec::new(),
             walkers: Vec::new(),
+            layers: crate::Layers::default(),
         }
+    }
+
+    /// Which layers touch which, as the project's layer settings say.
+    /// Things already in the world follow the new settings.
+    pub fn set_layers(&mut self, layers: &crate::Layers) {
+        self.layers = layers.clone();
+        let handles: Vec<ColliderHandle> = self.inner.colliders.iter().map(|(h, _)| h).collect();
+        for h in handles {
+            let layer = self.layer_of(h);
+            let groups = self.groups(layer);
+            if let Some(c) = self.inner.colliders.get_mut(h) {
+                c.set_collision_groups(groups);
+            }
+        }
+    }
+
+    pub fn layers(&self) -> &crate::Layers {
+        &self.layers
+    }
+
+    /// Rapier's groups for a collider on `layer`: it is on that layer and
+    /// meets the layers it touches.
+    pub(crate) fn groups(&self, layer: u8) -> InteractionGroups {
+        InteractionGroups::new(
+            Group::from_bits_truncate(1 << layer.min(31)),
+            Group::from_bits_truncate(self.layers.touches(layer)),
+            InteractionTestMode::And,
+        )
+    }
+
+    fn layer_of(&self, h: ColliderHandle) -> u8 {
+        self.inner.colliders.get(h).map_or(0, |c| {
+            c.collision_groups()
+                .memberships
+                .bits()
+                .trailing_zeros()
+                .min(31) as u8
+        })
+    }
+
+    /// The thing's layer, as Unity's `gameObject.layer`.
+    pub fn layer(&self, id: ThingId) -> Option<u8> {
+        let (_, c) = self.things.get(&id)?;
+        Some(self.layer_of(*c))
+    }
+
+    /// Move a thing to another layer, as setting Unity's `gameObject.layer`.
+    pub fn set_layer(&mut self, id: ThingId, layer: u8) {
+        let Some(&(_, c)) = self.things.get(&id) else {
+            return;
+        };
+        let groups = self.groups(layer.min(31));
+        if let Some(c) = self.inner.colliders.get_mut(c) {
+            c.set_collision_groups(groups);
+        }
+    }
+
+    /// Unity's `Physics.IgnoreLayerCollision`, while playing.
+    pub fn ignore_layers(&mut self, a: u8, b: u8, ignore: bool) {
+        let mut layers = self.layers.clone();
+        layers.set_ignore(a, b, ignore);
+        self.set_layers(&layers);
     }
 
     /// Replace the ground with a heightmap: `heights[z * width + x]`, one
@@ -234,6 +298,7 @@ impl World {
         .restitution(0.0)
         .restitution_combine_rule(CoefficientCombineRule::Average)
         .user_data(GROUND)
+        .collision_groups(self.groups(0))
         .active_events(ActiveEvents::COLLISION_EVENTS);
         self.ground = Some(self.inner.colliders.insert(field));
     }
@@ -277,6 +342,7 @@ impl World {
             // slides on anything and a rubber ball bounces off anything.
             .friction_combine_rule(CoefficientCombineRule::Min)
             .restitution_combine_rule(CoefficientCombineRule::Max)
+            .collision_groups(self.groups(settings.layer))
             .active_events(ActiveEvents::COLLISION_EVENTS);
         if settings.trigger_zone {
             collider = collider.sensor(true).active_collision_types(
@@ -541,13 +607,15 @@ impl World {
     }
 
     /// Things whose shapes reach into a ball, trigger zones too, as Unity's
-    /// `Physics.OverlapSphere`. The ground isn't a thing. Nearest first.
-    pub fn overlap_sphere(&self, centre: Vec3, radius: f32) -> Vec<ThingId> {
+    /// `Physics.OverlapSphere`, on the layers in `mask`. The ground isn't a
+    /// thing. Nearest first.
+    pub fn overlap_sphere(&self, centre: Vec3, radius: f32, mask: u32) -> Vec<ThingId> {
         let ball = rapier3d::parry::shape::Ball::new(radius.max(0.0));
         let at = rapier3d::math::Pose::from_parts(to_r(centre), rapier3d::math::Rotation::IDENTITY);
+        let on = |_: ColliderHandle, c: &Collider| on_layers(c, mask);
         let mut found: Vec<(f32, ThingId)> = self
             .inner
-            .intersect_shape(at, &ball, QueryFilter::default())
+            .intersect_shape(at, &ball, QueryFilter::default().predicate(&on))
             .filter_map(|(_, c)| {
                 let t = thing_of(c.user_data)?;
                 Some((from_r(c.translation()).distance(centre), t))
@@ -559,8 +627,9 @@ impl World {
     }
 
     /// A ray as Unity's `Physics.Raycast` casts it: shapes the ray starts
-    /// inside are not hit, and trigger zones are ignored.
-    pub fn raycast(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<Hit> {
+    /// inside are not hit, trigger zones are ignored, and it sees only the
+    /// layers in `mask` ([`crate::DEFAULT_RAYCAST`] as Unity's default).
+    pub fn raycast(&self, origin: Vec3, dir: Vec3, max: f32, mask: u32) -> Option<Hit> {
         let dir = dir.normalize_or_zero();
         if dir == Vec3::ZERO || max <= 0.0 {
             return None;
@@ -570,7 +639,7 @@ impl World {
             .intersect_point(to_r(origin), QueryFilter::default().exclude_sensors())
             .map(|(h, _)| h)
             .collect();
-        let pred = |h: ColliderHandle, _: &Collider| !inside.contains(&h);
+        let pred = |h: ColliderHandle, c: &Collider| !inside.contains(&h) && on_layers(c, mask);
         let filter = QueryFilter::default().exclude_sensors().predicate(&pred);
         let ray = Ray::new(to_r(origin), to_r(dir));
         let (handle, hit) = self
@@ -619,4 +688,9 @@ impl World {
             distance: hit.time_of_impact,
         })
     }
+}
+
+/// Whether a collider is on one of the layers in `mask`.
+fn on_layers(c: &Collider, mask: u32) -> bool {
+    c.collision_groups().memberships.bits() & mask != 0
 }

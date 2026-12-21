@@ -25,6 +25,8 @@ pub(super) struct Names {
     pub variables: Vec<Choice>,
     pub axes: Vec<String>,
     pub input_buttons: Vec<String>,
+    /// The layers that have names.
+    pub layers: Vec<String>,
 }
 
 /// What changed on the box.
@@ -159,6 +161,10 @@ impl EditorApp {
             variables,
             axes: tf_logic::input::axis_names(&self.logic.controls),
             input_buttons: tf_logic::input::button_names(&self.logic.controls),
+            layers: super::layers::named(&self.logic.layers)
+                .into_iter()
+                .map(|l| self.logic.layers.name(l).to_owned())
+                .collect(),
         }
     }
 }
@@ -254,6 +260,17 @@ pub(super) fn name_picker(
             Picker {
                 what: "input button",
                 note: "Input button\nOne of Unity's input buttons (Jump, Fire1, Fire2, Fire3, Submit, Cancel), or one of your own under Controls.",
+                new: None,
+                must_exist: true,
+                empty: "",
+                spot: None,
+            },
+        ),
+        "Layer" => (
+            plain(&names.layers),
+            Picker {
+                what: "layer",
+                note: "Layer\nOne of your layers, named under Layers in the Logic list. A name that isn't one gives -1, as Unity's LayerMask.NameToLayer.",
                 new: None,
                 must_exist: true,
                 empty: "",

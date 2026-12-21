@@ -1,0 +1,1 @@
+- New: Layers, as in Unity. Put things on layers like Enemy or Ground in their Physics section, name the layers under Layers in the Logic list and choose which ones pass through each other. Rays and Things near can look at some layers only, and game rules and C# scripts can read and change a thing's layer.
