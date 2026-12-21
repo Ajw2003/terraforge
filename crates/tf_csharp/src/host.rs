@@ -315,6 +315,9 @@ impl Scripts for ScriptHost {
                             "touch": [p.x, p.y, p.z, n.x, n.y, n.z, touch.speed] });
                     }
                     ScriptEvent::StopsTouching { me, other } => ("untouches", me, other),
+                    ScriptEvent::Shown { me } => ("shown", me, None),
+                    ScriptEvent::Hidden { me } => ("hidden", me, None),
+                    ScriptEvent::Destroyed { me } => ("destroyed", me, None),
                 };
                 json!({ "kind": kind, "me": me, "other": other })
             })

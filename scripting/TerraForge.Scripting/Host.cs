@@ -714,6 +714,7 @@ namespace TerraForge
             }
             try
             {
+                foreach (var b in starting) Call(b, "WhenMade");
                 foreach (var b in starting) Call(b, "WhenPlayStarts");
                 // Waiting methods carry on first, in the order they waited.
                 var ready = later.Where(l => l.wake <= Step).ToList();
@@ -730,14 +731,22 @@ namespace TerraForge
                         }
                 }
                 bool first = step.TryGetProperty("first", out var f) && f.GetBoolean();
-                foreach (var b in running)
+                if (first)
                 {
-                    if (first) Call(b, "WhenPlayStarts");
+                    foreach (var b in running) Call(b, "WhenMade");
+                    foreach (var b in running) Call(b, "WhenPlayStarts");
                 }
                 foreach (var e in step.GetProperty("events").EnumerateArray())
                 {
                     string kind = e.GetProperty("kind").GetString();
                     ulong me = e.GetProperty("me").GetUInt64();
+                    string life = kind switch { "shown" => "WhenShown", "hidden" => "WhenHidden", "destroyed" => "WhenDestroyed", _ => null };
+                    if (life != null)
+                    {
+                        // These run though the thing is hidden or destroyed.
+                        foreach (var b in running.Where(b => b.me == me)) CallLife(b, life);
+                        continue;
+                    }
                     Thing other = e.TryGetProperty("other", out var o) && o.ValueKind == JsonValueKind.Number ? new Thing(o.GetUInt64()) : null;
                     string method = kind switch { "enters" => "WhenSomethingEnters", "leaves" => "WhenSomethingLeaves", "untouches" => "WhenSomethingStopsTouching", _ => "WhenSomethingTouches" };
                     if (e.TryGetProperty("touch", out var t))
@@ -761,10 +770,12 @@ namespace TerraForge
                 }
                 foreach (var b in running)
                 {
+                    if (b.me.HasValue && gone.Contains(b.me.Value)) continue;
                     var ended = b.timers.Where(t => t.Value <= Step).Select(t => t.Key).ToList();
                     foreach (var name in ended)
                     {
-                        b.timers.Remove(name);
+                        if (b.repeats.TryGetValue(name, out var every)) b.timers[name] = Step + Math.Max(1UL, every);
+                        else b.timers.Remove(name);
                         Call(b, "WhenTimerEnds", name);
                     }
                 }
@@ -827,11 +838,24 @@ namespace TerraForge
             public ScriptFailed(string reply) { Reply = reply; }
         }
 
+        /// <summary>WhenShown, WhenHidden or WhenDestroyed: run though the thing is away or the rules are off.</summary>
+        static void CallLife(Behaviour b, string name)
+        {
+            var m = b.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .FirstOrDefault(x => x.Name == name && x.GetParameters().Length == 0);
+            if (m != null) Run(b, () => m.Invoke(b, null));
+        }
+
+        /// <summary>A behaviour's waiting methods stop: StopAllCoroutines.</summary>
+        internal static void StopWaiting(Behaviour b) => later.RemoveAll(l => l.owner == b);
+
         /// <summary>Run an event method that takes these values; false when the class has none.</summary>
         static bool Call(Behaviour b, string name, params object[] args)
         {
             // A hidden or destroyed thing's rules wait: nothing more to call.
             if (b.me.HasValue && gone.Contains(b.me.Value)) return true;
+            // Rules turned off start nothing, as a disabled MonoBehaviour.
+            if (!b.enabled) return true;
             var type = b.GetType();
             var key = (type, name + "/" + args.Length);
             if (!methods.TryGetValue(key, out var m))

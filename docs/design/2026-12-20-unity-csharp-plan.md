@@ -274,4 +274,6 @@ Slice 2 comes as two PRs, so each is small enough to check properly.
 - **6b, a thing's life:** When this is made (`Awake`), When shown and When hidden (`OnEnable`,
   `OnDisable`), When destroyed (`OnDestroy`), turning a behaviour on and off (`enabled`), Wait
   until (`WaitUntil`), Stop waiting chains (`StopAllCoroutines`) and Repeat timer
-  (`InvokeRepeating`).
+  (`InvokeRepeating`). Built: When shown, hidden and destroyed run at the step after the change,
+  as collision events do, so graphs and C# hear them alike; Stop timer (`CancelInvoke`) came with
+  the repeating timer.

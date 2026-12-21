@@ -1952,6 +1952,105 @@ fn frames_late_steps_and_game_speed_run_the_same_in_csharp() {
     assert_eq!(run(game), Some(got), "{cs}");
 }
 
+/// A thing's life: When this is made, a repeating timer, Wait until, Stop
+/// timer, Hide, When hidden and Stop waiting chains; alike in C#.
+#[test]
+fn a_things_life_runs_the_same_in_csharp() {
+    use tf_logic::{Field, PinKind};
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    let set = |g: &mut Graph<LogicNode>, n, pin: usize, v: Value| {
+        g.node_mut(n).unwrap().kind.values[pin] = Some(v);
+    };
+    // void WhenMade() { made += 1; await Wait(1f); late += 1; }
+    // void WhenPlayStarts() { StartRepeatingTimer("tick", 0.1f, 0.1f); await WaitUntil(() => ticks >= 3);
+    //                         StopTimer("tick"); Hide(this thing); }
+    // void WhenTimerEnds(string timer) { if (timer == "tick") ticks += 1; }
+    // void WhenHidden() { StopAllCoroutines(); hidden += 1; ShowText(...); }
+    let mut g: Graph<LogicNode> = Graph::new();
+    let made_box = add(&mut g, Op::WhenMade, "");
+    let made = add(&mut g, Op::ChangeVariable, "made");
+    set(&mut g, made, 1, Value::Int(1));
+    link(&mut g, made_box, 0, made, 0);
+    let wait = add(&mut g, Op::Wait, "");
+    set(&mut g, wait, 1, Value::Number(1.0));
+    link(&mut g, made, 0, wait, 0);
+    let late = add(&mut g, Op::ChangeVariable, "late");
+    set(&mut g, late, 1, Value::Int(1));
+    link(&mut g, wait, 0, late, 0);
+    let start = add(&mut g, Op::PlayStarts, "");
+    let repeat = add(&mut g, Op::StartRepeatingTimer, "tick");
+    set(&mut g, repeat, 1, Value::Number(0.1));
+    set(&mut g, repeat, 2, Value::Number(0.1));
+    link(&mut g, start, 0, repeat, 0);
+    let ticks_now = add(&mut g, Op::GetVariable, "ticks");
+    let three = add(&mut g, Op::AtLeast, "");
+    link(&mut g, ticks_now, 0, three, 0);
+    set(&mut g, three, 1, Value::Int(3));
+    let until = add(&mut g, Op::WaitUntil, "");
+    link(&mut g, repeat, 0, until, 0);
+    link(&mut g, three, 0, until, 1);
+    let stop = add(&mut g, Op::StopTimer, "tick");
+    link(&mut g, until, 0, stop, 0);
+    let me = add(&mut g, Op::Me, "");
+    let hide = add(&mut g, Op::Hide, "");
+    link(&mut g, stop, 0, hide, 0);
+    link(&mut g, me, 0, hide, 1);
+    let ends = add(&mut g, Op::TimerEnds, "tick");
+    let ticks = add(&mut g, Op::ChangeVariable, "ticks");
+    set(&mut g, ticks, 1, Value::Int(1));
+    link(&mut g, ends, 0, ticks, 0);
+    let hidden_box = add(&mut g, Op::WhenHidden, "");
+    let calm = add(&mut g, Op::StopWaiting, "");
+    link(&mut g, hidden_box, 0, calm, 0);
+    let hidden = add(&mut g, Op::ChangeVariable, "hidden");
+    set(&mut g, hidden, 1, Value::Int(1));
+    link(&mut g, calm, 0, hidden, 0);
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(&mut g, Op::TextWithValues, "{made} {ticks} {hidden} {late}");
+    link(&mut g, hidden, 0, show, 0);
+    link(&mut g, text, 0, show, 1);
+    let b = Behaviour {
+        name: "Lifer".into(),
+        graph: g,
+        fields: ["made", "ticks", "hidden", "late"]
+            .into_iter()
+            .map(|n| Field::new(n, PinKind::Int))
+            .collect(),
+        ..Behaviour::default()
+    };
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    let run = |mut game: Game| {
+        for _ in 0..120 {
+            game.step_once(&Actions::default());
+        }
+        assert!(game.error().is_none(), "{:?}", game.error());
+        game.shown_text().map(str::to_owned)
+    };
+    let want = "1 3 1 0";
+    assert_eq!(
+        run(Game::new(world(), &on_door(b.clone()))).as_deref(),
+        Some(want)
+    );
+    if !have_dotnet() {
+        return;
+    }
+    let cs = csharp::text(&b);
+    let scripts = on_door(Behaviour::script(&b.name, cs.clone()));
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game).as_deref(), Some(want), "{cs}");
+}
+
 /// Coins that play a sound, tell the scene and destroy themselves: the
 /// graphs and the same rules in C# play alike.
 #[test]

@@ -89,6 +89,16 @@ pub enum ScriptEvent {
         me: u64,
         other: Option<u64>,
     },
+    /// `me` was shown, hidden or destroyed last step.
+    Shown {
+        me: u64,
+    },
+    Hidden {
+        me: u64,
+    },
+    Destroyed {
+        me: u64,
+    },
 }
 
 /// One fixed step for the scripts.

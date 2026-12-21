@@ -11,6 +11,28 @@ impl Op {
             Op::PlayStarts => {
                 "Setting things up once: starting values, the first screen, a timer for the whole game."
             }
+            Op::WhenMade => "Setting up a thing's own values before any rules ask it for them.",
+            Op::WhenShown => "Starting a sound or a timer again when a thing comes back.",
+            Op::WhenHidden => {
+                "Pausing what a thing does while it is out of the game: its sounds, its timers."
+            }
+            Op::WhenDestroyed => {
+                "An enemy that drops a coin or adds to the score when it is destroyed."
+            }
+            Op::StartRepeatingTimer => {
+                "Something that happens again and again: a spawner every 3 seconds, a clock that ticks."
+            }
+            Op::StopTimer => "Stopping a spawner, or a countdown that is no longer needed.",
+            Op::SetRulesOn => {
+                "Switching a thing's behaviour off for a while, like an enemy that stops chasing when stunned."
+            }
+            Op::RulesOn => "Checking whether a behaviour is switched on before relying on it.",
+            Op::WaitUntil => {
+                "Waiting for something to happen in the middle of a chain: until the door is open, until the score reaches 10."
+            }
+            Op::StopWaiting => {
+                "Calling off what was planned: a stunned enemy stops its attack that was waiting to land."
+            }
             Op::EveryFrame => {
                 "What only needs to look smooth: a camera that eases after the player, a spinning coin, a pause menu that waits for a key while Game speed is 0."
             }

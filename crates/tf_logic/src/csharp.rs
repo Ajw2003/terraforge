@@ -144,7 +144,9 @@ pub fn lines(b: &Behaviour) -> Vec<Line> {
 /// name against.
 fn event_params(op: Op) -> (&'static str, Option<&'static str>) {
     match op {
-        Op::PlayStarts => ("", None),
+        Op::PlayStarts | Op::WhenMade | Op::WhenShown | Op::WhenHidden | Op::WhenDestroyed => {
+            ("", None)
+        }
         Op::EveryStep | Op::EveryFrame | Op::AfterEveryStep => ("float seconds", None),
         Op::KeyPressed | Op::KeyReleased => ("string key", Some("key")),
         Op::SomethingEnters | Op::SomethingLeaves | Op::SomethingStopsTouching => {
@@ -287,7 +289,7 @@ impl<'a> Writer<'a> {
             let Some(node) = self.graph.node(n) else {
                 return false;
             };
-            node.kind.op == Op::Wait
+            matches!(node.kind.op, Op::Wait | Op::WaitUntil)
                 || (0..node.kind.outputs().len())
                     .any(|p| self.chain_waits(OutPin { node: n, pin: p }))
         })
@@ -717,6 +719,33 @@ impl<'a> Writer<'a> {
                 self.line(Some(id), s);
                 self.chain(event, then);
             }
+            Op::WaitUntil => {
+                let s = format!("await WaitUntil(() => {});", arg(self, 1));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::StopWaiting => {
+                self.line(Some(id), "StopAllCoroutines();".into());
+                self.chain(event, then);
+            }
+            Op::StartRepeatingTimer => {
+                let s = format!(
+                    "StartRepeatingTimer({}, {}, {});",
+                    string(k.name.trim()),
+                    arg(self, 1),
+                    arg(self, 2)
+                );
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::StopTimer => {
+                self.line(Some(id), format!("StopTimer({});", string(k.name.trim())));
+                self.chain(event, then);
+            }
+            Op::SetRulesOn => {
+                self.line(Some(id), format!("enabled = {};", arg(self, 1)));
+                self.chain(event, then);
+            }
             Op::BuzzPhone => {
                 let s = format!(
                     "BuzzPhone({}, {}, {});",
@@ -1017,6 +1046,7 @@ impl<'a> Writer<'a> {
             Op::Random => format!("Random({}, {})", a(0), a(1)),
             Op::SecondsPlayed => "SecondsPlayed".into(),
             Op::GameSpeed => "Time.timeScale".into(),
+            Op::RulesOn => "enabled".into(),
             Op::IsKeyHeld | Op::KeyWentDown | Op::KeyWentUp => {
                 let key = crate::input::key_code(&k.name)
                     .map_or_else(|| string(k.name.trim()), |c| format!("KeyCode.{c}"));

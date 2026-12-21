@@ -83,6 +83,8 @@ impl LogicError {
 struct Inputs {
     /// A frame's run of Every frame, with its seconds, not a step.
     frame: Option<f32>,
+    /// Things shown, hidden or destroyed last step, for the scripts.
+    life: Vec<(u64, Op)>,
     first: bool,
     events: Vec<Event>,
     fired: Vec<(Option<u64>, Op, Vec<Value>)>,
@@ -163,6 +165,11 @@ struct Instance {
     plan: Arc<Plan>,
     /// Timer name to the step it ends on.
     timers: BTreeMap<String, u64>,
+    /// Repeating timers' steps between ends, by name.
+    repeats: BTreeMap<String, u64>,
+    /// Turned on (Unity's enabled): off, its When boxes start nothing but
+    /// When shown, hidden and destroyed.
+    on: bool,
     /// Made while playing (on a copy) and its When play starts hasn't run:
     /// it runs at the start of the next step, as Unity's Start does.
     fresh: bool,
@@ -263,6 +270,8 @@ struct Task {
     outs: BTreeMap<(NodeId, usize), Value>,
     /// What a Return box is giving back, on its way to the Call.
     returned: Option<Value>,
+    /// Started by When hidden or When destroyed: it runs though its thing is away.
+    life: bool,
 }
 
 /// What a chain did when it stopped running.
@@ -278,6 +287,9 @@ pub struct Game {
     behaviours: Arc<Behaviours>,
     instances: Vec<Instance>,
     waiting: Vec<Task>,
+    /// Things shown, hidden or destroyed this step, for When shown, When
+    /// hidden and When destroyed at the next.
+    life: Vec<(u64, Op)>,
     /// Sent this step, delivered next step.
     messages: Vec<ScriptMessage>,
     keys: Vec<KeyChange>,
@@ -371,6 +383,7 @@ impl Game {
             behaviours: Arc::new(behaviours.clone()),
             instances,
             waiting: Vec::new(),
+            life: Vec::new(),
             messages: Vec::new(),
             keys: Vec::new(),
             controls: Default::default(),
@@ -677,6 +690,7 @@ impl Game {
         for inst in &mut self.instances {
             if let Some(me) = inst.me
                 && !inst.fields.is_empty()
+                && !self.life.iter().any(|(t, _)| *t == me)
                 && !self.world.is_active(me)
                 && self.world.pose(me).is_none()
             {
@@ -695,6 +709,7 @@ impl Game {
         match op {
             Op::Destroy => {
                 if self.world.destroy(id) {
+                    self.life.push((id, Op::WhenDestroyed));
                     // Its rules stop for good. Their fields are freed once
                     // this step's chains are done (see free_destroyed).
                     for inst in self.instances.iter_mut().filter(|i| i.me == Some(id)) {
@@ -710,11 +725,13 @@ impl Game {
                     self.waiting.retain(|t| !gone.contains(&t.instance));
                 }
             }
-            Op::Hide => {
-                self.world.set_active(id, false);
-            }
-            Op::Show => {
-                self.world.set_active(id, true);
+            Op::Hide | Op::Show => {
+                let on = op == Op::Show;
+                if self.world.pose(id).is_some() && self.world.is_active(id) != on {
+                    self.world.set_active(id, on);
+                    self.life
+                        .push((id, if on { Op::WhenShown } else { Op::WhenHidden }));
+                }
             }
             _ => {}
         }
@@ -902,6 +919,8 @@ impl Game {
         }
         let first = !self.started;
         self.started = true;
+        let life = std::mem::take(&mut self.life);
+        fired.extend(life.iter().map(|&(id, op)| (Some(id), op, Vec::new())));
         let phone_events = self.read_phones(first);
         let keys = std::mem::take(&mut self.keys);
         self.controls.begin_step(&keys, STEP);
@@ -915,6 +934,7 @@ impl Game {
             values: std::mem::take(&mut self.ui_values),
             phone_events,
             frame: None,
+            life,
         }
     }
 
@@ -953,6 +973,13 @@ impl Game {
                     }
                 }
             }
+        }
+        for &(me, op) in &inputs.life {
+            events.push(match op {
+                Op::WhenShown => ScriptEvent::Shown { me },
+                Op::WhenHidden => ScriptEvent::Hidden { me },
+                _ => ScriptEvent::Destroyed { me },
+            });
         }
         let moved = self
             .world
@@ -1120,6 +1147,8 @@ impl Game {
         let mut tasks: Vec<Task> = Vec::new();
         // After every step's chains start after all the others.
         let mut late: Vec<Task> = Vec::new();
+        // When this is made starts before every When play starts.
+        let mut early: Vec<Task> = Vec::new();
         let frame = inputs.frame;
         // Chains that were waiting carry on first, in the order they waited.
         // Waits and timers count steps, so a frame wakes none.
@@ -1140,19 +1169,33 @@ impl Game {
             let Some(graph) = Self::graph(behaviours, inst) else {
                 continue;
             };
-            if Self::away(&self.world, inst) {
-                // Hidden things' rules wait (their timers too); destroyed
-                // things' rules have stopped.
+            // Hidden things' rules wait (their timers too); destroyed
+            // things' rules have stopped. Only When hidden and When
+            // destroyed start for them.
+            let away = Self::away(&self.world, inst);
+            let lives = |op: Op| {
+                fired
+                    .iter()
+                    .any(|(w, o, _)| *o == op && w.is_some() && *w == inst.me)
+            };
+            if away && !lives(Op::WhenHidden) && !lives(Op::WhenDestroyed) {
                 continue;
             }
             let ended: Vec<String> = inst
                 .timers
                 .iter()
-                .filter(|(_, end)| frame.is_none() && **end <= now)
+                .filter(|(_, end)| frame.is_none() && !away && **end <= now)
                 .map(|(n, _)| n.clone())
                 .collect();
             for n in &ended {
-                inst.timers.remove(n);
+                match inst.repeats.get(n) {
+                    Some(&every) => {
+                        inst.timers.insert(n.clone(), now + every.max(1));
+                    }
+                    None => {
+                        inst.timers.remove(n);
+                    }
+                }
             }
             // Only the event boxes can start a chain.
             let plan = Arc::clone(&inst.plan);
@@ -1177,9 +1220,26 @@ impl Game {
                     results: BTreeMap::new(),
                     outs: BTreeMap::new(),
                     returned: None,
+                    life: false,
                 };
                 let same = |name: &str| k.name.trim().eq_ignore_ascii_case(name.trim());
+                let life = matches!(k.op, Op::WhenShown | Op::WhenHidden | Op::WhenDestroyed);
+                if (away || !inst.on) && !life {
+                    continue;
+                }
                 match k.op {
+                    Op::WhenShown | Op::WhenHidden | Op::WhenDestroyed => {
+                        for (who, op, _) in fired {
+                            if *op == k.op && who.is_some() && *who == inst.me {
+                                let mut t = start(vec![]);
+                                t.life = true;
+                                tasks.push(t);
+                            }
+                        }
+                    }
+                    Op::WhenMade if frame.is_none() && (first || inst.fresh) => {
+                        early.push(start(vec![]));
+                    }
                     Op::EveryFrame => {
                         if let Some(seconds) = frame {
                             tasks.push(start(vec![Value::Number(seconds)]));
@@ -1243,13 +1303,14 @@ impl Game {
                 inst.fresh = false;
             }
         }
+        tasks.splice(0..0, early);
         tasks.extend(late);
 
         for mut task in tasks {
             if self.stop {
                 break;
             }
-            if Self::away(&self.world, &self.instances[task.instance]) {
+            if !task.life && Self::away(&self.world, &self.instances[task.instance]) {
                 // Destroyed or hidden by an earlier chain this step: a
                 // waiting chain of a hidden thing waits on.
                 if self
@@ -1272,7 +1333,11 @@ impl Game {
             let mut runs = 0usize;
             match self.run_task(graph, &mut task, now, &mut runs)? {
                 Ran::Done => {}
-                Ran::Waiting => self.waiting.push(task),
+                Ran::Waiting => {
+                    // After a Wait, it waits on as its thing's other chains do.
+                    task.life = false;
+                    self.waiting.push(task);
+                }
             }
         }
         Ok(())
@@ -1635,10 +1700,47 @@ impl Game {
                         Op::StartTimer => {
                             let s = self.input(graph, task, id, 1, runs)?.number();
                             let end = now + steps_for(s);
-                            self.instances[task.instance]
-                                .timers
-                                .insert(node.kind.name.trim().to_owned(), end);
+                            let inst = &mut self.instances[task.instance];
+                            let name = node.kind.name.trim().to_owned();
+                            inst.repeats.remove(&name);
+                            inst.timers.insert(name, end);
                             go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::StartRepeatingTimer => {
+                            let first = self.input(graph, task, id, 1, runs)?.number();
+                            let every = self.input(graph, task, id, 2, runs)?.number();
+                            let inst = &mut self.instances[task.instance];
+                            let name = node.kind.name.trim().to_owned();
+                            inst.repeats.insert(name.clone(), steps_for(every));
+                            inst.timers.insert(name, now + steps_for(first));
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::StopTimer => {
+                            let inst = &mut self.instances[task.instance];
+                            let name = node.kind.name.trim();
+                            inst.repeats.remove(name);
+                            inst.timers.remove(name);
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SetRulesOn => {
+                            let on = self.input(graph, task, id, 1, runs)?.yes();
+                            self.instances[task.instance].on = on;
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::StopWaiting => {
+                            let me = task.instance;
+                            self.waiting.retain(|t| t.instance != me);
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::WaitUntil => {
+                            if self.input(graph, task, id, 1, runs)?.yes() {
+                                go(&mut task.stack, graph.plan, id, 0);
+                            } else {
+                                // Check again at the next step.
+                                task.stack.push(Item::Run(id));
+                                task.wake = now + 1;
+                                return Ok(Ran::Waiting);
+                            }
                         }
                         Op::StopPlay => {
                             self.stop = true;
@@ -2570,6 +2672,7 @@ impl Game {
             }
             Op::SecondsPlayed => Value::Number(self.world.clock.seconds() as f32),
             Op::GameSpeed => Value::Number(self.world.clock.speed),
+            Op::RulesOn => Value::YesNo(self.instances[task.instance].on),
             Op::IsKeyHeld => Value::YesNo(self.controls.held(&k.name)),
             Op::KeyWentDown => Value::YesNo(self.controls.went_down(&k.name)),
             Op::KeyWentUp => Value::YesNo(self.controls.went_up(&k.name)),
@@ -3143,6 +3246,7 @@ impl Game {
             results: BTreeMap::new(),
             outs: BTreeMap::new(),
             returned: None,
+            life: false,
         };
         self.calls_on += 1;
         let ran = self.run_task(&there, &mut sub, now, runs);
@@ -3336,6 +3440,8 @@ fn new_instances(
             typing: t.map(|t| t.0.clone()).unwrap_or_default(),
             plan: t.map(|t| t.1.clone()).unwrap_or_default(),
             timers: BTreeMap::new(),
+            repeats: BTreeMap::new(),
+            on: true,
             fresh: from.is_some(),
         });
     }

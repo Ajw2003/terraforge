@@ -492,9 +492,9 @@ impl Walk<'_> {
                     _ => {}
                 }
             }
-            Op::Wait if self.method.is_some() => {
+            Op::Wait | Op::WaitUntil if self.method.is_some() => {
                 self.record(id, scopes);
-                self.issue(id, "Wait only works in a When chain: a method you call runs straight through, as a C# method does unless it is async.".into());
+                self.issue(id, format!("{} only works in a When chain: a method you call runs straight through, as a C# method does unless it is async.", k.op.word().title));
             }
             op => {
                 if op.changes_variable() {

@@ -57,6 +57,8 @@ out:
 | `EveryStep(float seconds)` | every fixed step, 60 a second (Unity's `FixedUpdate`) |
 | `EveryFrame(float seconds)` | once a frame, after the frame's steps (Unity's `Update`); at `Time.timeScale` 0 keys and screen buttons still arrive |
 | `AfterEveryStep(float seconds)` | at the end of each step, after every `EveryStep` (Unity's `LateUpdate`) |
+| `WhenMade()` | when the thing comes into the game, before `WhenPlayStarts` (Unity's `Awake`) |
+| `WhenShown()`, `WhenHidden()`, `WhenDestroyed()` | the step after the thing is shown, hidden or destroyed (Unity's `OnEnable`, `OnDisable`, `OnDestroy`); they run though the thing is away |
 | `WhenSomethingEnters(Thing other)`, `WhenSomethingLeaves(Thing other)` | a thing goes in or out of this trigger zone |
 | `WhenSomethingTouches(Thing other, Touch touch)` | something touches this thing: `touch.point`, `touch.normal` and `touch.speed`, as Unity's `Collision` (the one-parameter form still works) |
 | `WhenSomethingStopsTouching(Thing other)` | something stops touching this thing, as `OnCollisionExit` |
@@ -86,6 +88,9 @@ with their fields as the original's are now (lists and arrays copied, not shared
 and set its public fields and call its public methods. A `static` field is shared by every thing
 its class is on, as in Unity. `thing.SendMessage("Hit", 2.5f)` sends a message to that one thing's
 behaviours; `SendMessage("Hit")` still sends to everything.
+`enabled = false` stops a behaviour's event methods (not its waiting ones), `await WaitUntil(() => doorOpen)` waits a
+step at a time, `StopAllCoroutines()` ends its waiting methods, and `StartRepeatingTimer("spawn", 1f, 3f)` and
+`StopTimer("spawn")` are Unity's `InvokeRepeating` and `CancelInvoke` for `WhenTimerEnds`.
 `Time.time`, `Time.deltaTime` (a frame's seconds in `EveryFrame`, a step's elsewhere), `Time.fixedDeltaTime`
 and `Time.timeScale` (set it to 0 to pause) are Unity's `Time`.
 Unity's `Input` reads keys, the mouse, axes and buttons as the step saw them: `Input.GetKey(KeyCode.Space)`,

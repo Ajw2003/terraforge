@@ -746,3 +746,57 @@ fn a_still_thing_hears_the_player_walk_into_it_once() {
     assert_eq!(game.variable("test:crate", 0, "bumps"), Some(2.0));
     assert!(game.world.touched().contains(&1));
 }
+
+#[test]
+fn rules_turned_off_wait_and_a_destroyed_thing_hears_it_once() {
+    // Every step counts, but the rules turn themselves off when play
+    // starts: the first step's chains were already started, later steps
+    // start none. When destroyed still runs after the scene's rules destroy
+    // the crate.
+    let mut g = G::new();
+    let every = g.add(Op::EveryStep);
+    let count = g.named(Op::ChangeVariable, "steps");
+    g.set(count, 1, Value::Number(1.0));
+    g.link(every, 0, count, 0);
+    let start = g.add(Op::PlayStarts);
+    let off = g.add(Op::SetRulesOn);
+    g.set(off, 1, Value::YesNo(false));
+    g.link(start, 0, off, 0);
+    let is_on = g.add(Op::RulesOn);
+    let keep = g.named(Op::SetVariable, "on");
+    g.link(off, 0, keep, 0);
+    g.link(is_on, 0, keep, 1);
+    let gone = g.add(Op::WhenDestroyed);
+    let bye = g.add(Op::ShowText);
+    g.set(bye, 1, Value::Text("Goodbye".into()));
+    g.link(gone, 0, bye, 0);
+    let mut s = G::new();
+    let start2 = s.add(Op::PlayStarts);
+    let wait = s.add(Op::Wait);
+    s.set(wait, 1, Value::Number(0.5));
+    s.link(start2, 0, wait, 0);
+    let find = s.named(Op::FindByName, "test:crate");
+    let destroy = s.add(Op::Destroy);
+    s.link(wait, 0, destroy, 0);
+    s.link(find, 0, destroy, 1);
+    let things = vec![thing(
+        1,
+        "test:crate",
+        Settings::default(),
+        Vec3::new(32.0, 0.0, 34.0),
+        1.0,
+    )];
+    let mut rules = Behaviours::from([("test:crate".to_string(), vec![g.behaviour("Crate")])]);
+    rules.insert(SCENE.to_string(), vec![s.behaviour("Scene")]);
+    let mut game = Game::new(world(things, PlayerKind::FirstPerson), &rules);
+    run(&mut game, 20, &Actions::default());
+    assert!(game.error().is_none(), "{:?}", game.error());
+    assert_eq!(game.variable("test:crate", 0, "steps"), Some(1.0));
+    // The made-up field is a float: false reads 0.
+    assert_eq!(game.variable("test:crate", 0, "on"), Some(0.0));
+    assert_eq!(game.shown_text(), None);
+    run(&mut game, 30, &Actions::default());
+    // Its fields are freed once that chain has run.
+    assert_eq!(game.shown_text(), Some("Goodbye"));
+    assert_eq!(game.variable("test:crate", 0, "steps"), None);
+}

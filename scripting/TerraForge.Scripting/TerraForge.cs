@@ -720,6 +720,7 @@ namespace TerraForge
     /// WhenKeyPressed(string key), WhenKeyReleased(string key), WhenSomethingEnters(Thing other),
     /// WhenSomethingLeaves(Thing other), WhenSomethingTouches(Thing other, Touch touch) (or just
     /// Thing other), WhenSomethingStopsTouching(Thing other),
+    /// WhenMade() (Awake), WhenShown(), WhenHidden(), WhenDestroyed() (OnEnable, OnDisable, OnDestroy),
     /// WhenTimerEnds(string timer), WhenMessageArrives(string message) and
     /// WhenButtonPressed(string button). Phones have their own, listed in Phones.cs.
     /// </summary>
@@ -727,6 +728,11 @@ namespace TerraForge
     {
         internal ulong? me;
         internal readonly Dictionary<string, ulong> timers = new Dictionary<string, ulong>();
+        /// <summary>Repeating timers' steps between ends, by name.</summary>
+        internal readonly Dictionary<string, ulong> repeats = new Dictionary<string, ulong>();
+
+        /// <summary>Off, these rules start nothing but WhenShown, WhenHidden and WhenDestroyed, as Unity's enabled. Waiting methods carry on.</summary>
+        public bool enabled = true;
         /// <summary>Public field values last sent to the screens, so only changes are sent.</summary>
         internal readonly Dictionary<string, float> shownFields = new Dictionary<string, float>();
 
@@ -842,7 +848,31 @@ namespace TerraForge
 
         public void ShowText(string text) => Host.Text(text ?? "");
         public void SendMessage(string message) => Host.Message(message ?? "");
-        public void StartTimer(string timer, float seconds) => timers[timer ?? ""] = Host.Step + Host.StepsFor(seconds);
+        public void StartTimer(string timer, float seconds)
+        {
+            repeats.Remove(timer ?? "");
+            timers[timer ?? ""] = Host.Step + Host.StepsFor(seconds);
+        }
+
+        /// <summary>WhenTimerEnds(timer) after first seconds, then every every seconds, as Unity's InvokeRepeating.</summary>
+        public void StartRepeatingTimer(string timer, float first, float every)
+        {
+            repeats[timer ?? ""] = Host.StepsFor(every);
+            timers[timer ?? ""] = Host.Step + Host.StepsFor(first);
+        }
+
+        /// <summary>Stops a timer, repeating or not, as Unity's CancelInvoke.</summary>
+        public void StopTimer(string timer)
+        {
+            repeats.Remove(timer ?? "");
+            timers.Remove(timer ?? "");
+        }
+
+        /// <summary>Stops every method of these rules that is waiting at a Wait or WaitUntil, as Unity's StopAllCoroutines.</summary>
+        public void StopAllCoroutines() => Host.StopWaiting(this);
+
+        /// <summary>Wait until this is true, checking once a step: <c>await WaitUntil(() => doorOpen);</c></summary>
+        public UntilWait WaitUntil(Func<bool> until) => new UntilWait(until);
         public void StopPlay() => Host.Stop();
         /// <summary>Takes the thing out of the game for good, as Unity's <c>Destroy(gameObject)</c>. Stop brings it back.</summary>
         public void Destroy(Thing thing)
@@ -893,6 +923,32 @@ namespace TerraForge
 
         static Thing Need(Thing thing, string what) =>
             thing ?? throw new InvalidOperationException($"There is no thing to {what}. Put this behaviour on a thing, or pass one in.");
+    }
+
+    /// <summary>What <c>WaitUntil</c> gives back, for <c>await</c>.</summary>
+    public readonly struct UntilWait
+    {
+        readonly Func<bool> until;
+        internal UntilWait(Func<bool> until) { this.until = until; }
+        public Awaiter GetAwaiter() => new Awaiter(until);
+
+        public readonly struct Awaiter : INotifyCompletion
+        {
+            readonly Func<bool> until;
+            internal Awaiter(Func<bool> until) { this.until = until; }
+            public bool IsCompleted => until();
+            public void OnCompleted(Action carryOn)
+            {
+                var check = until;
+                void Again()
+                {
+                    if (check()) carryOn();
+                    else Host.Later(Host.Step + 1, Again);
+                }
+                Host.Later(Host.Step + 1, Again);
+            }
+            public void GetResult() { }
+        }
     }
 
     /// <summary>What <c>Wait</c> gives back, for <c>await</c>.</summary>
