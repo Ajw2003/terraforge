@@ -5,6 +5,10 @@ using TerraForge read in Help > What's new is in release-notes/, and each
 pull request adds its line there in a file of its own in release-notes/next/
 (release-notes/README.md).
 
+## 2026-12-21
+
+- Changed: version 0.10.0, with the editor layout (#124), picking names from lists (#123), the clearer guides (#125) and the Release workflow's Linux built-game check moved out of the Mac job (#126), so the Mac disk image goes out again; release-notes/0.10.0.md gathers the lines from release-notes/next/, with a line for Mac users who had no 0.9.0 download, Cargo.toml, Cargo.lock, release-notes/
+
 ## 2026-12-20
 
 - Changed: every guide step rewritten for someone with no experience, checked step by step on pictures of the real editor after the new layout and pick-from-a-list boxes: each step says where its controls are (top bar, Tool shelf, Logic list or Boxes, Inspector, Apply at the top of the 3D view, the Build and Performance tabs), names the dots a link joins and the lists to pick from, and ends with Next step where TerraForge can't see it done; Make the coin count (7 steps) and Win and lose (8) split up, guides may have 3 to 8 steps; pictures gain `Do::Wire` (box, dot, box, dot), name the lit areas in words, stack in a narrow column, and show under the guide line in Characters and Rigging; Logic boxes from Boxes land in free space (`EditorApp::free_spot`) and a new variable box reads the first number field, new variable boxes default to Score (matching the HUD's {Score}); starting a guide shows the Guide tab; a narrow top bar packs tighter and leaves out Undo and Redo when they'd cover Play; Render images' preview and save steps tick when the bottom bar says ready or saved, apps/terraforge/src/guide/list.rs, apps/terraforge/src/guide/pictures.rs, apps/terraforge/src/guide/fixes.rs, apps/terraforge/src/guide/panel.rs, apps/terraforge/src/guide/run.rs, apps/terraforge/src/guide/runthrough.rs, apps/terraforge/src/logic_ui.rs, apps/terraforge/src/layout.rs, crates/tf_logic/src/node.rs, docs/GUIDES.md
