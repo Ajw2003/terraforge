@@ -265,14 +265,22 @@ pub fn commit_text(
             .id(id)
             .desired_width(width),
     );
+    // A press anywhere else ends the typing here, in that same frame. On
+    // the release the click may change what the panel shows (pick another
+    // field, say), and this box would not be drawn again to keep the name.
+    let pressed_elsewhere =
+        resp.has_focus() && ui.input(|i| i.pointer.any_pressed()) && !resp.contains_pointer();
     let mut changed = false;
-    if resp.lost_focus() {
+    if resp.lost_focus() || pressed_elsewhere {
         let cancel = ui.input(|i| i.key_pressed(egui::Key::Escape));
         if !cancel && draft != *value {
             *value = draft;
             changed = true;
         }
         ui.data_mut(|d| d.remove::<String>(draft_id));
+        if pressed_elsewhere {
+            resp.surrender_focus();
+        }
     } else if resp.has_focus() {
         ui.data_mut(|d| d.insert_temp(draft_id, draft));
     } else {

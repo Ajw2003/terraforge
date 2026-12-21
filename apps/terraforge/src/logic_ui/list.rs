@@ -144,8 +144,16 @@ impl EditorApp {
                 let mut new = name.clone();
                 let (r, changed) =
                     ui_kit::commit_text(ui, ("logic_rename", i), &mut new, ui.available_width());
-                r.request_focus();
-                let r = r.note("Name\nEnter keeps the new name, Esc puts back the old one. Show as C# uses it for the class name.");
+                // The box takes the keyboard once, when renaming starts;
+                // once it lets go (Enter, Esc or a click elsewhere) the row
+                // comes back.
+                if self.logic.rename_focus {
+                    r.request_focus();
+                    self.logic.rename_focus = false;
+                } else if !r.has_focus() {
+                    self.logic.renaming = None;
+                }
+                r.note("Name\nEnter keeps the new name, Esc puts back the old one. Show as C# uses it for the class name.");
                 if changed && !new.trim().is_empty() {
                     if let Some(b) = self
                         .logic
@@ -156,9 +164,6 @@ impl EditorApp {
                         b.name = new.trim().to_owned();
                     }
                     self.logic.label("Renamed a behaviour");
-                }
-                if r.lost_focus() {
-                    self.logic.renaming = None;
                 }
                 continue;
             }
@@ -177,7 +182,7 @@ impl EditorApp {
                 self.logic.view = GraphView::default();
             }
             if r.double_clicked() || (f2 && self.logic.open == i && r.hovered()) {
-                self.logic.renaming = Some(i);
+                self.start_rename(i);
             }
         }
         if !names.is_empty() {
@@ -187,7 +192,7 @@ impl EditorApp {
                     .note("Rename\nRenames the open behaviour. Double-clicking it, or F2, does the same.")
                     .clicked()
                 {
-                    self.logic.renaming = Some(self.logic.open);
+                    self.start_rename(self.logic.open);
                 }
                 if ui
                     .small_button("Delete")
@@ -199,7 +204,7 @@ impl EditorApp {
             });
         }
         if f2 && self.logic.renaming.is_none() && !names.is_empty() && ui.ui_contains_pointer() {
-            self.logic.renaming = Some(self.logic.open);
+            self.start_rename(self.logic.open);
         }
 
         let Some(b) = self.logic.current() else {
@@ -340,6 +345,12 @@ impl EditorApp {
                 ui.label(RichText::new("None yet.").weak());
             }
         }
+    }
+
+    /// Turn behaviour `i`'s row into a name box that has the keyboard.
+    fn start_rename(&mut self, i: usize) {
+        self.logic.renaming = Some(i);
+        self.logic.rename_focus = true;
     }
 
     /// Show a field, method, enum, struct or control in the Inspector.
