@@ -2754,6 +2754,25 @@ impl Game {
                     _ => default,
                 }
             }
+            Op::ToJson => {
+                let v = self.input(graph, task, node, 0, runs)?;
+                let text = self
+                    .behaviour_of(task)
+                    .map_or_else(String::new, |b| crate::json::to_json(b, &v));
+                Value::Text(text)
+            }
+            Op::FromJson => {
+                let text = self.input(graph, task, node, 0, runs)?.text();
+                let kind = k.ty.unwrap_or(PinKind::Number);
+                let made = self
+                    .behaviour_of(task)
+                    .map(|b| crate::json::from_json(b, kind, &text));
+                match made {
+                    Some(Ok(v)) => v,
+                    Some(Err(m)) => return Err(self.error_at(graph, task, node, m)),
+                    None => Value::Number(0.0),
+                }
+            }
             Op::HasSaved => {
                 let key = self.input(graph, task, node, 0, runs)?.text();
                 Value::YesNo(self.saved.contains_key(&key))

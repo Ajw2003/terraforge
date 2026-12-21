@@ -42,6 +42,12 @@ impl Op {
             Op::DeleteAllSaved => {
                 "A Start again from nothing button that forgets everything the game saved."
             }
+            Op::ToJson => {
+                "A save slot: turn the struct that holds the level, health and position into text, then Save string it."
+            }
+            Op::FromJson => {
+                "Loading a save slot: Load string the text, then turn it back into your struct."
+            }
             Op::StartRepeatingTimer => {
                 "Something that happens again and again: a spawner every 3 seconds, a clock that ticks."
             }

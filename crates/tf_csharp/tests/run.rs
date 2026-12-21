@@ -2178,6 +2178,112 @@ fn saved_values_run_the_same_in_csharp() {
     assert_eq!(run(game).as_deref(), Some(want), "{cs}");
 }
 
+/// A save slot: a struct written as JSON, saved, loaded and read back, the
+/// same text in the graph and in C#.
+#[test]
+fn a_struct_saved_as_json_runs_the_same_in_csharp() {
+    use tf_logic::{Field, Param, PinKind, StructDef};
+    let mut g: Graph<LogicNode> = Graph::new();
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    // void WhenPlayStarts() {
+    //     json = JsonUtility.ToJson(new Slot { level = 3, health = 0.1f, name = "Eden \"E\"", at = new Position(1f, 2.5f, -3f) });
+    //     PlayerPrefs.SetString("slot", json);
+    //     again = JsonUtility.ToJson(JsonUtility.FromJson<Slot>(PlayerPrefs.GetString("slot", "")));
+    //     ShowText($"{json} {again}"); }
+    let start = add(&mut g, Op::PlayStarts, "");
+    let make = add(&mut g, Op::NewStruct, "");
+    let to = add(&mut g, Op::ToJson, "");
+    let set_json = add(&mut g, Op::SetVariable, "json");
+    let get_json = add(&mut g, Op::GetVariable, "json");
+    let save = add(&mut g, Op::SaveString, "");
+    let load = add(&mut g, Op::LoadString, "");
+    let from = add(&mut g, Op::FromJson, "");
+    let to2 = add(&mut g, Op::ToJson, "");
+    let set_again = add(&mut g, Op::SetVariable, "again");
+    let show = add(&mut g, Op::ShowText, "");
+    let line = add(&mut g, Op::TextWithValues, "{json} {again}");
+    let mut b = Behaviour {
+        name: "Slots".into(),
+        graph: g,
+        fields: vec![
+            Field::new("json", PinKind::Text),
+            Field::new("again", PinKind::Text),
+        ],
+        structs: vec![StructDef {
+            name: "Slot".into(),
+            fields: [
+                ("level", PinKind::Int),
+                ("health", PinKind::Number),
+                ("name", PinKind::Text),
+                ("at", PinKind::Position),
+            ]
+            .into_iter()
+            .map(|(n, kind)| Param {
+                name: n.into(),
+                kind,
+            })
+            .collect(),
+        }],
+        ..Behaviour::default()
+    };
+    b.sync_boxes();
+    let link = |b: &mut Behaviour, a, ap, c, cp| {
+        b.graph
+            .connect(OutPin { node: a, pin: ap }, InPin { node: c, pin: cp })
+            .unwrap();
+    };
+    let set = |b: &mut Behaviour, n, pin: usize, v: Value| {
+        b.graph.node_mut(n).unwrap().kind.values[pin] = Some(v);
+    };
+    set(&mut b, make, 0, Value::Int(3));
+    set(&mut b, make, 1, Value::Number(0.1));
+    set(&mut b, make, 2, Value::Text("Eden \"E\"".into()));
+    set(&mut b, make, 3, Value::Position([1.0, 2.5, -3.0]));
+    link(&mut b, make, 0, to, 0);
+    link(&mut b, start, 0, set_json, 0);
+    link(&mut b, to, 0, set_json, 1);
+    link(&mut b, set_json, 0, save, 0);
+    set(&mut b, save, 1, Value::Text("slot".into()));
+    link(&mut b, get_json, 0, save, 2);
+    set(&mut b, load, 0, Value::Text("slot".into()));
+    set(&mut b, load, 1, Value::Text(String::new()));
+    link(&mut b, load, 0, from, 0);
+    link(&mut b, from, 0, to2, 0);
+    link(&mut b, save, 0, set_again, 0);
+    link(&mut b, to2, 0, set_again, 1);
+    link(&mut b, set_again, 0, show, 0);
+    link(&mut b, line, 0, show, 1);
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    let run = |mut game: Game| {
+        for _ in 0..2 {
+            game.step_once(&Actions::default());
+        }
+        assert!(game.error().is_none(), "{:?}", game.error());
+        game.shown_text().map(str::to_owned)
+    };
+    let slot = r#"{"level":3,"health":0.1,"name":"Eden \"E\"","at":{"X":1,"Y":2.5,"Z":-3}}"#;
+    let want = format!("{slot} {slot}");
+    assert_eq!(
+        run(Game::new(world(), &on_door(b.clone()))).as_deref(),
+        Some(want.as_str())
+    );
+    if !have_dotnet() {
+        return;
+    }
+    let cs = csharp::text(&b);
+    assert!(cs.contains("JsonUtility.FromJson<Slot>("), "{cs}");
+    let scripts = on_door(Behaviour::script(&b.name, cs.clone()));
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game).as_deref(), Some(want.as_str()), "{cs}");
+}
+
 /// Coins that play a sound, tell the scene and destroy themselves: the
 /// graphs and the same rules in C# play alike.
 #[test]

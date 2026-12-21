@@ -88,7 +88,7 @@ Have = works now. Partial = some of it. Missing = not there. Elsewhere = another
 | **Scenes and saving** | | |
 | `SceneManager.LoadScene` (levels), `DontDestroyOnLoad` | One scene plays at a time | Missing |
 | `PlayerPrefs` (save and load between launches) | Saving group: Save, Load and Delete for int, float and string | Have |
-| `JsonUtility` (save a struct) | None | Missing |
+| `JsonUtility` (save a struct) | To JSON, From JSON | Have |
 | **AI and the rest** | | |
 | `NavMeshAgent` (walk to a point around walls) | None | Missing |
 | `Random.Range` for ints, `Random.insideUnitSphere` | Random number (a float) | Partial |
@@ -279,5 +279,5 @@ Slice 2 comes as two PRs, so each is small enough to check properly.
   the repeating timer.
 - **7a, saved values:** the Saving group, Unity's `PlayerPrefs` (Save int, float and string, Load
   int, float and string with a default, Has saved value, Delete saved value, Delete all saved
-  values), kept for each game's name in the user data folder. 7b brings Load scene, Keep between
-  scenes and `JsonUtility` for save slots of your structs.
+  values), kept for each game's name in the user data folder, and To JSON and From JSON
+  (`JsonUtility`) for save slots of your structs. 7b brings Load scene and Keep between scenes.

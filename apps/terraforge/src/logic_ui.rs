@@ -342,6 +342,10 @@ impl GraphLook<LogicNode> for Look {
                 Some(t) => format!("new {}", self.defs.type_name(t)),
                 None => kind.title(),
             },
+            Op::FromJson => match kind.ty {
+                Some(t) => format!("From JSON: {}", self.defs.type_name(t)),
+                None => kind.title(),
+            },
             Op::SetStructField if !kind.member.is_empty() => {
                 format!("Set field: {}.{}", kind.name.trim(), kind.member)
             }
@@ -1112,7 +1116,8 @@ impl EditorApp {
             reached = reach_settings(ui, id, &self.logic.behaviours, &mut k);
             changed |= reached;
         }
-        if k.op.follows_links() && !tf_logic::others::reaches_out(k.op) {
+        // From JSON's type is its Struct picker.
+        if k.op.follows_links() && !tf_logic::others::reaches_out(k.op) && k.op != Op::FromJson {
             let now = typing.box_kind(id);
             ui.horizontal(|ui| {
                 ui.label("Works in");
@@ -1371,7 +1376,7 @@ fn own_type_settings(
 ) -> bool {
     let mut changed = false;
     match k.op {
-        Op::EnumValue | Op::NewStruct => {
+        Op::EnumValue | Op::NewStruct | Op::FromJson => {
             let enums = k.op == Op::EnumValue;
             let (word, choices): (&str, Vec<PinKind>) = if enums {
                 (
@@ -1422,7 +1427,11 @@ fn own_type_settings(
                     .note(if enums {
                         "Enum\nWhich of your enums this value is from."
                     } else {
-                        "Struct\nWhich of your structs this box makes. Its fields become the box's inputs."
+                        if k.op == Op::FromJson {
+                            "Struct\nWhich of your structs the JSON text is turned into."
+                        } else {
+                            "Struct\nWhich of your structs this box makes. Its fields become the box's inputs."
+                        }
                     });
             });
         }

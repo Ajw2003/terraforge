@@ -400,6 +400,123 @@ namespace TerraForge
         public static void Save() { }
     }
 
+    /// <summary>
+    /// Unity's JsonUtility: one of your structs as JSON text and back, each public field by its name, the same text
+    /// the Logic boxes To JSON and From JSON write.
+    /// </summary>
+    public static class JsonUtility
+    {
+        const int Deepest = 16;
+        static readonly System.Text.Json.JsonSerializerOptions Text = new System.Text.Json.JsonSerializerOptions
+        {
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        };
+        static readonly System.Globalization.CultureInfo Plain = System.Globalization.CultureInfo.InvariantCulture;
+
+        public static string ToJson(object obj)
+        {
+            var sb = new System.Text.StringBuilder();
+            Write(sb, obj, 0);
+            return sb.ToString();
+        }
+
+        static void Write(System.Text.StringBuilder sb, object v, int depth)
+        {
+            switch (v)
+            {
+                case null:
+                case Thing _:
+                    sb.Append("null");
+                    return;
+                case bool b: sb.Append(b ? "true" : "false"); return;
+                case string t: sb.Append(System.Text.Json.JsonSerializer.Serialize(t, Text)); return;
+                case char c: sb.Append(System.Text.Json.JsonSerializer.Serialize(c.ToString(), Text)); return;
+                case float f: sb.Append(float.IsFinite(f) ? f.ToString(Plain) : "0"); return;
+                case double d: sb.Append(double.IsFinite(d) ? d.ToString(Plain) : "0"); return;
+                case int i: sb.Append(i.ToString(Plain)); return;
+                case Enum e: sb.Append(Convert.ToInt32(e, Plain).ToString(Plain)); return;
+                case System.Collections.IList list:
+                    sb.Append('[');
+                    for (int n = 0; n < list.Count; n++)
+                    {
+                        if (n > 0) sb.Append(',');
+                        Write(sb, list[n], depth + 1);
+                    }
+                    sb.Append(']');
+                    return;
+            }
+            sb.Append('{');
+            if (depth < Deepest)
+            {
+                bool first = true;
+                foreach (var f in v.GetType().GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+                {
+                    if (!first) sb.Append(',');
+                    first = false;
+                    sb.Append(System.Text.Json.JsonSerializer.Serialize(f.Name, Text)).Append(':');
+                    Write(sb, f.GetValue(v), depth + 1);
+                }
+            }
+            sb.Append('}');
+        }
+
+        /// <summary>A T made from JSON text: fields the text leaves out keep their default.</summary>
+        public static T FromJson<T>(string json)
+        {
+            System.Text.Json.JsonDocument doc;
+            try { doc = System.Text.Json.JsonDocument.Parse(json ?? ""); }
+            catch (System.Text.Json.JsonException e)
+            {
+                throw new ArgumentException($"This text isn't JSON ({e.Message}), so it can't be turned into a {typeof(T).Name}.");
+            }
+            using (doc) return (T)Read(typeof(T), doc.RootElement, 0);
+        }
+
+        static object Read(Type t, System.Text.Json.JsonElement j, int depth)
+        {
+            var kind = j.ValueKind;
+            double Num(System.Text.Json.JsonElement e) => e.ValueKind == System.Text.Json.JsonValueKind.Number ? e.GetDouble() : 0.0;
+            if (t == typeof(int)) return (int)Num(j);
+            if (t == typeof(float)) return (float)Num(j);
+            if (t == typeof(double)) return Num(j);
+            if (t == typeof(bool)) return kind == System.Text.Json.JsonValueKind.True;
+            if (t == typeof(string)) return kind == System.Text.Json.JsonValueKind.String ? j.GetString() : "";
+            if (t == typeof(char))
+            {
+                string c = kind == System.Text.Json.JsonValueKind.String ? j.GetString() : "";
+                return string.IsNullOrEmpty(c) ? '\0' : c[0];
+            }
+            if (t.IsEnum) return Enum.ToObject(t, (int)Num(j));
+            if (t == typeof(Thing)) return null;
+            bool isList = t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>);
+            if (t.IsArray || isList)
+            {
+                var elem = t.IsArray ? t.GetElementType() : t.GetGenericArguments()[0];
+                var items = new List<object>();
+                if (kind == System.Text.Json.JsonValueKind.Array && depth < Deepest)
+                    foreach (var x in j.EnumerateArray()) items.Add(Read(elem, x, depth + 1));
+                if (t.IsArray)
+                {
+                    var arr = Array.CreateInstance(elem, items.Count);
+                    for (int n = 0; n < items.Count; n++) arr.SetValue(items[n], n);
+                    return arr;
+                }
+                var list = (System.Collections.IList)Activator.CreateInstance(t);
+                foreach (var x in items) list.Add(x);
+                return list;
+            }
+            object made = Activator.CreateInstance(t);
+            foreach (var f in t.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+            {
+                if (kind == System.Text.Json.JsonValueKind.Object && depth < Deepest && j.TryGetProperty(f.Name, out var x))
+                    f.SetValue(made, Read(f.FieldType, x, depth + 1));
+                else if (f.FieldType == typeof(string) && f.GetValue(made) == null)
+                    f.SetValue(made, "");
+            }
+            return made;
+        }
+    }
+
     /// <summary>Unity's LayerMask: layer numbers and masks from the names under Layers in the Logic list.</summary>
     public static class LayerMask
     {

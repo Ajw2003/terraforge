@@ -469,7 +469,7 @@ impl Group {
                 "Moving things with physics and asking physics what is where, as Unity's Rigidbody and Physics do: velocity, forces, gravity, rays and things near a point. Works on things whose Moves is Pushed by physics."
             }
             Self::Saving => {
-                "Values that stay when the game closes, as Unity's PlayerPrefs: a high score, the volume, the last level reached. Each is saved under a key you name, as an int, a float or a string."
+                "Values that stay when the game closes, as Unity's PlayerPrefs: a high score, the volume, the last level reached. Each is saved under a key you name, as an int, a float or a string. To JSON and From JSON (JsonUtility) keep a whole struct as a string, for save slots."
             }
             Self::Input => {
                 "Reading the keys, the mouse, axes and buttons yourself, as Unity's Input class does: is a key held, where the mouse is, Horizontal and Vertical, Fire1 and Jump. Usually read in Every step."
@@ -680,6 +680,10 @@ pub enum Op {
     HasSaved,
     DeleteSaved,
     DeleteAllSaved,
+    /// Unity's `JsonUtility.ToJson`.
+    ToJson,
+    /// Unity's `JsonUtility.FromJson<T>`.
+    FromJson,
     FieldOf,
     SetFieldOf,
     CallOn,
@@ -747,7 +751,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 224] = [
+    pub const ALL: [Op; 226] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::EveryFrame,
@@ -934,6 +938,8 @@ impl Op {
         Op::HasSaved,
         Op::DeleteSaved,
         Op::DeleteAllSaved,
+        Op::ToJson,
+        Op::FromJson,
         Op::EveryCopyOf,
         Op::FindByName,
         Op::MakeRotation,
@@ -3105,6 +3111,24 @@ impl Op {
                 "Forgets every value this game saved, as Unity's PlayerPrefs.DeleteAll, then goes on along Then.",
                 const { &[GO] },
                 THEN,
+                None,
+            ),
+            Op::ToJson => w(
+                "To JSON",
+                "JsonUtility.ToJson",
+                G::Saving,
+                "One of your structs written as JSON text, each field by its name, as Unity's JsonUtility.ToJson: save it with Save string to keep a whole struct.",
+                const { &[pin("Struct", Same)] },
+                const { &[pin("JSON", Text)] },
+                None,
+            ),
+            Op::FromJson => w(
+                "From JSON",
+                "JsonUtility.FromJson",
+                G::Saving,
+                "Makes one of your structs from JSON text, as Unity's JsonUtility.FromJson. Fields the text leaves out keep their default; text that isn't JSON pauses play. Pick the struct in the Inspector.",
+                const { &[pin("JSON", Text)] },
+                const { &[pin("Struct", Same)] },
                 None,
             ),
             Op::ParentOf => w(

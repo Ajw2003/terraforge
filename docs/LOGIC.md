@@ -393,6 +393,12 @@ Each is kept under a key you name, as an `int`, a `float` or a `string`:
   is saved under Key, or **Default** when nothing is, or it was saved as another type.
 - **Has saved value** (`HasKey`), **Delete saved value** (`DeleteKey`) and **Delete all saved
   values** (`DeleteAll`).
+- **To JSON** and **From JSON** (`JsonUtility.ToJson`, `JsonUtility.FromJson<Slot>`) turn one of
+  your structs into JSON text and back, each field by its name (`{"level":3,"at":{"X":1,"Y":2,"Z":3}}`),
+  so **Save string** can keep a whole save slot. Pick the struct From JSON makes in the
+  Inspector (picture: docs/design/unity-csharp/app-json.png). Fields the text leaves out keep
+  their default, and text that isn't JSON pauses play.
+  A thing in a struct is written as `null`, as ids only last while playing.
 - Each game keeps its own saved values, by its name (the one in the Build tab, or the scene's), in
   a file in your user data folder (`saved/<game name>.json`, beside TerraForge's settings), as
   Unity keeps PlayerPrefs for each product. The file is written a moment after a value changes and

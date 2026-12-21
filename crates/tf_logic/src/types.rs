@@ -1005,11 +1005,14 @@ fn def_issues(b: &Behaviour, t: &Typing) -> Vec<Issue> {
                     "Add an enum under Enums in the Inspector, then pick it here.".into(),
                 );
             }
-            Op::NewStruct if !matches!(k.ty, Some(PinKind::Struct(_))) => {
+            Op::NewStruct | Op::FromJson if !matches!(k.ty, Some(PinKind::Struct(_))) => {
                 say(
                     id,
                     "Add a struct under Structs in the Inspector, then pick it here.".into(),
                 );
+            }
+            Op::ToJson if !matches!(t.box_kind(n.id), PinKind::Struct(_)) => {
+                say(id, "To JSON needs one of your structs linked in.".into());
             }
             Op::StructFields if !matches!(t.box_kind(n.id), PinKind::Struct(_)) => {
                 say(id, "Fields of needs one of your structs linked in.".into());

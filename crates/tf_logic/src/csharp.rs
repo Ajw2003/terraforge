@@ -1069,6 +1069,8 @@ impl<'a> Writer<'a> {
                 format!("{}({}, {})", k.op.word().csharp, a(0), a(1))
             }
             Op::HasSaved => format!("PlayerPrefs.HasKey({})", a(0)),
+            Op::ToJson => format!("JsonUtility.ToJson({})", a(0)),
+            Op::FromJson => format!("JsonUtility.FromJson<{}>({})", self.b.type_name(kind), a(0)),
             Op::RulesOn => "enabled".into(),
             Op::IsKeyHeld | Op::KeyWentDown | Op::KeyWentUp => {
                 let key = crate::input::key_code(&k.name)

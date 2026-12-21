@@ -92,7 +92,8 @@ behaviours; `SendMessage("Hit")` still sends to everything.
 step at a time, `StopAllCoroutines()` ends its waiting methods, and `StartRepeatingTimer("spawn", 1f, 3f)` and
 `StopTimer("spawn")` are Unity's `InvokeRepeating` and `CancelInvoke` for `WhenTimerEnds`.
 `PlayerPrefs` keeps ints, floats and strings between plays (`SetInt`, `GetInt("best", 0)`, `HasKey`, `DeleteKey`,
-`DeleteAll`), shared with the graphs' Saving boxes.
+`DeleteAll`), shared with the graphs' Saving boxes. `JsonUtility.ToJson(slot)` and `JsonUtility.FromJson<Slot>(text)` write
+and read a struct's public fields as JSON, the same text as the To JSON and From JSON boxes.
 `Time.time`, `Time.deltaTime` (a frame's seconds in `EveryFrame`, a step's elsewhere), `Time.fixedDeltaTime`
 and `Time.timeScale` (set it to 0 to pause) are Unity's `Time`.
 Unity's `Input` reads keys, the mouse, axes and buttons as the step saw them: `Input.GetKey(KeyCode.Space)`,
