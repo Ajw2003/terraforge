@@ -6,8 +6,60 @@
 
 use super::practice;
 use super::{Group, GuideDef, Part, Sign, Step, at, with};
-use crate::app::{SceneItem, Tool};
+use crate::app::{EditorApp, SceneItem, Tool};
 use crate::layout::Mode;
+
+/// Whether the open rules link a box titled `from` to a box titled `to`
+/// (called `to_name`, unless it is empty). A Logic step ticks when its
+/// last link is made, not when its last box is added, so its words stay
+/// in view until the links they ask for are there.
+fn linked(a: &EditorApp, from: &str, to: &str, to_name: &str) -> bool {
+    let Some(b) = a.logic.current() else {
+        return false;
+    };
+    let g = &b.graph;
+    let is = |id, title: &str, name: &str| {
+        g.node(id).is_some_and(|n| {
+            n.kind.op.word().title == title
+                && (name.is_empty() || tf_logic::names::same_name(&n.kind.name, name))
+        })
+    };
+    g.links()
+        .iter()
+        .any(|l| is(l.from.node, from, "") && is(l.to.node, to, to_name))
+}
+
+/// Whether the open material's Colour box, linked to Base colour on
+/// Material output, has a colour other than the one a new material starts
+/// with.
+fn colour_picked(a: &EditorApp) -> bool {
+    use tf_material::nodes::Op;
+    let colour = |g: &tf_material::tf_graph::Graph<tf_material::nodes::MatNode>| {
+        g.links().iter().find_map(|l| {
+            let to_output =
+                l.to.pin == 0 && g.node(l.to.node).is_some_and(|n| n.kind.op == Op::Output);
+            match g.node(l.from.node).map(|n| &n.kind.op) {
+                Some(Op::Colour { rgb, .. }) if to_output => Some(*rgb),
+                _ => None,
+            }
+        })
+    };
+    let start = colour(&tf_material::material::Material::new("").graph);
+    a.materials
+        .library
+        .get(a.materials.current)
+        .and_then(|e| colour(&e.material.graph))
+        .is_some_and(|rgb| Some(rgb) != start)
+}
+
+/// Whether the open rules have a box titled `title` called `name`.
+fn named(a: &EditorApp, title: &str, name: &str) -> bool {
+    a.logic.current().is_some_and(|b| {
+        b.graph.nodes().iter().any(|n| {
+            n.kind.op.word().title == title && tf_logic::names::same_name(&n.kind.name, name)
+        })
+    })
+}
 
 // ---- Build a world ----------------------------------------------------------
 
@@ -325,25 +377,25 @@ pub const GAME_PROP: GuideDef = GuideDef {
         Step {
             name: "Edit the shape",
             how: "Press Edit shape in the Inspector (Tab), then Faces under Pick. Pick Select in the Tool shelf and click the cube's top face. Under Shape tools, press Extrude, set the amount and press Apply. Knife cuts new edges.",
-            sign: Sign::Change(Part::Models, ""),
+            sign: Sign::Change(Part::Models, "Extruded"),
             place: with(Mode::Model, Tool::Select),
         },
         Step {
             name: "Mirror and round off",
             how: "Press Whole models in the Inspector. Open Modifiers, click Add a modifier... and pick Mirror, so you build one half only. Round edges (Bevel) softens the edges. Modifiers change nothing until you apply them.",
-            sign: Sign::Change(Part::Models, ""),
+            sign: Sign::Change(Part::Models, "modifier"),
             place: at(Mode::Model),
         },
         Step {
             name: "Give it materials",
-            how: "In the Inspector, open Materials and press Add a material slot for each colour. In Edit shape, pick faces and press Give picked faces this material.",
-            sign: Sign::Change(Part::Models, ""),
+            how: "In the Inspector, open Materials, press Add a material slot and click its colour box to pick a colour. Press Edit shape and click faces. Under Shape tools, pick Material 2 in the list beside Give picked faces this material, and press it.",
+            sign: Sign::Change(Part::Models, "material of faces"),
             place: at(Mode::Model),
         },
         Step {
             name: "Lay out the UV map",
             how: "In Edit shape, open UV map in the Inspector and press Smart project. The UV map square shows the result and how much it stretches.",
-            sign: Sign::Change(Part::Models, ""),
+            sign: Sign::Change(Part::Models, "UV"),
             place: at(Mode::Model),
         },
         Step {
@@ -376,7 +428,7 @@ pub const GAME_READY: GuideDef = GuideDef {
         },
         Step {
             name: "Set its detail levels",
-            how: "In the Inspector, open Detail levels (LODs) and press Balanced. Far from the camera, the game then draws a lighter copy. You can undo this.",
+            how: "In the Inspector, open Detail levels (LODs) and press Far scenery, which suits rocks and trees seen from afar. Far from the camera, the game then draws a lighter copy. You can undo this.",
             sign: Sign::Change(Part::Library, "Detail levels"),
             place: with(Mode::Scene, Tool::Prepare),
         },
@@ -500,8 +552,8 @@ pub const MAKE_A_MATERIAL: GuideDef = GuideDef {
         },
         Step {
             name: "Give it a colour",
-            how: "Under Add node on the far left, press Colour. In the Inspector, click the colour under Colour and pick one. Then drag from the new box's Colour dot to Base colour on Material output.",
-            sign: Sign::Change(Part::Materials, "Added"),
+            how: "A new material starts with a Colour box linked to Base colour on Material output. Click the Colour box in the middle, then in the Inspector click the colour under Colour and pick one.",
+            sign: Sign::When("the Colour box has a colour of its own", colour_picked),
             place: at(Mode::Materials),
         },
         Step {
@@ -589,7 +641,7 @@ pub const SHORT_SHOT: GuideDef = GuideDef {
         Step {
             name: "Change the camera",
             how: "Drag along the Timeline's seconds to move the play head. Fly the view where you want it (right mouse and W A S D), then press Key camera from this view in the Inspector, or K.",
-            sign: Sign::Change(Part::Timeline, ""),
+            sign: Sign::Change(Part::Timeline, "Keyed"),
             place: at(Mode::Animate),
         },
         Step {
@@ -778,19 +830,28 @@ pub const COIN_AND_SCORE: GuideDef = GuideDef {
         Step {
             name: "Notice the player",
             how: "Press Boxes on the left. Add When something enters, then open Decide and wait for If and Values for Is the player. Link the dots: Then to Go, Other to Thing, and Yes or no to Is it so.",
-            sign: Sign::Change(Part::Logic, "Added Is the player"),
+            sign: Sign::When("the three links are made", |a| {
+                linked(a, "When something enters", "If", "")
+                    && linked(a, "When something enters", "Is the player", "")
+                    && linked(a, "Is the player", "If", "")
+            }),
             place: at(Mode::Logic),
         },
         Step {
             name: "Play the Coin sound",
             how: "Open Do under Boxes and press Play a sound. Link Yes on If to Go on Play a sound. In the Inspector, pick Coin in the Sound list: the sound from Make a sound.",
-            sign: Sign::Change(Part::Logic, "Added Play a sound"),
+            sign: Sign::When("If is linked to Play a sound, playing Coin", |a| {
+                linked(a, "If", "Play a sound", "Coin")
+            }),
             place: at(Mode::Logic),
         },
         Step {
             name: "Tell the scene, then go",
             how: "Press Send message, then Destroy. Link Then on Play a sound to Go on Send message, and Then on Send message to Go on Destroy. Click Send message, pick New message... in the Inspector's Message list and type Coin.",
-            sign: Sign::Change(Part::Logic, "Added Destroy"),
+            sign: Sign::When("Send message sends Coin, linked between the others", |a| {
+                linked(a, "Play a sound", "Send message", "Coin")
+                    && linked(a, "Send message", "Destroy", "")
+            }),
             place: at(Mode::Logic),
         },
         Step {
@@ -802,12 +863,15 @@ pub const COIN_AND_SCORE: GuideDef = GuideDef {
         Step {
             name: "Add 1 for each coin",
             how: "Press Boxes and add When a message arrives, then open Variables for Change variable. Link Then to Go. Click When a message arrives and pick Coin in the Inspector's Message list. Change variable adds 1 to Score.",
-            sign: Sign::Change(Part::Logic, "Added Change variable"),
+            sign: Sign::When("a Coin message is linked to Change variable", |a| {
+                named(a, "When a message arrives", "Coin")
+                    && linked(a, "When a message arrives", "Change variable", "")
+            }),
             place: at(Mode::Logic),
         },
         Step {
             name: "Try it",
-            how: "Press Play in the top bar (F5) and walk into the coin. You hear it, it goes, and the score goes up. If nothing happens, Things to fix under the Logic canvas names the missing link.",
+            how: "Press Play in the top bar (F5) and walk into the coin. You hear it and it goes. Make a main menu and a HUD puts the score on screen. If nothing happens, Things to fix under the Logic canvas names the missing link.",
             sign: Sign::Playing,
             place: None,
         },
@@ -840,37 +904,48 @@ pub const WIN_AND_LOSE: GuideDef = GuideDef {
         },
         Step {
             name: "Decide after each coin",
-            how: "Press Logic in the top bar and pick The whole scene under Game rules on. Press Boxes, open Decide and wait and press If. Link Then on Change variable to Go on If.",
-            sign: Sign::Change(Part::Logic, "Added If"),
+            how: "Press Logic in the top bar. In Logic list on the left, pick The whole scene under Game rules on. Press Boxes, open Decide and wait and press If. Link Then on Change variable to Go on If.",
+            sign: Sign::When("Change variable is linked to If", |a| {
+                linked(a, "Change variable", "If", "")
+            }),
             place: at(Mode::Logic),
         },
         Step {
             name: "Check the score is 5",
             how: "Open Variables and press Variable: it reads Score. Open Compare and logic and press Is at least. Link Value to A, and Result to Is it so on If. Click Is at least and type 5 in B in the Inspector.",
-            sign: Sign::Change(Part::Logic, "Added Is at least"),
+            sign: Sign::When("Variable and Is at least are linked to If", |a| {
+                linked(a, "Variable", "Is at least", "") && linked(a, "Is at least", "If", "")
+            }),
             place: at(Mode::Logic),
         },
         Step {
             name: "Show You win",
             how: "Open Do and press Show screen. Link Yes on If to Go on Show screen. In the Inspector, pick You win in the Screen list.",
-            sign: Sign::Change(Part::Logic, "Added Show screen"),
+            sign: Sign::When("If is linked to Show screen You win", |a| {
+                linked(a, "If", "Show screen", "You win")
+            }),
             place: at(Mode::Logic),
         },
         Step {
             name: "Start a 60 second clock",
             how: "Press Start timer and link Then on Set variable, after When a button is pressed, to its Go. In the Inspector, type 60 in Seconds. The clock starts when the player presses Play on the main menu.",
-            sign: Sign::Change(Part::Logic, "Added Start timer"),
+            sign: Sign::When("Set variable is linked to Start timer", |a| {
+                linked(a, "Set variable", "Start timer", "")
+            }),
             place: at(Mode::Logic),
         },
         Step {
             name: "Lose when the clock ends",
             how: "Press When a timer ends, then Show screen, and link Then to Go. In the Inspector, pick Time's up in the new Show screen's Screen list. Both timer boxes use the timer called Timer.",
-            sign: Sign::Change(Part::Logic, "Added When a timer ends"),
+            sign: Sign::When(
+                "When a timer ends is linked to Show screen Time's up",
+                |a| linked(a, "When a timer ends", "Show screen", "Time's up"),
+            ),
             place: at(Mode::Logic),
         },
         Step {
             name: "Try both",
-            how: "Press Play in the top bar (F5), then Play on the menu. Pick up every coin to win. Play again and wait for the clock to lose. Esc stops playing.",
+            how: "Press Play in the top bar (F5), then Play on the menu, and wait 60 seconds: Time's up shows. You win shows at five coins, so it waits until Place more coins adds them. Esc stops playing.",
             sign: Sign::Playing,
             place: None,
         },
@@ -919,7 +994,7 @@ pub const PLACE_COINS: GuideDef = GuideDef {
         },
         Step {
             name: "Check all five count",
-            how: "Press Play in the top bar (F5), then Play on the menu, and walk through each coin. Each one plays its sound and goes, and the score goes up by 1.",
+            how: "Press Play in the top bar (F5), then Play on the menu, and walk through each coin. Each one plays its sound and goes, and the score goes up by 1. At five, You win shows.",
             sign: Sign::Playing,
             place: None,
         },
@@ -1043,7 +1118,7 @@ pub const PAINTED_LOOK: GuideDef = GuideDef {
         },
         Step {
             name: "See it while you play",
-            how: "Press Play (F5). The game is drawn in the same style, and so is a game you build. Press F5 again to stop.",
+            how: "Press Play in the top bar (F5). The game is drawn in the same style, and so is a game you build. Press F5 again to stop.",
             sign: Sign::Playing,
             place: None,
         },
@@ -1071,7 +1146,7 @@ pub const MAKE_AN_EFFECT: GuideDef = GuideDef {
         },
         Step {
             name: "Change it",
-            how: "The picked emitter's settings are in the Inspector. Open How they look to change the colour, or How they move for the speed. Press Start again at the top to watch it from the beginning.",
+            how: "The picked emitter's settings are in the Inspector. Open How they look to change the colour, or How they move for the speed. Press Start again at the top of the Inspector to watch it from the beginning.",
             sign: Sign::Change(Part::Effect, "Changed"),
             place: at(Mode::Effects),
         },
@@ -1105,20 +1180,20 @@ pub const SCENE_SOUND: GuideDef = GuideDef {
         },
         Step {
             name: "Set how far it reaches",
-            how: "In the Inspector, drag Full volume within and Silent beyond. The two rings in the 3D view show them. Press Play to hear it. Then press Next step.",
+            how: "In the Inspector, drag Full volume within and Silent beyond. The two rings in the 3D view show them. Press Play at the top of the Inspector to hear it. Then press Next step.",
             sign: Sign::You,
             place: at(Mode::Model),
         },
         Step {
-            name: "Turn on weather sound",
-            how: "Press Sky and Weather in the top bar and open Sound in the Inspector. Weather sound follows rain, wind, nearby water and the time of day.",
+            name: "Hear the weather sound",
+            how: "Press Sky and Weather in the top bar and open Sound in the Inspector. Weather sound is ticked from the start: it follows rain, wind, nearby water and the time of day. Untick it for silence.",
             sign: Sign::Mode(Mode::SkyWeather),
             place: at(Mode::SkyWeather),
         },
         Step {
             name: "Put a sound on the Timeline",
             how: "Press Animate. In the Inspector, open Add a track and add a Sound track, then press Add a sound file... with the play head where it should start. Render movie puts the sound into the MP4.",
-            sign: Sign::Change(Part::Timeline, ""),
+            sign: Sign::Change(Part::Timeline, "Added the sound"),
             place: at(Mode::Animate),
         },
     ],
@@ -1133,7 +1208,7 @@ pub const MAKE_A_SOUND: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Pick a preset",
-            how: "Press Sound in the top bar, then a preset under Start from in the Inspector: Pickup suits a coin, Jump a jump. It plays straight away. You can undo it.",
+            how: "Press Sound in the top bar. A new sound starts as Pickup, which suits a coin. For another kind, press a preset under Start from in the Inspector, such as Jump. It plays straight away. You can undo it.",
             sign: Sign::Mode(Mode::Sound),
             place: at(Mode::Sound),
         },
