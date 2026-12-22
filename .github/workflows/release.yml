@@ -22,6 +22,9 @@ on:
 
 permissions:
   contents: write
+  # The checks it calls (checks.yml) list a pull request's files; a called
+  # workflow can't have more than this gives it, or the run doesn't start.
+  pull-requests: read
 
 jobs:
   checks:
