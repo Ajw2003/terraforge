@@ -83,7 +83,8 @@ the variable are picked from lists; the screen is linked by its fixed id, so it 
 (docs/LOGIC.md, Picked from a list).
 
 Bars, sliders and toggles name a variable, picked from a list of the rules' public number and
-yes/no fields, the public fields and `Vars` of C# scripts, and UiScale (**Another name...** for
+yes/no fields, the public fields and `Vars` of C# scripts, the values the screens already name,
+and UiScale (**Another name...** for
 one the list doesn't know yet). They read the scene's behaviour's public field of
 that name first, then any behaviour's, then a C# behaviour's public fields and `Vars`, then
 values the screens set themselves. Names match ignoring case, spaces and punctuation, so

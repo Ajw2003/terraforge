@@ -1153,13 +1153,23 @@ impl UiDoc {
             .collect()
     }
 
-    /// Every value a fill-in, bar, slider or toggle names.
+    /// Every value a fill-in, bar, slider, toggle or Set a value action
+    /// names.
     pub fn values_used(&self) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
         for s in &self.screens {
             for e in walk(&s.elements) {
                 if let Some((t, _)) = e.kind.text() {
                     out.extend(crate::text::names(t));
+                }
+                if let Kind::Button(b) = &e.kind {
+                    for a in &b.actions {
+                        if let Action::SetValue { value, .. } = a
+                            && !value.trim().is_empty()
+                        {
+                            out.insert(value.trim().to_owned());
+                        }
+                    }
                 }
                 if let Some(v) = e.kind.value()
                     && !v.trim().is_empty()
@@ -1336,6 +1346,27 @@ mod tests {
         for i in 0..Action::KINDS.len() {
             assert_eq!(Action::of_kind(i).kind_index(), i);
         }
+    }
+
+    #[test]
+    fn a_set_a_value_action_counts_as_a_value_used() {
+        let mut s = crate::ready::message("Shop", "Shop");
+        s.elements.push(Element::new(
+            "Reset",
+            Kind::Button(ButtonEl {
+                actions: vec![Action::SetValue {
+                    value: " Lives ".into(),
+                    to: 3.0,
+                }],
+                ..ButtonEl::default()
+            }),
+            Place::default(),
+        ));
+        let doc = UiDoc {
+            screens: vec![s],
+            ..UiDoc::default()
+        };
+        assert!(doc.values_used().contains("Lives"));
     }
 
     #[test]
