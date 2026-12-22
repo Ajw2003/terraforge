@@ -1,1 +1,0 @@
-- Fixed: Make a main menu and a HUD now has a step that shows where the score is on the HUD, how {Score} shows the score while playing, and has you make it say Coins.

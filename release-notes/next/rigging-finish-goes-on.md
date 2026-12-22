@@ -1,1 +1,0 @@
-- Fixed: Finish in the Rigging steps now moves a running guide on, so Rig and animate a character goes on to its next guide instead of staying on Make a clip.

@@ -1,2 +1,0 @@
-- New: Play your game with a gamepad. Its buttons are keys like Pad A and Pad RT, ready for your own controls, Jump and Fire1 take the pad as in Unity, the left stick moves Horizontal and Vertical, and game rules and C# scripts read both sticks and triggers.
-- Good to know: Building TerraForge on Linux now also needs libudev-dev.

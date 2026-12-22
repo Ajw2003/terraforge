@@ -1,1 +1,0 @@
-- Fixed: Set variable, Change variable and the other variable boxes in Logic list the values your screens show, like the ready-made HUD's Health, and UiScale, as Menus and HUD does. Picking one adds it as a public field the screen reads.

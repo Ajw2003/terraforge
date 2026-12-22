@@ -1,4 +1,0 @@
-- Fixed: Guide steps that add boxes and link them, or open Edit shape and then extrude, now wait until the last part is done before they tick, so their words stay in view until then.
-- Fixed: Get your own model game-ready asks for Far scenery detail levels, since Balanced is already picked and pressing it never ticked the step.
-- Better: Make a game prop says how to colour a new material slot and pick it in the list beside Give picked faces this material. Make a material starts from the Colour box a new material already has.
-- Better: Make the coin count, Win and lose and Place more coins say when the score shows on screen and why You win waits for five coins. Guide pictures light the top bar, Tool shelf and Inspector wherever a step uses them.
