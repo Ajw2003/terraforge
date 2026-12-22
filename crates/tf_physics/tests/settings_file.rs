@@ -14,6 +14,7 @@ fn settings_round_trip_through_json() {
         grip: 0.2,
         trigger_zone: true,
         can_skip_on_water: true,
+        layer: 8,
     };
     let text = serde_json::to_string(&s).unwrap();
     let back: Settings = serde_json::from_str(&text).unwrap();

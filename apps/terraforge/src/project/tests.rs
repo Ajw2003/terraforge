@@ -185,11 +185,14 @@ fn change_everything(a: &mut EditorApp, rock: &std::path::Path) {
         keys: vec!["Up".into()],
         negative: vec!["Down".into()],
     }];
+    a.logic.layers.names[8] = "Enemy".into();
+    a.logic.layers.set_ignore(8, 8, true);
     a.physics.by_key.insert(
         "builtin:pine_tree".into(),
         tf_physics::Settings {
             moves: tf_physics::Moves::PushedByPhysics,
             bounce: 0.9,
+            layer: 8,
             ..tf_physics::Settings::default()
         },
     );
@@ -268,6 +271,8 @@ fn check_everything(a: &EditorApp, b: &EditorApp) {
     assert!(!b.physics.by_key.is_empty());
     assert_eq!(b.logic.behaviours, a.logic.behaviours, "game rules");
     assert_eq!(b.logic.controls, a.logic.controls, "the game's controls");
+    assert_eq!(b.logic.layers, a.logic.layers, "the game's layers");
+    assert_ne!(b.logic.layers, tf_physics::Layers::default());
     assert_eq!(
         b.logic.behaviours["builtin:boulder"][0].graph.nodes().len(),
         2

@@ -318,7 +318,7 @@ impl PlayWorld {
         }
         self.carry();
         for e in self.physics.events() {
-            if let Event::Touched { a, b } = e {
+            if let Event::Touched { a, b, .. } = e {
                 for t in [a, b].into_iter().flatten() {
                     if t != PLAYER {
                         self.touched.insert(t.0);
@@ -644,6 +644,40 @@ impl PlayWorld {
         true
     }
 
+    /// The project's layers: names, and which don't touch. Call before play.
+    pub fn set_layers(&mut self, layers: &tf_physics::Layers) {
+        self.physics.set_layers(layers);
+    }
+
+    pub fn layers(&self) -> &tf_physics::Layers {
+        self.physics.layers()
+    }
+
+    /// A thing's layer, as Unity's `gameObject.layer`. The player is on
+    /// Default.
+    pub fn layer(&self, id: u64) -> Option<u8> {
+        if id == PLAYER.0 {
+            return Some(0);
+        }
+        Some(self.find(id)?.settings.layer)
+    }
+
+    /// Move a thing to another layer while playing.
+    pub fn set_layer(&mut self, id: u64, layer: u8) -> bool {
+        let Some(&i) = self.index.get(&id) else {
+            return false;
+        };
+        let layer = layer.min(tf_physics::LAYERS - 1);
+        self.things[i].settings.layer = layer;
+        self.physics.set_layer(ThingId(id), layer);
+        true
+    }
+
+    /// Unity's `Physics.IgnoreLayerCollision`, while playing.
+    pub fn ignore_layers(&mut self, a: u8, b: u8, ignore: bool) {
+        self.physics.ignore_layers(a, b, ignore);
+    }
+
     /// A thing's weight in kg, as its Physics settings give it.
     pub fn mass(&self, id: u64) -> Option<f32> {
         let t = self.find(id)?;
@@ -656,16 +690,17 @@ impl PlayWorld {
     }
 
     /// Unity's `Physics.Raycast`: the first solid thing, the player or the
-    /// ground along a ray, skipping shapes the ray starts inside.
-    pub fn raycast(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<tf_physics::Hit> {
-        self.physics.raycast(origin, dir, max)
+    /// ground along a ray, skipping shapes the ray starts inside, on the
+    /// layers in `mask`.
+    pub fn raycast(&self, origin: Vec3, dir: Vec3, max: f32, mask: u32) -> Option<tf_physics::Hit> {
+        self.physics.raycast(origin, dir, max, mask)
     }
 
-    /// Unity's `Physics.OverlapSphere`: every thing reaching into the ball,
-    /// trigger zones and the player too, nearest first.
-    pub fn overlap_sphere(&self, centre: Vec3, radius: f32) -> Vec<u64> {
+    /// Unity's `Physics.OverlapSphere`: every thing on the layers in `mask`
+    /// reaching into the ball, trigger zones and the player too, nearest first.
+    pub fn overlap_sphere(&self, centre: Vec3, radius: f32, mask: u32) -> Vec<u64> {
         self.physics
-            .overlap_sphere(centre, radius)
+            .overlap_sphere(centre, radius, mask)
             .into_iter()
             .map(|t| t.0)
             .collect()
@@ -1101,7 +1136,9 @@ fn event_names(e: &Event, id: u64) -> bool {
     let is = |t: ThingId| t.0 == id;
     match *e {
         Event::Entered { zone, other } | Event::Left { zone, other } => is(zone) || is(other),
-        Event::Touched { a, b } => a.is_some_and(is) || b.is_some_and(is),
+        Event::Touched { a, b, .. } | Event::Untouched { a, b } => {
+            a.is_some_and(is) || b.is_some_and(is)
+        }
     }
 }
 

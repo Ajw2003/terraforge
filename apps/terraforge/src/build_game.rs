@@ -64,6 +64,8 @@ pub struct GameInfo {
     pub made_with: String,
     /// The C# scripts program, in the `scripts` folder, when there are scripts.
     pub scripts: Option<String>,
+    /// The first scene's name, for Scene name and a Load scene back to it.
+    pub scene: String,
 }
 
 impl GameInfo {
@@ -277,7 +279,9 @@ impl EditorApp {
             player: self.play.kind.word().into(),
             made_with: crate::updater::CURRENT_VERSION.into(),
             scripts: scripts.map(str::to_owned),
+            scene: self.project.name(),
         };
+        self.bundle_levels(&mut file)?;
         file.put(
             GAME_INFO,
             serde_json::to_vec_pretty(&info).map_err(|e| e.to_string())?,

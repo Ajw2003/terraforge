@@ -221,7 +221,8 @@ pub const SECTIONS: &[Section] = &[
         what: "game rules",
         save: |app, out| {
             out.json("behaviours.json", &app.logic.behaviours)?;
-            out.json("controls.json", &app.logic.controls)
+            out.json("controls.json", &app.logic.controls)?;
+            out.json("layers.json", &app.logic.layers)
         },
         load: |app, i| {
             app.logic.behaviours = i.json("behaviours.json")?;
@@ -230,6 +231,14 @@ pub const SECTIONS: &[Section] = &[
                 Some(_) => i.json("controls.json")?,
                 None => Vec::new(),
             };
+            app.logic.layers = match i.get("layers.json") {
+                Some(_) => i.json("layers.json")?,
+                None => Default::default(),
+            };
+            app.logic
+                .layers
+                .names
+                .resize(tf_physics::LAYERS as usize, String::new());
             app.logic.after_load();
             // Scripts from a file run only once the user says so.
             app.scripts = crate::csharp_ui::ScriptsState {
@@ -241,6 +250,7 @@ pub const SECTIONS: &[Section] = &[
         reset: |app| {
             app.logic.behaviours.clear();
             app.logic.controls.clear();
+            app.logic.layers = Default::default();
             app.logic.after_load();
             app.scripts = Default::default();
         },

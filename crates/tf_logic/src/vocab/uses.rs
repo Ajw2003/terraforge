@@ -11,6 +11,75 @@ impl Op {
             Op::PlayStarts => {
                 "Setting things up once: starting values, the first screen, a timer for the whole game."
             }
+            Op::WhenMade => "Setting up a thing's own values before any rules ask it for them.",
+            Op::WhenShown => "Starting a sound or a timer again when a thing comes back.",
+            Op::WhenHidden => {
+                "Pausing what a thing does while it is out of the game: its sounds, its timers."
+            }
+            Op::WhenDestroyed => {
+                "An enemy that drops a coin or adds to the score when it is destroyed."
+            }
+            Op::SaveInt => {
+                "A high score, the last level reached or coins collected, kept for the next time the game opens."
+            }
+            Op::SaveFloat => {
+                "Settings with a point in them, like the music volume or the mouse speed."
+            }
+            Op::SaveString => {
+                "The player's name, or one of your structs turned into text for a save slot."
+            }
+            Op::LoadInt => {
+                "Reading the high score or the level reached when play starts, with 0 the first time."
+            }
+            Op::LoadFloat => {
+                "Reading a setting back when play starts, with its normal value as Default."
+            }
+            Op::LoadString => "Reading back the player's name or a save slot.",
+            Op::HasSaved => {
+                "Telling the first time the game is played from a game that was played before, or whether a save slot is used."
+            }
+            Op::DeleteSaved => "Emptying one save slot, or a Reset high score button.",
+            Op::DeleteAllSaved => {
+                "A Start again from nothing button that forgets everything the game saved."
+            }
+            Op::ToJson => {
+                "A save slot: turn the struct that holds the level, health and position into text, then Save string it."
+            }
+            Op::FromJson => {
+                "Loading a save slot: Load string the text, then turn it back into your struct."
+            }
+            Op::LoadScene => {
+                "Going to the next level when the player reaches the exit, or back to the menu scene."
+            }
+            Op::SceneName => {
+                "Rules shared by several levels that act a little differently in each, or saving which level was reached."
+            }
+            Op::StartRepeatingTimer => {
+                "Something that happens again and again: a spawner every 3 seconds, a clock that ticks."
+            }
+            Op::StopTimer => "Stopping a spawner, or a countdown that is no longer needed.",
+            Op::SetRulesOn => {
+                "Switching a thing's behaviour off for a while, like an enemy that stops chasing when stunned."
+            }
+            Op::RulesOn => "Checking whether a behaviour is switched on before relying on it.",
+            Op::WaitUntil => {
+                "Waiting for something to happen in the middle of a chain: until the door is open, until the score reaches 10."
+            }
+            Op::StopWaiting => {
+                "Calling off what was planned: a stunned enemy stops its attack that was waiting to land."
+            }
+            Op::EveryFrame => {
+                "What only needs to look smooth: a camera that eases after the player, a spinning coin, a pause menu that waits for a key while Game speed is 0."
+            }
+            Op::AfterEveryStep => {
+                "Following something after it has moved this step: a camera or a name tag that stays on a moving thing."
+            }
+            Op::GameSpeed => {
+                "Showing whether the game is paused, or slowing a timer with the game."
+            }
+            Op::SetGameSpeed => {
+                "Pause menus (0 to stop, 1 to go on), slow motion when something big happens."
+            }
             Op::EveryStep => {
                 "Anything that must keep happening, like moving a thing a little each step or checking a distance. Keep it light: it runs 60 times a second."
             }
@@ -23,7 +92,10 @@ impl Op {
                 "On a trigger zone: closing the door again, stopping a sound when the player walks away."
             }
             Op::SomethingTouches => {
-                "On a solid thing: a ball hitting a wall, an enemy bumping the player."
+                "On a solid thing: a ball hitting a wall, an enemy bumping the player, a crash that only hurts above a set Speed, sparks at the Point."
+            }
+            Op::SomethingStopsTouching => {
+                "On a solid thing: a pressure plate that lifts when nothing stands on it, leaving the ground for a jump."
             }
             Op::TimerEnds => {
                 "Doing something later without waiting in a chain: a bomb that goes off, a round that ends."
@@ -416,6 +488,21 @@ impl Op {
             }
             Op::ThingsNear => {
                 "Explosions that push everything close by, pickups that pull coins in, an enemy that notices what is around it."
+            }
+            Op::LayerOf => {
+                "Telling enemies from walls when a ray hits something: check whether its layer is Enemy."
+            }
+            Op::SetLayer => {
+                "A ghost power that walks through walls, a dead enemy that the player's bullets stop hitting."
+            }
+            Op::LayerNamed => {
+                "Comparing with Layer of, or giving Set layer and Layers pass through a layer by its name."
+            }
+            Op::LayerMask => {
+                "A ray that only looks for the ground under the feet, an explosion that only pushes enemies."
+            }
+            Op::IgnoreLayers => {
+                "Bullets that pass through their own team, a door that lets the player through once a key is found."
             }
             Op::CallOn => {
                 "Letting the other thing decide: a bullet calls TakeDamage(10) on what it hits, and the enemy's own method takes the health, plays the hurt sound and checks for 0."

@@ -1,0 +1,1 @@
+- New: Rules for a thing's life, as in Unity: When this is made, When shown, When hidden and When destroyed, so an enemy can drop a coin when it is destroyed. Turn rules on or off, Wait until something is true, stop chains that are waiting, and start timers that repeat, like a spawner every 3 seconds. C# scripts get the same.

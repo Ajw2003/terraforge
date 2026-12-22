@@ -26,6 +26,7 @@ mod controls;
 mod copy_tests;
 mod defs;
 mod fields;
+mod layers;
 #[cfg(test)]
 mod layout_tests;
 mod list;
@@ -45,6 +46,10 @@ pub struct LogicState {
     /// with the rules.
     pub controls: tf_logic::input::Controls,
     pub committed_controls: tf_logic::input::Controls,
+    /// The game's layers: names, and which don't touch (Unity's Tags and
+    /// Layers and layer collision matrix). Saved, and undoable with the rules.
+    pub layers: tf_physics::Layers,
+    pub committed_layers: tf_physics::Layers,
     pub edit_label: Option<String>,
     /// What the rules being edited are on: [`SCENE`] or a Library or model key.
     pub owner: Option<String>,
@@ -85,6 +90,8 @@ pub enum DefPick {
     Enum(usize),
     Struct(usize),
     Control(usize),
+    /// A layer, by its number.
+    Layer(u8),
 }
 
 /// The tabs of the left column in Logic mode.
@@ -169,6 +176,7 @@ impl LogicState {
     pub fn after_undo(&mut self) {
         self.committed = self.behaviours.clone();
         self.committed_controls = self.controls.clone();
+        self.committed_layers = self.layers.clone();
         if self.current().is_none() {
             self.open = 0;
         }
@@ -196,6 +204,7 @@ impl LogicState {
         self.behaviours.retain(|_, l| !l.is_empty());
         self.committed = self.behaviours.clone();
         self.committed_controls = self.controls.clone();
+        self.committed_layers = self.layers.clone();
         self.owner = None;
         self.open = 0;
         self.view = GraphView::default();
@@ -331,6 +340,10 @@ impl GraphLook<LogicNode> for Look {
             },
             Op::NewStruct => match kind.ty {
                 Some(t) => format!("new {}", self.defs.type_name(t)),
+                None => kind.title(),
+            },
+            Op::FromJson => match kind.ty {
+                Some(t) => format!("From JSON: {}", self.defs.type_name(t)),
                 None => kind.title(),
             },
             Op::SetStructField if !kind.member.is_empty() => {
@@ -1015,6 +1028,7 @@ impl EditorApp {
             DefPick::Enum(i) => i < b.enums.len(),
             DefPick::Struct(i) => i < b.structs.len(),
             DefPick::Control(i) => i < self.logic.controls.len(),
+            DefPick::Layer(l) => !self.logic.layers.name(l).is_empty(),
         }
     }
 
@@ -1029,8 +1043,9 @@ impl EditorApp {
             DefPick::Enum(i) => ("Enum", Kind::Look, b.enums[i].name.clone()),
             DefPick::Struct(i) => ("Struct", Kind::Parts, b.structs[i].name.clone()),
             DefPick::Control(i) => ("Control", Kind::Play, self.logic.controls[i].name.clone()),
+            DefPick::Layer(l) => ("Layer", Kind::Motion, self.logic.layers.name(l).to_owned()),
         };
-        let place = if matches!(def, DefPick::Control(_)) {
+        let place = if matches!(def, DefPick::Control(_) | DefPick::Layer(_)) {
             "shared by every behaviour in the scene".to_owned()
         } else {
             place.to_owned()
@@ -1039,6 +1054,7 @@ impl EditorApp {
         match def {
             DefPick::Field(i) => self.logic_fields(ui, Some(i)),
             DefPick::Control(i) => self.logic_controls(ui, Some(i)),
+            DefPick::Layer(l) => self.logic_layer(ui, l),
             other => self.logic_defs(ui, Some(other)),
         }
     }
@@ -1154,7 +1170,8 @@ impl EditorApp {
             reached = reach_settings(ui, id, &self.logic.behaviours, &mut k);
             changed |= reached;
         }
-        if k.op.follows_links() && !tf_logic::others::reaches_out(k.op) {
+        // From JSON's type is its Struct picker.
+        if k.op.follows_links() && !tf_logic::others::reaches_out(k.op) && k.op != Op::FromJson {
             let now = typing.box_kind(id);
             ui.horizontal(|ui| {
                 ui.label("Works in");
@@ -1258,7 +1275,10 @@ impl EditorApp {
 
     pub fn flush_logic_edits(&mut self) {
         let l = &mut self.logic;
-        if l.behaviours == l.committed && l.controls == l.committed_controls {
+        if l.behaviours == l.committed
+            && l.controls == l.committed_controls
+            && l.layers == l.committed_layers
+        {
             return;
         }
         // A field's type or sharing may have changed: the Field of boxes in
@@ -1270,8 +1290,11 @@ impl EditorApp {
             .unwrap_or_else(|| "Changed game rules".into());
         let before = std::mem::replace(&mut l.committed, l.behaviours.clone());
         let controls = std::mem::replace(&mut l.committed_controls, l.controls.clone());
-        self.history
-            .push(label, crate::history::Snapshot::logic(before, controls));
+        let layers = std::mem::replace(&mut l.committed_layers, l.layers.clone());
+        self.history.push(
+            label,
+            crate::history::Snapshot::logic(before, controls, layers),
+        );
     }
 }
 
@@ -1407,7 +1430,7 @@ fn own_type_settings(
 ) -> bool {
     let mut changed = false;
     match k.op {
-        Op::EnumValue | Op::NewStruct => {
+        Op::EnumValue | Op::NewStruct | Op::FromJson => {
             let enums = k.op == Op::EnumValue;
             let (word, choices): (&str, Vec<PinKind>) = if enums {
                 (
@@ -1458,7 +1481,11 @@ fn own_type_settings(
                     .note(if enums {
                         "Enum\nWhich of your enums this value is from."
                     } else {
-                        "Struct\nWhich of your structs this box makes. Its fields become the box's inputs."
+                        if k.op == Op::FromJson {
+                            "Struct\nWhich of your structs the JSON text is turned into."
+                        } else {
+                            "Struct\nWhich of your structs this box makes. Its fields become the box's inputs."
+                        }
                     });
             });
         }
@@ -1887,6 +1914,19 @@ mod tests {
         assert!(a.logic.controls.is_empty(), "undo takes the control out");
         a.redo();
         assert_eq!(a.logic.controls[0].name, "Shoot");
+    }
+
+    #[test]
+    fn naming_a_layer_is_one_undo_step() {
+        let mut a = editor();
+        let layer = a.add_layer().expect("a free layer");
+        assert_eq!(layer, 3, "Unity's first free layer");
+        a.flush_logic_edits();
+        assert_eq!(a.logic.layers.name(3), "Layer 3");
+        a.undo();
+        assert_eq!(a.logic.layers.name(3), "", "undo takes the name off");
+        a.redo();
+        assert_eq!(a.logic.layers.name(3), "Layer 3");
     }
 
     #[test]

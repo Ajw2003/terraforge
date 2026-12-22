@@ -458,6 +458,9 @@ impl LogicNode {
                 start(1, Value::Number(1.0));
             }
             Op::Scale => start(1, Value::Number(1.0)),
+            // Unity's defaults: every layer but Ignore Raycast, every layer.
+            Op::CastRay => start(4, Value::Int(tf_physics::DEFAULT_RAYCAST as i32)),
+            Op::ThingsNear => start(2, Value::Int(-1)),
             Op::Join => start(0, Value::Text("Score: ".into())),
             Op::DebugLog => start(1, Value::Text("Hello".into())),
             Op::MakeColor => {

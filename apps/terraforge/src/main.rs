@@ -24,6 +24,7 @@ mod help;
 mod history;
 mod layout;
 mod left_off;
+mod levels;
 mod library_ui;
 mod logic_ui;
 mod look_ui;

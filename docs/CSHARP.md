@@ -54,9 +54,14 @@ out:
 | Method | When it runs |
 |---|---|
 | `WhenPlayStarts()` | once, on the first step |
-| `EveryStep(float seconds)` | every fixed step, 60 a second |
+| `EveryStep(float seconds)` | every fixed step, 60 a second (Unity's `FixedUpdate`) |
+| `EveryFrame(float seconds)` | once a frame, after the frame's steps (Unity's `Update`); at `Time.timeScale` 0 keys and screen buttons still arrive |
+| `AfterEveryStep(float seconds)` | at the end of each step, after every `EveryStep` (Unity's `LateUpdate`) |
+| `WhenMade()` | when the thing comes into the game, before `WhenPlayStarts` (Unity's `Awake`) |
+| `WhenShown()`, `WhenHidden()`, `WhenDestroyed()` | the step after the thing is shown, hidden or destroyed (Unity's `OnEnable`, `OnDisable`, `OnDestroy`); they run though the thing is away |
 | `WhenSomethingEnters(Thing other)`, `WhenSomethingLeaves(Thing other)` | a thing goes in or out of this trigger zone |
-| `WhenSomethingTouches(Thing other)` | something touches this thing |
+| `WhenSomethingTouches(Thing other, Touch touch)` | something touches this thing: `touch.point`, `touch.normal` and `touch.speed`, as Unity's `Collision` (the one-parameter form still works) |
+| `WhenSomethingStopsTouching(Thing other)` | something stops touching this thing, as `OnCollisionExit` |
 | `WhenKeyPressed(string key)`, `WhenKeyReleased(string key)` | a key, such as `E` or `Space` |
 | `WhenMessageArrives(string message, float value)` | a message sent by a script or a graph, one step later, with its number (the one-parameter form still works) |
 | `WhenTimerEnds(string timer)` | a timer started with `StartTimer` |
@@ -83,6 +88,16 @@ with their fields as the original's are now (lists and arrays copied, not shared
 and set its public fields and call its public methods. A `static` field is shared by every thing
 its class is on, as in Unity. `thing.SendMessage("Hit", 2.5f)` sends a message to that one thing's
 behaviours; `SendMessage("Hit")` still sends to everything.
+`enabled = false` stops a behaviour's event methods (not its waiting ones), `await WaitUntil(() => doorOpen)` waits a
+step at a time, `StopAllCoroutines()` ends its waiting methods, and `StartRepeatingTimer("spawn", 1f, 3f)` and
+`StopTimer("spawn")` are Unity's `InvokeRepeating` and `CancelInvoke` for `WhenTimerEnds`.
+`SceneManager.LoadScene("Level2")` plays another scene when the step ends, and `SceneManager.GetActiveScene().name`
+says which is playing.
+`PlayerPrefs` keeps ints, floats and strings between plays (`SetInt`, `GetInt("best", 0)`, `HasKey`, `DeleteKey`,
+`DeleteAll`), shared with the graphs' Saving boxes. `JsonUtility.ToJson(slot)` and `JsonUtility.FromJson<Slot>(text)` write
+and read a struct's public fields as JSON, the same text as the To JSON and From JSON boxes.
+`Time.time`, `Time.deltaTime` (a frame's seconds in `EveryFrame`, a step's elsewhere), `Time.fixedDeltaTime`
+and `Time.timeScale` (set it to 0 to pause) are Unity's `Time`.
 Unity's `Input` reads keys, the mouse, axes and buttons as the step saw them: `Input.GetKey(KeyCode.Space)`,
 `GetKeyDown`, `GetKeyUp`, `GetMouseButton(0)`, `mousePosition`, `mousePositionDelta`, `mouseScrollDelta`,
 `GetAxis("Horizontal")`, `GetAxisRaw` and `GetButton("Jump")`, with the same keys, axes and buttons as the
@@ -95,7 +110,10 @@ stick x and y, left and right trigger.
 `thing.Rigidbody` is Unity's Rigidbody: `linearVelocity`, `angularVelocity`, `mass`, `useGravity` and
 `AddForce(force, ForceMode.Impulse)`, with the same rules as the Physics boxes. `Physics.Raycast(origin,
 direction, out RaycastHit hit, maxDistance)` gives `hit.thing`, `hit.point`, `hit.normal` and `hit.distance`, and
-`Physics.OverlapSphere(position, radius)` gives a `List<Thing>` (Unity gives colliders).
+`Physics.OverlapSphere(position, radius)` gives a `List<Thing>` (Unity gives colliders). Both take Unity's
+`layerMask` last (`Physics.DefaultRaycastLayers` and `Physics.AllLayers` when left out). `thing.layer` reads
+and sets a thing's layer, `LayerMask.NameToLayer`, `LayerToName` and `GetMask` use the names under Layers in
+the Logic list, and `Physics.IgnoreLayerCollision(a, b)` makes two layers pass through each other while playing.
 `Console.WriteLine` and `Debug.Log` show their last line in the strip above the view while playing. A behaviour's public `int`, `float`, `double`
 and `bool` fields show in screens' fill-ins and bars by name (case, spaces and punctuation
 ignored), and a screen's slider or toggle sets the public fields of that name. `Vars["name"]`
@@ -161,6 +179,9 @@ scripts did:
   `[thing or null, px, py, pz, nx, ny, nz, distance]` or null), `{"ask": {"near": [x, y, z, r]}}`
   (the things' ids) and `{"ask": {"body": id}}` (`[vx, vy, vz, sx, sy, sz, mass, pushed, gravity]`
   or null).
+- The first step, and any step after the graphs change a saved value, carries `"saved": {key: {"int": 3}}`
+  (or `{"float": 0.5}`, `{"string": "..."}`); `PlayerPrefs` answers with `{"save": [key, {"int": 3}]}`,
+  `{"delete_saved": key}` and `{"delete_all_saved": true}` commands.
 - An error is `{"error": {"class", "message", "file", "line"}}`; `{"quit": true}` ends it.
 - `--describe` prints each class's tweaks and `[Action]` methods.
 

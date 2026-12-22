@@ -329,6 +329,16 @@ namespace TerraForge
     /// <summary>How AddForce acts, as Unity's ForceMode.</summary>
     public enum ForceMode { Force, Acceleration, Impulse, VelocityChange }
 
+    /// <summary>Where and how hard something touched, from WhenSomethingTouches(Thing other, Touch touch),
+    /// as Unity's Collision: the point, the surface's normal (pointing away from other toward this
+    /// thing) and how fast they came together along it, in metres a second.</summary>
+    public struct Touch
+    {
+        public Position point;
+        public Position normal;
+        public float speed;
+    }
+
     /// <summary>What Physics.Raycast hit: the thing (null for the ground), where, the surface's normal and how far.</summary>
     public struct RaycastHit
     {
@@ -345,14 +355,224 @@ namespace TerraForge
         /// The first solid thing, the player or the ground along a line. Things the line starts inside and
         /// trigger zones are passed through, as in Unity.
         /// </summary>
-        public static bool Raycast(Position origin, Position direction, out RaycastHit hitInfo, float maxDistance = float.PositiveInfinity) =>
-            Host.Raycast(origin, direction, out hitInfo, maxDistance);
+        public static bool Raycast(Position origin, Position direction, out RaycastHit hitInfo, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers) =>
+            Host.Raycast(origin, direction, out hitInfo, maxDistance, layerMask);
 
-        public static bool Raycast(Position origin, Position direction, float maxDistance = float.PositiveInfinity) =>
-            Host.Raycast(origin, direction, out _, maxDistance);
+        public static bool Raycast(Position origin, Position direction, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers) =>
+            Host.Raycast(origin, direction, out _, maxDistance, layerMask);
 
         /// <summary>Every thing reaching into a ball, nearest first: solid things, trigger zones and the player.</summary>
-        public static List<Thing> OverlapSphere(Position position, float radius) => Host.OverlapSphere(position, radius);
+        public static List<Thing> OverlapSphere(Position position, float radius, int layerMask = AllLayers) => Host.OverlapSphere(position, radius, layerMask);
+
+        /// <summary>Every layer but Ignore Raycast, as Unity's.</summary>
+        public const int DefaultRaycastLayers = ~(1 << 2);
+        /// <summary>Every layer.</summary>
+        public const int AllLayers = -1;
+
+        /// <summary>Things on layers a and b pass through each other (or bump again with false), while playing.</summary>
+        public static void IgnoreLayerCollision(int layer1, int layer2, bool ignore = true) => Host.IgnoreLayers(layer1, layer2, ignore);
+    }
+
+    /// <summary>Unity's Time: how long play has run, a step's or a frame's seconds, and the game's speed.</summary>
+    public static class Time
+    {
+        /// <summary>Seconds of play so far, slowed by timeScale.</summary>
+        public static float time => Host.Step * Host.StepSeconds;
+        /// <summary>In EveryFrame the frame's seconds, slowed by timeScale; elsewhere a step's.</summary>
+        public static float deltaTime => Host.InFrame ? Host.FrameSeconds : Host.StepSeconds;
+        /// <summary>A step's seconds: 1/60.</summary>
+        public static float fixedDeltaTime => Host.StepSeconds;
+        /// <summary>How fast the game runs: 1 normal, 0.5 half, 0 stopped.</summary>
+        public static float timeScale
+        {
+            get => Host.Speed;
+            set => Host.SetSpeed(value);
+        }
+    }
+
+    /// <summary>A scene, as Unity's SceneManager gives it.</summary>
+    public readonly struct Scene
+    {
+        public readonly string name;
+        internal Scene(string name) { this.name = name; }
+    }
+
+    /// <summary>Unity's SceneManager: go to another level, or ask which one is playing.</summary>
+    public static class SceneManager
+    {
+        /// <summary>When this step ends, the scene file of this name beside this one plays in its place, from its start.</summary>
+        public static void LoadScene(string sceneName) => Host.LoadScene(sceneName);
+        public static Scene GetActiveScene() => new Scene(Host.SceneName);
+    }
+
+    /// <summary>Unity's PlayerPrefs: ints, floats and strings kept under a key, even after the game closes.</summary>
+    public static class PlayerPrefs
+    {
+        public static void SetInt(string key, int value) => Host.Save(key, value);
+        public static void SetFloat(string key, float value) => Host.Save(key, value);
+        public static void SetString(string key, string value) => Host.Save(key, value ?? "");
+        /// <summary>What is saved under key, or defaultValue when nothing is or it isn't an int.</summary>
+        public static int GetInt(string key, int defaultValue = 0) =>
+            key != null && Host.Saved.TryGetValue(key, out var v) && v is int i ? i : defaultValue;
+        public static float GetFloat(string key, float defaultValue = 0f) =>
+            key != null && Host.Saved.TryGetValue(key, out var v) && v is float f ? f : defaultValue;
+        public static string GetString(string key, string defaultValue = "") =>
+            key != null && Host.Saved.TryGetValue(key, out var v) && v is string t ? t : defaultValue;
+        public static bool HasKey(string key) => key != null && Host.Saved.ContainsKey(key);
+        public static void DeleteKey(string key) => Host.DeleteSaved(key);
+        public static void DeleteAll() => Host.DeleteAllSaved();
+        /// <summary>Saved values are written when play stops and after each change, so Save has nothing more to do.</summary>
+        public static void Save() { }
+    }
+
+    /// <summary>
+    /// Unity's JsonUtility: one of your structs as JSON text and back, each public field by its name, the same text
+    /// the Logic boxes To JSON and From JSON write.
+    /// </summary>
+    public static class JsonUtility
+    {
+        const int Deepest = 16;
+        static readonly System.Text.Json.JsonSerializerOptions Text = new System.Text.Json.JsonSerializerOptions
+        {
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        };
+        static readonly System.Globalization.CultureInfo Plain = System.Globalization.CultureInfo.InvariantCulture;
+
+        public static string ToJson(object obj)
+        {
+            var sb = new System.Text.StringBuilder();
+            Write(sb, obj, 0);
+            return sb.ToString();
+        }
+
+        static void Write(System.Text.StringBuilder sb, object v, int depth)
+        {
+            switch (v)
+            {
+                case null:
+                case Thing _:
+                    sb.Append("null");
+                    return;
+                case bool b: sb.Append(b ? "true" : "false"); return;
+                case string t: sb.Append(System.Text.Json.JsonSerializer.Serialize(t, Text)); return;
+                case char c: sb.Append(System.Text.Json.JsonSerializer.Serialize(c.ToString(), Text)); return;
+                case float f: sb.Append(float.IsFinite(f) ? f.ToString(Plain) : "0"); return;
+                case double d: sb.Append(double.IsFinite(d) ? d.ToString(Plain) : "0"); return;
+                case int i: sb.Append(i.ToString(Plain)); return;
+                case Enum e: sb.Append(Convert.ToInt32(e, Plain).ToString(Plain)); return;
+                case System.Collections.IList list:
+                    sb.Append('[');
+                    for (int n = 0; n < list.Count; n++)
+                    {
+                        if (n > 0) sb.Append(',');
+                        Write(sb, list[n], depth + 1);
+                    }
+                    sb.Append(']');
+                    return;
+            }
+            sb.Append('{');
+            if (depth < Deepest)
+            {
+                bool first = true;
+                foreach (var f in v.GetType().GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+                {
+                    if (!first) sb.Append(',');
+                    first = false;
+                    sb.Append(System.Text.Json.JsonSerializer.Serialize(f.Name, Text)).Append(':');
+                    Write(sb, f.GetValue(v), depth + 1);
+                }
+            }
+            sb.Append('}');
+        }
+
+        /// <summary>A T made from JSON text: fields the text leaves out keep their default.</summary>
+        public static T FromJson<T>(string json)
+        {
+            System.Text.Json.JsonDocument doc;
+            try { doc = System.Text.Json.JsonDocument.Parse(json ?? ""); }
+            catch (System.Text.Json.JsonException e)
+            {
+                throw new ArgumentException($"This text isn't JSON ({e.Message}), so it can't be turned into a {typeof(T).Name}.");
+            }
+            using (doc) return (T)Read(typeof(T), doc.RootElement, 0);
+        }
+
+        static object Read(Type t, System.Text.Json.JsonElement j, int depth)
+        {
+            var kind = j.ValueKind;
+            double Num(System.Text.Json.JsonElement e) => e.ValueKind == System.Text.Json.JsonValueKind.Number ? e.GetDouble() : 0.0;
+            if (t == typeof(int)) return (int)Num(j);
+            if (t == typeof(float)) return (float)Num(j);
+            if (t == typeof(double)) return Num(j);
+            if (t == typeof(bool)) return kind == System.Text.Json.JsonValueKind.True;
+            if (t == typeof(string)) return kind == System.Text.Json.JsonValueKind.String ? j.GetString() : "";
+            if (t == typeof(char))
+            {
+                string c = kind == System.Text.Json.JsonValueKind.String ? j.GetString() : "";
+                return string.IsNullOrEmpty(c) ? '\0' : c[0];
+            }
+            if (t.IsEnum) return Enum.ToObject(t, (int)Num(j));
+            if (t == typeof(Thing)) return null;
+            bool isList = t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>);
+            if (t.IsArray || isList)
+            {
+                var elem = t.IsArray ? t.GetElementType() : t.GetGenericArguments()[0];
+                var items = new List<object>();
+                if (kind == System.Text.Json.JsonValueKind.Array && depth < Deepest)
+                    foreach (var x in j.EnumerateArray()) items.Add(Read(elem, x, depth + 1));
+                if (t.IsArray)
+                {
+                    var arr = Array.CreateInstance(elem, items.Count);
+                    for (int n = 0; n < items.Count; n++) arr.SetValue(items[n], n);
+                    return arr;
+                }
+                var list = (System.Collections.IList)Activator.CreateInstance(t);
+                foreach (var x in items) list.Add(x);
+                return list;
+            }
+            object made = Activator.CreateInstance(t);
+            foreach (var f in t.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+            {
+                if (kind == System.Text.Json.JsonValueKind.Object && depth < Deepest && j.TryGetProperty(f.Name, out var x))
+                    f.SetValue(made, Read(f.FieldType, x, depth + 1));
+                else if (f.FieldType == typeof(string) && f.GetValue(made) == null)
+                    f.SetValue(made, "");
+            }
+            return made;
+        }
+    }
+
+    /// <summary>Unity's LayerMask: layer numbers and masks from the names under Layers in the Logic list.</summary>
+    public static class LayerMask
+    {
+        static string[] names = new string[32];
+
+        internal static void SetNames(string[] all) => names = all;
+
+        /// <summary>The number of the layer with this name, or -1.</summary>
+        public static int NameToLayer(string layerName)
+        {
+            string want = (layerName ?? "").Trim();
+            if (want.Length == 0) return -1;
+            for (int i = 0; i < names.Length; i++)
+                if (string.Equals(names[i], want, StringComparison.OrdinalIgnoreCase)) return i;
+            return -1;
+        }
+
+        /// <summary>The name of layer number layer, or "".</summary>
+        public static string LayerToName(int layer) => layer >= 0 && layer < names.Length ? names[layer] ?? "" : "";
+
+        /// <summary>The layers with these names together, for Physics.Raycast and OverlapSphere.</summary>
+        public static int GetMask(params string[] layerNames)
+        {
+            int mask = 0;
+            foreach (var n in layerNames)
+            {
+                int l = NameToLayer(n);
+                if (l >= 0) mask |= 1 << l;
+            }
+            return mask;
+        }
     }
 
     /// <summary>
@@ -490,6 +710,15 @@ namespace TerraForge
             rightTrigger = pad[5];
         }
 
+        /// <summary>Once a frame has seen them, keys that went down or up and the mouse's movement are forgotten.</summary>
+        internal static void ClearEdges()
+        {
+            down.Clear();
+            up.Clear();
+            delta = default;
+            wheel = 0f;
+        }
+
         internal static void BeginStep(IEnumerable<(bool pressed, string key)> changes, Vector2? at, Vector2 moved, float notches)
         {
             down.Clear();
@@ -603,6 +832,13 @@ namespace TerraForge
         /// <summary>Its physics body: velocity, spin, forces and gravity, as Unity's GetComponent&lt;Rigidbody&gt;().</summary>
         public Rigidbody Rigidbody => new Rigidbody(Id);
 
+        /// <summary>Which layer it is on, 0 to 31, as Unity's gameObject.layer. The player is on Default (0).</summary>
+        public int layer
+        {
+            get => Host.Layer(Id);
+            set => Host.SetLayer(Id, value);
+        }
+
         /// <summary>
         /// The behaviour of this class on the thing, to read or set its public fields and call its public
         /// methods: <c>other.Get&lt;Enemy&gt;().health -= 10;</c>. Null when the thing has none, as Unity's
@@ -672,8 +908,11 @@ namespace TerraForge
     /// <summary>
     /// Game rules written in C#. Make a class that inherits this and add the methods you
     /// need, with the same names as the When boxes: WhenPlayStarts(), EveryStep(float seconds),
+    /// EveryFrame(float seconds) (Unity's Update), AfterEveryStep(float seconds) (LateUpdate),
     /// WhenKeyPressed(string key), WhenKeyReleased(string key), WhenSomethingEnters(Thing other),
-    /// WhenSomethingLeaves(Thing other), WhenSomethingTouches(Thing other),
+    /// WhenSomethingLeaves(Thing other), WhenSomethingTouches(Thing other, Touch touch) (or just
+    /// Thing other), WhenSomethingStopsTouching(Thing other),
+    /// WhenMade() (Awake), WhenShown(), WhenHidden(), WhenDestroyed() (OnEnable, OnDisable, OnDestroy),
     /// WhenTimerEnds(string timer), WhenMessageArrives(string message) and
     /// WhenButtonPressed(string button). Phones have their own, listed in Phones.cs.
     /// </summary>
@@ -681,6 +920,11 @@ namespace TerraForge
     {
         internal ulong? me;
         internal readonly Dictionary<string, ulong> timers = new Dictionary<string, ulong>();
+        /// <summary>Repeating timers' steps between ends, by name.</summary>
+        internal readonly Dictionary<string, ulong> repeats = new Dictionary<string, ulong>();
+
+        /// <summary>Off, these rules start nothing but WhenShown, WhenHidden and WhenDestroyed, as Unity's enabled. Waiting methods carry on.</summary>
+        public bool enabled = true;
         /// <summary>Public field values last sent to the screens, so only changes are sent.</summary>
         internal readonly Dictionary<string, float> shownFields = new Dictionary<string, float>();
 
@@ -796,7 +1040,31 @@ namespace TerraForge
 
         public void ShowText(string text) => Host.Text(text ?? "");
         public void SendMessage(string message) => Host.Message(message ?? "");
-        public void StartTimer(string timer, float seconds) => timers[timer ?? ""] = Host.Step + Host.StepsFor(seconds);
+        public void StartTimer(string timer, float seconds)
+        {
+            repeats.Remove(timer ?? "");
+            timers[timer ?? ""] = Host.Step + Host.StepsFor(seconds);
+        }
+
+        /// <summary>WhenTimerEnds(timer) after first seconds, then every every seconds, as Unity's InvokeRepeating.</summary>
+        public void StartRepeatingTimer(string timer, float first, float every)
+        {
+            repeats[timer ?? ""] = Host.StepsFor(every);
+            timers[timer ?? ""] = Host.Step + Host.StepsFor(first);
+        }
+
+        /// <summary>Stops a timer, repeating or not, as Unity's CancelInvoke.</summary>
+        public void StopTimer(string timer)
+        {
+            repeats.Remove(timer ?? "");
+            timers.Remove(timer ?? "");
+        }
+
+        /// <summary>Stops every method of these rules that is waiting at a Wait or WaitUntil, as Unity's StopAllCoroutines.</summary>
+        public void StopAllCoroutines() => Host.StopWaiting(this);
+
+        /// <summary>Wait until this is true, checking once a step: <c>await WaitUntil(() => doorOpen);</c></summary>
+        public UntilWait WaitUntil(Func<bool> until) => new UntilWait(until);
         public void StopPlay() => Host.Stop();
         /// <summary>Takes the thing out of the game for good, as Unity's <c>Destroy(gameObject)</c>. Stop brings it back.</summary>
         public void Destroy(Thing thing)
@@ -847,6 +1115,32 @@ namespace TerraForge
 
         static Thing Need(Thing thing, string what) =>
             thing ?? throw new InvalidOperationException($"There is no thing to {what}. Put this behaviour on a thing, or pass one in.");
+    }
+
+    /// <summary>What <c>WaitUntil</c> gives back, for <c>await</c>.</summary>
+    public readonly struct UntilWait
+    {
+        readonly Func<bool> until;
+        internal UntilWait(Func<bool> until) { this.until = until; }
+        public Awaiter GetAwaiter() => new Awaiter(until);
+
+        public readonly struct Awaiter : INotifyCompletion
+        {
+            readonly Func<bool> until;
+            internal Awaiter(Func<bool> until) { this.until = until; }
+            public bool IsCompleted => until();
+            public void OnCompleted(Action carryOn)
+            {
+                var check = until;
+                void Again()
+                {
+                    if (check()) carryOn();
+                    else Host.Later(Host.Step + 1, Again);
+                }
+                Host.Later(Host.Step + 1, Again);
+            }
+            public void GetResult() { }
+        }
     }
 
     /// <summary>What <c>Wait</c> gives back, for <c>await</c>.</summary>

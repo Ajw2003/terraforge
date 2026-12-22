@@ -144,10 +144,15 @@ pub fn lines(b: &Behaviour) -> Vec<Line> {
 /// name against.
 fn event_params(op: Op) -> (&'static str, Option<&'static str>) {
     match op {
-        Op::PlayStarts => ("", None),
-        Op::EveryStep => ("float seconds", None),
+        Op::PlayStarts | Op::WhenMade | Op::WhenShown | Op::WhenHidden | Op::WhenDestroyed => {
+            ("", None)
+        }
+        Op::EveryStep | Op::EveryFrame | Op::AfterEveryStep => ("float seconds", None),
         Op::KeyPressed | Op::KeyReleased => ("string key", Some("key")),
-        Op::SomethingEnters | Op::SomethingLeaves | Op::SomethingTouches => ("Thing other", None),
+        Op::SomethingEnters | Op::SomethingLeaves | Op::SomethingStopsTouching => {
+            ("Thing other", None)
+        }
+        Op::SomethingTouches => ("Thing other, Touch touch", None),
         Op::TimerEnds => ("string timer", Some("timer")),
         Op::MessageArrives => ("string message, float value", Some("message")),
         Op::ButtonPressed => ("string button", Some("button")),
@@ -284,7 +289,7 @@ impl<'a> Writer<'a> {
             let Some(node) = self.graph.node(n) else {
                 return false;
             };
-            node.kind.op == Op::Wait
+            matches!(node.kind.op, Op::Wait | Op::WaitUntil)
                 || (0..node.kind.outputs().len())
                     .any(|p| self.chain_waits(OutPin { node: n, pin: p }))
         })
@@ -389,6 +394,50 @@ impl<'a> Writer<'a> {
                 }
                 self.chain(event, then);
             }
+            Op::SaveInt | Op::SaveFloat | Op::SaveString => {
+                let s = format!(
+                    "{}({}, {});",
+                    k.op.word().csharp,
+                    arg(self, 1),
+                    arg(self, 2)
+                );
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::DeleteSaved => {
+                let s = format!("PlayerPrefs.DeleteKey({});", arg(self, 1));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::LoadScene => {
+                let s = format!("SceneManager.LoadScene({});", string(k.name.trim()));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::DeleteAllSaved => {
+                self.line(Some(id), "PlayerPrefs.DeleteAll();".into());
+                self.chain(event, then);
+            }
+            Op::SetGameSpeed => {
+                let s = format!("Time.timeScale = {};", arg(self, 1));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::SetLayer => {
+                let s = format!("{}.layer = {};", arg(self, 1), arg(self, 2));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::IgnoreLayers => {
+                let s = format!(
+                    "Physics.IgnoreLayerCollision({}, {}, {});",
+                    arg(self, 1),
+                    arg(self, 2),
+                    arg(self, 3)
+                );
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
             Op::SetVelocity | Op::SetSpin | Op::UseGravity => {
                 let field = match k.op {
                     Op::SetVelocity => "linearVelocity",
@@ -420,8 +469,13 @@ impl<'a> Writer<'a> {
                     format!("ray{}", taken + 1)
                 };
                 self.calls.insert(id, base.clone());
+                let mask = if self.given(id, 4, tf_physics::DEFAULT_RAYCAST as i32) {
+                    format!(", {}", arg(self, 4))
+                } else {
+                    String::new()
+                };
                 let s = format!(
-                    "bool {base}Hit = Physics.Raycast({}, {}, out RaycastHit {base}Info, {});",
+                    "bool {base}Hit = Physics.Raycast({}, {}, out RaycastHit {base}Info, {}{mask});",
                     arg(self, 1),
                     arg(self, 2),
                     arg(self, 3)
@@ -689,6 +743,33 @@ impl<'a> Writer<'a> {
                 self.line(Some(id), s);
                 self.chain(event, then);
             }
+            Op::WaitUntil => {
+                let s = format!("await WaitUntil(() => {});", arg(self, 1));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::StopWaiting => {
+                self.line(Some(id), "StopAllCoroutines();".into());
+                self.chain(event, then);
+            }
+            Op::StartRepeatingTimer => {
+                let s = format!(
+                    "StartRepeatingTimer({}, {}, {});",
+                    string(k.name.trim()),
+                    arg(self, 1),
+                    arg(self, 2)
+                );
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::StopTimer => {
+                self.line(Some(id), format!("StopTimer({});", string(k.name.trim())));
+                self.chain(event, then);
+            }
+            Op::SetRulesOn => {
+                self.line(Some(id), format!("enabled = {};", arg(self, 1)));
+                self.chain(event, then);
+            }
             Op::BuzzPhone => {
                 let s = format!(
                     "BuzzPhone({}, {}, {});",
@@ -732,6 +813,18 @@ impl<'a> Writer<'a> {
     }
 
     /// The C# for input `pin` of box `id`.
+    /// Whether input `pin` of box `id` is linked, or set to a number other
+    /// than C#'s `default` for that argument, so it must be written.
+    fn given(&self, id: NodeId, pin: usize, default: i32) -> bool {
+        self.graph.source(InPin { node: id, pin }).is_some()
+            || self
+                .graph
+                .node(id)
+                .and_then(|n| n.kind.values.get(pin))
+                .and_then(Option::as_ref)
+                .is_some_and(|v| v.int() != default)
+    }
+
     fn expr(&self, event: NodeId, id: NodeId, pin: usize) -> String {
         let Some(node) = self.graph.node(id) else {
             return "default".into();
@@ -767,8 +860,15 @@ impl<'a> Writer<'a> {
                     .pins
                     .get(from.pin.wrapping_sub(1))
                     .map_or_else(|| "default".into(), |p| p.name.trim().to_owned()),
-                Op::EveryStep => "seconds".into(),
+                Op::EveryStep | Op::EveryFrame | Op::AfterEveryStep => "seconds".into(),
                 Op::MessageArrives => "value".into(),
+                Op::SomethingTouches => match from.pin {
+                    2 => "touch.point",
+                    3 => "touch.normal",
+                    4 => "touch.speed",
+                    _ => "other",
+                }
+                .into(),
                 op if op.is_phone() => phones::event_value(op, from.pin),
                 _ => "other".into(),
             };
@@ -855,7 +955,25 @@ impl<'a> Writer<'a> {
             Op::VelocityOf => format!("{}.Rigidbody.linearVelocity", a(0)),
             Op::SpinOf => format!("{}.Rigidbody.angularVelocity", a(0)),
             Op::MassOf => format!("{}.Rigidbody.mass", a(0)),
+            Op::ThingsNear if self.given(from.node, 2, -1) => {
+                format!("Physics.OverlapSphere({}, {}, {})", a(0), a(1), a(2))
+            }
             Op::ThingsNear => format!("Physics.OverlapSphere({}, {})", a(0), a(1)),
+            Op::LayerOf => format!("{}.layer", a(0)),
+            Op::LayerNamed => format!(
+                "LayerMask.NameToLayer({})",
+                literal_in(None, &Value::Text(k.name.trim().to_owned()))
+            ),
+            Op::LayerMask => {
+                let names: Vec<String> = k
+                    .name
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty())
+                    .map(|n| literal_in(None, &Value::Text(n.to_owned())))
+                    .collect();
+                format!("LayerMask.GetMask({})", names.join(", "))
+            }
             Op::CallOn => self
                 .calls
                 .get(&from.node)
@@ -951,6 +1069,15 @@ impl<'a> Writer<'a> {
             Op::ReadInt | Op::ReadFloat => format!("{}({})", k.op.word().csharp, a(0)),
             Op::Random => format!("Random({}, {})", a(0), a(1)),
             Op::SecondsPlayed => "SecondsPlayed".into(),
+            Op::GameSpeed => "Time.timeScale".into(),
+            Op::LoadInt | Op::LoadFloat | Op::LoadString => {
+                format!("{}({}, {})", k.op.word().csharp, a(0), a(1))
+            }
+            Op::HasSaved => format!("PlayerPrefs.HasKey({})", a(0)),
+            Op::ToJson => format!("JsonUtility.ToJson({})", a(0)),
+            Op::SceneName => "SceneManager.GetActiveScene().name".into(),
+            Op::FromJson => format!("JsonUtility.FromJson<{}>({})", self.b.type_name(kind), a(0)),
+            Op::RulesOn => "enabled".into(),
             Op::IsKeyHeld | Op::KeyWentDown | Op::KeyWentUp => {
                 let key = crate::input::key_code(&k.name)
                     .map_or_else(|| string(k.name.trim()), |c| format!("KeyCode.{c}"));

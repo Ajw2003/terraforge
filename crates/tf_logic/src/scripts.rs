@@ -71,9 +71,34 @@ pub struct ScriptStart {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ScriptEvent {
-    Enters { me: u64, other: Option<u64> },
-    Leaves { me: u64, other: Option<u64> },
-    Touches { me: u64, other: Option<u64> },
+    Enters {
+        me: u64,
+        other: Option<u64>,
+    },
+    Leaves {
+        me: u64,
+        other: Option<u64>,
+    },
+    /// `touch` is seen from `me`.
+    Touches {
+        me: u64,
+        other: Option<u64>,
+        touch: tf_physics::Touch,
+    },
+    StopsTouching {
+        me: u64,
+        other: Option<u64>,
+    },
+    /// `me` was shown, hidden or destroyed last step.
+    Shown {
+        me: u64,
+    },
+    Hidden {
+        me: u64,
+    },
+    Destroyed {
+        me: u64,
+    },
 }
 
 /// One fixed step for the scripts.
@@ -111,6 +136,27 @@ pub struct ScriptStep {
     pub pad: [f32; 6],
     /// The game's own controls, when they changed since the last step.
     pub controls: Option<Vec<crate::input::Control>>,
+    /// The layers' names, 32 of them, on the first step.
+    pub layers: Option<Vec<String>>,
+    /// `Time.timeScale`.
+    pub speed: f32,
+    /// Every saved value (`PlayerPrefs`), on the first step and after the
+    /// boxes change one.
+    pub saved: Option<crate::SavedValues>,
+    /// The scene's name, on the first step.
+    pub scene: Option<String>,
+}
+
+/// One frame for the scripts' EveryFrame, as Unity's Update.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScriptFrame {
+    /// How long the frame took, slowed by the game speed (`Time.deltaTime`).
+    pub seconds: f32,
+    /// `Time.timeScale`.
+    pub speed: f32,
+    /// At game speed 0, the keys and screen buttons pressed this frame.
+    pub keys: Vec<KeyChange>,
+    pub buttons: Vec<String>,
 }
 
 /// What the scripts did in a step.
@@ -158,15 +204,41 @@ pub enum ScriptCommand {
     Force(u64, Vec3, tf_physics::ForceMode),
     /// `rigidbody.useGravity = on`.
     Gravity(u64, bool),
+    /// `thing.layer = n`.
+    Layer(u64, u8),
+    /// `Time.timeScale = s`.
+    Speed(f32),
+    /// `Physics.IgnoreLayerCollision(a, b, ignore)`.
+    IgnoreLayers(u8, u8, bool),
+    /// `PlayerPrefs.SetInt`, `SetFloat` or `SetString`.
+    Save(String, crate::SavedValue),
+    /// `PlayerPrefs.DeleteKey`.
+    DeleteSaved(String),
+    /// `PlayerPrefs.DeleteAll`.
+    DeleteAllSaved,
+    /// `SceneManager.LoadScene(name)`.
+    LoadScene(String),
 }
 
 /// A question a C# script asks physics in the middle of its step, as
 /// Unity's `Physics.Raycast` and `rigidbody.linearVelocity` read it at once.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ScriptAsk {
-    Ray { from: Vec3, dir: Vec3, max: f32 },
-    Near { centre: Vec3, radius: f32 },
+    /// `mask` is the layers the ray sees.
+    Ray {
+        from: Vec3,
+        dir: Vec3,
+        max: f32,
+        mask: u32,
+    },
+    Near {
+        centre: Vec3,
+        radius: f32,
+        mask: u32,
+    },
     Body(u64),
+    /// A thing's layer.
+    Layer(u64),
 }
 
 /// A thing's physics body, as a script reads it.
@@ -190,6 +262,8 @@ pub enum ScriptAnswer {
     Near(Vec<u64>),
     /// None for a thing that isn't there.
     Body(Option<ScriptBody>),
+    /// None for a thing that isn't there.
+    Layer(Option<u8>),
 }
 
 /// A mistake in a script: where, if known, and what.
@@ -213,6 +287,14 @@ pub trait Scripts {
         _ask: &mut dyn FnMut(ScriptAsk) -> ScriptAnswer,
     ) -> Result<Vec<ScriptCommand>, ScriptError> {
         self.step(step)
+    }
+    /// A frame: the scripts' EveryFrame methods, after the frame's steps.
+    fn frame_asking(
+        &mut self,
+        _frame: &ScriptFrame,
+        _ask: &mut dyn FnMut(ScriptAsk) -> ScriptAnswer,
+    ) -> Result<Vec<ScriptCommand>, ScriptError> {
+        Ok(Vec::new())
     }
     /// Lines the scripts printed since the last call, oldest first.
     fn take_printed(&mut self) -> Vec<String> {

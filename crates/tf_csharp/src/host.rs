@@ -10,8 +10,8 @@ use std::time::Duration;
 use serde_json::{Value as Json, json};
 use tf_core::glam::Vec3;
 use tf_logic::{
-    KeyChange, ScriptAnswer, ScriptAsk, ScriptCommand, ScriptError, ScriptEvent, ScriptStart,
-    ScriptStep, Scripts,
+    KeyChange, ScriptAnswer, ScriptAsk, ScriptCommand, ScriptError, ScriptEvent, ScriptFrame,
+    ScriptStart, ScriptStep, Scripts,
 };
 
 use crate::dotnet::{Dotnet, command};
@@ -293,6 +293,7 @@ impl Scripts for ScriptHost {
             ScriptAsk::Ray { .. } => ScriptAnswer::Ray(None),
             ScriptAsk::Near { .. } => ScriptAnswer::Near(Vec::new()),
             ScriptAsk::Body(_) => ScriptAnswer::Body(None),
+            ScriptAsk::Layer(_) => ScriptAnswer::Layer(None),
         })
     }
 
@@ -308,19 +309,20 @@ impl Scripts for ScriptHost {
                 let (kind, me, other) = match *e {
                     ScriptEvent::Enters { me, other } => ("enters", me, other),
                     ScriptEvent::Leaves { me, other } => ("leaves", me, other),
-                    ScriptEvent::Touches { me, other } => ("touches", me, other),
+                    ScriptEvent::Touches { me, other, touch } => {
+                        let (p, n) = (touch.point, touch.normal);
+                        return json!({ "kind": "touches", "me": me, "other": other,
+                            "touch": [p.x, p.y, p.z, n.x, n.y, n.z, touch.speed] });
+                    }
+                    ScriptEvent::StopsTouching { me, other } => ("untouches", me, other),
+                    ScriptEvent::Shown { me } => ("shown", me, None),
+                    ScriptEvent::Hidden { me } => ("hidden", me, None),
+                    ScriptEvent::Destroyed { me } => ("destroyed", me, None),
                 };
                 json!({ "kind": kind, "me": me, "other": other })
             })
             .collect();
-        let keys: Vec<Json> = step
-            .keys
-            .iter()
-            .map(|k| match k {
-                KeyChange::Pressed(n) => json!(["down", n]),
-                KeyChange::Released(n) => json!(["up", n]),
-            })
-            .collect();
+        let keys: Vec<Json> = step.keys.iter().map(key_json).collect();
         let moved: Vec<Json> = step
             .moved
             .iter()
@@ -347,6 +349,13 @@ impl Scripts for ScriptHost {
             "gone": step.gone,
             "events": events,
             "keys": keys,
+            // The layers' 32 names, on the first step.
+            "layers": step.layers,
+            "speed": step.speed,
+            // {key: {"int": 3}}, on the first step and after the boxes change one.
+            "saved": step.saved,
+            // The scene's name, on the first step.
+            "scene": step.scene,
             // [[name, [keys], [negative keys]]], when they changed.
             "controls": step.controls.as_ref().map(|cs| {
                 cs.iter()
@@ -382,8 +391,40 @@ impl Scripts for ScriptHost {
             self.step_timeout
         };
         self.steps += 1;
-        self.send(&line)?;
-        // The scripts may ask physics questions before they answer the step.
+        self.exchange(&line, timeout, ask)
+    }
+
+    fn frame_asking(
+        &mut self,
+        frame: &ScriptFrame,
+        ask: &mut dyn FnMut(ScriptAsk) -> ScriptAnswer,
+    ) -> Result<Vec<ScriptCommand>, ScriptError> {
+        // Before the first step, the scripts haven't started.
+        if self.steps == 0 {
+            return Ok(Vec::new());
+        }
+        let keys: Vec<Json> = frame.keys.iter().map(key_json).collect();
+        let line = json!({ "frame": {
+            "seconds": frame.seconds,
+            "speed": frame.speed,
+            "keys": keys,
+            "buttons": frame.buttons,
+        }});
+        let timeout = self.step_timeout;
+        self.exchange(&line, timeout, ask)
+    }
+}
+
+impl ScriptHost {
+    /// Send a line and wait for its commands, answering the scripts'
+    /// physics questions meanwhile.
+    fn exchange(
+        &mut self,
+        line: &Json,
+        timeout: Duration,
+        ask: &mut dyn FnMut(ScriptAsk) -> ScriptAnswer,
+    ) -> Result<Vec<ScriptCommand>, ScriptError> {
+        self.send(line)?;
         let reply = loop {
             let reply = self.receive(timeout)?;
             match reply.get("ask") {
@@ -401,22 +442,41 @@ impl Scripts for ScriptHost {
     }
 }
 
-/// A script's question: `{"ray": [x, y, z, dx, dy, dz, max]}`,
-/// `{"near": [x, y, z, radius]}` or `{"body": id}`.
+/// A key change as the step and frame lines carry it: `["down", "Space"]`.
+fn key_json(k: &KeyChange) -> Json {
+    match k {
+        KeyChange::Pressed(n) => json!(["down", n]),
+        KeyChange::Released(n) => json!(["up", n]),
+    }
+}
+
+/// A script's question: `{"ray": [x, y, z, dx, dy, dz, max, mask]}`,
+/// `{"near": [x, y, z, radius, mask]}`, `{"body": id}` or `{"layer": id}`.
 fn question(q: &Json) -> Option<ScriptAsk> {
     let n = |a: &Json, i: usize| a.get(i).and_then(Json::as_f64).map(|f| f as f32);
+    // The mask comes as a C# int: -1 is every layer.
+    let mask = |a: &Json, i: usize, default: u32| {
+        a.get(i)
+            .and_then(Json::as_i64)
+            .map_or(default, |m| m as i32 as u32)
+    };
     if let Some(a) = q.get("ray") {
         return Some(ScriptAsk::Ray {
             from: vec3(a, 0)?,
             dir: vec3(a, 3)?,
             max: n(a, 6).unwrap_or(f32::INFINITY),
+            mask: mask(a, 7, tf_logic::DEFAULT_RAYCAST),
         });
     }
     if let Some(a) = q.get("near") {
         return Some(ScriptAsk::Near {
             centre: vec3(a, 0)?,
             radius: n(a, 3)?,
+            mask: mask(a, 4, tf_logic::ALL_LAYERS),
         });
+    }
+    if let Some(id) = q.get("layer").and_then(Json::as_u64) {
+        return Some(ScriptAsk::Layer(id));
     }
     q.get("body").and_then(Json::as_u64).map(ScriptAsk::Body)
 }
@@ -426,7 +486,10 @@ fn question(q: &Json) -> Option<ScriptAsk> {
 /// pushed, gravity]` or null.
 fn answer_json(a: &ScriptAnswer) -> Json {
     match a {
-        ScriptAnswer::Ray(None) | ScriptAnswer::Body(None) => Json::Null,
+        ScriptAnswer::Ray(None) | ScriptAnswer::Body(None) | ScriptAnswer::Layer(None) => {
+            Json::Null
+        }
+        ScriptAnswer::Layer(Some(l)) => json!(l),
         ScriptAnswer::Ray(Some((thing, p, n, d))) => {
             json!([thing, p.x, p.y, p.z, n.x, n.y, n.z, d])
         }
@@ -500,6 +563,39 @@ pub fn commands(reply: &Json) -> Vec<ScriptCommand> {
                 .and_then(tf_logic::ForceMode::named);
             if let (Some(id), Some(f), Some(mode)) = (id(a), vec3(a, 1), mode) {
                 out.push(ScriptCommand::Force(id, f, mode));
+            }
+        } else if let Some(a) = c.get("save") {
+            let key = a.get(0).and_then(Json::as_str);
+            let value = a
+                .get(1)
+                .and_then(|v| serde_json::from_value(v.clone()).ok());
+            if let (Some(key), Some(value)) = (key, value) {
+                out.push(ScriptCommand::Save(key.to_owned(), value));
+            }
+        } else if let Some(key) = c.get("delete_saved").and_then(Json::as_str) {
+            out.push(ScriptCommand::DeleteSaved(key.to_owned()));
+        } else if let Some(name) = c.get("load_scene").and_then(Json::as_str) {
+            out.push(ScriptCommand::LoadScene(name.to_owned()));
+        } else if c.get("delete_all_saved").is_some() {
+            out.push(ScriptCommand::DeleteAllSaved);
+        } else if let Some(s) = c.get("speed").and_then(Json::as_f64) {
+            out.push(ScriptCommand::Speed(s as f32));
+        } else if let Some(a) = c.get("layer") {
+            let layer = a
+                .get(1)
+                .and_then(Json::as_u64)
+                .and_then(|l| u8::try_from(l).ok());
+            if let (Some(id), Some(layer)) = (id(a), layer) {
+                out.push(ScriptCommand::Layer(id, layer));
+            }
+        } else if let Some(a) = c.get("ignore_layers") {
+            let l = |i: usize| {
+                a.get(i)
+                    .and_then(Json::as_u64)
+                    .and_then(|l| u8::try_from(l).ok())
+            };
+            if let (Some(x), Some(y), Some(on)) = (l(0), l(1), a.get(2).and_then(Json::as_bool)) {
+                out.push(ScriptCommand::IgnoreLayers(x, y, on));
             }
         } else if let Some(a) = c.get("gravity") {
             if let (Some(id), Some(on)) = (id(a), a.get(1).and_then(Json::as_bool)) {

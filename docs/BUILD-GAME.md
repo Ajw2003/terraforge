@@ -38,7 +38,10 @@ them is one undo step. Building changes nothing in the scene.
 The program is Terra Forge's own (the AppImage it was started from, the .app it is in, or the
 .exe), copied and renamed. `game.tfgame` is the scene in the `.tfscene` format
 (docs/PROJECT-FILES.md) with one more entry, `build/game.json`: the name, full screen or not, the
-player, which Terra Forge built it, and the C# scripts program when there is one.
+player, which Terra Forge built it, the first scene's name, and the C# scripts program when
+there is one. Every other scene a Load scene box can reach (docs/LOGIC.md, Levels) goes inside it
+too, as `build/levels/<name>.tfscene`. The game's saved values (PlayerPrefs) are kept on the
+player's computer in Terra Forge's data folder, under the game's name.
 
 With C# behaviours, `scripts/` holds them built with `dotnet publish --self-contained` for this
 computer, so players need no .NET. Building them needs the .NET 10 SDK here, as Play does.
@@ -71,7 +74,7 @@ given with `--game <file>`), it runs the game instead of the editor:
 ## Not yet
 
 - Phones: a game with phone boxes builds, but players can't join with a phone yet.
-- Saving a player's progress between runs.
+- Levels with C# scripts: only the first scene's scripts are built into the game.
 - Signing with a developer certificate: Windows shows "Windows protected your PC" (More info,
   Run anyway) the first time, and a Mac asks the player to right-click and pick Open. The Build
   tab says so.

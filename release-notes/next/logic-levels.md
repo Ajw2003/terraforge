@@ -1,0 +1,2 @@
+- New: Levels, as in Unity: Load scene plays another scene file from the same folder in place of this one, and Scene name says which is playing. Stop brings back the scene you were working on, as it was. Build game puts every level your game can reach inside it. C# scripts get SceneManager too.
+- Good to know: A level with C# scripts plays in the editor, but can't go into a built game yet.

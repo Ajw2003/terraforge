@@ -86,9 +86,9 @@ Have = works now. Partial = some of it. Missing = not there. Elsewhere = another
 | UI: show a screen, buttons, text and bars from fields | Show screen, Hide screen, When a button is pressed, fill-ins and bars read fields | Have |
 | Set an element's text, colour or picture by name | None | Missing |
 | **Scenes and saving** | | |
-| `SceneManager.LoadScene` (levels), `DontDestroyOnLoad` | One scene plays at a time | Missing |
-| `PlayerPrefs` (save and load between launches) | None | Missing |
-| `JsonUtility` (save a struct) | None | Missing |
+| `SceneManager.LoadScene` (levels), `DontDestroyOnLoad` | Load scene, Scene name; nothing is kept between scenes but saved values | Partial |
+| `PlayerPrefs` (save and load between launches) | Saving group: Save, Load and Delete for int, float and string | Have |
+| `JsonUtility` (save a struct) | To JSON, From JSON | Have |
 | **AI and the rest** | | |
 | `NavMeshAgent` (walk to a point around walls) | None | Missing |
 | `Random.Range` for ints, `Random.insideUnitSphere` | Random number (a float) | Partial |
@@ -260,5 +260,32 @@ Slice 2 comes as two PRs, so each is small enough to check properly.
   and Things near (`Physics.OverlapSphere`). C# scripts reach them through `thing.Rigidbody` and
   `Physics`; a script's ray is answered in the middle of its step, so the script host's protocol
   gains questions (`ask` and `answer`).
-- **5b, touching and layers:** When something stops touching (`OnCollisionExit`), where and how
-  hard a touch was, and layers for what hits what and what a ray sees.
+- **5b, touching:** When something stops touching (`OnCollisionExit`), and where and how hard a
+  touch was (Point, Normal, Speed; C#'s `Touch`).
+- **5c, layers:** layers for what hits what and what a ray sees, split from 5b because they add a
+  setting to every thing and a matrix to the project. Built: a Layer in every thing's Physics
+  section, Layers in the Logic list (names and what each bumps into, saved as the logic
+  section's layers.json), five boxes, and Layers masks on Ray and Things near. The player stays
+  on Default, and exports don't carry layers yet.
+
+## 13 How slice 6 is split
+- **6a, frames and speed:** Every frame (`Update`), After every step (`LateUpdate`), Game speed
+  and Set game speed (`Time.timeScale`), and C#'s `Time`. Every frame needs the script host to
+  hear about frames, not only steps, so it gets a `frame` line. At speed 0 the frame takes the
+  keys and screen buttons, so pause menus work.
+- **6b, a thing's life:** When this is made (`Awake`), When shown and When hidden (`OnEnable`,
+  `OnDisable`), When destroyed (`OnDestroy`), turning a behaviour on and off (`enabled`), Wait
+  until (`WaitUntil`), Stop waiting chains (`StopAllCoroutines`) and Repeat timer
+  (`InvokeRepeating`). Built: When shown, hidden and destroyed run at the step after the change,
+  as collision events do, so graphs and C# hear them alike; Stop timer (`CancelInvoke`) came with
+  the repeating timer.
+- **7a, saved values:** the Saving group, Unity's `PlayerPrefs` (Save int, float and string, Load
+  int, float and string with a default, Has saved value, Delete saved value, Delete all saved
+  values), kept for each game's name in the user data folder, and To JSON and From JSON
+  (`JsonUtility`) for save slots of your structs. 7b brings Load scene and Keep between scenes.
+- **7b, levels:** Load scene (`SceneManager.LoadScene`) and Scene name
+  (`GetActiveScene().name`). In the editor the open scene is kept aside, with its history, and
+  Stop puts it back; Build game carries every reachable level inside the game file. Keep between
+  scenes (`DontDestroyOnLoad`) is left for later: a kept thing would need its model, physics and
+  rules carried into another scene's world, and saved values already carry a score or a level
+  reached from one scene to the next. Levels with C# scripts can't go into a built game yet.

@@ -16,6 +16,7 @@ pub(crate) mod fast;
 pub mod fill;
 pub mod input;
 pub mod items;
+pub mod json;
 pub mod links;
 pub mod names;
 pub mod node;
@@ -23,6 +24,7 @@ pub mod others;
 pub mod plan;
 pub mod rotation;
 pub mod run;
+pub mod saved;
 pub mod scripts;
 pub mod search;
 pub mod types;
@@ -38,10 +40,11 @@ pub use others::{link_scene, scene_issues};
 pub use run::{
     Game, GameFrame, KeyChange, LogicError, MAX_RUNS_A_STEP, ScreenChange, SoundPlay, find_sound,
 };
+pub use saved::{SavedValue, SavedValues};
 pub use scripts::{
-    ScriptAnswer, ScriptAsk, ScriptBody, ScriptCommand, ScriptError, ScriptEvent, ScriptInstance,
-    ScriptMade, ScriptMessage, ScriptStart, ScriptStep, ScriptThing, Scripts,
+    ScriptAnswer, ScriptAsk, ScriptBody, ScriptCommand, ScriptError, ScriptEvent, ScriptFrame,
+    ScriptInstance, ScriptMade, ScriptMessage, ScriptStart, ScriptStep, ScriptThing, Scripts,
 };
-pub use tf_physics::ForceMode;
+pub use tf_physics::{ALL_LAYERS, DEFAULT_RAYCAST, ForceMode, Layers, Touch};
 pub use types::{Typing, VarRef};
 pub use vocab::{Elem, Group, Op, Pin, PinKind, Word};
