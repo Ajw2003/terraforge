@@ -42,6 +42,8 @@ mod pick_list;
 mod plants_ui;
 mod play;
 mod project;
+#[cfg(test)]
+mod promises;
 mod release_notes;
 mod render_art;
 mod sample_game;

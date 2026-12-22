@@ -457,10 +457,12 @@ impl LogicNode {
             Op::SetVariable | Op::ChangeVariable | Op::TakeFromVariable | Op::Random => {
                 start(1, Value::Number(1.0));
             }
-            Op::Scale | Op::SetSoundVolume | Op::SetSoundPitch | Op::SetAnimationSpeed => {
-                start(1, Value::Number(1.0))
-            }
-            Op::CrossfadeAnimation => start(1, Value::Number(0.25)),
+            Op::Scale
+            | Op::SetSoundVolume
+            | Op::SetSoundPitch
+            | Op::SetAnimationSpeed
+            | Op::SetClipSpeed => start(1, Value::Number(1.0)),
+            Op::CrossfadeClip => start(1, Value::Number(0.25)),
             // Unity's defaults: every layer but Ignore Raycast, every layer.
             Op::CastRay => start(4, Value::Int(tf_physics::DEFAULT_RAYCAST as i32)),
             Op::ThingsNear => start(2, Value::Int(-1)),
@@ -887,6 +889,8 @@ pub fn script_class(source: &str) -> Option<String> {
 
 /// The key for behaviours that belong to the whole scene, not to a thing.
 pub const SCENE: &str = "scene";
+/// The key of the player's own rules: "This thing" in them is the player.
+pub const PLAYER: &str = "player";
 
 /// Every behaviour in the scene, by the key of what has it: [`SCENE`], a
 /// Library key such as `builtin:boulder` (every copy runs it), or a model

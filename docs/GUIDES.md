@@ -137,6 +137,11 @@ A guide is a `GuideDef` in `guide/list.rs`, added to `ALL`.
     words finish "TerraForge ticks this when ...".
   - `Sign::You`: TerraForge can't see it; the user presses Next step. At
     most two of these per guide (a test checks).
+  - A step ticks when its **last** action is done, never on its first:
+    a step that adds boxes and links them ticks when the links are made
+    (`linked` in `guide/list.rs`), and one that opens Edit shape and
+    extrudes ticks on Extruded. A done step folds to its name, so a sign
+    that fires early hides the rest of the step's words.
 - **`place`** says where the step happens, for Show me where and the
   outline: `at(mode)`, `with(mode, tool)`, or `pointing(mode, spot, tag)`
   to outline one control there with a tag. `at` outlines the mode's tab and

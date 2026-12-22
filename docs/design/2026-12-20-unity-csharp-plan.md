@@ -76,7 +76,7 @@ Have = works now. Partial = some of it. Missing = not there. Elsewhere = another
 | **Sound, looks, animation** | | |
 | `AudioSource.Play` | Being added for the guides | Elsewhere |
 | Stop, volume, pitch, music that loops | Sound group: Play sound on loop, Stop sound, Set sound volume, Set sound pitch, Is sound playing | Have |
-| `Animator`: play a clip, crossfade, speed, clip ended | Animation group, on the Third-person character | Partial |
+| `Animator`: play a clip, crossfade, speed, clip ended | Animation clips group and The player's Play animation, on the Third-person character | Partial |
 | Play a Timeline (`PlayableDirector`) | None | Missing |
 | Particle effects (`ParticleSystem.Play`) | Play effect, Stop effects (the scene's effect, on a thing) | Have |
 | Change a colour or material (`renderer.material.color`) | None | Missing |
@@ -250,7 +250,9 @@ Slice 2 comes as two PRs, so each is small enough to check properly.
   them, and named controls of your own ("Shoot" on a key and a pad button) need a place to set them
   up. Both are more than 4a's boxes, so they come as their own part.
   Built first: your own controls (Controls in the Inspector, saved in the logic section as
-  controls.json and undone with the rules). Gamepads wait for the yes to add the library.
+  controls.json and undone with the rules). Then gamepads, once the library (gilrs) got its yes:
+  pad buttons as keys and Unity's JoystickButton0 to 9, the left stick in Horizontal and
+  Vertical, and stick and trigger axes.
 
 ## 12 How slice 5 is split
 - **5a, moving with physics and asking it:** Velocity of, Set velocity, Add force (Unity's four
@@ -290,9 +292,10 @@ Slice 2 comes as two PRs, so each is small enough to check properly.
 - **8a, sound:** the Sound group, Unity's AudioSource: Play sound on loop, Stop sound, Set sound
   volume, Set sound pitch and Is sound playing, from the rules' thing and following it, with
   pitch in the mixer. 8b brings animation clips, 8c effects, colours and lights.
-- **8b, animation:** the Animation group, Unity's Animator: Play animation, Crossfade animation,
-  Stop animation, Set animation speed, Is animation playing and When an animation ends, playing
-  the Third-person character's own clips over its walking. Models and Library objects have no
+- **8b, animation:** the Animation clips group, Unity's Animator on a layer above the walking:
+  Play clip, Fade into clip, Stop clip, Set clip speed, Is clip playing and When a clip ends,
+  playing the Third-person character's own clips over its walking. 0.11.0's Play animation and
+  Set animation speed (The player group) pick and pace the walking itself. Models and Library objects have no
   clips yet, so only the character animates.
 - **8c, effects:** the Effects group, Unity's ParticleSystem: Play effect and Stop effects run
   the scene's effect on a thing while playing, drawn over the view. Colours and lights (8d)

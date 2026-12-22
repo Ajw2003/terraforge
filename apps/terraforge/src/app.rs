@@ -388,6 +388,9 @@ impl EditorApp {
             layout_state,
             unity_project,
         );
+        // The new scene's player moves by boxes, so the code can be read.
+        tf_logic::player_code::add_to(&mut app.logic.behaviours);
+        app.logic.after_load();
         // A new install starts with "What do you want to make?".
         app.guides.picker_open = !had_settings;
         if let Some(from) = notes.updated_from {

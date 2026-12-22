@@ -20,23 +20,58 @@ pub const AXIS_SPEED: f32 = 3.0;
 /// "Mouse ScrollWheel" the wheel's notches times this, as Unity's defaults.
 pub const MOUSE_AXIS: f32 = 0.1;
 
-/// Unity's named axes, for the Axis box's picker.
-pub const AXES: [&str; 5] = [
+/// A gamepad stick reads 0 until it is pushed this far, as Unity's default
+/// joystick axes' dead zone.
+pub const DEAD_ZONE: f32 = 0.19;
+
+/// Unity's named axes, and the gamepad's sticks and triggers, for the Axis
+/// box's picker.
+pub const AXES: [&str; 11] = [
     "Horizontal",
     "Vertical",
     "Mouse X",
     "Mouse Y",
     "Mouse ScrollWheel",
+    "Pad Left X",
+    "Pad Left Y",
+    "Pad Right X",
+    "Pad Right Y",
+    "Pad Left Trigger",
+    "Pad Right Trigger",
 ];
 
 /// Unity's default input buttons and their keys, for Is input button held.
+/// The gamepad buttons are Unity's defaults too: joystick buttons 0 to 3
+/// are the pad's A, B, X and Y.
 pub const BUTTONS: [(&str, &[&str]); 6] = [
-    ("Jump", &["space"]),
-    ("Fire1", &["mouse0", "control"]),
-    ("Fire2", &["mouse1", "alt"]),
-    ("Fire3", &["mouse2", "shift"]),
-    ("Submit", &["enter", "space"]),
-    ("Cancel", &["escape"]),
+    ("Jump", &["space", "pady"]),
+    ("Fire1", &["mouse0", "control", "pada"]),
+    ("Fire2", &["mouse1", "alt", "padb"]),
+    ("Fire3", &["mouse2", "shift", "padx"]),
+    ("Submit", &["enter", "space", "pada"]),
+    ("Cancel", &["escape", "padb"]),
+];
+
+/// The gamepad's buttons as keys, in Unity's joystick button order (an Xbox
+/// pad's layout: A is button 0), then the triggers and the D-pad, which
+/// Unity has no button numbers for.
+pub const PAD_BUTTONS: [&str; 16] = [
+    "Pad A",
+    "Pad B",
+    "Pad X",
+    "Pad Y",
+    "Pad LB",
+    "Pad RB",
+    "Pad Back",
+    "Pad Start",
+    "Pad Left Stick",
+    "Pad Right Stick",
+    "Pad LT",
+    "Pad RT",
+    "Pad Up",
+    "Pad Down",
+    "Pad Left",
+    "Pad Right",
 ];
 
 /// One of your own controls, as an entry in Unity's Input Manager: a name
@@ -66,7 +101,7 @@ pub fn split_keys(text: &str) -> Vec<String> {
 }
 
 /// Keys a box can name, as Terra Forge writes them, for the key picker.
-pub const KEYS: [&str; 61] = [
+pub const KEYS: [&str; 77] = [
     "A",
     "B",
     "C",
@@ -128,6 +163,22 @@ pub const KEYS: [&str; 61] = [
     "F8",
     "F9",
     "F10",
+    "Pad A",
+    "Pad B",
+    "Pad X",
+    "Pad Y",
+    "Pad LB",
+    "Pad RB",
+    "Pad Back",
+    "Pad Start",
+    "Pad Left Stick",
+    "Pad Right Stick",
+    "Pad LT",
+    "Pad RT",
+    "Pad Up",
+    "Pad Down",
+    "Pad Left",
+    "Pad Right",
 ];
 
 /// A key's name in one spelling: lower case, with Unity's `KeyCode` names
@@ -143,6 +194,14 @@ pub fn key(name: &str) -> String {
     let k = k.strip_prefix("keycode.").unwrap_or(&k).to_owned();
     if let Some(n) = k.strip_prefix("alpha").filter(|n| n.len() == 1) {
         return n.to_owned();
+    }
+    // Unity's KeyCode.JoystickButton0 is the pad's A, and so on.
+    if let Some(i) = k
+        .strip_prefix("joystickbutton")
+        .and_then(|n| n.parse::<usize>().ok())
+        .filter(|i| *i < 10)
+    {
+        return key(PAD_BUTTONS[i]);
     }
     match k.as_str() {
         "return" | "keypadenter" => "enter",
@@ -187,6 +246,9 @@ pub fn key_code(name: &str) -> Option<String> {
     if !named.is_empty() {
         return Some(named.to_owned());
     }
+    if let Some(i) = PAD_BUTTONS[..10].iter().position(|p| key(p) == k) {
+        return Some(format!("JoystickButton{i}"));
+    }
     let mut c = k.chars();
     match (c.next(), c.next()) {
         (Some(d), None) if d.is_ascii_digit() => Some(format!("Alpha{d}")),
@@ -211,6 +273,45 @@ pub struct Pointer {
     pub wheel: f32,
 }
 
+/// The first gamepad's sticks and triggers, from the app each frame: x
+/// right and y up, -1 to 1; triggers 0 to 1.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pad {
+    pub left: Vec2,
+    pub right: Vec2,
+    pub left_trigger: f32,
+    pub right_trigger: f32,
+}
+
+impl Pad {
+    /// [left x, left y, right x, right y, left trigger, right trigger], for C#.
+    pub fn to_array(self) -> [f32; 6] {
+        [
+            self.left.x,
+            self.left.y,
+            self.right.x,
+            self.right.y,
+            self.left_trigger,
+            self.right_trigger,
+        ]
+    }
+}
+
+/// A stick axis with Unity's dead zone.
+fn dead(v: f32) -> f32 {
+    if v.abs() < DEAD_ZONE {
+        0.0
+    } else {
+        v.clamp(-1.0, 1.0)
+    }
+}
+
+/// The value further from 0, as Unity's GetAxis picks between two Input
+/// Manager entries with one name (keys and a stick).
+fn larger(a: f32, b: f32) -> f32 {
+    if b.abs() > a.abs() { b } else { a }
+}
+
 /// What is held and what changed this step.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InputState {
@@ -225,6 +326,8 @@ pub struct InputState {
     coming: Pointer,
     /// Horizontal and Vertical, smoothed.
     axes: [f32; 2],
+    /// The first gamepad's sticks and triggers now.
+    pub pad: Pad,
     /// Your own controls, and your own axes smoothed, by lower-case name.
     controls: Controls,
     own_axes: BTreeMap<String, f32>,
@@ -253,6 +356,11 @@ impl InputState {
             Some(c) => c.keys.iter().map(|k| key(k)).collect(),
             None => button_keys(name).iter().map(|k| (*k).to_owned()).collect(),
         }
+    }
+
+    /// The app's gamepad this frame.
+    pub fn set_pad(&mut self, pad: Pad) {
+        self.pad = pad;
     }
 
     /// The app's mouse this frame. Movement adds up until the next step.
@@ -295,9 +403,10 @@ impl InputState {
         self.moved = std::mem::take(&mut self.coming.moved);
         self.wheel = std::mem::take(&mut self.coming.wheel);
         let speed = AXIS_SPEED * seconds;
-        for (i, name) in ["Horizontal", "Vertical"].into_iter().enumerate() {
-            let target = self.axis_raw(name);
-            ease(&mut self.axes[i], target, speed);
+        // Only the keys ease; a stick is read as it is.
+        let keys = [self.keys_axis(true), self.keys_axis(false)];
+        for (v, target) in self.axes.iter_mut().zip(keys) {
+            ease(v, target, speed);
         }
         let own: Vec<(String, f32)> = self
             .controls
@@ -336,13 +445,16 @@ impl InputState {
             let on = |ks: &[String]| ks.iter().any(|k| self.held.contains(&key(k)));
             return f32::from(u8::from(on(&c.keys))) - f32::from(u8::from(on(&c.negative)));
         }
-        let keys = |plus: [&str; 2], minus: [&str; 2]| {
-            let on = |ks: [&str; 2]| ks.iter().any(|k| self.held.contains(*k));
-            f32::from(u8::from(on(plus))) - f32::from(u8::from(on(minus)))
-        };
+        let p = self.pad;
         match axis_name(name).as_str() {
-            "horizontal" => keys(["d", "right"], ["a", "left"]),
-            "vertical" => keys(["w", "up"], ["s", "down"]),
+            "horizontal" => larger(self.keys_axis(true), dead(p.left.x)),
+            "vertical" => larger(self.keys_axis(false), dead(p.left.y)),
+            "padleftx" => dead(p.left.x),
+            "padlefty" => dead(p.left.y),
+            "padrightx" => dead(p.right.x),
+            "padrighty" => dead(p.right.y),
+            "padlefttrigger" => p.left_trigger.clamp(0.0, 1.0),
+            "padrighttrigger" => p.right_trigger.clamp(0.0, 1.0),
             "mousex" => self.moved.x * MOUSE_AXIS,
             "mousey" => self.moved.y * MOUSE_AXIS,
             "mousescrollwheel" => self.wheel * MOUSE_AXIS,
@@ -357,10 +469,22 @@ impl InputState {
             return *v;
         }
         match n.as_str() {
-            "horizontal" => self.axes[0],
-            "vertical" => self.axes[1],
+            "horizontal" => larger(self.axes[0], dead(self.pad.left.x)),
+            "vertical" => larger(self.axes[1], dead(self.pad.left.y)),
             _ => self.axis_raw(name),
         }
+    }
+
+    /// Horizontal (A and D, Left and Right) or Vertical (S and W, Down and
+    /// Up) from the keys alone: -1, 0 or 1.
+    fn keys_axis(&self, horizontal: bool) -> f32 {
+        let (plus, minus) = if horizontal {
+            (["d", "right"], ["a", "left"])
+        } else {
+            (["w", "up"], ["s", "down"])
+        };
+        let on = |ks: [&str; 2]| ks.iter().any(|k| self.held.contains(*k));
+        f32::from(u8::from(on(plus))) - f32::from(u8::from(on(minus)))
     }
 
     /// `Input.GetButton`: any of the button's keys is held.
@@ -377,9 +501,9 @@ impl InputState {
         !self.button(name) && self.button_keys(name).iter().any(|k| self.up.contains(k))
     }
 
-    /// WASD or the arrows as one direction, no longer than 1.
+    /// WASD, the arrows or the left stick as one direction, no longer than 1.
     pub fn move_input(&self) -> Vec2 {
-        Vec2::new(self.axis_raw("Horizontal"), self.axis_raw("Vertical")).normalize_or_zero()
+        Vec2::new(self.axis_raw("Horizontal"), self.axis_raw("Vertical")).clamp_length_max(1.0)
     }
 }
 
@@ -612,5 +736,32 @@ mod tests {
         assert!(name_issue(true, "Throttle", i.controls()).is_none());
         assert!(name_issue(true, "Shoot", i.controls()).is_some());
         assert_eq!(split_keys(" Space, Mouse0;F ,"), ["Space", "Mouse0", "F"]);
+    }
+
+    #[test]
+    fn a_gamepad_reads_as_unitys_joystick() {
+        let mut i = InputState::default();
+        i.set_pad(Pad {
+            left: Vec2::new(0.5, 0.1),
+            right: Vec2::new(-1.0, 0.0),
+            left_trigger: 0.0,
+            right_trigger: 0.75,
+        });
+        i.begin_step(&[KeyChange::Pressed("Pad A".into())], 1.0 / 60.0);
+        // A is joystick button 0: Fire1 and Submit, as Unity's defaults.
+        assert!(i.button("Fire1") && i.button("Submit") && !i.button("Jump"));
+        assert!(i.held("JoystickButton0") && i.held("KeyCode.JoystickButton0"));
+        assert_eq!(key_code("Pad Y").as_deref(), Some("JoystickButton3"));
+        assert_eq!(key_code("Pad Up"), None);
+        // The stick is read at once, past the dead zone; 0.1 is inside it.
+        assert_eq!(i.axis("Horizontal"), 0.5);
+        assert_eq!(i.axis_raw("Vertical"), 0.0);
+        assert_eq!(i.axis("Pad Right X"), -1.0);
+        assert_eq!(i.axis("Pad Right Trigger"), 0.75);
+        assert_eq!(i.move_input(), Vec2::new(0.5, 0.0));
+        // Keys and the stick together: the one further from 0.
+        i.begin_step(&[KeyChange::Pressed("A".into())], 1.0 / 60.0);
+        assert_eq!(i.axis_raw("Horizontal"), -1.0);
+        assert!(name_issue(true, "Pad Left Trigger", &[]).is_none());
     }
 }

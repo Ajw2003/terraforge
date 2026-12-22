@@ -5,9 +5,9 @@
 #
 #   sh packaging/linux/build-appimage.sh
 #
-# Needs Rust (https://rustup.rs), curl, and the ALSA and pkg-config
+# Needs Rust (https://rustup.rs), curl, and the ALSA, udev and pkg-config
 # development files (on Ubuntu or Debian: sudo apt install libasound2-dev
-# pkg-config). The AppImage lands in
+# libudev-dev pkg-config). The AppImage lands in
 # target/appimage/TerraForge-<version>-linux-x64.AppImage.
 # The release workflow runs this same script, on Ubuntu 22.04, so the
 # AppImage runs on Linux with glibc 2.35 or newer.

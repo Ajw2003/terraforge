@@ -2433,27 +2433,27 @@ fn animations_run_the_same_in_csharp() {
         g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
             .unwrap();
     };
-    // void WhenAnimationEnds(string clip) { if (clip == "Wave") { last = clip; } }
-    // void WhenPlayStarts() { PlayAnimation("Wave"); SetAnimationSpeed(2f);
-    //     CrossFadeAnimation("Bow", 0.5f); StopAnimation(); }
-    // void EveryStep(float seconds) { on = IsAnimationPlaying("Wave"); ShowText($"{last} {on}"); }
-    let ends = add(&mut g, Op::AnimationEnds, "Wave");
+    // void WhenClipEnds(string clip) { if (clip == "Wave") { last = clip; } }
+    // void WhenPlayStarts() { PlayClip("Wave"); SetClipSpeed(2f);
+    //     CrossFadeClip("Bow", 0.5f); StopClip(); }
+    // void EveryStep(float seconds) { on = IsClipPlaying("Wave"); ShowText($"{last} {on}"); }
+    let ends = add(&mut g, Op::ClipEnds, "Wave");
     let set_last = add(&mut g, Op::SetVariable, "last");
     link(&mut g, ends, 0, set_last, 0);
     link(&mut g, ends, 1, set_last, 1);
     let start = add(&mut g, Op::PlayStarts, "");
-    let play = add(&mut g, Op::PlayAnimation, "Wave");
-    let speed = add(&mut g, Op::SetAnimationSpeed, "");
+    let play = add(&mut g, Op::PlayClip, "Wave");
+    let speed = add(&mut g, Op::SetClipSpeed, "");
     g.node_mut(speed).unwrap().kind.values[1] = Some(Value::Number(2.0));
-    let fade = add(&mut g, Op::CrossfadeAnimation, "Bow");
+    let fade = add(&mut g, Op::CrossfadeClip, "Bow");
     g.node_mut(fade).unwrap().kind.values[1] = Some(Value::Number(0.5));
-    let stop = add(&mut g, Op::StopAnimation, "");
+    let stop = add(&mut g, Op::StopClip, "");
     link(&mut g, start, 0, play, 0);
     link(&mut g, play, 0, speed, 0);
     link(&mut g, speed, 0, fade, 0);
     link(&mut g, fade, 0, stop, 0);
     let every = add(&mut g, Op::EveryStep, "");
-    let playing = add(&mut g, Op::IsAnimationPlaying, "Wave");
+    let playing = add(&mut g, Op::IsClipPlaying, "Wave");
     let set_on = add(&mut g, Op::SetVariable, "on");
     link(&mut g, every, 0, set_on, 0);
     link(&mut g, playing, 0, set_on, 1);
@@ -2728,4 +2728,87 @@ fn published_scripts_run_without_the_dotnet_command() {
     );
     assert!((game.world.pose(7).unwrap().position.y - 3.0).abs() < 0.2);
     assert_eq!(game.shown_text(), Some("Up"));
+}
+
+#[test]
+fn a_gamepad_reads_the_same_in_csharp() {
+    use tf_logic::input::Pad;
+    use tf_logic::{Field, KeyChange, PinKind, SCENE};
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    // void EveryStep(float seconds) {
+    //   fire = Input.GetButton("Fire1"); a = Input.GetKey(KeyCode.JoystickButton0);
+    //   h = Input.GetAxis("Horizontal"); rt = Input.GetAxis("Pad Right Trigger");
+    //   go = Vector2.ClampMagnitude(new Vector2(GetAxisRaw("Horizontal"), GetAxisRaw("Vertical")), 1f);
+    //   ShowText($"{fire} {a} {h} {rt} {go}");
+    // }
+    let mut g: Graph<LogicNode> = Graph::new();
+    let mut last = add(&mut g, Op::EveryStep, "");
+    let mut fields = Vec::new();
+    for (field, op, name, kind) in [
+        ("fire", Op::IsInputButtonHeld, "Fire1", PinKind::YesNo),
+        ("a", Op::IsKeyHeld, "JoystickButton0", PinKind::YesNo),
+        ("h", Op::Axis, "Horizontal", PinKind::Number),
+        ("rt", Op::Axis, "Pad Right Trigger", PinKind::Number),
+        ("go", Op::MoveInput, "", PinKind::Vector2),
+    ] {
+        let v = add(&mut g, op, name);
+        let set = add(&mut g, Op::SetVariable, field);
+        link(&mut g, last, 0, set, 0);
+        link(&mut g, v, 0, set, 1);
+        last = set;
+        fields.push(Field::new(field, kind));
+    }
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(&mut g, Op::TextWithValues, "{fire} {a} {h} {rt} {go}");
+    link(&mut g, last, 0, show, 0);
+    link(&mut g, text, 0, show, 1);
+    let b = Behaviour {
+        name: "Pad".into(),
+        graph: g,
+        fields,
+        ..Behaviour::default()
+    };
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    let cs = csharp::text(&b);
+    assert!(cs.contains("Input.GetKey(KeyCode.JoystickButton0)"), "{cs}");
+    // The A button and the left stick pushed fully up and right: Move input
+    // is no longer than 1.
+    let run = |mut game: Game| {
+        game.pad(Pad {
+            left: tf_core::glam::Vec2::new(1.0, 1.0),
+            right: tf_core::glam::Vec2::ZERO,
+            left_trigger: 0.0,
+            right_trigger: 0.5,
+        });
+        game.frame(
+            1.0 / 60.0,
+            &Actions::default(),
+            &[KeyChange::Pressed("Pad A".into())],
+        );
+        assert!(game.error().is_none(), "{:?}", game.error());
+        game.shown_text().map(str::to_owned)
+    };
+    let graphs = Behaviours::from([(SCENE.to_string(), vec![b.clone()])]);
+    let want = "True True 1 0.5 (0.71, 0.71)";
+    assert_eq!(run(Game::new(world(), &graphs)).as_deref(), Some(want));
+    if !have_dotnet() {
+        return;
+    }
+    let scripts = Behaviours::from([(
+        SCENE.to_string(),
+        vec![Behaviour::script(&b.name, cs.clone())],
+    )]);
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game).as_deref(), Some(want), "{cs}");
 }

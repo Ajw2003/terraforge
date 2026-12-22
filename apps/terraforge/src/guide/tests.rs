@@ -312,3 +312,53 @@ fn every_picture_draws() {
         }
     }
 }
+
+/// Finish in the Rigging steps goes on in a guide whose step is in
+/// Characters mode, and leaves a guide on another mode's step alone.
+#[test]
+fn rigging_finish_goes_on_in_the_guide() {
+    use crate::monkey::{Harness, Step as Press};
+    let dir = std::env::temp_dir().join(format!("tf_rig_finish_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut h = Harness::<crate::app::EditorApp>::new(&dir);
+    h.app.start_path(&paths::CHARACTER);
+    h.step(&Press::Wait(3));
+    let press = |h: &mut Harness<crate::app::EditorApp>, name: &str| {
+        let line = format!(r#"click Button "{name}""#);
+        assert!(h.step(&line.parse().unwrap()), "can't find {line}");
+        h.step(&Press::Wait(3));
+    };
+    for name in [
+        "Characters",
+        "Practice person",
+        "Next step",
+        "Place joint markers",
+        "Place these markers",
+        "Next step",
+        "Make skeleton and skin",
+        "Make this skeleton",
+        "Next step",
+        "Waving",
+        "Use this pose",
+        "Next step",
+    ] {
+        press(&mut h, name);
+    }
+    let on =
+        |h: &Harness<crate::app::EditorApp>| h.app.guide.as_ref().map(|g| (g.id.clone(), g.step));
+    assert_eq!(
+        on(&h),
+        Some((RIG_A_CHARACTER.id.into(), 5)),
+        "should be on Make a clip"
+    );
+    press(&mut h, "Finish");
+    assert_eq!(
+        on(&h),
+        Some((SHORT_SHOT.id.into(), 0)),
+        "Finish should go on to the next guide"
+    );
+    // Make a short shot's first step is in Animate mode: Finish leaves it.
+    press(&mut h, "Finish");
+    assert_eq!(on(&h), Some((SHORT_SHOT.id.into(), 0)));
+}

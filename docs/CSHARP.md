@@ -57,7 +57,7 @@ out:
 | `EveryStep(float seconds)` | every fixed step, 60 a second (Unity's `FixedUpdate`) |
 | `EveryFrame(float seconds)` | once a frame, after the frame's steps (Unity's `Update`); at `Time.timeScale` 0 keys and screen buttons still arrive |
 | `AfterEveryStep(float seconds)` | at the end of each step, after every `EveryStep` (Unity's `LateUpdate`) |
-| `WhenAnimationEnds(string clip)` | a clip the character played with `PlayAnimation` reached its end |
+| `WhenClipEnds(string clip)` | a clip the character played with `PlayClip` reached its end |
 | `WhenMade()` | when the thing comes into the game, before `WhenPlayStarts` (Unity's `Awake`) |
 | `WhenShown()`, `WhenHidden()`, `WhenDestroyed()` | the step after the thing is shown, hidden or destroyed (Unity's `OnEnable`, `OnDisable`, `OnDestroy`); they run though the thing is away |
 | `WhenSomethingEnters(Thing other)`, `WhenSomethingLeaves(Thing other)` | a thing goes in or out of this trigger zone |
@@ -94,8 +94,8 @@ step at a time, `StopAllCoroutines()` ends its waiting methods, and `StartRepeat
 `StopTimer("spawn")` are Unity's `InvokeRepeating` and `CancelInvoke` for `WhenTimerEnds`.
 `PlaySoundLooping("Engine")`, `StopSound("Engine")`, `SetSoundVolume("Engine", 0.5f)`, `SetSoundPitch("Engine", 1.5f)` and
 `IsSoundPlaying("Engine")` work on sounds from the behaviour's thing, as Unity's AudioSource on it would.
-`PlayAnimation("Wave")`, `CrossFadeAnimation("Wave", 0.25f)`, `StopAnimation()`, `SetAnimationSpeed(2f)`,
-`IsAnimationPlaying("Wave")` and the event `WhenAnimationEnds(string clip)` play the Third-person character's clips.
+`PlayClip("Wave")`, `CrossFadeClip("Wave", 0.25f)`, `StopClip()`, `SetClipSpeed(2f)`,
+`IsClipPlaying("Wave")` and the event `WhenClipEnds(string clip)` play the Third-person character's own clips over its walking.
 `PlayEffect("Sparks", Me, new Position(0f, 1f, 0f))` and `StopEffects(Me)` play and stop the scene's effect on a thing.
 `SceneManager.LoadScene("Level2")` plays another scene when the step ends, and `SceneManager.GetActiveScene().name`
 says which is playing.
@@ -108,6 +108,10 @@ Unity's `Input` reads keys, the mouse, axes and buttons as the step saw them: `I
 `GetKeyDown`, `GetKeyUp`, `GetMouseButton(0)`, `mousePosition`, `mousePositionDelta`, `mouseScrollDelta`,
 `GetAxis("Horizontal")`, `GetAxisRaw` and `GetButton("Jump")`, with the same keys, axes and buttons as the
 Keys and mouse boxes (docs/LOGIC.md), and the game's own Controls from the Inspector by name.
+A gamepad reads as Unity's joystick: `KeyCode.JoystickButton0` (A) to `JoystickButton9`, the pad keys by
+name (`Input.GetKey("Pad RT")`), the left stick in Horizontal and Vertical, and the axes `Pad Left X` to
+`Pad Right Trigger`. The host sends them in each step's line as `"pad"`: left stick x and y, right
+stick x and y, left and right trigger.
 `mousePosition` is a `Vector2` here, where Unity's is a `Vector3`.
 `thing.Rigidbody` is Unity's Rigidbody: `linearVelocity`, `angularVelocity`, `mass`, `useGravity` and
 `AddForce(force, ForceMode.Impulse)`, with the same rules as the Physics boxes. `Physics.Raycast(origin,

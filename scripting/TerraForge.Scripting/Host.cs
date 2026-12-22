@@ -749,6 +749,8 @@ namespace TerraForge
                         c[2].EnumerateArray().Select(k => k.GetString()).ToArray()));
                 Input.SetControls(own);
             }
+            if (step.TryGetProperty("pad", out var pad) && pad.ValueKind == JsonValueKind.Array)
+                Input.SetPad(pad.EnumerateArray().Select(v => v.GetSingle()).ToArray());
             Input.BeginStep(changes, at, moved, wheel);
         }
 
@@ -898,7 +900,7 @@ namespace TerraForge
                 }
                 if (step.TryGetProperty("clips_ended", out var clipsEnded))
                     foreach (var c in clipsEnded.EnumerateArray())
-                        foreach (var b in running) Call(b, "WhenAnimationEnds", c.GetString());
+                        foreach (var b in running) Call(b, "WhenClipEnds", c.GetString());
                 foreach (var m in step.GetProperty("messages").EnumerateArray())
                 {
                     // [name, the thing it is for or null, number]; older lines sent just the name.

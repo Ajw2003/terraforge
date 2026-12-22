@@ -54,20 +54,16 @@ impl Op {
             Op::StopEffects => {
                 "Putting out a fire, or stopping smoke when a machine is switched off."
             }
-            Op::AnimationEnds => {
+            Op::ClipEnds => {
                 "Dealing the damage when a sword swing finishes, or going on after a wave."
             }
-            Op::PlayAnimation => {
+            Op::PlayClip => {
                 "A wave when the player presses a key, a sword swing, a dance on a win."
             }
-            Op::CrossfadeAnimation => {
-                "Moving smoothly into a clip, like slowing from a run into a bow."
-            }
-            Op::StopAnimation => {
-                "Ending a looping clip, like a dance, so the character walks again."
-            }
-            Op::SetAnimationSpeed => "Slow motion, or a character that tires and moves slower.",
-            Op::IsAnimationPlaying => "Not starting a swing again while one is still going.",
+            Op::CrossfadeClip => "Moving smoothly into a clip, like slowing from a run into a bow.",
+            Op::StopClip => "Ending a looping clip, like a dance, so the character walks again.",
+            Op::SetClipSpeed => "Slow motion, or a character that tires and moves slower.",
+            Op::IsClipPlaying => "Not starting a swing again while one is still going.",
             Op::PlaySoundLooping => "Music for a level, an engine's hum, rain on a roof.",
             Op::StopSound => "Stopping the music at the menu, or an engine when its car stops.",
             Op::SetSoundVolume => {
@@ -549,6 +545,45 @@ impl Op {
                 "Picking something up: attach a torch to the player. A sword in a hand, a rider on a horse, a lid on a chest."
             }
             Op::Detach => "Dropping what the player carries, or throwing it: let go, then Push it.",
+            Op::WalkPlayer => {
+                "Your own player controller: work out a velocity from the keys in Every step and walk with it. A new project's The player rules show one."
+            }
+            Op::IsOnGround => {
+                "Jumping only from the ground, landing sounds, and animations for falling."
+            }
+            Op::JumpSpeed => {
+                "The Jump of Walk the player, when a jump starts. Double it for a jump pad."
+            }
+            Op::PlayerFacing => {
+                "Turning the character smoothly towards where it walks, a little each step."
+            }
+            Op::SetPlayerFacing => {
+                "Facing where the player walks, or where the mouse points, or a set way after a cutscene."
+            }
+            Op::PlayAnimation => {
+                "Picking Idle, Walk, Run, Jump or Fall from how fast the player moves and whether it is on the ground."
+            }
+            Op::SetAnimationSpeed => {
+                "Playing the walk as fast as the feet move, so they don't slide; slow motion."
+            }
+            Op::PlayingAnimation => {
+                "Checking what the character is doing, such as only landing from Fall."
+            }
+            Op::StrideOf => {
+                "Matching the animation speed to the walking speed: speed divided by stride."
+            }
+            Op::Atan2 => {
+                "Turning to face the way something moves, or towards the mouse on a 2D screen."
+            }
+            Op::MoveTowardsAngle => {
+                "Turning a little each step towards an angle, the short way round."
+            }
+            Op::Rad2Deg => {
+                "Turning Atan2's radians into degrees for Set facing and Rotation from angles."
+            }
+            Op::ClampLength => {
+                "Keeping two keys held together from walking faster than one: clamp the input to 1."
+            }
             Op::ParentOf => {
                 "Checking whether something is already being carried, and by what, before picking it up."
             }

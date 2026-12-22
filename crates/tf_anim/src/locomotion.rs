@@ -33,6 +33,13 @@ impl Gait {
         }
     }
 
+    /// The gait with this word, any case: "Walk" is Walk.
+    pub fn named(word: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|g| g.word().eq_ignore_ascii_case(word.trim()))
+    }
+
     /// Words in a clip's name that mean this gait.
     fn words(self) -> &'static [&'static str] {
         match self {
@@ -141,6 +148,12 @@ impl Locomotion {
         &self.clips[g as usize]
     }
 
+    /// Metres a second the feet cover in `g` at normal speed: 0 for one
+    /// that stands still.
+    pub fn stride(&self, g: Gait) -> f32 {
+        self.stride[g as usize]
+    }
+
     /// Plain words naming the clips that were made, such as "Run, Jump and Fall".
     pub fn made_words(&self) -> Option<String> {
         let words: Vec<&str> = self.made.iter().map(|g| g.word()).collect();
@@ -164,10 +177,13 @@ pub struct Animator {
     in_air: f32,
     /// A clip played over the walking, as Unity's `Animator.Play`.
     action: Option<Action>,
-    /// How fast everything plays: 1 as made, as Unity's `animator.speed`.
-    pub speed: f32,
+    /// How fast the clip over the walking plays: 1 as made.
+    pub clip_speed: f32,
     /// Clips that came to their end since [`Animator::take_ended`].
     ended: Vec<String>,
+    /// How fast the gait playing now plays, so it keeps that speed while it
+    /// fades out under game rules.
+    speed: f32,
 }
 
 /// A clip played over the walking.
@@ -191,8 +207,9 @@ impl Animator {
             fading: None,
             in_air: 0.0,
             action: None,
-            speed: 1.0,
+            clip_speed: 1.0,
             ended: Vec::new(),
+            speed: 1.0,
         }
     }
 
@@ -235,7 +252,9 @@ impl Animator {
         self.gait
     }
 
-    fn pick(&self, m: &Moving) -> Gait {
+    /// The gait the built-in choosing wants now. Game rules that play
+    /// animations do the same in boxes (`tf_logic::player_code`).
+    pub fn pick(&self, m: &Moving) -> Gait {
         if !m.on_ground && m.vertical_speed > 0.5 {
             Gait::Jump
         } else if !m.on_ground && self.in_air > 0.2 {
@@ -252,7 +271,7 @@ impl Animator {
     }
 
     /// How fast to play `g` so the feet keep up with the ground.
-    fn rate(&self, g: Gait, m: &Moving) -> f32 {
+    pub fn rate(&self, g: Gait, m: &Moving) -> f32 {
         let stride = self.locomotion.stride[g as usize];
         if stride > 0.0 {
             (m.speed / stride).clamp(0.5, 2.0)
@@ -263,8 +282,14 @@ impl Animator {
 
     /// Move on by `seconds` and give the pose for now.
     pub fn update(&mut self, skeleton: &Skeleton, seconds: f32, m: &Moving) -> Pose {
-        let dt = seconds.clamp(0.0, 0.25) * self.speed.max(0.0);
-        let mut pose = self.walking(skeleton, dt, m);
+        let dt = seconds.clamp(0.0, 0.25);
+        let pose = self.walking(skeleton, dt, m);
+        self.over(skeleton, dt, pose)
+    }
+
+    /// The clip playing over the walking, `dt` seconds on, laid over `pose`.
+    fn over(&mut self, skeleton: &Skeleton, dt: f32, mut pose: Pose) -> Pose {
+        let dt = dt * self.clip_speed.max(0.0);
         if let Some(a) = &mut self.action {
             a.time += dt;
             if !a.clip.looping && a.time >= a.clip.length && !a.leaving {
@@ -296,6 +321,37 @@ impl Animator {
     fn walking(&mut self, skeleton: &Skeleton, dt: f32, m: &Moving) -> Pose {
         self.in_air = if m.on_ground { 0.0 } else { self.in_air + dt };
         let next = self.pick(m);
+        let rates = Gait::ALL.map(|g| self.rate(g, m));
+        self.advance(skeleton, dt, next, FADE, |g| rates[g as usize])
+    }
+
+    /// Move on by `seconds` playing `next` at `rate`, as game rules asked
+    /// (Play animation, Set animation speed), fading into it over `fade`
+    /// seconds when it is new. The gait fading out keeps the speed it had.
+    pub fn update_with(
+        &mut self,
+        skeleton: &Skeleton,
+        seconds: f32,
+        next: Gait,
+        fade: f32,
+        rate: f32,
+    ) -> Pose {
+        let dt = seconds.clamp(0.0, 0.25);
+        let old = self.speed;
+        let pose = self.advance(skeleton, dt, next, fade.max(1e-3), |g| {
+            if g == next { rate } else { old }
+        });
+        self.over(skeleton, dt, pose)
+    }
+
+    fn advance(
+        &mut self,
+        skeleton: &Skeleton,
+        dt: f32,
+        next: Gait,
+        fade: f32,
+        rate: impl Fn(Gait) -> f32,
+    ) -> Pose {
         if next != self.gait {
             self.fading = Some((self.gait, self.time, 0.0));
             self.gait = next;
@@ -305,13 +361,14 @@ impl Animator {
                 _ => 0.0,
             };
         }
-        self.time += dt * self.rate(self.gait, m);
+        self.speed = rate(self.gait);
+        self.time += dt * self.speed;
         let rest = Pose::rest(skeleton);
         let now = self.locomotion.clip(self.gait);
         match self.fading {
             Some((old, t, done)) => {
-                let t = t + dt * self.rate(old, m);
-                let done = done + dt / FADE;
+                let t = t + dt * rate(old);
+                let done = done + dt / fade;
                 let mut pose = self.locomotion.clip(old).sample(skeleton, &rest, t);
                 now.apply(skeleton, &mut pose, self.time, done.clamp(0.0, 1.0));
                 self.fading = (done < 1.0).then_some((old, t, done));
@@ -433,7 +490,7 @@ mod tests {
         assert!(apart > 0.05, "the clip moves the body: {apart}");
         assert!(a.take_ended().is_empty());
         // Twice as fast: the rest of it in half the time.
-        a.speed = 2.0;
+        a.clip_speed = 2.0;
         a.update(&skel, length / 4.0 + 0.01, &walking(0.0));
         assert_eq!(a.take_ended(), ["Wave"]);
         assert_eq!(a.playing(), None);

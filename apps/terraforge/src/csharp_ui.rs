@@ -87,6 +87,19 @@ impl EditorApp {
         if b.script.is_some() {
             return;
         }
+        // shortcut: C# scripts can't reach the player's walking and
+        // animation yet; give the host those calls to lift this.
+        if b.graph
+            .nodes()
+            .iter()
+            .any(|n| n.kind.op.word().group == tf_logic::Group::Player)
+        {
+            self.message = format!(
+                "{} walks or animates the player, which C# scripts can't do yet, so it stays as boxes. Show as C# still shows its C#.",
+                b.name
+            );
+            return;
+        }
         let text = tf_logic::csharp::text(b);
         let name = b.name.clone();
         b.script = Some(text);

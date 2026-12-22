@@ -28,6 +28,8 @@ on:
 
 permissions:
   contents: read
+  # To list the files a pull request changes, for the app tester's extra run.
+  pull-requests: read
 
 concurrency:
   group: checks-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
@@ -43,10 +45,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Sound (cpal) needs the ALSA development files and pkg-config to build
-      # on Linux.
-      - name: Sound libraries
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      # Sound (cpal) needs the ALSA development files, gamepads (gilrs) need
+      # libudev, and both need pkg-config to build on Linux.
+      - name: Sound and gamepad libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev pkg-config
 
       # A fixed Rust version, so a new Rust release can't fail these checks
       # with new clippy warnings overnight. To move up: change it here, run
@@ -71,10 +73,17 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      # Every Play setting does what its words say: each one is changed in
+      # the Inspector, Play is pressed and the game is watched. Run first and
+      # on its own, so a broken promise is the first thing a pull request
+      # shows, with what it says and what happened instead (docs/PROMISES.md).
+      - name: Promises (every setting does what it says)
+        run: cargo test -p terraforge --locked "promises::" -- --nocapture
+
       # Includes 20 seconds of the app tester and a replay of every crash it
-      # has found (apps/terraforge/src/monkey/repros/).
+      # has found (apps/terraforge/src/monkey/repros/). The promises ran above.
       - name: Tests
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked -- --skip "promises::"
 
       # Logic's speed test only times in an optimised build
       # (crates/tf_logic/tests/speed.rs).
@@ -87,6 +96,42 @@ jobs:
           MONKEY_SEED: ${{ inputs.monkey_seed || 1 }}
           MONKEY_OUT: ${{ github.workspace }}/target/monkey
         run: cargo monkey
+
+      # On a pull request, 2 more minutes of the app tester, starting only
+      # from the setups of the parts of the app it changes, with another seed.
+      - name: App tester on the parts this pull request changes
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MONKEY_SECONDS: 120
+          MONKEY_SEED: 2
+          MONKEY_OUT: ${{ github.workspace }}/target/monkey
+        run: |
+          files=$(gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files?per_page=100" --jq '.[].filename')
+          words=""
+          add() { case ",$words," in *",$1,"*) ;; *) words="${words:+$words,}$1" ;; esac; }
+          for f in $files; do
+            case "$f" in
+              crates/tf_play/*|crates/tf_physics/*|crates/tf_logic/*|crates/tf_csharp/*|apps/terraforge/src/play.rs|apps/terraforge/src/physics_ui.rs|apps/terraforge/src/logic_ui.rs|apps/terraforge/src/csharp_ui.rs|apps/terraforge/src/viewport.rs) add "Play:"; add "Playing" ;;
+              crates/tf_model/*|apps/terraforge/src/modeling/*|apps/terraforge/src/things.rs|apps/terraforge/src/gizmo.rs) add "Model mode" ;;
+              crates/tf_anim/*|apps/terraforge/src/characters/*) add "Characters" ;;
+              crates/tf_timeline/*|apps/terraforge/src/timeline/*) add "Animate" ;;
+              crates/tf_water/*|apps/terraforge/src/water_ui.rs) add "lake" ;;
+              crates/tf_sound/*|apps/terraforge/src/sound/*) add "Sound" ;;
+              crates/tf_material/*|crates/tf_texture/*|apps/terraforge/src/materials.rs|apps/terraforge/src/textures.rs) add "Materials"; add "Textures" ;;
+              crates/tf_paint/*|apps/terraforge/src/texture_paint/*) add "Texture painting" ;;
+              crates/tf_terrain/*|apps/terraforge/src/terrain_tools.rs) add "Terrain" ;;
+              crates/tf_fx/*|apps/terraforge/src/effects/*) add "Effects" ;;
+              crates/tf_weather/*|apps/terraforge/src/weather_ui.rs) add "Sky" ;;
+              crates/tf_scatter/*|crates/tf_foliage/*|apps/terraforge/src/scatter.rs|apps/terraforge/src/plants_ui.rs) add "Paint and Scatter" ;;
+            esac
+          done
+          if [ -z "$words" ]; then
+            echo "This pull request changes no part of the app with its own setups."
+            exit 0
+          fi
+          echo "Starting runs from setups named with: $words"
+          MONKEY_START="$words" cargo monkey
 
       - name: Steps that failed
         if: failure()
