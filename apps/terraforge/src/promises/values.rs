@@ -1286,3 +1286,112 @@ pub fn rotation_maths() -> R {
         "the top of Rotation facing (1, 0, 0), kept upright",
     )
 }
+
+// ---- Angles and Vector2 lengths, for walking the player ---------------------
+
+pub fn atan2() -> R {
+    gives(
+        Op::Atan2,
+        0,
+        &[
+            (&[n(1.0), n(1.0)], n(std::f32::consts::FRAC_PI_4)),
+            (&[n(1.0), n(-1.0)], n(3.0 * std::f32::consts::FRAC_PI_4)),
+            (&[n(-1.0), n(0.0)], n(-std::f32::consts::FRAC_PI_2)),
+        ],
+    )
+}
+
+pub fn rad2deg() -> R {
+    gives(Op::Rad2Deg, 0, &[(&[], n(180.0 / std::f32::consts::PI))])
+}
+
+pub fn move_towards_angle() -> R {
+    gives(
+        Op::MoveTowardsAngle,
+        0,
+        &[
+            // The short way round, across 0.
+            (&[n(350.0), n(10.0), n(5.0)], n(355.0)),
+            (&[n(10.0), n(350.0), n(5.0)], n(5.0)),
+            // Near enough: the target itself.
+            (&[n(10.0), n(12.0), n(5.0)], n(12.0)),
+        ],
+    )
+}
+
+pub fn clamp_length() -> R {
+    let v2 = |x: f32, y: f32| Value::Vector2([x, y]);
+    gives(
+        Op::ClampLength,
+        0,
+        &[
+            (&[v2(3.0, 4.0), n(1.0)], v2(0.6, 0.8)),
+            (&[v2(0.3, 0.4), n(1.0)], v2(0.3, 0.4)),
+        ],
+    )
+}
+
+pub fn json() -> R {
+    // json = JsonUtility.ToJson(new Save { level = 3, name = "Aj" });
+    // back = JsonUtility.FromJson<Save>(json); level = back.level;
+    // partial = FromJson<Save>("{\"level\":5}"): name keeps its default.
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let make = r.add(Op::NewStruct);
+    r.0.node_mut(make).unwrap().kind.ty = Some(PinKind::Struct(0));
+    let to = r.add(Op::ToJson);
+    let set_json = r.named(Op::SetVariable, "json");
+    let from = r.add(Op::FromJson);
+    r.0.node_mut(from).unwrap().kind.ty = Some(PinKind::Struct(0));
+    let parts = r.add(Op::StructFields);
+    let set_level = r.named(Op::SetVariable, "level");
+    let partial = r.add(Op::FromJson);
+    r.0.node_mut(partial).unwrap().kind.ty = Some(PinKind::Struct(0));
+    let parts2 = r.add(Op::StructFields);
+    let set_name = r.named(Op::SetVariable, "name");
+    let fields = vec![
+        field("json", PinKind::Text),
+        field("level", PinKind::Int),
+        field("name", PinKind::Text),
+    ];
+    let b = ready(
+        r,
+        fields,
+        |b| {
+            b.structs.push(StructDef {
+                name: "Save".into(),
+                fields: vec![param("level", PinKind::Int), param("name", PinKind::Text)],
+            })
+        },
+        |b| {
+            b.graph.node_mut(make).unwrap().kind.values[0] = Some(i(3));
+            b.graph.node_mut(make).unwrap().kind.values[1] = Some(t("Aj"));
+            b.graph.node_mut(partial).unwrap().kind.values[0] = Some(t("{\"level\":5}"));
+            connect(b, make, 0, to, 0);
+            connect(b, start, 0, set_json, 0);
+            connect(b, to, 0, set_json, 1);
+            connect(b, to, 0, from, 0);
+            connect(b, from, 0, parts, 0);
+            connect(b, partial, 0, parts2, 0);
+            b.sync_boxes();
+            connect(b, set_json, 0, set_level, 0);
+            connect(b, parts, 0, set_level, 1);
+            connect(b, set_level, 0, set_name, 0);
+            connect(b, parts2, 1, set_name, 1);
+        },
+    )?;
+    let s = on_scene(b, 0.1)?;
+    is(
+        &s,
+        "json",
+        t("{\"level\":3,\"name\":\"Aj\"}"),
+        "To JSON of a Save made with level 3 and name \"Aj\"",
+    )?;
+    is(&s, "level", i(3), "level of From JSON of that text")?;
+    is(
+        &s,
+        "name",
+        t(""),
+        "name of From JSON of text that leaves it out (its default)",
+    )
+}

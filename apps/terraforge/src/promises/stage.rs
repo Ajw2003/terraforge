@@ -80,6 +80,8 @@ impl Stage {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let mut h = Harness::<EditorApp>::new(&dir);
+        // Saved values (PlayerPrefs) stay in this stage's folder.
+        h.app.play.saved_dir = Some(dir.join("saved"));
         h.app.settings.detail = crate::settings::Detail::Full;
         let n = h.app.terrain.heights().len();
         h.app.terrain.set_heights(vec![10.0; n]);
@@ -89,6 +91,11 @@ impl Stage {
         h.app.tool = crate::app::Tool::Move;
         h.frames(2);
         Self { h, dir }
+    }
+
+    /// The folder this stage's files are kept in.
+    pub fn dir(&self) -> &std::path::Path {
+        &self.dir
     }
 
     pub fn app(&mut self) -> &mut EditorApp {

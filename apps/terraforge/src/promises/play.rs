@@ -86,7 +86,7 @@ fn player(k: PlayerKind) -> Promise {
 }
 
 /// Pick how you play from the top bar's list.
-fn play_as(s: &mut Stage, k: PlayerKind) -> R {
+pub fn play_as(s: &mut Stage, k: PlayerKind) -> R {
     let combo =
         s.h.seen()
             .iter()

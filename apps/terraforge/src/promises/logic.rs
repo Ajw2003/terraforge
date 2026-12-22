@@ -206,6 +206,45 @@ fn check(op: Op) -> R {
         Op::IsInputButtonHeld | Op::InputButtonWentDown | Op::InputButtonWentUp => {
             t::input_button()
         }
+        // ---- Frames, a thing's life, timers and game speed ----
+        Op::EveryFrame => every_frame(),
+        Op::AfterEveryStep => after_every_step(),
+        Op::WhenMade => when_made(),
+        Op::WhenShown | Op::WhenHidden | Op::WhenDestroyed => life(),
+        Op::SomethingStopsTouching => t::stops_touching(),
+        Op::StartRepeatingTimer => repeating_timer(),
+        Op::StopTimer => stop_timer(),
+        Op::SetRulesOn | Op::RulesOn => rules_on(),
+        Op::WaitUntil => wait_until(),
+        Op::StopWaiting => stop_waiting(),
+        Op::GameSpeed | Op::SetGameSpeed => game_speed(),
+        // ---- Layers ----
+        Op::LayerOf | Op::SetLayer => t::set_layer(),
+        Op::LayerNamed | Op::LayerMask => t::layer_names(),
+        Op::IgnoreLayers => t::ignore_layers(),
+        // ---- Scenes and saving ----
+        Op::SaveInt
+        | Op::SaveFloat
+        | Op::SaveString
+        | Op::LoadInt
+        | Op::LoadFloat
+        | Op::LoadString
+        | Op::HasSaved
+        | Op::DeleteSaved
+        | Op::DeleteAllSaved => saved_values(),
+        Op::ToJson | Op::FromJson => v::json(),
+        Op::LoadScene | Op::SceneName => levels(),
+        // ---- The player ----
+        Op::WalkPlayer => t::walk_player(),
+        Op::IsOnGround | Op::JumpSpeed => t::jump_and_ground(),
+        Op::PlayerFacing | Op::SetPlayerFacing => t::facing(),
+        Op::PlayAnimation | Op::SetAnimationSpeed | Op::PlayingAnimation | Op::StrideOf => {
+            t::animations()
+        }
+        Op::Atan2 => v::atan2(),
+        Op::Rad2Deg => v::rad2deg(),
+        Op::MoveTowardsAngle => v::move_towards_angle(),
+        Op::ClampLength => v::clamp_length(),
     }
 }
 
@@ -515,7 +554,11 @@ fn touches() -> R {
     // A ball dropped on a still box touches it.
     let mut r = Rules::new();
     let t = r.add(Op::SomethingTouches);
-    r.keep((t, 0), "touched", None);
+    let kept = r.keep((t, 0), "touched", None);
+    let speed = r.keep((kept, 0), "speed", Some((t, 4)));
+    let parts = r.add(Op::PositionParts);
+    r.link(t, 3, parts, 0);
+    r.keep((speed, 0), "normalY", Some((parts, 1)));
     let mut s = Stage::new();
     s.start_player(1.7);
     let at = s.spot(10.0);
@@ -540,6 +583,17 @@ fn touches() -> R {
     s.wait(1.5);
     want(ran(&s, &target.key, "touched"), || {
         "a ball fell on it, but When something touches this didn't start".into()
+    })?;
+    // It fell 2 m: about 6.3 m/s. Normal points away from the ball.
+    let speed = s.variable(&target.key, "speed").unwrap_or(0.0);
+    want((4.5..8.0).contains(&speed), || {
+        format!("a ball falling 2 m hits at about 6.3 m/s, but Speed says {speed:.2}")
+    })?;
+    let y = s.variable(&target.key, "normalY").unwrap_or(0.0);
+    want(y < -0.9, || {
+        format!(
+            "Normal should point away from the ball above, straight down; its up part is {y:.2}"
+        )
     })
 }
 
@@ -979,4 +1033,547 @@ fn variables() -> R {
     expect(&s, "x", 1.5, "Set variable x to 3, then Change it by -1.5")?;
     expect(&s, "y", 1.5, "Variable x read after that")?;
     expect(&s, "fresh", 0.0, "a variable nobody set should start at 0")
+}
+
+// ---- Frames, late steps, a thing's life, timers and game speed ------------
+
+/// A Change variable box adding 1 to `name` after `flow`.
+fn count(r: &mut Rules, flow: (super::stage::Box, usize), name: &str) {
+    let up = r.named(Op::ChangeVariable, name);
+    r.set(up, 1, Value::Number(1.0));
+    r.link(flow.0, flow.1, up, 0);
+}
+
+/// An If on `yes` after `flow`; returns the If (out 0 is its yes way).
+fn when_yes(
+    r: &mut Rules,
+    flow: (super::stage::Box, usize),
+    yes: super::stage::Box,
+) -> super::stage::Box {
+    let iff = r.add(Op::If);
+    r.link(flow.0, flow.1, iff, 0);
+    r.link(yes, 0, iff, 1);
+    iff
+}
+
+fn every_frame() -> R {
+    let mut r = Rules::new();
+    let f = r.add(Op::EveryFrame);
+    count(&mut r, (f, 0), "frames");
+    let total = r.named(Op::ChangeVariable, "seconds");
+    r.link(f, 0, total, 0);
+    r.link(f, 1, total, 1);
+    let s = scene(r, 1.0)?;
+    let frames = var(&s, "frames").unwrap_or(0.0);
+    want((55.0..=65.0).contains(&frames), || {
+        format!("a second of play draws 60 frames, but Every frame started {frames} times")
+    })?;
+    let seconds = var(&s, "seconds").unwrap_or(0.0);
+    want((0.9..1.1).contains(&seconds), || {
+        format!(
+            "Seconds of every frame in a second of play should add up to 1; they add up to {seconds:.2}"
+        )
+    })
+}
+
+fn after_every_step() -> R {
+    // After every step is added first, so only its lateness puts it last.
+    let mut r = Rules::new();
+    let late = r.add(Op::AfterEveryStep);
+    let get = r.named(Op::GetVariable, "steps");
+    r.keep((late, 0), "seen", Some((get, 0)));
+    let every = r.add(Op::EveryStep);
+    count(&mut r, (every, 0), "steps");
+    let s = scene(r, 0.5)?;
+    let steps = var(&s, "steps").unwrap_or(0.0);
+    want(steps > 10.0, || {
+        format!("Every step ran {steps} times in 0.5 s")
+    })?;
+    expect(
+        &s,
+        "seen",
+        steps,
+        "After every step reads what that step's Every step counted",
+    )
+}
+
+fn when_made() -> R {
+    // The prop's rules tell the scene they started; the scene copies the prop.
+    let mut mine = Rules::new();
+    let made = mine.add(Op::WhenMade);
+    let tell = mine.named(Op::SendMessage, "made");
+    mine.link(made, 0, tell, 0);
+    let mut s = Stage::new();
+    s.start_player(1.7);
+    let at = s.spot(8.0);
+    let p = s.add(Owner::Model, cube(), at, 0.0);
+    s.physics(&p, &[])?;
+    s.rules(&p.key, mine.done("Rules"));
+    let mut r = Rules::new();
+    let got = r.named(Op::MessageArrives, "made");
+    count(&mut r, (got, 0), "made");
+    // When play starts sees the scene's own When this is made already run.
+    let own = r.add(Op::WhenMade);
+    count(&mut r, (own, 0), "sceneMade");
+    let start = r.add(Op::PlayStarts);
+    let before = r.named(Op::GetVariable, "sceneMade");
+    let kept = r.keep((start, 0), "madeFirst", Some((before, 0)));
+    let name =
+        s.h.app
+            .models
+            .doc
+            .list
+            .get(p.play_id & !super::stage::MODEL_BIT)
+            .map(|m| m.name.clone())
+            .unwrap_or_default();
+    let it = r.named(Op::FindByName, &name);
+    let copy = r.add(Op::MakeCopy);
+    r.link(kept, 0, copy, 0);
+    r.link(it, 0, copy, 1);
+    let at = r.add(Op::PositionOf);
+    r.link(it, 0, at, 0);
+    r.link(at, 0, copy, 2);
+    s.rules(SCENE, r.done("Rules"));
+    s.play()?;
+    s.wait(0.5);
+    stopped(&s)?;
+    expect(
+        &s,
+        "madeFirst",
+        1.0,
+        "When this is made runs before When play starts",
+    )?;
+    expect(&s, "sceneMade", 1.0, "When this is made runs once")?;
+    expect(
+        &s,
+        "made",
+        2.0,
+        "When this is made runs for the thing at the start of play and again for its copy",
+    )
+}
+
+fn life() -> R {
+    let mut mine = Rules::new();
+    for (op, msg) in [
+        (Op::WhenHidden, "hidden"),
+        (Op::WhenShown, "shown"),
+        (Op::WhenDestroyed, "destroyed"),
+    ] {
+        let e = mine.add(op);
+        let tell = mine.named(Op::SendMessage, msg);
+        mine.link(e, 0, tell, 0);
+    }
+    let mut s = Stage::new();
+    s.start_player(1.7);
+    let at = s.spot(8.0);
+    let p = s.add(Owner::Model, cube(), at, 0.0);
+    s.physics(&p, &[])?;
+    s.rules(&p.key, mine.done("Rules"));
+    let name =
+        s.h.app
+            .models
+            .doc
+            .list
+            .get(p.play_id & !super::stage::MODEL_BIT)
+            .map(|m| m.name.clone())
+            .unwrap_or_default();
+    let mut r = Rules::new();
+    for msg in ["hidden", "shown", "destroyed"] {
+        let got = r.named(Op::MessageArrives, msg);
+        count(&mut r, (got, 0), msg);
+    }
+    let start = r.add(Op::PlayStarts);
+    let it = r.named(Op::FindByName, &name);
+    let mut flow = (start, 0);
+    for (op, wait) in [(Op::Hide, true), (Op::Show, true), (Op::Destroy, false)] {
+        let b = r.add(op);
+        r.link(flow.0, flow.1, b, 0);
+        r.link(it, 0, b, 1);
+        flow = (b, 0);
+        if wait {
+            let w = r.add(Op::Wait);
+            r.set(w, 1, Value::Number(0.4));
+            r.link(flow.0, flow.1, w, 0);
+            flow = (w, 0);
+        }
+    }
+    s.rules(SCENE, r.done("Rules"));
+    s.play()?;
+    s.wait(0.2);
+    stopped(&s)?;
+    expect(&s, "hidden", 1.0, "When hidden, after Hide")?;
+    expect(&s, "shown", 0.0, "When shown, before Show")?;
+    s.wait(0.4);
+    expect(&s, "shown", 1.0, "When shown, after Show")?;
+    expect(&s, "destroyed", 0.0, "When destroyed, before Destroy")?;
+    s.wait(0.4);
+    expect(&s, "destroyed", 1.0, "When destroyed, after Destroy")?;
+    expect(&s, "hidden", 1.0, "When hidden, once for one Hide")
+}
+
+fn repeating_timer() -> R {
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let t = r.named(Op::StartRepeatingTimer, "T");
+    r.set(t, 1, Value::Number(0.3));
+    r.set(t, 2, Value::Number(0.2));
+    r.link(start, 0, t, 0);
+    let ends = r.named(Op::TimerEnds, "T");
+    count(&mut r, (ends, 0), "rang");
+    let s = scene(r, 1.0)?;
+    expect(
+        &s,
+        "rang",
+        4.0,
+        "a timer first after 0.3 s then every 0.2 s ends at 0.3, 0.5, 0.7 and 0.9 s in a second",
+    )
+}
+
+fn stop_timer() -> R {
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let t = r.named(Op::StartRepeatingTimer, "T");
+    r.set(t, 1, Value::Number(0.2));
+    r.set(t, 2, Value::Number(0.2));
+    r.link(start, 0, t, 0);
+    let w = r.add(Op::Wait);
+    r.set(w, 1, Value::Number(0.5));
+    r.link(t, 0, w, 0);
+    let stop = r.named(Op::StopTimer, "T");
+    r.link(w, 0, stop, 0);
+    let ends = r.named(Op::TimerEnds, "T");
+    count(&mut r, (ends, 0), "rang");
+    let s = scene(r, 1.5)?;
+    expect(
+        &s,
+        "rang",
+        2.0,
+        "a timer every 0.2 s stopped at 0.5 s ends twice, at 0.2 and 0.4 s, and never again",
+    )
+}
+
+fn rules_on() -> R {
+    let mut r = Rules::new();
+    let every = r.add(Op::EveryStep);
+    count(&mut r, (every, 0), "ticks");
+    let start = r.add(Op::PlayStarts);
+    let on = r.add(Op::RulesOn);
+    let iff = when_yes(&mut r, (start, 0), on);
+    let first = r.keep((iff, 0), "onFirst", None);
+    let w = r.add(Op::Wait);
+    r.set(w, 1, Value::Number(0.3));
+    r.link(first, 0, w, 0);
+    let off = r.add(Op::SetRulesOn);
+    r.set(off, 1, Value::YesNo(false));
+    r.link(w, 0, off, 0);
+    let on2 = r.add(Op::RulesOn);
+    let not = r.add(Op::Not);
+    r.link(on2, 0, not, 0);
+    let iff2 = when_yes(&mut r, (off, 0), not);
+    r.keep((iff2, 0), "offAfter", None);
+    let mut s = scene(r, 0.5)?;
+    expect(&s, "onFirst", 1.0, "These rules are on, when play starts")?;
+    expect(
+        &s,
+        "offAfter",
+        1.0,
+        "These rules are on, after Turn these rules on or off with On unticked (the chain goes on)",
+    )?;
+    let ticks = var(&s, "ticks").unwrap_or(0.0);
+    want((15.0..25.0).contains(&ticks), || {
+        format!(
+            "Every step should run until the rules are turned off at 0.3 s (about 18 steps); it ran {ticks} times"
+        )
+    })?;
+    s.wait(0.5);
+    expect(
+        &s,
+        "ticks",
+        ticks,
+        "Every step after the rules were turned off",
+    )
+}
+
+fn wait_until() -> R {
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let w = r.add(Op::WaitUntil);
+    r.link(start, 0, w, 0);
+    let secs = r.add(Op::SecondsPlayed);
+    let more = r.add(Op::IsMore);
+    r.link(secs, 0, more, 0);
+    r.set(more, 1, Value::Number(0.5));
+    r.link(more, 0, w, 1);
+    r.keep((w, 0), "at", Some((secs, 0)));
+    let every = r.add(Op::EveryStep);
+    count(&mut r, (every, 0), "ticks");
+    let s = scene(r, 1.0)?;
+    let at = var(&s, "at");
+    want(at.is_some_and(|a| (0.5..0.56).contains(&a)), || {
+        format!(
+            "Wait until Seconds played is more than 0.5 should go on just after 0.5 s; it went on at {at:?}"
+        )
+    })?;
+    want(var(&s, "ticks").unwrap_or(0.0) > 50.0, || {
+        "other chains should keep running during a Wait until".into()
+    })
+}
+
+fn stop_waiting() -> R {
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let w = r.add(Op::Wait);
+    r.set(w, 1, Value::Number(0.5));
+    r.link(start, 0, w, 0);
+    r.keep((w, 0), "late", None);
+    let start2 = r.add(Op::PlayStarts);
+    let w2 = r.add(Op::Wait);
+    r.set(w2, 1, Value::Number(0.2));
+    r.link(start2, 0, w2, 0);
+    let stop = r.add(Op::StopWaiting);
+    r.link(w2, 0, stop, 0);
+    r.keep((stop, 0), "stopped", None);
+    let s = scene(r, 1.0)?;
+    expect(&s, "stopped", 1.0, "Stop waiting chains goes on along Then")?;
+    want(var(&s, "late").unwrap_or(0.0) == 0.0, || {
+        "a chain waiting at Wait 0.5 s went on after Stop waiting chains at 0.2 s".into()
+    })
+}
+
+fn game_speed() -> R {
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let set = r.add(Op::SetGameSpeed);
+    r.set(set, 1, Value::Number(0.5));
+    r.link(start, 0, set, 0);
+    let speed = r.add(Op::GameSpeed);
+    r.keep((set, 0), "speed", Some((speed, 0)));
+    let every = r.add(Op::EveryStep);
+    let secs = r.add(Op::SecondsPlayed);
+    r.keep((every, 0), "played", Some((secs, 0)));
+    let s = scene(r, 1.0)?;
+    expect(&s, "speed", 0.5, "Game speed after Set game speed 0.5")?;
+    let played = var(&s, "played").unwrap_or(0.0);
+    want((0.4..0.6).contains(&played), || {
+        format!(
+            "at game speed 0.5 a second of play should be half a second of game; Seconds played is {played:.2}"
+        )
+    })?;
+    // At 0 the game stops, and a key still starts it again.
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let stop = r.add(Op::SetGameSpeed);
+    r.set(stop, 1, Value::Number(0.0));
+    r.link(start, 0, stop, 0);
+    let every = r.add(Op::EveryStep);
+    count(&mut r, (every, 0), "ticks");
+    let key = r.named(Op::KeyPressed, "E");
+    let go = r.add(Op::SetGameSpeed);
+    r.set(go, 1, Value::Number(1.0));
+    r.link(key, 0, go, 0);
+    let mut s = scene(r, 0.5)?;
+    let ticks = var(&s, "ticks").unwrap_or(0.0);
+    want(ticks <= 1.0, || {
+        format!("at game speed 0 no steps should run; Every step ran {ticks} times")
+    })?;
+    s.h.hold(&["E"], 5);
+    s.wait(0.5);
+    let after = var(&s, "ticks").unwrap_or(0.0);
+    want(after > 20.0, || {
+        format!(
+            "E pressed at game speed 0 should set the speed back to 1; Every step ran {after} times after"
+        )
+    })
+}
+
+// ---- Saved values and levels ------------------------------------------------
+
+/// A Stage whose saved values are kept in its own folder.
+fn saving_stage() -> Stage {
+    let mut s = Stage::new();
+    s.start_player(1.7);
+    s
+}
+
+fn text(r: &mut Rules, t: &str) -> super::stage::Box {
+    r.value(Op::Text, Value::Text(t.into()))
+}
+
+/// A box of `op` with its Key typed in.
+fn keyed(r: &mut Rules, op: Op, key_pin: usize, key: &str) -> super::stage::Box {
+    let b = r.add(op);
+    r.set(b, key_pin, Value::Text(key.into()));
+    b
+}
+
+fn saved_values() -> R {
+    let mut s = saving_stage();
+    // First play: save three values, and one that is deleted again.
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let a = keyed(&mut r, Op::SaveInt, 1, "best");
+    r.set(a, 2, Value::Int(7));
+    let b = keyed(&mut r, Op::SaveFloat, 1, "volume");
+    r.set(b, 2, Value::Number(0.25));
+    let c = keyed(&mut r, Op::SaveString, 1, "name");
+    r.set(c, 2, Value::Text("Aj".into()));
+    let d = keyed(&mut r, Op::SaveInt, 1, "gone");
+    r.set(d, 2, Value::Int(1));
+    let e = keyed(&mut r, Op::DeleteSaved, 1, "gone");
+    let mut flow = (start, 0);
+    for x in [a, b, c, d, e] {
+        r.link(flow.0, flow.1, x, 0);
+        flow = (x, 0);
+    }
+    s.rules(SCENE, r.done("Rules"));
+    s.play()?;
+    s.wait(0.2);
+    stopped(&s)?;
+    s.click("Stop")?;
+    // Second play, after the game closed: read them back.
+    s.app().logic.behaviours.clear();
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let best = keyed(&mut r, Op::LoadInt, 0, "best");
+    r.set(best, 1, Value::Int(-1));
+    let k1 = r.keep((start, 0), "best", Some((best, 0)));
+    let vol = keyed(&mut r, Op::LoadFloat, 0, "volume");
+    r.set(vol, 1, Value::Number(-1.0));
+    let k2 = r.keep((k1, 0), "volume", Some((vol, 0)));
+    let missing = keyed(&mut r, Op::LoadInt, 0, "nothing here");
+    r.set(missing, 1, Value::Int(3));
+    let k3 = r.keep((k2, 0), "missing", Some((missing, 0)));
+    let name = keyed(&mut r, Op::LoadString, 0, "name");
+    r.set(name, 1, Value::Text("nobody".into()));
+    let aj = text(&mut r, "Aj");
+    let same = r.add(Op::IsEqual);
+    r.link(name, 0, same, 0);
+    r.link(aj, 0, same, 1);
+    let i1 = when_yes(&mut r, (k3, 0), same);
+    let k4 = r.keep((i1, 0), "nameBack", None);
+    let has = keyed(&mut r, Op::HasSaved, 0, "best");
+    let i2 = when_yes(&mut r, (k4, 0), has);
+    let k5 = r.keep((i2, 0), "hasBest", None);
+    let has_gone = keyed(&mut r, Op::HasSaved, 0, "gone");
+    let not_gone = r.add(Op::Not);
+    r.link(has_gone, 0, not_gone, 0);
+    let i3 = when_yes(&mut r, (k5, 0), not_gone);
+    let k6 = r.keep((i3, 0), "goneGone", None);
+    let all = r.add(Op::DeleteAllSaved);
+    r.link(k6, 0, all, 0);
+    let has_after = keyed(&mut r, Op::HasSaved, 0, "best");
+    let none = r.add(Op::Not);
+    r.link(has_after, 0, none, 0);
+    let i4 = when_yes(&mut r, (all, 0), none);
+    r.keep((i4, 0), "allGone", None);
+    s.rules(SCENE, r.done("Rules"));
+    s.play()?;
+    s.wait(0.2);
+    stopped(&s)?;
+    expect(
+        &s,
+        "best",
+        7.0,
+        "Load int \"best\", saved as 7 in the play before",
+    )?;
+    expect(
+        &s,
+        "volume",
+        0.25,
+        "Load float \"volume\", saved as 0.25 in the play before",
+    )?;
+    expect(
+        &s,
+        "missing",
+        3.0,
+        "Load int of a key nothing is saved under gives its Default, 3",
+    )?;
+    expect(
+        &s,
+        "nameBack",
+        1.0,
+        "Load string \"name\" gives \"Aj\", saved in the play before",
+    )?;
+    expect(&s, "hasBest", 1.0, "Has saved value \"best\"")?;
+    expect(
+        &s,
+        "goneGone",
+        1.0,
+        "Has saved value \"gone\" is false after Delete saved value",
+    )?;
+    expect(
+        &s,
+        "allGone",
+        1.0,
+        "Has saved value \"best\" is false after Delete all saved values",
+    )
+}
+
+fn levels() -> R {
+    let mut s = Stage::new();
+    s.start_player(1.7);
+    let dir = s.dir().to_owned();
+    // Level2: says which scene is playing.
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let name = r.add(Op::SceneName);
+    let two = text(&mut r, "Level2");
+    let same = r.add(Op::IsEqual);
+    r.link(name, 0, same, 0);
+    r.link(two, 0, same, 1);
+    let iff = when_yes(&mut r, (start, 0), same);
+    r.keep((iff, 0), "inTwo", None);
+    s.rules(SCENE, r.done("Rules"));
+    want(s.app().save_scene_to(&dir.join("Level2.tfscene")), || {
+        "couldn't save Level2".into()
+    })?;
+    // Level1: checks its own name, then loads Level2.
+    s.app().logic.behaviours.clear();
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let name = r.add(Op::SceneName);
+    let one = text(&mut r, "Level1");
+    let same = r.add(Op::IsEqual);
+    r.link(name, 0, same, 0);
+    r.link(one, 0, same, 1);
+    let iff = when_yes(&mut r, (start, 0), same);
+    let kept = r.keep((iff, 0), "inOne", None);
+    let load = r.named(Op::LoadScene, "Level2");
+    r.link(kept, 0, load, 0);
+    s.rules(SCENE, r.done("Rules"));
+    want(s.app().save_scene_to(&dir.join("Level1.tfscene")), || {
+        "couldn't save Level1".into()
+    })?;
+    let mine = s.h.app.logic.behaviours.clone();
+    s.play()?;
+    s.wait(0.3);
+    stopped(&s)?;
+    want(s.h.app.playing_scene_name() == "Level2", || {
+        format!(
+            "Load scene Level2 should play Level2; {} is playing",
+            s.h.app.playing_scene_name()
+        )
+    })?;
+    expect(
+        &s,
+        "inTwo",
+        1.0,
+        "Scene name in Level2, loaded by Load scene",
+    )?;
+    s.click("Stop")?;
+    let loads = |b: &tf_logic::Behaviours| {
+        b.get(SCENE)
+            .into_iter()
+            .flatten()
+            .any(|b| b.graph.nodes().iter().any(|n| n.kind.op == Op::LoadScene))
+    };
+    want(loads(&s.h.app.logic.behaviours) && loads(&mine), || {
+        "Stop should bring back the scene being worked on; its rules are Level2's".into()
+    })?;
+    want(s.h.app.playing_scene_name() == "Level1", || {
+        format!(
+            "after Stop the scene is {}, not Level1",
+            s.h.app.playing_scene_name()
+        )
+    })
 }

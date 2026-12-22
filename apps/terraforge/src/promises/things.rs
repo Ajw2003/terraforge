@@ -1988,3 +1988,452 @@ pub fn phone_stick() -> R {
         },
     )
 }
+
+// ---- Layers -----------------------------------------------------------------
+
+/// The stage's layers, with layers 6 and 7 named Enemy and Wall.
+fn with_layers(s: &mut Stage) {
+    let l = &mut s.app().logic.layers;
+    l.names[6] = "Enemy".into();
+    l.names[7] = "Wall".into();
+}
+
+fn layer_named(r: &mut Rules, op: Op, name: &str) -> B {
+    r.named(op, name)
+}
+
+pub fn layer_names() -> R {
+    let mut s = Stage::new();
+    s.start_player(1.7);
+    with_layers(&mut s);
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let water = layer_named(&mut r, Op::LayerNamed, "Water");
+    let enemy = layer_named(&mut r, Op::LayerNamed, "Enemy");
+    let none = layer_named(&mut r, Op::LayerNamed, "Nothing");
+    let mask = layer_named(&mut r, Op::LayerMask, "Default, Enemy");
+    let a = r.keep((start, 0), "water", Some((water, 0)));
+    let b = r.keep((a, 0), "enemy", Some((enemy, 0)));
+    let c = r.keep((b, 0), "none", Some((none, 0)));
+    r.keep((c, 0), "mask", Some((mask, 0)));
+    put(
+        &mut s,
+        SCENE,
+        behaviour(
+            r,
+            vec![
+                field("water", PinKind::Int),
+                field("enemy", PinKind::Int),
+                field("none", PinKind::Int),
+                field("mask", PinKind::Int),
+            ],
+        )?,
+    );
+    play(&mut s, 0.1)?;
+    is(
+        &s,
+        SCENE,
+        "water",
+        Value::Int(4),
+        "Layer \"Water\", one of Unity's built-in layers",
+    )?;
+    is(
+        &s,
+        SCENE,
+        "enemy",
+        Value::Int(6),
+        "Layer \"Enemy\", named under Layers as layer 6",
+    )?;
+    is(
+        &s,
+        SCENE,
+        "none",
+        Value::Int(-1),
+        "Layer of a name no layer has",
+    )?;
+    is(
+        &s,
+        SCENE,
+        "mask",
+        Value::Int(1 | 1 << 6),
+        "Layer mask \"Default, Enemy\" (layers 0 and 6)",
+    )
+}
+
+pub fn set_layer() -> R {
+    // The box moves to Enemy; a Ray that looks at Wall only goes through it.
+    let (mut s, p) = prop(8.0, 0.0, &[])?;
+    with_layers(&mut s);
+    let name = name_of(&s, &p);
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let it = find(&mut r, &name);
+    let set = r.add(Op::SetLayer);
+    r.link(it, 0, set, 1);
+    r.set(set, 2, Value::Int(6));
+    r.link(start, 0, set, 0);
+    let of = r.add(Op::LayerOf);
+    r.link(it, 0, of, 0);
+    let a = r.keep((set, 0), "layer", Some((of, 0)));
+    let me = r.add(Op::ThePlayer);
+    let player = r.add(Op::LayerOf);
+    r.link(me, 0, player, 0);
+    let b = r.keep((a, 0), "player", Some((player, 0)));
+    let from = beside(&mut r, it, [0.0, 5.0, 0.0]);
+    let mut flow = (b, 0);
+    for (layers, keep) in [("Wall", "wallHit"), ("Enemy", "enemyHit")] {
+        let ray = r.add(Op::CastRay);
+        r.link(flow.0, flow.1, ray, 0);
+        r.link(from, 0, ray, 1);
+        r.set(ray, 2, pos(0.0, -1.0, 0.0));
+        r.set(ray, 3, n(10.0));
+        let mask = r.named(Op::LayerMask, layers);
+        r.link(mask, 0, ray, 4);
+        flow = (r.keep((ray, 0), keep, Some((ray, 1))), 0);
+    }
+    put(
+        &mut s,
+        SCENE,
+        behaviour(
+            r,
+            vec![
+                field("layer", PinKind::Int),
+                field("player", PinKind::Int),
+                field("wallHit", PinKind::YesNo),
+                field("enemyHit", PinKind::YesNo),
+            ],
+        )?,
+    );
+    play(&mut s, 0.1)?;
+    is(
+        &s,
+        SCENE,
+        "layer",
+        Value::Int(6),
+        "Layer of the box after Set layer 6",
+    )?;
+    want(s.game().world.layer(p.play_id) == Some(6), || {
+        format!(
+            "Set layer 6 should put the box on layer 6 in play; it is on {:?}",
+            s.game().world.layer(p.play_id)
+        )
+    })?;
+    is(
+        &s,
+        SCENE,
+        "player",
+        Value::Int(0),
+        "Layer of the player (Default)",
+    )?;
+    is(
+        &s,
+        SCENE,
+        "wallHit",
+        Value::YesNo(false),
+        "a Ray down onto the box, now on Enemy, that looks at Wall only",
+    )?;
+    is(
+        &s,
+        SCENE,
+        "enemyHit",
+        Value::YesNo(true),
+        "a Ray down onto the box, now on Enemy, that looks at Enemy",
+    )
+}
+
+/// A ball on layer 6 dropped on a box on layer 7: where its base is after
+/// 1.5 s, with Layers pass through set to `pass`, above the box's base.
+fn drop_through(pass: bool) -> Result<f32, String> {
+    let mut s = Stage::new();
+    s.start_player(1.7);
+    with_layers(&mut s);
+    let at = s.spot(10.0);
+    let wall = s.add(Owner::Model, cube(), at, 0.0);
+    s.physics(&wall, &[])?;
+    let ball = s.add(
+        Owner::Model,
+        tf_model::Primitive::IcoSphere {
+            radius: 0.3,
+            subdivisions: 1,
+        },
+        at,
+        3.0,
+    );
+    s.physics(&ball, &["Pushed by physics"])?;
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let mut flow = (start, 0);
+    for (p, layer) in [(&ball, 6), (&wall, 7)] {
+        let it = find(&mut r, &name_of(&s, p));
+        let set = r.add(Op::SetLayer);
+        r.link(flow.0, flow.1, set, 0);
+        r.link(it, 0, set, 1);
+        r.set(set, 2, Value::Int(layer));
+        flow = (set, 0);
+    }
+    let pass_box = r.add(Op::IgnoreLayers);
+    r.link(flow.0, flow.1, pass_box, 0);
+    r.set(pass_box, 1, Value::Int(6));
+    r.set(pass_box, 2, Value::Int(7));
+    r.set(pass_box, 3, Value::YesNo(pass));
+    put(&mut s, SCENE, behaviour(r, vec![])?);
+    play(&mut s, 1.5)?;
+    Ok(s.pose(&ball)?.position.y - wall.start.y)
+}
+
+pub fn ignore_layers() -> R {
+    let through = drop_through(true)?;
+    want(through < 0.5, || {
+        format!(
+            "a ball on Enemy should fall through a box on Wall when they pass through; it stopped {through:.2} m up"
+        )
+    })?;
+    let on = drop_through(false)?;
+    want(on > 0.8, || {
+        format!(
+            "a ball on Enemy should land on a box on Wall when they don't pass through; it is {on:.2} m up"
+        )
+    })
+}
+
+// ---- Touching ---------------------------------------------------------------
+
+pub fn stops_touching() -> R {
+    let mut r = Rules::new();
+    let t = r.add(Op::SomethingTouches);
+    r.keep((t, 0), "touched", None);
+    let apart = r.add(Op::SomethingStopsTouching);
+    let player = r.add(Op::IsPlayer);
+    r.link(apart, 1, player, 0);
+    let iff = r.add(Op::If);
+    r.link(apart, 0, iff, 0);
+    r.link(player, 0, iff, 1);
+    r.keep((iff, 0), "apart", None);
+    let mut s = Stage::new();
+    s.start_player(1.7);
+    let at = s.spot(4.0);
+    let p = s.add(Owner::Model, cube(), at, 0.0);
+    s.physics(&p, &[])?;
+    s.rules(&p.key, r.done("Rules"));
+    s.play()?;
+    s.h.hold(&["W"], 120);
+    want(super::logic::ran(&s, &p.key, "touched"), || {
+        "the player walked into the box, but When something touches this didn't start".into()
+    })?;
+    want(!super::logic::ran(&s, &p.key, "apart"), || {
+        "When something stops touching this started while the player still pushed against the box"
+            .into()
+    })?;
+    s.h.hold(&["S"], 60);
+    s.wait(0.2);
+    want(super::logic::ran(&s, &p.key, "apart"), || {
+        "the player backed away from the box, but When something stops touching this didn't start with the player as Other".into()
+    })
+}
+
+// ---- The player -------------------------------------------------------------
+
+fn third_person(r: Rules, fields: Vec<Field>) -> Result<Stage, String> {
+    let mut s = Stage::new();
+    s.start_player(1.7);
+    super::play::play_as(&mut s, tf_play::PlayerKind::ThirdPerson)?;
+    // These rules alone walk and animate the player, not a new scene's own.
+    s.app().logic.behaviours.remove(tf_logic::PLAYER);
+    put(&mut s, SCENE, behaviour(r, fields)?);
+    play(&mut s, 0.1)?;
+    Ok(s)
+}
+
+pub fn walk_player() -> R {
+    let mut r = Rules::new();
+    let every = r.add(Op::EveryStep);
+    let walk = r.add(Op::WalkPlayer);
+    r.link(every, 0, walk, 0);
+    r.set(walk, 1, Value::Vector2([0.0, -2.0]));
+    r.set(walk, 2, n(0.0));
+    r.keep((walk, 0), "moved", Some((walk, 1)));
+    let mut s = third_person(r, vec![field("moved", PinKind::Vector2)])?;
+    s.wait(0.5);
+    let from = s.game().world.player_position();
+    s.wait(1.0);
+    let to = s.game().world.player_position();
+    let went = to - from;
+    want((went.z + 2.0).abs() < 0.3 && went.x.abs() < 0.1, || {
+        format!("Walk the player at (0, -2) for a second should go 2 m along -Z; it went {went}")
+    })?;
+    let moved = vector2(&s, SCENE, "moved");
+    want((moved[1] + 2.0).abs() < 0.2 && moved[0].abs() < 0.1, || {
+        format!("Moved should be how fast it really went, (0, -2); it is {moved:?}")
+    })
+}
+
+pub fn jump_and_ground() -> R {
+    // Wait half a second on the ground, then one step jumps at Jump speed.
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let w = r.add(Op::Wait);
+    r.set(w, 1, n(0.5));
+    r.link(start, 0, w, 0);
+    let ground = r.add(Op::IsOnGround);
+    let iff = r.add(Op::If);
+    r.link(w, 0, iff, 0);
+    r.link(ground, 0, iff, 1);
+    let speed = r.add(Op::JumpSpeed);
+    let a = r.keep((iff, 0), "onGround", None);
+    let b = r.keep((a, 0), "jumpSpeed", Some((speed, 0)));
+    r.keep((b, 0), "jump", None);
+    let every = r.add(Op::EveryStep);
+    let walk = r.add(Op::WalkPlayer);
+    r.link(every, 0, walk, 0);
+    r.set(walk, 1, Value::Vector2([0.0, 0.0]));
+    let want_jump = r.named(Op::GetVariable, "jump");
+    let times = r.add(Op::Multiply);
+    r.link(want_jump, 0, times, 0);
+    r.link(speed, 0, times, 1);
+    r.link(times, 0, walk, 2);
+    let once = r.keep((walk, 0), "jump", None);
+    r.set(once, 1, n(0.0));
+    let air = r.add(Op::IsOnGround);
+    let not = r.add(Op::Not);
+    r.link(air, 0, not, 0);
+    count_when(&mut r, every, not, "inAir");
+    let mut s = third_person(
+        r,
+        vec![
+            field("onGround", PinKind::Number),
+            field("jumpSpeed", PinKind::Number),
+            field("jump", PinKind::Number),
+            field("inAir", PinKind::Int),
+        ],
+    )?;
+    // Play has run 0.1 s; the jump comes at 0.5 s.
+    s.wait(0.3);
+    let before = s.game().world.player_position().y;
+    let mut top = before;
+    for _ in 0..90 {
+        s.wait(1.0 / 60.0);
+        top = top.max(s.game().world.player_position().y);
+    }
+    s.wait(1.0);
+    is(
+        &s,
+        SCENE,
+        "onGround",
+        n(1.0),
+        "Is on the ground, half a second after play starts",
+    )?;
+    let speed = number(&s, SCENE, "jumpSpeed");
+    want(speed > 1.0, || {
+        format!("Jump speed should be the up speed of a jump; it is {speed}")
+    })?;
+    let height = speed * speed / (2.0 * 9.81);
+    let rose = top - before;
+    want((rose - height).abs() < 0.25, || {
+        format!(
+            "a jump at Jump speed {speed:.2} m/s should rise about {height:.2} m; it rose {rose:.2} m"
+        )
+    })?;
+    let air = number(&s, SCENE, "inAir");
+    want(air > 10.0, || {
+        format!("Is on the ground should be false while jumping; it was false for {air} steps")
+    })?;
+    want(s.game().world.on_ground(), || {
+        "the player should be on the ground again a second after the jump".into()
+    })
+}
+
+pub fn facing() -> R {
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let set = r.add(Op::SetPlayerFacing);
+    r.set(set, 1, n(90.0));
+    r.link(start, 0, set, 0);
+    let face = r.add(Op::PlayerFacing);
+    r.keep((set, 0), "facing", Some((face, 0)));
+    let s = third_person(r, vec![field("facing", PinKind::Number)])?;
+    is(
+        &s,
+        SCENE,
+        "facing",
+        n(90.0),
+        "Facing of the player after Set facing 90",
+    )?;
+    let body = s.game().world.player_facing().map(f32::to_degrees);
+    want(body.is_some_and(|d| (d - 90.0).abs() < 0.5), || {
+        format!("Set facing 90 should turn the body to 90 degrees; it faces {body:?}")
+    })
+}
+
+pub fn animations() -> R {
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let first = r.add(Op::PlayingAnimation);
+    let idle = lit(&mut r, Value::Text("Idle".into()));
+    let same = r.add(Op::IsEqual);
+    r.link(first, 0, same, 0);
+    r.link(idle, 0, same, 1);
+    let iff = r.add(Op::If);
+    r.link(start, 0, iff, 0);
+    r.link(same, 0, iff, 1);
+    let kept = r.keep((iff, 0), "idleFirst", None);
+    let play_it = r.add(Op::PlayAnimation);
+    r.set(play_it, 1, Value::Text("Run".into()));
+    r.set(play_it, 2, n(0.2));
+    let speed = r.add(Op::SetAnimationSpeed);
+    r.set(speed, 1, n(2.0));
+    chain(&mut r, (kept, 0), &[play_it, speed]);
+    let now = r.add(Op::PlayingAnimation);
+    let run = lit(&mut r, Value::Text("Run".into()));
+    let same2 = r.add(Op::IsEqual);
+    r.link(now, 0, same2, 0);
+    r.link(run, 0, same2, 1);
+    let iff2 = r.add(Op::If);
+    r.link(speed, 0, iff2, 0);
+    r.link(same2, 0, iff2, 1);
+    let k2 = r.keep((iff2, 0), "running", None);
+    let walk = r.add(Op::StrideOf);
+    r.set(walk, 0, Value::Text("Walk".into()));
+    let runs = r.add(Op::StrideOf);
+    r.set(runs, 0, Value::Text("Run".into()));
+    let k3 = r.keep((k2, 0), "walkStride", Some((walk, 0)));
+    r.keep((k3, 0), "runStride", Some((runs, 0)));
+    let s = third_person(
+        r,
+        vec![
+            field("idleFirst", PinKind::Number),
+            field("running", PinKind::Number),
+            field("walkStride", PinKind::Number),
+            field("runStride", PinKind::Number),
+        ],
+    )?;
+    is(
+        &s,
+        SCENE,
+        "idleFirst",
+        n(1.0),
+        "Playing animation is Idle before one is played",
+    )?;
+    is(
+        &s,
+        SCENE,
+        "running",
+        n(1.0),
+        "Playing animation after Play animation Run",
+    )?;
+    let a = s.game().animation().cloned();
+    want(
+        a.as_ref().is_some_and(|a| {
+            a.name == "Run" && (a.fade - 0.2).abs() < 1e-4 && (a.speed - 2.0).abs() < 1e-4
+        }),
+        || format!("the character should fade into Run over 0.2 s at speed 2; play has {a:?}"),
+    )?;
+    let (walk, run) = (
+        number(&s, SCENE, "walkStride"),
+        number(&s, SCENE, "runStride"),
+    );
+    want(walk > 0.0 && run > walk, || {
+        format!(
+            "Stride of Walk and Run should be how fast the feet go, Run faster; they are {walk} and {run}"
+        )
+    })
+}

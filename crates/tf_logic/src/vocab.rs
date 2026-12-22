@@ -376,7 +376,7 @@ pub enum Group {
 }
 
 impl Group {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Events,
         Self::Input,
         Self::Player,

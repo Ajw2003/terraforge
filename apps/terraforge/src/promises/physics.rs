@@ -15,6 +15,9 @@ const PLACE: &str = "Inspector > Physics";
 // Sliders are known on screen by their hover note (what screen readers say).
 const WEIGHT: &str = "How heavy it is. Heavy things are harder to push";
 const BOUNCE: &str = "0 lands without bouncing; 1 bounces back as high as it fell";
+const LAYER: &str = "Layer\nWhich layer it is on, as Unity's gameObject.layer. Name layers and choose which pass through each other under Layers in the Logic list.";
+const LAYER_SAYS: &str =
+    "Which layer it is on. Things on layers set to pass through each other don't bump.";
 const GRIP: &str = "How much it grips what it touches: 0 slides like ice, 1 sticks";
 
 pub fn promises() -> Vec<Promise> {
@@ -30,6 +33,7 @@ pub fn promises() -> Vec<Promise> {
         bounce: _,
         grip: _,
         can_skip_on_water: _,
+        layer: _,
     } = Settings::default();
 
     let mut out = Vec::new();
@@ -83,6 +87,7 @@ pub fn promises() -> Vec<Promise> {
                  the setting only goes into the exports.",
             ),
         });
+        out.push(on(owner, LAYER, LAYER_SAYS, layer));
         out.push(on(
             owner,
             "Show shapes",
@@ -581,4 +586,40 @@ fn exact() -> R {
             "Exact on a moving ring should fall back to Automatic, which covers the hole: {moving:?}"
         )
     })
+}
+
+fn layer(owner: Owner) -> R {
+    // On Wall, picked from the Inspector's list: the player bumps into it,
+    // until Default and Wall are set to pass through each other.
+    for pass in [false, true] {
+        let (mut s, p) = stage_with(owner, 6.0, 0.0);
+        s.app().logic.layers.names[7] = "Wall".into();
+        if pass {
+            s.app().logic.layers.set_ignore(0, 7, true);
+        }
+        s.physics(&p, &[LAYER, "7: Wall"])?;
+        s.play()?;
+        let on = s.game().world.layer(p.play_id);
+        want(on == Some(7), || {
+            format!("picked Wall (layer 7) in the Inspector, it plays on layer {on:?}")
+        })?;
+        s.h.hold(&["W"], 240);
+        let eye = s.eye();
+        if pass {
+            want(eye.z < p.start.z - 1.0, || {
+                format!(
+                    "on Wall, which passes through Default, the player should walk through it; the player stopped at z {:.2}, it is at z {:.2}",
+                    eye.z, p.start.z
+                )
+            })?;
+        } else {
+            want(eye.z > p.start.z + 0.2, || {
+                format!(
+                    "on Wall, the player (on Default) should bump into it; the player is at z {:.2}, it is at z {:.2}",
+                    eye.z, p.start.z
+                )
+            })?;
+        }
+    }
+    Ok(())
 }
