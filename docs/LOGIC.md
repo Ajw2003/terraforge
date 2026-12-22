@@ -162,8 +162,15 @@ open; the rest start folded.
   the player can't be destroyed or hidden.
 - **Play a sound** plays one of the scene's sounds once, from where its thing is (everywhere,
   for the whole scene's rules). Pick the sound in the box's settings: a Library sound picked
-  there is copied into the scene, so the scene file and a built game have it. C#:
-  `PlaySound("Coin")`.
+  there is copied into the scene, so the scene file and a built game have it, and it follows
+  its thing as it moves. C#: `PlaySound("Coin")`.
+- The **Sound** group is Unity's AudioSource (picture: docs/design/unity-csharp/app-sound.png):
+  **Play sound on loop** (`PlaySoundLooping("Engine")`) plays a sound over and over, from its
+  thing and following it, or everywhere on the whole scene's rules, for music. **Stop sound**
+  stops it (with no sound picked, every sound from that thing), **Set sound volume** (0 to 1)
+  and **Set sound pitch** (1 as recorded, 2 an octave up and twice as fast, up to 3) change it
+  while it plays, and **Is sound playing** is true while it does, as the speakers tell it, so it
+  can lag a frame. Stop play and Load scene fade the rules' sounds out.
 - See **Types and variables** below for fields, local variables and constants.
 
 ## Types and variables

@@ -37,6 +37,9 @@ pub struct Play {
     /// strip that is already under way. Fades are counted from the strip's
     /// start, not from here.
     pub already: f32,
+    /// How fast it plays: 1 as recorded, 2 an octave up and twice as fast,
+    /// 0.5 an octave down, as Unity's AudioSource.pitch.
+    pub pitch: f32,
 }
 
 impl Play {
@@ -52,6 +55,7 @@ impl Play {
             fade_in: 0.0,
             fade_out: 0.0,
             already: 0.0,
+            pitch: 1.0,
         }
     }
 
@@ -89,6 +93,10 @@ struct Voice {
     stopping: bool,
     /// Ear gains, worked out once per block.
     ears: [f32; 2],
+    /// Frames of `data` a played frame moves on, and how far between two
+    /// frames the voice is.
+    pitch: f32,
+    frac: f32,
 }
 
 impl Voice {
@@ -175,6 +183,8 @@ impl Mixer {
             step: 1.0,
             stopping: false,
             ears: [0.0; 2],
+            pitch: pitch_of(play.pitch),
+            frac: 0.0,
         });
         id
     }
@@ -194,6 +204,13 @@ impl Mixer {
         if let Some(v) = self.voices.iter_mut().find(|v| v.id == id) {
             v.target = volume.clamp(0.0, 1.0);
             v.step = step_for(seconds);
+        }
+    }
+
+    /// Plays a voice faster or slower from now on (see [`Play::pitch`]).
+    pub fn set_pitch(&mut self, id: VoiceId, pitch: f32) {
+        if let Some(v) = self.voices.iter_mut().find(|v| v.id == id) {
+            v.pitch = pitch_of(pitch);
         }
     }
 
@@ -258,11 +275,26 @@ impl Mixer {
                         v.gain = (v.gain - v.step).max(v.target);
                     }
                 }
-                let s = v.data.frames[v.cursor];
+                let mut s = v.data.frames[v.cursor];
+                if v.frac > 0.0 {
+                    // Between two frames: the next one, or the loop's start.
+                    let next = match v.data.frames.get(v.cursor + 1) {
+                        Some(n) => *n,
+                        None if v.looping => v.data.frames[v.loop_start.min(v.cursor)],
+                        None => [0.0, 0.0],
+                    };
+                    s = [
+                        s[0] + (next[0] - s[0]) * v.frac,
+                        s[1] + (next[1] - s[1]) * v.frac,
+                    ];
+                }
                 let g = v.gain * v.envelope();
                 f[0] += s[0] * g * v.ears[0];
                 f[1] += s[1] * g * v.ears[1];
-                v.cursor += 1;
+                v.frac += v.pitch;
+                let whole = v.frac.floor();
+                v.cursor += whole as usize;
+                v.frac -= whole;
                 v.played += 1;
             }
         }
@@ -272,6 +304,15 @@ impl Mixer {
             f[0] = soft_limit(f[0] * m);
             f[1] = soft_limit(f[1] * m);
         }
+    }
+}
+
+/// A usable pitch: Unity allows -3 to 3, and backwards isn't played here.
+fn pitch_of(pitch: f32) -> f32 {
+    if pitch.is_finite() {
+        pitch.clamp(0.01, 3.0)
+    } else {
+        1.0
     }
 }
 

@@ -37,6 +37,7 @@ impl EditorApp {
                     Play {
                         volume: s.volume,
                         already: start,
+                        pitch: 1.0,
                         ..Play::looped(source_place(&s))
                     },
                 );
@@ -65,6 +66,7 @@ impl EditorApp {
                     Play {
                         volume: 0.0,
                         already: start,
+                        pitch: 1.0,
                         ..Play::looped(Place::Everywhere)
                     },
                 );

@@ -499,6 +499,7 @@ impl EditorApp {
                     fade_in: s.fade_in,
                     fade_out: s.fade_out,
                     already: (now - s.start).max(0.0),
+                    pitch: 1.0,
                 },
             ));
         }

@@ -48,6 +48,15 @@ impl Op {
             Op::FromJson => {
                 "Loading a save slot: Load string the text, then turn it back into your struct."
             }
+            Op::PlaySoundLooping => "Music for a level, an engine's hum, rain on a roof.",
+            Op::StopSound => "Stopping the music at the menu, or an engine when its car stops.",
+            Op::SetSoundVolume => {
+                "Quieter music when a menu opens, or an engine that gets louder up close."
+            }
+            Op::SetSoundPitch => "An engine that rises as it goes faster, or a slow-motion moment.",
+            Op::IsSoundPlaying => {
+                "Starting the music only once, or waiting for a voice line to end."
+            }
             Op::LoadScene => {
                 "Going to the next level when the player reaches the exit, or back to the menu scene."
             }

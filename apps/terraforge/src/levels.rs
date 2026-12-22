@@ -109,6 +109,7 @@ impl EditorApp {
         if let Some(m) = s.keep_saved() {
             self.notices.push(m);
         }
+        self.stop_rule_sounds(&s);
         let camera = s.editor_camera;
         if self.play.home.is_none() {
             self.play.home_name = self.project.name();

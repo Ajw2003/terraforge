@@ -75,7 +75,7 @@ Have = works now. Partial = some of it. Missing = not there. Elsewhere = another
 | Layers (what hits what) | None | Missing |
 | **Sound, looks, animation** | | |
 | `AudioSource.Play` | Being added for the guides | Elsewhere |
-| Stop, volume, pitch, music that loops | None | Missing |
+| Stop, volume, pitch, music that loops | Sound group: Play sound on loop, Stop sound, Set sound volume, Set sound pitch, Is sound playing | Have |
 | `Animator`: play a clip, crossfade, speed, clip ended | Only the player's own walk, run and jump | Missing |
 | Play a Timeline (`PlayableDirector`) | None | Missing |
 | Particle effects (`ParticleSystem.Play`) | Effects can't be placed or started | Missing |
@@ -287,3 +287,6 @@ Slice 2 comes as two PRs, so each is small enough to check properly.
   scenes (`DontDestroyOnLoad`) is left for later: a kept thing would need its model, physics and
   rules carried into another scene's world, and saved values already carry a score or a level
   reached from one scene to the next. Levels with C# scripts can't go into a built game yet.
+- **8a, sound:** the Sound group, Unity's AudioSource: Play sound on loop, Stop sound, Set sound
+  volume, Set sound pitch and Is sound playing, from the rules' thing and following it, with
+  pitch in the mixer. 8b brings animation clips, 8c effects, colours and lights.

@@ -142,6 +142,9 @@ pub struct ScriptStep {
     pub saved: Option<crate::SavedValues>,
     /// The scene's name, on the first step.
     pub scene: Option<String>,
+    /// Sounds playing, by the name each was started with and the thing it
+    /// plays from.
+    pub playing: Vec<(String, Option<u64>)>,
 }
 
 /// One frame for the scripts' EveryFrame, as Unity's Update.
@@ -215,6 +218,8 @@ pub enum ScriptCommand {
     DeleteAllSaved,
     /// `SceneManager.LoadScene(name)`.
     LoadScene(String),
+    /// A sound that loops, stops or changes, from a thing or the scene's.
+    Sound(String, Option<u64>, crate::run::SoundDo),
 }
 
 /// A question a C# script asks physics in the middle of its step, as

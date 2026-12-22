@@ -91,6 +91,8 @@ behaviours; `SendMessage("Hit")` still sends to everything.
 `enabled = false` stops a behaviour's event methods (not its waiting ones), `await WaitUntil(() => doorOpen)` waits a
 step at a time, `StopAllCoroutines()` ends its waiting methods, and `StartRepeatingTimer("spawn", 1f, 3f)` and
 `StopTimer("spawn")` are Unity's `InvokeRepeating` and `CancelInvoke` for `WhenTimerEnds`.
+`PlaySoundLooping("Engine")`, `StopSound("Engine")`, `SetSoundVolume("Engine", 0.5f)`, `SetSoundPitch("Engine", 1.5f)` and
+`IsSoundPlaying("Engine")` work on sounds from the behaviour's thing, as Unity's AudioSource on it would.
 `SceneManager.LoadScene("Level2")` plays another scene when the step ends, and `SceneManager.GetActiveScene().name`
 says which is playing.
 `PlayerPrefs` keeps ints, floats and strings between plays (`SetInt`, `GetInt("best", 0)`, `HasKey`, `DeleteKey`,

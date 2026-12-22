@@ -38,7 +38,8 @@ pub use node::PinInfo;
 pub use node::{Behaviour, Behaviours, Field, LogicNode, SCENE, ThingRef, Value, script_class};
 pub use others::{link_scene, scene_issues};
 pub use run::{
-    Game, GameFrame, KeyChange, LogicError, MAX_RUNS_A_STEP, ScreenChange, SoundPlay, find_sound,
+    Game, GameFrame, KeyChange, LogicError, MAX_RUNS_A_STEP, ScreenChange, SoundDo, SoundPlay,
+    find_sound, sound_key,
 };
 pub use saved::{SavedValue, SavedValues};
 pub use scripts::{

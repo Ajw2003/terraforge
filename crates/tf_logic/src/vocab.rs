@@ -370,10 +370,12 @@ pub enum Group {
     Physics,
     /// Values kept between plays: Unity's PlayerPrefs.
     Saving,
+    /// Sounds that loop, stop, and change volume and pitch: Unity's AudioSource.
+    Sound,
 }
 
 impl Group {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Events,
         Self::Input,
         Self::Physics,
@@ -392,6 +394,7 @@ impl Group {
         Self::Methods,
         Self::Types,
         Self::Saving,
+        Self::Sound,
         Self::Phones,
     ];
 
@@ -416,6 +419,7 @@ impl Group {
             Self::Input => "Keys and mouse",
             Self::Physics => "Physics",
             Self::Saving => "Scenes and saving",
+            Self::Sound => "Sound",
         }
     }
 
@@ -467,6 +471,9 @@ impl Group {
             }
             Self::Physics => {
                 "Moving things with physics and asking physics what is where, as Unity's Rigidbody and Physics do: velocity, forces, gravity, rays and things near a point. Works on things whose Moves is Pushed by physics."
+            }
+            Self::Sound => {
+                "Sounds that keep playing until stopped, like music or an engine, and changing a playing sound's volume and pitch, as Unity's AudioSource. Play a sound (under Do) plays one once."
             }
             Self::Saving => {
                 "Levels and values that stay when the game closes. Load scene goes to another level, as Unity's SceneManager. Saved values are Unity's PlayerPrefs: a high score, the volume, the last level reached. Each is saved under a key you name, as an int, a float or a string. To JSON and From JSON (JsonUtility) keep a whole struct as a string, for save slots."
@@ -688,6 +695,12 @@ pub enum Op {
     LoadScene,
     /// Unity's `SceneManager.GetActiveScene().name`.
     SceneName,
+    // ---- Sound: Unity's AudioSource ----
+    PlaySoundLooping,
+    StopSound,
+    SetSoundVolume,
+    SetSoundPitch,
+    IsSoundPlaying,
     FieldOf,
     SetFieldOf,
     CallOn,
@@ -755,7 +768,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 228] = [
+    pub const ALL: [Op; 233] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::EveryFrame,
@@ -946,6 +959,11 @@ impl Op {
         Op::FromJson,
         Op::LoadScene,
         Op::SceneName,
+        Op::PlaySoundLooping,
+        Op::StopSound,
+        Op::SetSoundVolume,
+        Op::SetSoundPitch,
+        Op::IsSoundPlaying,
         Op::EveryCopyOf,
         Op::FindByName,
         Op::MakeRotation,
@@ -3154,6 +3172,51 @@ impl Op {
                 &[],
                 const { &[pin("Name", Text)] },
                 None,
+            ),
+            Op::PlaySoundLooping => w(
+                "Play sound on loop",
+                "PlaySoundLooping",
+                G::Sound,
+                "Plays the scene's sound with this name over and over until Stop sound, from where the thing is and following it, as an AudioSource with loop on. On the whole scene's rules it plays everywhere: music.",
+                const { &[GO] },
+                THEN,
+                Some("Sound"),
+            ),
+            Op::StopSound => w(
+                "Stop sound",
+                "StopSound",
+                G::Sound,
+                "Stops this sound playing from this thing (or the whole scene's), as AudioSource.Stop. With no sound picked, it stops every sound from it.",
+                const { &[GO] },
+                THEN,
+                Some("Sound"),
+            ),
+            Op::SetSoundVolume => w(
+                "Set sound volume",
+                "SetSoundVolume",
+                G::Sound,
+                "Changes how loud this sound is while it plays from this thing: 0 silent to 1 full, as AudioSource.volume.",
+                const { &[GO, pin("Volume", Number)] },
+                THEN,
+                Some("Sound"),
+            ),
+            Op::SetSoundPitch => w(
+                "Set sound pitch",
+                "SetSoundPitch",
+                G::Sound,
+                "Plays this sound faster or slower while it plays from this thing, as AudioSource.pitch: 1 as recorded, 2 an octave higher and twice as fast, 0.5 lower and slower.",
+                const { &[GO, pin("Pitch", Number)] },
+                THEN,
+                Some("Sound"),
+            ),
+            Op::IsSoundPlaying => w(
+                "Is sound playing",
+                "IsSoundPlaying",
+                G::Sound,
+                "True while this sound plays from this thing (or the whole scene's), as AudioSource.isPlaying. It is told by the speakers, so it can lag by a frame.",
+                &[],
+                const { &[pin("Playing", YesNo)] },
+                Some("Sound"),
             ),
             Op::ParentOf => w(
                 "Parent of",
