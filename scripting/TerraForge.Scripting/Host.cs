@@ -18,8 +18,72 @@ namespace TerraForge
     internal static partial class Host
     {
         internal const float StepSeconds = 1f / 60f;
+        internal static bool InFrame;
+        internal static float FrameSeconds;
+        internal static float Speed = 1f;
+
+        internal static void SetSpeed(float speed)
+        {
+            Speed = Math.Max(0f, speed);
+            float s = Speed;
+            commands.Add(w => w.WriteNumber("speed", s));
+        }
         internal static ulong Step;
         internal static ulong PlayerId;
+
+        /// <summary>PlayerPrefs: what is saved under each key, an int, a float or a string.</summary>
+        internal static readonly Dictionary<string, object> Saved = new Dictionary<string, object>();
+
+        internal static void Save(string key, object value)
+        {
+            if (key == null) throw new ArgumentNullException(nameof(key));
+            Saved[key] = value;
+            string kind = value is int ? "int" : value is float ? "float" : "string";
+            commands.Add(w =>
+            {
+                w.WriteStartArray("save");
+                w.WriteStringValue(key);
+                w.WriteStartObject();
+                if (value is int i) w.WriteNumber(kind, i);
+                else if (value is float f) w.WriteNumber(kind, f);
+                else w.WriteString(kind, (string)value);
+                w.WriteEndObject();
+                w.WriteEndArray();
+            });
+        }
+
+        internal static void DeleteSaved(string key)
+        {
+            if (key != null && Saved.Remove(key)) commands.Add(w => w.WriteString("delete_saved", key));
+        }
+
+        internal static void DeleteAllSaved()
+        {
+            Saved.Clear();
+            commands.Add(w => w.WriteBoolean("delete_all_saved", true));
+        }
+
+        /// <summary>The playing scene's name, from the first step.</summary>
+        internal static string SceneName = "";
+
+        internal static void LoadScene(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("LoadScene needs the name of a scene.");
+            commands.Add(w => w.WriteString("load_scene", name.Trim()));
+        }
+
+        static void ReadSaved(JsonElement step)
+        {
+            if (step.TryGetProperty("scene", out var scene) && scene.ValueKind == JsonValueKind.String)
+                SceneName = scene.GetString() ?? "";
+            if (!step.TryGetProperty("saved", out var all) || all.ValueKind != JsonValueKind.Object) return;
+            Saved.Clear();
+            foreach (var entry in all.EnumerateObject())
+                foreach (var v in entry.Value.EnumerateObject())
+                    Saved[entry.Name] = v.Name == "int" ? v.Value.GetInt32()
+                        : v.Name == "float" ? v.Value.GetSingle()
+                        : (object)(v.Value.GetString() ?? "");
+        }
 
         static readonly Dictionary<ulong, Position> positions = new Dictionary<ulong, Position>();
         static readonly Dictionary<ulong, Rotation> rotations = new Dictionary<ulong, Rotation>();
@@ -267,13 +331,14 @@ namespace TerraForge
 
         static Thing ThingOrNull(JsonElement e) => e.ValueKind == JsonValueKind.Number ? new Thing(e.GetUInt64()) : null;
 
-        internal static bool Raycast(Position from, Position dir, out RaycastHit hit, float max)
+        internal static bool Raycast(Position from, Position dir, out RaycastHit hit, float max, int layerMask)
         {
             var a = Ask(w =>
             {
                 w.WriteStartArray("ray");
                 foreach (var f in new[] { from.X, from.Y, from.Z, dir.X, dir.Y, dir.Z }) w.WriteNumberValue(f);
                 if (float.IsFinite(max)) w.WriteNumberValue(max); else w.WriteNullValue();
+                w.WriteNumberValue(layerMask);
                 w.WriteEndArray();
             });
             if (a is not JsonElement r)
@@ -291,12 +356,13 @@ namespace TerraForge
             return true;
         }
 
-        internal static List<Thing> OverlapSphere(Position centre, float radius)
+        internal static List<Thing> OverlapSphere(Position centre, float radius, int layerMask)
         {
             var a = Ask(w =>
             {
                 w.WriteStartArray("near");
                 foreach (var f in new[] { centre.X, centre.Y, centre.Z, radius }) w.WriteNumberValue(f);
+                w.WriteNumberValue(layerMask);
                 w.WriteEndArray();
             });
             var found = new List<Thing>();
@@ -334,6 +400,46 @@ namespace TerraForge
             gravitySet.TryGetValue(id, out var on) ? on : Body(id, "gravity")[8].GetBoolean();
 
         static readonly Dictionary<ulong, bool> gravitySet = new Dictionary<ulong, bool>();
+        static readonly Dictionary<ulong, int> layerSet = new Dictionary<ulong, int>();
+
+        /// <summary>A thing's layer, as Unity's gameObject.layer.</summary>
+        internal static int Layer(ulong id)
+        {
+            if (layerSet.TryGetValue(id, out var l)) return l;
+            if (Ask(w => w.WriteNumber("layer", id)) is not JsonElement a)
+                throw new NullReferenceException("There is no thing to read the layer of: the Thing is gone.");
+            return a.GetInt32();
+        }
+
+        internal static void SetLayer(ulong id, int layer)
+        {
+            if (id == PlayerId)
+                throw new InvalidOperationException("The player stays on Default. Set the layer of a thing.");
+            if (layer < 0 || layer > 31)
+                throw new ArgumentException($"There is no layer {layer}: layers go from 0 to 31. LayerMask.NameToLayer gives -1 for a name that isn't one of your layers.");
+            layerSet[id] = layer;
+            commands.Add(w =>
+            {
+                w.WriteStartArray("layer");
+                w.WriteNumberValue(id);
+                w.WriteNumberValue(layer);
+                w.WriteEndArray();
+            });
+        }
+
+        internal static void IgnoreLayers(int a, int b, bool ignore)
+        {
+            if (a < 0 || a > 31 || b < 0 || b > 31)
+                throw new ArgumentException("There is no such layer: layers go from 0 to 31.");
+            commands.Add(w =>
+            {
+                w.WriteStartArray("ignore_layers");
+                w.WriteNumberValue(a);
+                w.WriteNumberValue(b);
+                w.WriteBooleanValue(ignore);
+                w.WriteEndArray();
+            });
+        }
 
         /// <summary>Only things physics pushes have a velocity, forces and gravity, as only a Rigidbody does.</summary>
         static void MustBePushed(ulong id)
@@ -504,6 +610,7 @@ namespace TerraForge
                     var root = doc.RootElement;
                     if (root.TryGetProperty("start", out var start)) reply = Start(start);
                     else if (root.TryGetProperty("step", out var step)) reply = RunStep(step);
+                    else if (root.TryGetProperty("frame", out var frame)) reply = RunFrame(frame);
                     else if (root.TryGetProperty("quit", out _)) return 0;
                     else reply = Error(null, "TerraForge sent a line this script host doesn't know.", null, null);
                 }
@@ -571,6 +678,8 @@ namespace TerraForge
                 moved = new Vector2(m[2].GetSingle(), m[3].GetSingle());
                 wheel = m[4].GetSingle();
             }
+            if (step.TryGetProperty("layers", out var ls) && ls.ValueKind == JsonValueKind.Array)
+                LayerMask.SetNames(ls.EnumerateArray().Select(n => n.GetString() ?? "").ToArray());
             if (step.TryGetProperty("controls", out var cs) && cs.ValueKind == JsonValueKind.Array)
             {
                 var own = new List<(string, string[], string[])>();
@@ -580,12 +689,50 @@ namespace TerraForge
                         c[2].EnumerateArray().Select(k => k.GetString()).ToArray()));
                 Input.SetControls(own);
             }
+            if (step.TryGetProperty("pad", out var pad) && pad.ValueKind == JsonValueKind.Array)
+                Input.SetPad(pad.EnumerateArray().Select(v => v.GetSingle()).ToArray());
             Input.BeginStep(changes, at, moved, wheel);
+        }
+
+        /// <summary>A frame: EveryFrame, as Unity's Update. At speed 0 the frame also takes the keys and screen buttons.</summary>
+        static string RunFrame(JsonElement frame)
+        {
+            commands.Clear();
+            FrameSeconds = frame.GetProperty("seconds").GetSingle();
+            Speed = frame.GetProperty("speed").GetSingle();
+            InFrame = true;
+            try
+            {
+                var changes = new List<(bool, string)>();
+                foreach (var k in frame.GetProperty("keys").EnumerateArray()) changes.Add((k[0].GetString() == "down", k[1].GetString()));
+                if (Speed <= 0f) Input.BeginStep(changes, null, default, 0f);
+                foreach (var (pressed, key) in changes)
+                    foreach (var b in running) Call(b, pressed ? "WhenKeyPressed" : "WhenKeyReleased", key);
+                foreach (var pressed in frame.GetProperty("buttons").EnumerateArray())
+                    foreach (var b in running) Call(b, "WhenButtonPressed", pressed.GetString());
+                foreach (var b in running) Call(b, "EveryFrame", FrameSeconds);
+                foreach (var b in running)
+                {
+                    foreach (var (name, value) in b.Vars.TakeChanged()) Value(name, value);
+                    SendPublicFields(b);
+                }
+                Input.ClearEdges();
+            }
+            catch (ScriptFailed failed)
+            {
+                return failed.Reply;
+            }
+            finally
+            {
+                InFrame = false;
+            }
+            return CommandsReply();
         }
 
         static string RunStep(JsonElement step)
         {
             Step = step.GetProperty("n").GetUInt64();
+            if (step.TryGetProperty("speed", out var speed)) Speed = speed.GetSingle();
             playerPosition = Pos(step.GetProperty("player"), 0);
             if (step.TryGetProperty("yaw", out var yaw)) playerYaw = yaw.GetSingle();
             foreach (var t in step.GetProperty("moved").EnumerateArray()) ReadThing(t);
@@ -594,9 +741,11 @@ namespace TerraForge
                 foreach (var g in away.EnumerateArray()) gone.Add(g.GetUInt64());
             ReadPhones(step);
             ReadInput(step);
+            ReadSaved(step);
             commands.Clear();
             setThisStep.Clear();
             gravitySet.Clear();
+            layerSet.Clear();
             // Copies made last step start now, before anything else runs.
             var starting = fresh.ToList();
             fresh.Clear();
@@ -622,6 +771,7 @@ namespace TerraForge
             }
             try
             {
+                foreach (var b in starting) Call(b, "WhenMade");
                 foreach (var b in starting) Call(b, "WhenPlayStarts");
                 // Waiting methods carry on first, in the order they waited.
                 var ready = later.Where(l => l.wake <= Step).ToList();
@@ -638,17 +788,37 @@ namespace TerraForge
                         }
                 }
                 bool first = step.TryGetProperty("first", out var f) && f.GetBoolean();
-                foreach (var b in running)
+                if (first)
                 {
-                    if (first) Call(b, "WhenPlayStarts");
+                    foreach (var b in running) Call(b, "WhenMade");
+                    foreach (var b in running) Call(b, "WhenPlayStarts");
                 }
                 foreach (var e in step.GetProperty("events").EnumerateArray())
                 {
                     string kind = e.GetProperty("kind").GetString();
                     ulong me = e.GetProperty("me").GetUInt64();
+                    string life = kind switch { "shown" => "WhenShown", "hidden" => "WhenHidden", "destroyed" => "WhenDestroyed", _ => null };
+                    if (life != null)
+                    {
+                        // These run though the thing is hidden or destroyed.
+                        foreach (var b in running.Where(b => b.me == me)) CallLife(b, life);
+                        continue;
+                    }
                     Thing other = e.TryGetProperty("other", out var o) && o.ValueKind == JsonValueKind.Number ? new Thing(o.GetUInt64()) : null;
-                    string method = kind switch { "enters" => "WhenSomethingEnters", "leaves" => "WhenSomethingLeaves", _ => "WhenSomethingTouches" };
-                    foreach (var b in running.Where(b => b.me == me)) Call(b, method, other);
+                    string method = kind switch { "enters" => "WhenSomethingEnters", "leaves" => "WhenSomethingLeaves", "untouches" => "WhenSomethingStopsTouching", _ => "WhenSomethingTouches" };
+                    if (e.TryGetProperty("touch", out var t))
+                    {
+                        var touch = new Touch
+                        {
+                            point = new Position(t[0].GetSingle(), t[1].GetSingle(), t[2].GetSingle()),
+                            normal = new Position(t[3].GetSingle(), t[4].GetSingle(), t[5].GetSingle()),
+                            speed = t[6].GetSingle(),
+                        };
+                        // WhenSomethingTouches(Thing other) without the touch works too.
+                        foreach (var b in running.Where(b => b.me == me))
+                            if (!Call(b, method, other, touch)) Call(b, method, other);
+                    }
+                    else foreach (var b in running.Where(b => b.me == me)) Call(b, method, other);
                 }
                 foreach (var k in step.GetProperty("keys").EnumerateArray())
                 {
@@ -657,10 +827,12 @@ namespace TerraForge
                 }
                 foreach (var b in running)
                 {
+                    if (b.me.HasValue && gone.Contains(b.me.Value)) continue;
                     var ended = b.timers.Where(t => t.Value <= Step).Select(t => t.Key).ToList();
                     foreach (var name in ended)
                     {
-                        b.timers.Remove(name);
+                        if (b.repeats.TryGetValue(name, out var every)) b.timers[name] = Step + Math.Max(1UL, every);
+                        else b.timers.Remove(name);
                         Call(b, "WhenTimerEnds", name);
                     }
                 }
@@ -683,6 +855,7 @@ namespace TerraForge
                 }
                 RunPhoneEvents();
                 foreach (var b in running) Call(b, "EveryStep", StepSeconds);
+                foreach (var b in running) Call(b, "AfterEveryStep", StepSeconds);
                 foreach (var b in running)
                 {
                     foreach (var (name, value) in b.Vars.TakeChanged()) Value(name, value);
@@ -693,6 +866,12 @@ namespace TerraForge
             {
                 return failed.Reply;
             }
+            return CommandsReply();
+        }
+
+        /// <summary>The commands the scripts gave, as the reply line.</summary>
+        static string CommandsReply()
+        {
             using var ms = new MemoryStream();
             using (var w = new Utf8JsonWriter(ms))
             {
@@ -716,11 +895,24 @@ namespace TerraForge
             public ScriptFailed(string reply) { Reply = reply; }
         }
 
+        /// <summary>WhenShown, WhenHidden or WhenDestroyed: run though the thing is away or the rules are off.</summary>
+        static void CallLife(Behaviour b, string name)
+        {
+            var m = b.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .FirstOrDefault(x => x.Name == name && x.GetParameters().Length == 0);
+            if (m != null) Run(b, () => m.Invoke(b, null));
+        }
+
+        /// <summary>A behaviour's waiting methods stop: StopAllCoroutines.</summary>
+        internal static void StopWaiting(Behaviour b) => later.RemoveAll(l => l.owner == b);
+
         /// <summary>Run an event method that takes these values; false when the class has none.</summary>
         static bool Call(Behaviour b, string name, params object[] args)
         {
             // A hidden or destroyed thing's rules wait: nothing more to call.
             if (b.me.HasValue && gone.Contains(b.me.Value)) return true;
+            // Rules turned off start nothing, as a disabled MonoBehaviour.
+            if (!b.enabled) return true;
             var type = b.GetType();
             var key = (type, name + "/" + args.Length);
             if (!methods.TryGetValue(key, out var m))

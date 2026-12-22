@@ -268,7 +268,7 @@ fn touches(events: &[Event], a: ThingId, b: ThingId) -> usize {
     events
         .iter()
         .filter(|e| {
-            matches!(e, Event::Touched { a: x, b: y }
+            matches!(e, Event::Touched { a: x, b: y, .. }
                 if (*x == Some(a) && *y == Some(b)) || (*x == Some(b) && *y == Some(a)))
         })
         .count()
@@ -306,15 +306,33 @@ fn walking_into_a_thing_touches_it_once() {
             e,
             Event::Touched {
                 b: Some(_),
-                a: Some(_)
+                a: Some(_),
+                ..
             }
         )),
         "{events:?}"
     );
+    // Seen from the walker, the box's face points back at it (-X), and
+    // it walked in at about its walking speed.
+    let touch = events
+        .iter()
+        .find_map(|e| match *e {
+            Event::Touched { touch, .. } => Some(touch),
+            _ => None,
+        })
+        .unwrap();
+    assert!(touch.normal.x < -0.9, "{touch:?}");
+    assert!((touch.point.x - 19.0).abs() < 0.1, "{touch:?}");
+    assert!(touch.speed > 1.0, "{touch:?}");
     // Back off, then walk in again: a second touch.
     let mut events = Vec::new();
     walk(&mut w, &mut p, Vec2::NEG_X, 1.0);
     events.extend(w.events());
+    let untouched = events
+        .iter()
+        .filter(|e| matches!(e, Event::Untouched { .. }))
+        .count();
+    assert_eq!(untouched, 1, "{events:?}");
     walk(&mut w, &mut p, Vec2::X, 2.0);
     events.extend(w.events());
     assert_eq!(touches(&events, me, ThingId(100)), 1, "{events:?}");

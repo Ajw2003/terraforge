@@ -26,6 +26,7 @@ mod controls;
 mod copy_tests;
 mod defs;
 mod fields;
+mod layers;
 #[cfg(test)]
 mod layout_tests;
 mod list;
@@ -45,6 +46,10 @@ pub struct LogicState {
     /// with the rules.
     pub controls: tf_logic::input::Controls,
     pub committed_controls: tf_logic::input::Controls,
+    /// The game's layers: names, and which don't touch (Unity's Tags and
+    /// Layers and layer collision matrix). Saved, and undoable with the rules.
+    pub layers: tf_physics::Layers,
+    pub committed_layers: tf_physics::Layers,
     pub edit_label: Option<String>,
     /// What the rules being edited are on: [`SCENE`] or a Library or model key.
     pub owner: Option<String>,
@@ -85,6 +90,8 @@ pub enum DefPick {
     Enum(usize),
     Struct(usize),
     Control(usize),
+    /// A layer, by its number.
+    Layer(u8),
 }
 
 /// The tabs of the left column in Logic mode.
@@ -169,6 +176,7 @@ impl LogicState {
     pub fn after_undo(&mut self) {
         self.committed = self.behaviours.clone();
         self.committed_controls = self.controls.clone();
+        self.committed_layers = self.layers.clone();
         if self.current().is_none() {
             self.open = 0;
         }
@@ -196,6 +204,7 @@ impl LogicState {
         self.behaviours.retain(|_, l| !l.is_empty());
         self.committed = self.behaviours.clone();
         self.committed_controls = self.controls.clone();
+        self.committed_layers = self.layers.clone();
         self.owner = None;
         self.open = 0;
         self.view = GraphView::default();
@@ -331,6 +340,10 @@ impl GraphLook<LogicNode> for Look {
             },
             Op::NewStruct => match kind.ty {
                 Some(t) => format!("new {}", self.defs.type_name(t)),
+                None => kind.title(),
+            },
+            Op::FromJson => match kind.ty {
+                Some(t) => format!("From JSON: {}", self.defs.type_name(t)),
                 None => kind.title(),
             },
             Op::SetStructField if !kind.member.is_empty() => {
@@ -477,10 +490,16 @@ impl EditorApp {
     /// What can have rules: the scene, every Library object placed in it,
     /// every model, and anything that still has rules from before.
     pub fn logic_owners(&self) -> Vec<Owner> {
-        let mut out = vec![Owner {
-            key: SCENE.into(),
-            name: "The whole scene".into(),
-        }];
+        let mut out = vec![
+            Owner {
+                key: SCENE.into(),
+                name: "The whole scene".into(),
+            },
+            Owner {
+                key: tf_logic::PLAYER.into(),
+                name: "The player".into(),
+            },
+        ];
         let mut seen = std::collections::BTreeSet::new();
         for i in self.scatter.placements.iter() {
             if let Some(a) = self.scatter.library.get(tf_assets::AssetId(i.object))
@@ -502,7 +521,7 @@ impl EditorApp {
             }
         }
         for key in self.logic.behaviours.keys() {
-            if key != SCENE && !seen.contains(key) {
+            if key != SCENE && key != tf_logic::PLAYER && !seen.contains(key) {
                 out.push(Owner {
                     key: key.clone(),
                     name: format!("{key} (not in the scene now)"),
@@ -532,6 +551,19 @@ impl EditorApp {
         self.message = format!(
             "Added {name}. Add boxes from Boxes on the left, or right-click the canvas. You can undo this."
         );
+    }
+
+    /// Show as boxes: put the player's built-in walking and animation on
+    /// The player as boxes that do the same, to read and change.
+    pub fn show_player_code(&mut self) {
+        if !tf_logic::player_code::add_to(&mut self.logic.behaviours) {
+            return;
+        }
+        self.logic.owner = Some(tf_logic::PLAYER.into());
+        self.logic.open = 0;
+        self.logic.view = GraphView::default();
+        self.logic.label("Showed the player's code as boxes");
+        self.message = "The player now walks and animates by these boxes, which do what the built-in code did. Change them to change how it moves. You can undo this.".into();
     }
 
     pub(super) fn delete_behaviour(&mut self, owner: &str) {
@@ -618,6 +650,60 @@ impl EditorApp {
                 op.word().title
             );
         }
+    }
+
+    /// The strip above the Logic canvas: behaviour name, Tidy up, Show whole graph.
+    pub fn logic_tool_options(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_centered(|ui| {
+            let Some(b) = self.logic.current() else {
+                ui.label(RichText::new("Pick what the rules are on, on the left.").weak());
+                return;
+            };
+            ui.label(RichText::new(b.name.clone()).strong());
+            if b.script.is_some() {
+                return;
+            }
+            ui.separator();
+            if ui
+                .button("Tidy up")
+                .note("Puts the boxes in neat columns, flowing left to right from the When boxes. You can undo this.")
+                .clicked()
+            {
+                self.tidy_logic();
+            }
+            if ui
+                .button("Show whole graph")
+                .note("Fits every box into the view. Key: F")
+                .clicked()
+            {
+                self.logic.view.fit_next_frame();
+            }
+            ui.separator();
+            ui.label(
+                RichText::new("Right-click the canvas or press Space to add a box.").weak(),
+            );
+        });
+    }
+
+    /// Puts the open behaviour's boxes in neat columns, as Tidy up does in Materials.
+    pub fn tidy_logic(&mut self) {
+        let Some(b) = self.logic.current_mut() else {
+            return;
+        };
+        if b.script.is_some() || b.graph.nodes().is_empty() {
+            return;
+        }
+        // Keep the first box (When play starts) where it is, so the view does not jump.
+        let anchor = b.graph.nodes().first().map(|n| n.id);
+        tf_graph::auto_arrange(
+            &mut b.graph,
+            crate::graph_view::node_size,
+            tf_graph::ArrangeSpacing::default(),
+            anchor,
+        );
+        self.logic.view.fit_next_frame();
+        self.logic.label("Tidied up the boxes");
+        self.message = "Put the boxes in neat columns. You can undo this.".into();
     }
 
     /// The canvas in the middle in Logic mode.
@@ -961,6 +1047,7 @@ impl EditorApp {
             DefPick::Enum(i) => i < b.enums.len(),
             DefPick::Struct(i) => i < b.structs.len(),
             DefPick::Control(i) => i < self.logic.controls.len(),
+            DefPick::Layer(l) => !self.logic.layers.name(l).is_empty(),
         }
     }
 
@@ -975,8 +1062,9 @@ impl EditorApp {
             DefPick::Enum(i) => ("Enum", Kind::Look, b.enums[i].name.clone()),
             DefPick::Struct(i) => ("Struct", Kind::Parts, b.structs[i].name.clone()),
             DefPick::Control(i) => ("Control", Kind::Play, self.logic.controls[i].name.clone()),
+            DefPick::Layer(l) => ("Layer", Kind::Motion, self.logic.layers.name(l).to_owned()),
         };
-        let place = if matches!(def, DefPick::Control(_)) {
+        let place = if matches!(def, DefPick::Control(_) | DefPick::Layer(_)) {
             "shared by every behaviour in the scene".to_owned()
         } else {
             place.to_owned()
@@ -985,6 +1073,7 @@ impl EditorApp {
         match def {
             DefPick::Field(i) => self.logic_fields(ui, Some(i)),
             DefPick::Control(i) => self.logic_controls(ui, Some(i)),
+            DefPick::Layer(l) => self.logic_layer(ui, l),
             other => self.logic_defs(ui, Some(other)),
         }
     }
@@ -1100,7 +1189,8 @@ impl EditorApp {
             reached = reach_settings(ui, id, &self.logic.behaviours, &mut k);
             changed |= reached;
         }
-        if k.op.follows_links() && !tf_logic::others::reaches_out(k.op) {
+        // From JSON's type is its Struct picker.
+        if k.op.follows_links() && !tf_logic::others::reaches_out(k.op) && k.op != Op::FromJson {
             let now = typing.box_kind(id);
             ui.horizontal(|ui| {
                 ui.label("Works in");
@@ -1204,7 +1294,10 @@ impl EditorApp {
 
     pub fn flush_logic_edits(&mut self) {
         let l = &mut self.logic;
-        if l.behaviours == l.committed && l.controls == l.committed_controls {
+        if l.behaviours == l.committed
+            && l.controls == l.committed_controls
+            && l.layers == l.committed_layers
+        {
             return;
         }
         // A field's type or sharing may have changed: the Field of boxes in
@@ -1216,8 +1309,11 @@ impl EditorApp {
             .unwrap_or_else(|| "Changed game rules".into());
         let before = std::mem::replace(&mut l.committed, l.behaviours.clone());
         let controls = std::mem::replace(&mut l.committed_controls, l.controls.clone());
-        self.history
-            .push(label, crate::history::Snapshot::logic(before, controls));
+        let layers = std::mem::replace(&mut l.committed_layers, l.layers.clone());
+        self.history.push(
+            label,
+            crate::history::Snapshot::logic(before, controls, layers),
+        );
     }
 }
 
@@ -1353,7 +1449,7 @@ fn own_type_settings(
 ) -> bool {
     let mut changed = false;
     match k.op {
-        Op::EnumValue | Op::NewStruct => {
+        Op::EnumValue | Op::NewStruct | Op::FromJson => {
             let enums = k.op == Op::EnumValue;
             let (word, choices): (&str, Vec<PinKind>) = if enums {
                 (
@@ -1404,7 +1500,11 @@ fn own_type_settings(
                     .note(if enums {
                         "Enum\nWhich of your enums this value is from."
                     } else {
-                        "Struct\nWhich of your structs this box makes. Its fields become the box's inputs."
+                        if k.op == Op::FromJson {
+                            "Struct\nWhich of your structs the JSON text is turned into."
+                        } else {
+                            "Struct\nWhich of your structs this box makes. Its fields become the box's inputs."
+                        }
                     });
             });
         }
@@ -1833,6 +1933,19 @@ mod tests {
         assert!(a.logic.controls.is_empty(), "undo takes the control out");
         a.redo();
         assert_eq!(a.logic.controls[0].name, "Shoot");
+    }
+
+    #[test]
+    fn naming_a_layer_is_one_undo_step() {
+        let mut a = editor();
+        let layer = a.add_layer().expect("a free layer");
+        assert_eq!(layer, 3, "Unity's first free layer");
+        a.flush_logic_edits();
+        assert_eq!(a.logic.layers.name(3), "Layer 3");
+        a.undo();
+        assert_eq!(a.logic.layers.name(3), "", "undo takes the name off");
+        a.redo();
+        assert_eq!(a.logic.layers.name(3), "Layer 3");
     }
 
     #[test]

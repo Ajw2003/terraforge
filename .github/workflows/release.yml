@@ -366,12 +366,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # libasound2-dev and pkg-config build the sound library; the rest is
-      # for the start check (a virtual screen and software Vulkan).
+      # libasound2-dev, libudev-dev and pkg-config build the sound and gamepad
+      # libraries; the rest is for the start check (a virtual screen and
+      # software Vulkan).
       - name: Install build and check tools
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q libasound2-dev pkg-config xvfb mesa-vulkan-drivers libxkbcommon-x11-0
+          sudo apt-get install -y -q libasound2-dev libudev-dev pkg-config xvfb mesa-vulkan-drivers libxkbcommon-x11-0
 
       - uses: dtolnay/rust-toolchain@stable
 

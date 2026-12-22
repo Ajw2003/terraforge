@@ -11,7 +11,7 @@ use tf_play::{Actions, PlayWorld, Problem};
 
 use crate::items::Items;
 use crate::names;
-use crate::node::{Behaviours, LogicNode, SCENE, ThingRef, Value};
+use crate::node::{Behaviours, LogicNode, PLAYER, SCENE, ThingRef, Value};
 use crate::plan::{Plan, Src};
 use crate::rotation;
 use crate::scripts::{
@@ -79,7 +79,12 @@ impl LogicError {
 
 /// What came in for one step: events, keys and messages, read once and
 /// handed to the graphs and the scripts alike.
+#[derive(Default)]
 struct Inputs {
+    /// A frame's run of Every frame, with its seconds, not a step.
+    frame: Option<f32>,
+    /// Things shown, hidden or destroyed last step, for the scripts.
+    life: Vec<(u64, Op)>,
     first: bool,
     events: Vec<Event>,
     fired: Vec<(Option<u64>, Op, Vec<Value>)>,
@@ -160,6 +165,11 @@ struct Instance {
     plan: Arc<Plan>,
     /// Timer name to the step it ends on.
     timers: BTreeMap<String, u64>,
+    /// Repeating timers' steps between ends, by name.
+    repeats: BTreeMap<String, u64>,
+    /// Turned on (Unity's enabled): off, its When boxes start nothing but
+    /// When shown, hidden and destroyed.
+    on: bool,
     /// Made while playing (on a copy) and its When play starts hasn't run:
     /// it runs at the start of the next step, as Unity's Start does.
     fresh: bool,
@@ -260,6 +270,8 @@ struct Task {
     outs: BTreeMap<(NodeId, usize), Value>,
     /// What a Return box is giving back, on its way to the Call.
     returned: Option<Value>,
+    /// Started by When hidden or When destroyed: it runs though its thing is away.
+    life: bool,
 }
 
 /// What a chain did when it stopped running.
@@ -275,6 +287,9 @@ pub struct Game {
     behaviours: Arc<Behaviours>,
     instances: Vec<Instance>,
     waiting: Vec<Task>,
+    /// Things shown, hidden or destroyed this step, for When shown, When
+    /// hidden and When destroyed at the next.
+    life: Vec<(u64, Op)>,
     /// Sent this step, delivered next step.
     messages: Vec<ScriptMessage>,
     keys: Vec<KeyChange>,
@@ -296,10 +311,20 @@ pub struct Game {
     started: bool,
     text: Option<(String, u64)>,
     stop: bool,
+    /// The scene playing, for Scene name.
+    scene_name: String,
+    /// A Load scene ran: the scene to play next, when this step ends.
+    scene_request: Option<String>,
     /// Lines Write to the log boxes wrote since the last call.
     logged: Vec<String>,
     error: Option<LogicError>,
     seed: u64,
+    /// Values kept between plays (PlayerPrefs).
+    saved: crate::SavedValues,
+    /// Saved values changed since the app last wrote them.
+    saved_changed: bool,
+    /// The scripts haven't heard the saved values as they are now.
+    saved_for_scripts: bool,
     scripts: Option<Box<dyn Scripts>>,
     script_instances: Vec<ScriptInstance>,
     script_names: Vec<(String, usize, String)>,
@@ -320,6 +345,45 @@ pub struct Game {
     statics: BTreeMap<(String, String), Value>,
     /// Call on boxes running inside each other now, for C#'s stack limit.
     calls_on: usize,
+    /// The character's animation as Play animation and Set animation
+    /// speed boxes left it.
+    animation: Animation,
+    /// Some rules play the character's animations, so the editor's own
+    /// choosing is off.
+    animation_driven: bool,
+    /// How fast each animation's feet cover the ground, by its name.
+    strides: BTreeMap<String, f32>,
+}
+
+/// The animations Play animation can play: the ones a walking character has.
+pub const ANIMATIONS: [&str; 5] = ["Idle", "Walk", "Run", "Jump", "Fall"];
+
+/// The animation of that name, any case and spaces at the ends.
+fn animation_named(name: &str) -> Option<&'static str> {
+    ANIMATIONS
+        .into_iter()
+        .find(|a| a.eq_ignore_ascii_case(name.trim()))
+}
+
+/// What game rules asked the character's animation to do.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Animation {
+    /// One of [`ANIMATIONS`].
+    pub name: String,
+    /// Seconds to fade into it from the one before.
+    pub fade: f32,
+    /// How fast it plays: 1 is normal.
+    pub speed: f32,
+}
+
+impl Default for Animation {
+    fn default() -> Self {
+        Self {
+            name: "Idle".into(),
+            fade: 0.0,
+            speed: 1.0,
+        }
+    }
 }
 
 impl Game {
@@ -356,6 +420,8 @@ impl Game {
         for key in behaviours.keys() {
             let owners: Vec<Option<u64>> = if key == SCENE {
                 vec![None]
+            } else if key == PLAYER {
+                vec![Some(PlayWorld::player_id())]
             } else {
                 world.things_with_key(key).map(Some).collect()
             };
@@ -368,6 +434,7 @@ impl Game {
             behaviours: Arc::new(behaviours.clone()),
             instances,
             waiting: Vec::new(),
+            life: Vec::new(),
             messages: Vec::new(),
             keys: Vec::new(),
             controls: Default::default(),
@@ -380,9 +447,14 @@ impl Game {
             started: false,
             text: None,
             stop: false,
+            scene_name: String::new(),
+            scene_request: None,
             logged: Vec::new(),
             error: None,
             seed: 0x9E37_79B9_7F4A_7C15,
+            saved: Default::default(),
+            saved_changed: false,
+            saved_for_scripts: true,
             scripts: None,
             script_instances: Vec::new(),
             script_names: Vec::new(),
@@ -393,8 +465,35 @@ impl Game {
             made_for_scripts: Vec::new(),
             statics: BTreeMap::new(),
             calls_on: 0,
+            animation: Animation::default(),
+            animation_driven: uses_box(behaviours, Op::PlayAnimation),
+            strides: BTreeMap::new(),
         }
         .with_shared_fields()
+        .with_driven_player(behaviours)
+    }
+
+    /// Rules that walk the player turn the built-in walking off.
+    fn with_driven_player(mut self, behaviours: &Behaviours) -> Self {
+        if uses_box(behaviours, Op::WalkPlayer) {
+            self.world.set_player_driven(true);
+        }
+        self
+    }
+
+    /// What game rules asked the character's animation to do, when some
+    /// rules play its animations (otherwise the editor picks them itself).
+    pub fn animation(&self) -> Option<&Animation> {
+        self.animation_driven.then_some(&self.animation)
+    }
+
+    /// How fast the feet cover the ground in each animation, metres a
+    /// second, for Stride of. Call before the first step.
+    pub fn set_strides<'a>(&mut self, strides: impl IntoIterator<Item = (&'a str, f32)>) {
+        self.strides = strides
+            .into_iter()
+            .filter_map(|(n, s)| animation_named(n).map(|n| (n.to_owned(), s)))
+            .collect();
     }
 
     /// Like [`Game::new`], with the C# behaviours run by `scripts`. A script
@@ -409,6 +508,8 @@ impl Game {
         for (key, list) in behaviours {
             let owners: Vec<Option<u64>> = if key == SCENE {
                 vec![None]
+            } else if key == PLAYER {
+                vec![Some(PlayWorld::player_id())]
             } else {
                 game.world.things_with_key(key).map(Some).collect()
             };
@@ -524,8 +625,70 @@ impl Game {
                 break;
             }
         }
+        // Frames start with the first step, which starts the rules.
+        if out.error.is_none() && !self.stop && !self.world.clock.paused && self.started {
+            out.error = self.run_frame(seconds);
+        }
         out.problems = self.world.take_problems();
         out
+    }
+
+    /// Every frame's chains and methods, once after this frame's steps, as
+    /// Unity's Update. At Game speed 0 no step runs, so the frame takes the
+    /// keys and screen buttons: a pause menu still works.
+    fn run_frame(&mut self, seconds: f32) -> Option<LogicError> {
+        if self.error.is_some() {
+            return None;
+        }
+        let speed = self.world.clock.speed.max(0.0);
+        let mut inputs = Inputs {
+            frame: Some(seconds.max(0.0) * speed),
+            ..Default::default()
+        };
+        if speed == 0.0 {
+            inputs.keys = std::mem::take(&mut self.keys);
+            inputs.buttons = std::mem::take(&mut self.buttons);
+            // shortcut: axes ease by a step per frame here, as C#'s Input does.
+            self.controls.begin_step(&inputs.keys, STEP);
+        }
+        let now = self.world.clock.steps;
+        let behaviours = Arc::clone(&self.behaviours);
+        let mut result = self.run_rules(&behaviours, now, &inputs);
+        if result.is_ok() && self.scripts.is_some() {
+            result = self.run_scripts_frame(now, &inputs);
+        }
+        // A key goes down once: later frames before the next step don't
+        // see it go down again, as Unity's GetKeyDown.
+        self.controls.clear_edges();
+        self.free_destroyed();
+        match result {
+            Ok(()) => None,
+            Err(e) => {
+                self.world.clock.paused = true;
+                self.error = Some(e.clone());
+                Some(e)
+            }
+        }
+    }
+
+    /// The C# behaviours' EveryFrame, and what they asked for.
+    fn run_scripts_frame(&mut self, now: u64, inputs: &Inputs) -> Result<(), LogicError> {
+        let frame = crate::scripts::ScriptFrame {
+            seconds: inputs.frame.unwrap_or(0.0),
+            speed: self.world.clock.speed,
+            keys: inputs.keys.clone(),
+            buttons: inputs.buttons.clone(),
+        };
+        let Some(scripts) = self.scripts.as_mut() else {
+            return Ok(());
+        };
+        let world = &self.world;
+        let mut ask = |q: crate::ScriptAsk| answer(world, q);
+        let commands = match scripts.frame_asking(&frame, &mut ask) {
+            Ok(c) => c,
+            Err(e) => return Err(self.script_error(e)),
+        };
+        self.apply_commands(now, commands)
     }
 
     /// The mouse over the game view this frame, for the Keys and mouse boxes
@@ -534,11 +697,39 @@ impl Game {
         self.controls.point(p);
     }
 
+    /// The first gamepad's sticks and triggers this frame. Call it before
+    /// `frame`; its buttons come as keys (Pad A and the rest).
+    pub fn pad(&mut self, pad: crate::input::Pad) {
+        self.controls.set_pad(pad);
+    }
+
     /// The game's own controls (Unity's Input Manager entries). Call it
     /// before the first step; C# scripts get them with the next step.
     pub fn set_controls(&mut self, controls: &[crate::input::Control]) {
         self.controls.set_controls(controls);
         self.controls_changed = true;
+    }
+
+    /// The values saved in earlier plays (PlayerPrefs). Call it before the
+    /// first step.
+    pub fn set_saved(&mut self, saved: crate::SavedValues) {
+        self.saved = saved;
+        self.saved_for_scripts = true;
+    }
+
+    /// Every saved value as it is now.
+    pub fn saved(&self) -> &crate::SavedValues {
+        &self.saved
+    }
+
+    /// True once after the saved values change, so the app writes them.
+    pub fn take_saved_changed(&mut self) -> bool {
+        std::mem::take(&mut self.saved_changed)
+    }
+
+    fn save(&mut self, key: String, value: crate::SavedValue) {
+        self.saved.insert(key, value);
+        self.saved_changed = true;
     }
 
     /// Keys held, the mouse and the axes as the last step saw them.
@@ -563,6 +754,17 @@ impl Game {
             Some((t, until)) if *until > self.world.clock.steps => Some(t),
             _ => None,
         }
+    }
+
+    /// The playing scene's name, for Scene name and C#'s
+    /// `SceneManager.GetActiveScene().name`. Call it before the first step.
+    pub fn set_scene_name(&mut self, name: &str) {
+        self.scene_name = name.to_owned();
+    }
+
+    /// The scene a Load scene asked for, once.
+    pub fn take_scene_request(&mut self) -> Option<String> {
+        self.scene_request.take()
     }
 
     /// A Stop play box ran.
@@ -612,6 +814,7 @@ impl Game {
         for inst in &mut self.instances {
             if let Some(me) = inst.me
                 && !inst.fields.is_empty()
+                && !self.life.iter().any(|(t, _)| *t == me)
                 && !self.world.is_active(me)
                 && self.world.pose(me).is_none()
             {
@@ -630,6 +833,7 @@ impl Game {
         match op {
             Op::Destroy => {
                 if self.world.destroy(id) {
+                    self.life.push((id, Op::WhenDestroyed));
                     // Its rules stop for good. Their fields are freed once
                     // this step's chains are done (see free_destroyed).
                     for inst in self.instances.iter_mut().filter(|i| i.me == Some(id)) {
@@ -645,11 +849,13 @@ impl Game {
                     self.waiting.retain(|t| !gone.contains(&t.instance));
                 }
             }
-            Op::Hide => {
-                self.world.set_active(id, false);
-            }
-            Op::Show => {
-                self.world.set_active(id, true);
+            Op::Hide | Op::Show => {
+                let on = op == Op::Show;
+                if self.world.pose(id).is_some() && self.world.is_active(id) != on {
+                    self.world.set_active(id, on);
+                    self.life
+                        .push((id, if on { Op::WhenShown } else { Op::WhenHidden }));
+                }
             }
             _ => {}
         }
@@ -806,26 +1012,39 @@ impl Game {
                     Op::SomethingLeaves,
                     vec![Value::Thing(as_ref(Some(other)))],
                 )),
-                Event::Touched { a, b } => {
+                Event::Touched { a, b, touch } => {
+                    let values = |other, t: tf_physics::Touch| {
+                        vec![
+                            Value::Thing(as_ref(other)),
+                            Value::Position(t.point.to_array()),
+                            Value::Position(t.normal.to_array()),
+                            Value::Number(t.speed),
+                        ]
+                    };
                     if let Some(x) = a {
-                        fired.push((
-                            Some(x.0),
-                            Op::SomethingTouches,
-                            vec![Value::Thing(as_ref(b))],
-                        ));
+                        fired.push((Some(x.0), Op::SomethingTouches, values(b, touch)));
                     }
                     if let Some(y) = b {
-                        fired.push((
-                            Some(y.0),
-                            Op::SomethingTouches,
-                            vec![Value::Thing(as_ref(a))],
-                        ));
+                        fired.push((Some(y.0), Op::SomethingTouches, values(a, touch.flipped())));
+                    }
+                }
+                Event::Untouched { a, b } => {
+                    for (me, other) in [(a, b), (b, a)] {
+                        if let Some(me) = me {
+                            fired.push((
+                                Some(me.0),
+                                Op::SomethingStopsTouching,
+                                vec![Value::Thing(as_ref(other))],
+                            ));
+                        }
                     }
                 }
             }
         }
         let first = !self.started;
         self.started = true;
+        let life = std::mem::take(&mut self.life);
+        fired.extend(life.iter().map(|&(id, op)| (Some(id), op, Vec::new())));
         let phone_events = self.read_phones(first);
         let keys = std::mem::take(&mut self.keys);
         self.controls.begin_step(&keys, STEP);
@@ -838,6 +1057,8 @@ impl Game {
             buttons: std::mem::take(&mut self.buttons),
             values: std::mem::take(&mut self.ui_values),
             phone_events,
+            frame: None,
+            life,
         }
     }
 
@@ -854,21 +1075,35 @@ impl Game {
                     me: zone.0,
                     other: Some(other.0),
                 }),
-                Event::Touched { a, b } => {
-                    if let Some(x) = a {
-                        events.push(ScriptEvent::Touches {
-                            me: x.0,
-                            other: b.map(|t| t.0),
-                        });
+                Event::Touched { a, b, touch } => {
+                    for (me, other, touch) in [(a, b, touch), (b, a, touch.flipped())] {
+                        if let Some(me) = me {
+                            events.push(ScriptEvent::Touches {
+                                me: me.0,
+                                other: other.map(|t| t.0),
+                                touch,
+                            });
+                        }
                     }
-                    if let Some(y) = b {
-                        events.push(ScriptEvent::Touches {
-                            me: y.0,
-                            other: a.map(|t| t.0),
-                        });
+                }
+                Event::Untouched { a, b } => {
+                    for (me, other) in [(a, b), (b, a)] {
+                        if let Some(me) = me {
+                            events.push(ScriptEvent::StopsTouching {
+                                me: me.0,
+                                other: other.map(|t| t.0),
+                            });
+                        }
                     }
                 }
             }
+        }
+        for &(me, op) in &inputs.life {
+            events.push(match op {
+                Op::WhenShown => ScriptEvent::Shown { me },
+                Op::WhenHidden => ScriptEvent::Hidden { me },
+                _ => ScriptEvent::Destroyed { me },
+            });
         }
         let moved = self
             .world
@@ -901,11 +1136,16 @@ impl Game {
             attached: self.world.attached().collect(),
             controls: std::mem::take(&mut self.controls_changed)
                 .then(|| self.controls.controls().to_vec()),
+            layers: inputs.first.then(|| self.world.layers().names.clone()),
+            speed: self.world.clock.speed,
+            saved: std::mem::take(&mut self.saved_for_scripts).then(|| self.saved.clone()),
+            scene: inputs.first.then(|| self.scene_name.clone()),
             mouse: (
                 Some(self.controls.position.to_array()),
                 self.controls.moved.to_array(),
                 self.controls.wheel,
             ),
+            pad: self.controls.pad.to_array(),
         };
         let Some(scripts) = self.scripts.as_mut() else {
             return Ok(());
@@ -916,6 +1156,11 @@ impl Game {
             Ok(c) => c,
             Err(e) => return Err(self.script_error(e)),
         };
+        self.apply_commands(now, commands)
+    }
+
+    /// Do what the scripts asked for, in order.
+    fn apply_commands(&mut self, now: u64, commands: Vec<ScriptCommand>) -> Result<(), LogicError> {
         for c in commands {
             match c {
                 ScriptCommand::Set(id, p) => {
@@ -975,6 +1220,7 @@ impl Game {
                     value,
                 }),
                 ScriptCommand::Stop => self.stop = true,
+                ScriptCommand::LoadScene(name) => self.scene_request = Some(name),
                 ScriptCommand::ShowScreen(n) => self.screens.push(ScreenChange::Show(n)),
                 ScriptCommand::HideScreen(n) => self.screens.push(ScreenChange::Hide(n)),
                 ScriptCommand::Destroy(id) => self.act_on(Op::Destroy, id),
@@ -1002,6 +1248,24 @@ impl Game {
                 ScriptCommand::Gravity(id, on) => {
                     self.world.set_gravity(id, on);
                 }
+                ScriptCommand::Speed(s) => self.world.clock.speed = s.max(0.0),
+                ScriptCommand::Save(key, value) => {
+                    self.saved.insert(key, value);
+                    self.saved_changed = true;
+                }
+                ScriptCommand::DeleteSaved(key) => {
+                    self.saved_changed |= self.saved.remove(&key).is_some();
+                }
+                ScriptCommand::DeleteAllSaved => {
+                    self.saved_changed |= !self.saved.is_empty();
+                    self.saved.clear();
+                }
+                ScriptCommand::Layer(id, layer) => {
+                    self.world.set_layer(id, layer);
+                }
+                ScriptCommand::IgnoreLayers(a, b, ignore) => {
+                    self.world.ignore_layers(a, b, ignore);
+                }
                 ScriptCommand::Buzz(seat, strength, seconds) => {
                     self.buzz(seat, strength, seconds);
                 }
@@ -1020,12 +1284,20 @@ impl Game {
         inputs: &Inputs,
     ) -> Result<(), LogicError> {
         let mut tasks: Vec<Task> = Vec::new();
+        // After every step's chains start after all the others.
+        let mut late: Vec<Task> = Vec::new();
+        // When this is made starts before every When play starts.
+        let mut early: Vec<Task> = Vec::new();
+        let frame = inputs.frame;
         // Chains that were waiting carry on first, in the order they waited.
-        let (ready, still): (Vec<Task>, Vec<Task>) = std::mem::take(&mut self.waiting)
-            .into_iter()
-            .partition(|t| t.wake <= now);
-        self.waiting = still;
-        tasks.extend(ready);
+        // Waits and timers count steps, so a frame wakes none.
+        if frame.is_none() {
+            let (ready, still): (Vec<Task>, Vec<Task>) = std::mem::take(&mut self.waiting)
+                .into_iter()
+                .partition(|t| t.wake <= now);
+            self.waiting = still;
+            tasks.extend(ready);
+        }
         let fired = &inputs.fired;
         let keys = &inputs.keys;
         let messages = &inputs.messages;
@@ -1036,19 +1308,33 @@ impl Game {
             let Some(graph) = Self::graph(behaviours, inst) else {
                 continue;
             };
-            if Self::away(&self.world, inst) {
-                // Hidden things' rules wait (their timers too); destroyed
-                // things' rules have stopped.
+            // Hidden things' rules wait (their timers too); destroyed
+            // things' rules have stopped. Only When hidden and When
+            // destroyed start for them.
+            let away = Self::away(&self.world, inst);
+            let lives = |op: Op| {
+                fired
+                    .iter()
+                    .any(|(w, o, _)| *o == op && w.is_some() && *w == inst.me)
+            };
+            if away && !lives(Op::WhenHidden) && !lives(Op::WhenDestroyed) {
                 continue;
             }
             let ended: Vec<String> = inst
                 .timers
                 .iter()
-                .filter(|(_, end)| **end <= now)
+                .filter(|(_, end)| frame.is_none() && !away && **end <= now)
                 .map(|(n, _)| n.clone())
                 .collect();
             for n in &ended {
-                inst.timers.remove(n);
+                match inst.repeats.get(n) {
+                    Some(&every) => {
+                        inst.timers.insert(n.clone(), now + every.max(1));
+                    }
+                    None => {
+                        inst.timers.remove(n);
+                    }
+                }
             }
             // Only the event boxes can start a chain.
             let plan = Arc::clone(&inst.plan);
@@ -1073,11 +1359,35 @@ impl Game {
                     results: BTreeMap::new(),
                     outs: BTreeMap::new(),
                     returned: None,
+                    life: false,
                 };
                 let same = |name: &str| k.name.trim().eq_ignore_ascii_case(name.trim());
+                let life = matches!(k.op, Op::WhenShown | Op::WhenHidden | Op::WhenDestroyed);
+                if (away || !inst.on) && !life {
+                    continue;
+                }
                 match k.op {
+                    Op::WhenShown | Op::WhenHidden | Op::WhenDestroyed => {
+                        for (who, op, _) in fired {
+                            if *op == k.op && who.is_some() && *who == inst.me {
+                                let mut t = start(vec![]);
+                                t.life = true;
+                                tasks.push(t);
+                            }
+                        }
+                    }
+                    Op::WhenMade if frame.is_none() && (first || inst.fresh) => {
+                        early.push(start(vec![]));
+                    }
+                    Op::EveryFrame => {
+                        if let Some(seconds) = frame {
+                            tasks.push(start(vec![Value::Number(seconds)]));
+                        }
+                    }
+                    Op::PlayStarts | Op::EveryStep | Op::AfterEveryStep if frame.is_some() => {}
                     Op::PlayStarts if first || inst.fresh => tasks.push(start(vec![])),
                     Op::EveryStep => tasks.push(start(vec![Value::Number(STEP)])),
+                    Op::AfterEveryStep => late.push(start(vec![Value::Number(STEP)])),
                     Op::KeyPressed | Op::KeyReleased => {
                         for c in keys {
                             let hit = match c {
@@ -1110,7 +1420,10 @@ impl Game {
                             }
                         }
                     }
-                    Op::SomethingEnters | Op::SomethingLeaves | Op::SomethingTouches => {
+                    Op::SomethingEnters
+                    | Op::SomethingLeaves
+                    | Op::SomethingTouches
+                    | Op::SomethingStopsTouching => {
                         for (who, op, values) in fired {
                             if *op == k.op && inst.me.is_some() && *who == inst.me {
                                 tasks.push(start(values.clone()));
@@ -1125,14 +1438,18 @@ impl Game {
                     _ => {}
                 }
             }
-            inst.fresh = false;
+            if frame.is_none() {
+                inst.fresh = false;
+            }
         }
+        tasks.splice(0..0, early);
+        tasks.extend(late);
 
         for mut task in tasks {
             if self.stop {
                 break;
             }
-            if Self::away(&self.world, &self.instances[task.instance]) {
+            if !task.life && Self::away(&self.world, &self.instances[task.instance]) {
                 // Destroyed or hidden by an earlier chain this step: a
                 // waiting chain of a hidden thing waits on.
                 if self
@@ -1155,10 +1472,53 @@ impl Game {
             let mut runs = 0usize;
             match self.run_task(graph, &mut task, now, &mut runs)? {
                 Ran::Done => {}
-                Ran::Waiting => self.waiting.push(task),
+                Ran::Waiting => {
+                    // After a Wait, it waits on as its thing's other chains do.
+                    task.life = false;
+                    self.waiting.push(task);
+                }
             }
         }
         Ok(())
+    }
+
+    /// The layers a Ray or Things near box looks at: its Layers input, or
+    /// Unity's `default` on a box saved before it had one.
+    fn mask(
+        &mut self,
+        graph: &Code,
+        task: &Task,
+        node: NodeId,
+        pin: usize,
+        default: u32,
+        runs: &mut usize,
+    ) -> Result<u32, LogicError> {
+        let typed = graph
+            .node(node)
+            .and_then(|n| n.kind.values.get(pin))
+            .is_some_and(Option::is_some);
+        if graph.plan.source(node, pin).is_none() && !typed {
+            return Ok(default);
+        }
+        Ok(self.input(graph, task, node, pin, runs)?.int() as u32)
+    }
+
+    /// A layer number from a box, checked to be one of the 32.
+    fn layer_number(
+        &self,
+        graph: &Code,
+        task: &Task,
+        node: NodeId,
+        layer: i32,
+    ) -> Result<u8, LogicError> {
+        u8::try_from(layer)
+            .ok()
+            .filter(|&l| l < tf_physics::LAYERS)
+            .ok_or_else(|| {
+                self.error_at(graph, task, node, format!(
+                    "there is no layer {layer}: layers go from 0 to 31. A Layer box gives -1 for a name that isn't one of your layers."
+                ))
+            })
     }
 
     #[cold]
@@ -1338,6 +1698,69 @@ impl Game {
                             }
                             go(&mut task.stack, graph.plan, id, 0);
                         }
+                        Op::SaveInt | Op::SaveFloat | Op::SaveString => {
+                            let key = self.input(graph, task, id, 1, runs)?.text();
+                            let v = self.input(graph, task, id, 2, runs)?;
+                            let v = match op {
+                                Op::SaveInt => crate::SavedValue::Int(v.int()),
+                                Op::SaveFloat => crate::SavedValue::Float(v.number()),
+                                _ => crate::SavedValue::String(v.text()),
+                            };
+                            self.save(key, v);
+                            self.saved_for_scripts = true;
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::DeleteSaved => {
+                            let key = self.input(graph, task, id, 1, runs)?.text();
+                            if self.saved.remove(&key).is_some() {
+                                self.saved_changed = true;
+                                self.saved_for_scripts = true;
+                            }
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::DeleteAllSaved => {
+                            if !self.saved.is_empty() {
+                                self.saved.clear();
+                                self.saved_changed = true;
+                                self.saved_for_scripts = true;
+                            }
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SetGameSpeed => {
+                            let speed = self.input(graph, task, id, 1, runs)?.number();
+                            self.world.clock.speed = speed.max(0.0);
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SetLayer => {
+                            let thing = self.input(graph, task, id, 1, runs)?.thing();
+                            let layer = self.input(graph, task, id, 2, runs)?.int();
+                            let layer = self.layer_number(graph, task, id, layer)?;
+                            match thing {
+                                ThingRef::Id(t) if self.world.set_layer(t, layer) => {}
+                                ThingRef::Player => {
+                                    return Err(self.error_at(
+                                        graph,
+                                        task,
+                                        id,
+                                        "the player stays on Default. Set the layer of a thing."
+                                            .into(),
+                                    ));
+                                }
+                                _ => {
+                                    return Err(self.error_at(graph, task, id, "there is no thing to move to a layer: the Thing is null or gone. In C# this is a NullReferenceException.".into()));
+                                }
+                            }
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::IgnoreLayers => {
+                            let a = self.input(graph, task, id, 1, runs)?.int();
+                            let b = self.input(graph, task, id, 2, runs)?.int();
+                            let pass = self.input(graph, task, id, 3, runs)?.yes();
+                            let a = self.layer_number(graph, task, id, a)?;
+                            let b = self.layer_number(graph, task, id, b)?;
+                            self.world.ignore_layers(a, b, pass);
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
                         Op::SetVelocity | Op::SetSpin | Op::AddForce | Op::UseGravity => {
                             let thing = self.input(graph, task, id, 1, runs)?.thing();
                             let v = self.input(graph, task, id, 2, runs)?;
@@ -1362,8 +1785,14 @@ impl Game {
                                         self.world.add_force(t, Vec3::from(v.position()), mode)
                                     }
                                 },
+                                ThingRef::Player if node.kind.op == Op::SetVelocity => {
+                                    if !self.world.set_player_velocity(Vec3::from(v.position())) {
+                                        return Err(self.error_at(graph, task, id, "the free camera flies, so it has no velocity to set. Pick First-person or Third-person next to Play.".into()));
+                                    }
+                                    true
+                                }
                                 ThingRef::Player => {
-                                    return Err(self.error_at(graph, task, id, "the player walks by its own rules, not by physics. Use it on a thing whose Moves is Pushed by physics.".into()));
+                                    return Err(self.error_at(graph, task, id, "the player walks by its own rules, not by physics: set its velocity, or walk it with Walk the player. Use this on a thing whose Moves is Pushed by physics.".into()));
                                 }
                                 _ => {
                                     return Err(self.error_at(graph, task, id, "there is no thing to move: the Thing is null. In C# this is a NullReferenceException.".into()));
@@ -1374,11 +1803,59 @@ impl Game {
                             }
                             go(&mut task.stack, graph.plan, id, 0);
                         }
+                        Op::WalkPlayer => {
+                            let v = self.input(graph, task, id, 1, runs)?.vector2();
+                            let jump = self.input(graph, task, id, 2, runs)?.number();
+                            let Some(moved) = self.world.walk_player(
+                                tf_core::glam::Vec2::from(v),
+                                (jump > 0.0).then_some(jump),
+                            ) else {
+                                return Err(self.error_at(graph, task, id, "the free camera flies, so it can't walk. Pick First-person or Third-person next to Play.".into()));
+                            };
+                            task.results.insert(id, Value::Vector2(moved.to_array()));
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SetPlayerFacing => {
+                            let degrees = self.input(graph, task, id, 1, runs)?.number();
+                            self.world.set_player_facing(degrees.to_radians());
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::PlayAnimation => {
+                            let name = self.input(graph, task, id, 1, runs)?.text();
+                            let fade = self.input(graph, task, id, 2, runs)?.number();
+                            let Some(found) = animation_named(&name) else {
+                                return Err(self.error_at(
+                                    graph,
+                                    task,
+                                    id,
+                                    format!(
+                                        "there is no animation called {}. Play one of {}.",
+                                        if name.trim().is_empty() {
+                                            "\"\""
+                                        } else {
+                                            name.trim()
+                                        },
+                                        ANIMATIONS.join(", ")
+                                    ),
+                                ));
+                            };
+                            if found != self.animation.name {
+                                self.animation.name = found.into();
+                                self.animation.fade = fade.max(0.0);
+                            }
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SetAnimationSpeed => {
+                            self.animation.speed = self.input(graph, task, id, 1, runs)?.number();
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
                         Op::CastRay => {
                             let from = Vec3::from(self.input(graph, task, id, 1, runs)?.position());
                             let dir = Vec3::from(self.input(graph, task, id, 2, runs)?.position());
                             let length = self.input(graph, task, id, 3, runs)?.number();
-                            let hit = self.world.raycast(from, dir, length);
+                            let mask =
+                                self.mask(graph, task, id, 4, tf_physics::DEFAULT_RAYCAST, runs)?;
+                            let hit = self.world.raycast(from, dir, length, mask);
                             let player = PlayWorld::player_id();
                             task.results.insert(id, Value::YesNo(hit.is_some()));
                             let h = hit.unwrap_or(tf_physics::Hit {
@@ -1442,9 +1919,50 @@ impl Game {
                         Op::StartTimer => {
                             let s = self.input(graph, task, id, 1, runs)?.number();
                             let end = now + steps_for(s);
-                            self.instances[task.instance]
-                                .timers
-                                .insert(node.kind.name.trim().to_owned(), end);
+                            let inst = &mut self.instances[task.instance];
+                            let name = node.kind.name.trim().to_owned();
+                            inst.repeats.remove(&name);
+                            inst.timers.insert(name, end);
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::StartRepeatingTimer => {
+                            let first = self.input(graph, task, id, 1, runs)?.number();
+                            let every = self.input(graph, task, id, 2, runs)?.number();
+                            let inst = &mut self.instances[task.instance];
+                            let name = node.kind.name.trim().to_owned();
+                            inst.repeats.insert(name.clone(), steps_for(every));
+                            inst.timers.insert(name, now + steps_for(first));
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::StopTimer => {
+                            let inst = &mut self.instances[task.instance];
+                            let name = node.kind.name.trim();
+                            inst.repeats.remove(name);
+                            inst.timers.remove(name);
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SetRulesOn => {
+                            let on = self.input(graph, task, id, 1, runs)?.yes();
+                            self.instances[task.instance].on = on;
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::StopWaiting => {
+                            let me = task.instance;
+                            self.waiting.retain(|t| t.instance != me);
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::WaitUntil => {
+                            if self.input(graph, task, id, 1, runs)?.yes() {
+                                go(&mut task.stack, graph.plan, id, 0);
+                            } else {
+                                // Check again at the next step.
+                                task.stack.push(Item::Run(id));
+                                task.wake = now + 1;
+                                return Ok(Ran::Waiting);
+                            }
+                        }
+                        Op::LoadScene => {
+                            self.scene_request = Some(node.kind.name.trim().to_owned());
                             go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::StopPlay => {
@@ -1738,6 +2256,9 @@ impl Game {
                         if source.is_some_and(|k| k.op == Op::MakeCopy) {
                             return Value::Thing(ThingRef::Nobody);
                         }
+                        if source.is_some_and(|k| k.op == Op::WalkPlayer) {
+                            return Value::Vector2([0.0; 2]);
+                        }
                         let back = source.and_then(|k| k.returns);
                         self.default_value(task, back.unwrap_or(PinKind::Number))
                     }))
@@ -1751,6 +2272,7 @@ impl Game {
         let v = raw.unwrap_or(Value::Number(0.0));
         let v = match v {
             Value::Thing(ThingRef::Me) => Value::Thing(match self.instances[task.instance].me {
+                Some(id) if id == PlayWorld::player_id() => ThingRef::Player,
                 Some(id) => ThingRef::Id(id),
                 None => ThingRef::Nobody,
             }),
@@ -2072,6 +2594,7 @@ impl Game {
                 Value::Position([x, y, z])
             }
             Op::Me => Value::Thing(match self.instances[task.instance].me {
+                Some(id) if id == PlayWorld::player_id() => ThingRef::Player,
                 Some(id) => ThingRef::Id(id),
                 None => ThingRef::Nobody,
             }),
@@ -2108,6 +2631,12 @@ impl Game {
                         ThingRef::Id(i) => self.world.scale_of(i).map(Value::Number),
                         _ => None,
                     },
+                    // The player's flat directions, worked out as its walking does.
+                    Op::Directions if t == ThingRef::Player => {
+                        let (s, c) = self.world.view().yaw.sin_cos();
+                        let axes = [[-s, 0.0, -c], [c, 0.0, -s], [0.0, 1.0, 0.0]];
+                        Some(Value::Position(axes.get(pin).copied().unwrap_or(axes[0])))
+                    }
                     _ => self.rotation_of(t).map(|q| {
                         if k.op == Op::RotationOf {
                             Value::Rotation(q)
@@ -2166,13 +2695,72 @@ impl Game {
                     }
                 }
             }
+            Op::LayerOf => match self.input(graph, task, node, 0, runs)?.thing() {
+                ThingRef::Player => Value::Int(0),
+                ThingRef::Id(t) => match self.world.layer(t) {
+                    Some(l) => Value::Int(i32::from(l)),
+                    None => {
+                        return Err(self.error_at(graph, task, node, "there is no thing to read the layer of: it is gone. In C# this is a NullReferenceException.".into()));
+                    }
+                },
+                _ => {
+                    return Err(self.error_at(graph, task, node, "there is no thing to read the layer of: the Thing is null. In C# this is a NullReferenceException.".into()));
+                }
+            },
+            Op::LayerNamed => Value::Int(self.world.layers().layer(&k.name).map_or(-1, i32::from)),
+            Op::LayerMask => Value::Int(self.world.layers().mask(k.name.split(',')) as i32),
+            Op::IsOnGround => Value::YesNo(self.world.on_ground()),
+            Op::JumpSpeed => Value::Number(self.world.player_jump_speed().unwrap_or(0.0)),
+            Op::PlayerFacing => {
+                Value::Number(self.world.player_facing().map_or(0.0, |f| f.to_degrees()))
+            }
+            Op::PlayingAnimation => Value::Text(self.animation.name.clone()),
+            Op::StrideOf => {
+                let name = self.input(graph, task, node, 0, runs)?.text();
+                let Some(found) = animation_named(&name) else {
+                    return Err(self.error_at(
+                        graph,
+                        task,
+                        node,
+                        format!(
+                            "there is no animation called {}. Use one of {}.",
+                            if name.trim().is_empty() {
+                                "\"\""
+                            } else {
+                                name.trim()
+                            },
+                            ANIMATIONS.join(", ")
+                        ),
+                    ));
+                };
+                Value::Number(self.strides.get(found).copied().unwrap_or(0.0))
+            }
+            Op::Atan2 => {
+                let y = self.input(graph, task, node, 0, runs)?.number();
+                let x = self.input(graph, task, node, 1, runs)?.number();
+                Value::Number(y.atan2(x))
+            }
+            Op::MoveTowardsAngle => {
+                let from = self.input(graph, task, node, 0, runs)?.number();
+                let to = self.input(graph, task, node, 1, runs)?.number();
+                let most = self.input(graph, task, node, 2, runs)?.number();
+                Value::Number(library::move_towards_angle(from, to, most))
+            }
+            Op::Rad2Deg => Value::Number(57.295_78),
+            Op::ClampLength => {
+                let v =
+                    tf_core::glam::Vec2::from(self.input(graph, task, node, 0, runs)?.vector2());
+                let most = self.input(graph, task, node, 1, runs)?.number();
+                Value::Vector2(v.clamp_length_max(most.max(0.0)).to_array())
+            }
             Op::ThingsNear => {
                 let centre = Vec3::from(self.input(graph, task, node, 0, runs)?.position());
                 let radius = self.input(graph, task, node, 1, runs)?.number();
+                let mask = self.mask(graph, task, node, 2, tf_physics::ALL_LAYERS, runs)?;
                 let player = PlayWorld::player_id();
                 let things: Vec<Value> = self
                     .world
-                    .overlap_sphere(centre, radius)
+                    .overlap_sphere(centre, radius, mask)
                     .into_iter()
                     .map(|i| {
                         Value::Thing(if i == player {
@@ -2361,6 +2949,43 @@ impl Game {
                 Value::Number(a + (b - a) * t)
             }
             Op::SecondsPlayed => Value::Number(self.world.clock.seconds() as f32),
+            Op::GameSpeed => Value::Number(self.world.clock.speed),
+            Op::SceneName => Value::Text(self.scene_name.clone()),
+            Op::LoadInt | Op::LoadFloat | Op::LoadString => {
+                use crate::SavedValue as S;
+                let key = self.input(graph, task, node, 0, runs)?.text();
+                let default = self.input(graph, task, node, 1, runs)?;
+                match (k.op, self.saved.get(&key)) {
+                    (Op::LoadInt, Some(S::Int(i))) => Value::Int(*i),
+                    (Op::LoadFloat, Some(S::Float(f))) => Value::Number(*f),
+                    (Op::LoadString, Some(S::String(t))) => Value::Text(t.clone()),
+                    _ => default,
+                }
+            }
+            Op::ToJson => {
+                let v = self.input(graph, task, node, 0, runs)?;
+                let text = self
+                    .behaviour_of(task)
+                    .map_or_else(String::new, |b| crate::json::to_json(b, &v));
+                Value::Text(text)
+            }
+            Op::FromJson => {
+                let text = self.input(graph, task, node, 0, runs)?.text();
+                let kind = k.ty.unwrap_or(PinKind::Number);
+                let made = self
+                    .behaviour_of(task)
+                    .map(|b| crate::json::from_json(b, kind, &text));
+                match made {
+                    Some(Ok(v)) => v,
+                    Some(Err(m)) => return Err(self.error_at(graph, task, node, m)),
+                    None => Value::Number(0.0),
+                }
+            }
+            Op::HasSaved => {
+                let key = self.input(graph, task, node, 0, runs)?.text();
+                Value::YesNo(self.saved.contains_key(&key))
+            }
+            Op::RulesOn => Value::YesNo(self.instances[task.instance].on),
             Op::IsKeyHeld => Value::YesNo(self.controls.held(&k.name)),
             Op::KeyWentDown => Value::YesNo(self.controls.went_down(&k.name)),
             Op::KeyWentUp => Value::YesNo(self.controls.went_up(&k.name)),
@@ -2820,11 +3445,8 @@ impl Game {
         }
         let id = match thing {
             ThingRef::Id(id) => id,
-            ThingRef::Player => {
-                return Err(format!(
-                    "the player has no {class} rules, so it has no {name}."
-                ));
-            }
+            // The player's own rules are on The player.
+            ThingRef::Player => PlayWorld::player_id(),
             _ => {
                 return Err(format!(
                     "there is no thing to reach {name} on: the Thing is null. In C# this is a NullReferenceException."
@@ -2838,7 +3460,11 @@ impl Game {
             .find_map(|(n, i)| at_in(i).map(|at| (n, at)))
             .map(Some)
             .ok_or_else(|| {
-                let who = self.world.name_of(id).unwrap_or("That thing").to_owned();
+                let who = self.world.name_of(id).unwrap_or(if id == PlayWorld::player_id() {
+                    "The player"
+                } else {
+                    "That thing"
+                });
                 format!(
                     "{who} has no {class} rules, so it has no {name}. In C# Get<{class}>() gives null there."
                 )
@@ -2871,16 +3497,23 @@ impl Game {
             return fail(self, m);
         }
         let thing = self.input(graph, task, id, 1, runs)?.thing();
+        let thing = match thing {
+            ThingRef::Player => ThingRef::Id(PlayWorld::player_id()),
+            t => t,
+        };
         let target = match thing {
             ThingRef::Id(t) => self
                 .instances
                 .iter()
                 .position(|i| i.me == Some(t) && i.class == class)
                 .ok_or_else(|| {
-                    let who = self.world.name_of(t).unwrap_or("That thing").to_owned();
+                    let who = self.world.name_of(t).unwrap_or(if t == PlayWorld::player_id() {
+                        "The player"
+                    } else {
+                        "That thing"
+                    });
                     format!("{who} has no {class} rules, so it has no {name} to call. In C# Get<{class}>() gives null there.")
                 }),
-            ThingRef::Player => Err(format!("the player has no {class} rules to call {name} on.")),
             _ => Err(format!(
                 "there is no thing to call {name} on: the Thing is null. In C# this is a NullReferenceException."
             )),
@@ -2934,6 +3567,7 @@ impl Game {
             results: BTreeMap::new(),
             outs: BTreeMap::new(),
             returned: None,
+            life: false,
         };
         self.calls_on += 1;
         let ran = self.run_task(&there, &mut sub, now, runs);
@@ -3127,6 +3761,8 @@ fn new_instances(
             typing: t.map(|t| t.0.clone()).unwrap_or_default(),
             plan: t.map(|t| t.1.clone()).unwrap_or_default(),
             timers: BTreeMap::new(),
+            repeats: BTreeMap::new(),
+            on: true,
             fresh: from.is_some(),
         });
     }
@@ -3167,14 +3803,22 @@ fn command_error(e: &tf_play::ThingError, verb: &str) -> ScriptError {
 fn answer(world: &PlayWorld, q: crate::ScriptAsk) -> crate::ScriptAnswer {
     use crate::{ScriptAnswer, ScriptAsk, ScriptBody};
     match q {
-        ScriptAsk::Ray { from, dir, max } => ScriptAnswer::Ray(
+        ScriptAsk::Ray {
+            from,
+            dir,
+            max,
+            mask,
+        } => ScriptAnswer::Ray(
             world
-                .raycast(from, dir, max)
+                .raycast(from, dir, max, mask)
                 .map(|h| (h.thing.map(|t| t.0), h.point, h.normal, h.distance)),
         ),
-        ScriptAsk::Near { centre, radius } => {
-            ScriptAnswer::Near(world.overlap_sphere(centre, radius))
-        }
+        ScriptAsk::Near {
+            centre,
+            radius,
+            mask,
+        } => ScriptAnswer::Near(world.overlap_sphere(centre, radius, mask)),
+        ScriptAsk::Layer(id) => ScriptAnswer::Layer(world.layer(id)),
         ScriptAsk::Body(id) => ScriptAnswer::Body(world.velocity(id).map(|velocity| {
             let player = id == PlayWorld::player_id();
             ScriptBody {
@@ -3190,4 +3834,13 @@ fn answer(world: &PlayWorld, q: crate::ScriptAsk) -> crate::ScriptAnswer {
             }
         })),
     }
+}
+
+/// Some graph behaviour has a box of this kind.
+fn uses_box(behaviours: &Behaviours, op: Op) -> bool {
+    behaviours
+        .values()
+        .flatten()
+        .filter(|b| b.script.is_none())
+        .any(|b| b.graph.nodes().iter().any(|n| n.kind.op == op))
 }

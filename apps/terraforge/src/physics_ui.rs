@@ -78,7 +78,12 @@ pub fn summary(s: &Settings) -> String {
 }
 
 /// The controls. Returns the new settings when something changed.
-fn rows(ui: &mut egui::Ui, now: &Settings, full: bool) -> Option<Settings> {
+fn rows(
+    ui: &mut egui::Ui,
+    now: &Settings,
+    full: bool,
+    layers: &tf_physics::Layers,
+) -> Option<Settings> {
     let mut s = *now;
     ui.checkbox(&mut s.solid, "Solid").note(
         "Things bump into it while playing. Turn this off for grass, flowers \
@@ -119,6 +124,7 @@ fn rows(ui: &mut egui::Ui, now: &Settings, full: bool) -> Option<Settings> {
                 .note(note);
         }
     });
+    layer_row(ui, &mut s.layer, layers);
     if full {
         if s.moves == Moves::PushedByPhysics {
             ui.add(
@@ -136,6 +142,42 @@ fn rows(ui: &mut egui::Ui, now: &Settings, full: bool) -> Option<Settings> {
             .note("Skips across lakes and rivers when it hits them fast and flat.");
     }
     (s != *now).then_some(s)
+}
+
+/// Which layer it is on, picked from the layers that have names.
+fn layer_row(ui: &mut egui::Ui, layer: &mut u8, layers: &tf_physics::Layers) {
+    use crate::pick_list::{Choice, Picked, Picker};
+    let named: Vec<u8> = (0..tf_physics::LAYERS)
+        .filter(|&l| !layers.name(l).is_empty() || l == *layer)
+        .collect();
+    let choices: Vec<Choice> = named
+        .iter()
+        .map(|&l| {
+            let name = layers.name(l);
+            let label = if name.is_empty() {
+                format!("{l}: (no name)")
+            } else {
+                format!("{l}: {name}")
+            };
+            Choice::labelled(l.to_string(), label)
+        })
+        .collect();
+    let at = named.iter().position(|&l| l == *layer);
+    let picker = Picker {
+        what: "layer",
+        note: "Layer\nWhich layer it is on, as Unity's gameObject.layer. Name layers and choose which pass through each other under Layers in the Logic list.",
+        new: None,
+        must_exist: true,
+        empty: "",
+        spot: None,
+    };
+    ui.horizontal(|ui| {
+        ui.label("Layer");
+        let current = layers.name(*layer).to_owned();
+        if let Some(Picked::At(i)) = picker.show(ui, "physics_layer", &current, at, &choices) {
+            *layer = named[i];
+        }
+    });
 }
 
 /// Calm blue for solid shapes; trigger zones are drawn dashed.
@@ -297,7 +339,7 @@ impl EditorApp {
                 "Physics",
                 summary(&now),
                 |ui| {
-                    let changed = rows(ui, &now, full);
+                    let changed = rows(ui, &now, full, &self.logic.layers);
                     ui.checkbox(&mut self.physics.show_shapes, "Show shapes")
                         .note("Draws the shape physics uses for each solid thing as an outline.");
                     changed

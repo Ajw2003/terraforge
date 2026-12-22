@@ -24,6 +24,7 @@ mod help;
 mod history;
 mod layout;
 mod left_off;
+mod levels;
 mod library_ui;
 mod logic_ui;
 mod look_ui;
@@ -41,6 +42,8 @@ mod pick_list;
 mod plants_ui;
 mod play;
 mod project;
+#[cfg(test)]
+mod promises;
 mod release_notes;
 mod render_art;
 mod sample_game;

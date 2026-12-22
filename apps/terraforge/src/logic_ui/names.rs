@@ -23,8 +23,16 @@ pub(super) struct Names {
     pub timers: Vec<String>,
     /// The open rules' fields and local variables.
     pub variables: Vec<Choice>,
+    /// Values the screens name, and the menu and text size, that aren't
+    /// among `variables` yet. Picking one adds the field, as New variable
+    /// does, and the screens show and set it by name.
+    pub screen_values: Vec<Choice>,
     pub axes: Vec<String>,
     pub input_buttons: Vec<String>,
+    /// The layers that have names.
+    pub layers: Vec<String>,
+    /// The scenes beside this one, for Load scene.
+    pub scenes: Vec<String>,
 }
 
 /// What changed on the box.
@@ -152,13 +160,46 @@ impl EditorApp {
                 )));
             }
         }
+        let mut on_screens = vec![tf_ui::UI_SCALE.to_owned()];
+        on_screens.extend(self.game_ui.doc.values_used());
+        let screen_values = on_screens
+            .iter()
+            .map(|n| tf_logic::names::csharp_name(n))
+            .filter(|n| {
+                !variables
+                    .iter()
+                    .any(|c| tf_logic::names::same_name(&c.value, n))
+            })
+            .filter({
+                let mut seen = std::collections::BTreeSet::new();
+                move |n| seen.insert(tf_logic::names::key(n))
+            })
+            .map(|n| {
+                let note = if n == tf_ui::UI_SCALE {
+                    format!("{n}\nThe player's Menu and text size. Picking it adds a public field these rules can set it with.")
+                } else {
+                    format!("{n}\nA value on your screens from Menus and HUD. Picking it adds it as a public field, which the screens show and set.")
+                };
+                Choice::new(n).with_note(note)
+            })
+            .collect();
         Names {
             targets: self.link_targets(),
             messages: self.message_names(),
             timers: sorted(timers),
             variables,
+            screen_values,
             axes: tf_logic::input::axis_names(&self.logic.controls),
             input_buttons: tf_logic::input::button_names(&self.logic.controls),
+            layers: super::layers::named(&self.logic.layers)
+                .into_iter()
+                .map(|l| self.logic.layers.name(l).to_owned())
+                .collect(),
+            scenes: if b.graph.nodes().iter().any(|n| n.kind.op == Op::LoadScene) {
+                self.level_names()
+            } else {
+                Vec::new()
+            },
         }
     }
 }
@@ -260,6 +301,17 @@ pub(super) fn name_picker(
                 spot: None,
             },
         ),
+        "Layer" => (
+            plain(&names.layers),
+            Picker {
+                what: "layer",
+                note: "Layer\nOne of your layers, named under Layers in the Logic list. A name that isn't one gives -1, as Unity's LayerMask.NameToLayer.",
+                new: None,
+                must_exist: true,
+                empty: "",
+                spot: None,
+            },
+        ),
         "Mode" => (
             tf_logic::ForceMode::ALL
                 .iter()
@@ -286,6 +338,17 @@ pub(super) fn name_picker(
                 spot: None,
             },
         ),
+        "Scene" => (
+            plain(&names.scenes),
+            Picker {
+                what: "scene",
+                note: "Scene\nWhich scene file beside this one plays next, by its name. Save this scene first, then keep your levels in the same folder.",
+                new: Some("Another name..."),
+                must_exist: false,
+                empty: "Save this scene, and keep your levels beside it, to pick them here.",
+                spot: None,
+            },
+        ),
         "Message" => (
             plain(&names.messages),
             Picker {
@@ -309,10 +372,20 @@ pub(super) fn name_picker(
             },
         ),
         _ if variable => (
-            names.variables.clone(),
+            // A struct's field box names a struct, which screens never show.
+            names
+                .variables
+                .iter()
+                .chain(if k.op == Op::SetStructField {
+                    &[][..]
+                } else {
+                    &names.screen_values
+                })
+                .cloned()
+                .collect(),
             Picker {
                 what: "variable",
-                note: "Variable\nWhich of these rules' fields or local variables this box uses. Picking another changes this box only. New variable adds a field.",
+                note: "Variable\nWhich of these rules' fields or local variables, or values on your screens, this box uses. Picking another changes this box only. New variable adds a field.",
                 new: Some("New variable..."),
                 must_exist: false,
                 empty: "",

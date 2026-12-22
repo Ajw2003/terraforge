@@ -134,7 +134,21 @@ impl EditorApp {
                 self.add_script(&current);
             }
         });
-        if names.is_empty() {
+        if names.is_empty() && current == tf_logic::PLAYER {
+            ui.label(
+                RichText::new(
+                    "The player walks, jumps and animates by built-in code. Show as boxes puts that code here as boxes you can read and change.",
+                )
+                .weak(),
+            );
+            if ui
+                .small_button("Show as boxes")
+                .note("Show as boxes\nAdds Player movement and Player animation: boxes that do what the built-in code does, so you can see how the player moves and change it.")
+                .clicked()
+            {
+                self.show_player_code();
+            }
+        } else if names.is_empty() {
             ui.label(RichText::new("No behaviours here yet. Press Add a behaviour.").weak());
         }
         let f2 =
@@ -322,7 +336,7 @@ impl EditorApp {
                     DefPick::Enum(_) => self.add_enum(),
                     DefPick::Struct(_) => self.add_struct(),
                     DefPick::Control(_) => self.add_control(),
-                    DefPick::Field(_) => {}
+                    DefPick::Field(_) | DefPick::Layer(_) => {}
                 }
                 self.pick_def(make(n));
             }
@@ -343,6 +357,42 @@ impl EditorApp {
             }
             if names.is_empty() {
                 ui.label(RichText::new("None yet.").weak());
+            }
+        }
+        self.layer_list(ui);
+    }
+
+    /// The game's layers, as Unity's Tags and Layers: the named ones, and
+    /// Add to name another.
+    fn layer_list(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(6.0);
+        let mut add = false;
+        list_header(ui, "Layers", |ui| {
+            add = ui
+                .small_button("Add")
+                .note("Add a layer\nNames the next free layer, to rename. Things pick their layer in their Physics section. Layers are shared by every behaviour in the scene.")
+                .clicked();
+        });
+        if add && let Some(l) = self.add_layer() {
+            self.pick_def(DefPick::Layer(l));
+        }
+        for l in super::layers::named(&self.logic.layers) {
+            let pick = DefPick::Layer(l);
+            let name = self.logic.layers.name(l).to_owned();
+            let row = egui::Button::selectable(
+                self.logic.picked_def == Some(pick),
+                RichText::new(&name).monospace(),
+            )
+            .right_text(RichText::new(l.to_string()).monospace().weak())
+            .min_size(egui::vec2(ui.available_width(), 24.0));
+            if ui
+                .add(row)
+                .note(format!(
+                    "{name}\nLayer {l}. Click to rename it and choose what it bumps into."
+                ))
+                .clicked()
+            {
+                self.pick_def(pick);
             }
         }
     }

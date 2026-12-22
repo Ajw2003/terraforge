@@ -242,6 +242,55 @@ fn a_falling_box_touches_the_ground_once() {
 }
 
 #[test]
+fn a_touch_says_where_and_how_hard_and_lifting_off_untouches() {
+    let mut w = World::new();
+    flat(&mut w);
+    let s = Settings {
+        shape: Shape::Box,
+        moves: Moves::PushedByPhysics,
+        bounce: 0.0,
+        ..Settings::default()
+    };
+    let shape = resolve(&s, &unit_points(), &[]).unwrap();
+    let id = ThingId(3);
+    w.add(id, &s, &shape, Pose::at(Vec3::new(16.0, 2.0, 16.0)), 1.0)
+        .unwrap();
+    let mut events = Vec::new();
+    for _ in 0..120 {
+        w.step();
+        events.extend(w.events());
+    }
+    // Seen from the box: the ground is below, so the normal points up.
+    let touch = events
+        .iter()
+        .find_map(|e| match *e {
+            Event::Touched { a, touch, .. } => Some(if a == Some(id) {
+                touch
+            } else {
+                touch.flipped()
+            }),
+            _ => None,
+        })
+        .expect("a touch");
+    assert!(touch.normal.y > 0.9, "{touch:?}");
+    assert!(touch.point.y.abs() < 0.1, "{touch:?}");
+    // It fell about 1.5 m: about 5.4 m/s.
+    assert!((4.0..7.0).contains(&touch.speed), "{touch:?}");
+    // Thrown up, it leaves the ground: one untouch.
+    w.set_velocity(id, Vec3::Y * 8.0);
+    let mut events = Vec::new();
+    for _ in 0..30 {
+        w.step();
+        events.extend(w.events());
+    }
+    let untouched = events
+        .iter()
+        .filter(|e| matches!(e, Event::Untouched { .. }))
+        .count();
+    assert_eq!(untouched, 1, "{events:?}");
+}
+
+#[test]
 fn the_same_setup_gives_the_same_result_twice() {
     let poses = || {
         let mut w = World::new();
@@ -325,4 +374,87 @@ fn set_scale_grows_the_body_and_keeps_it_moving() {
     let before = w.velocity(ThingId(2)).unwrap().y;
     assert!(w.set_scale(ThingId(2), &b, &ball, 2.0));
     assert_eq!(w.velocity(ThingId(2)).unwrap().y, before);
+}
+
+#[test]
+fn layers_pass_through_and_rays_see_some_layers_only() {
+    use tf_physics::{ALL_LAYERS, DEFAULT_RAYCAST, IGNORE_RAYCAST, Layers};
+    let mut w = World::new();
+    flat(&mut w);
+    let mut layers = Layers::default();
+    layers.names[8] = "Ghost".into();
+    layers.set_ignore(8, 0, true);
+    w.set_layers(&layers);
+    let shape = resolve(&ball_settings(), &unit_points(), &[]).unwrap();
+    let ghost = Settings {
+        layer: 8,
+        ..ball_settings()
+    };
+    // A ball on Default lands on the ground; one on Ghost falls through it.
+    w.add(
+        ThingId(1),
+        &ball_settings(),
+        &shape,
+        Pose::at(Vec3::new(10.0, 2.0, 10.0)),
+        1.0,
+    )
+    .unwrap();
+    w.add(
+        ThingId(2),
+        &ghost,
+        &shape,
+        Pose::at(Vec3::new(20.0, 2.0, 20.0)),
+        1.0,
+    )
+    .unwrap();
+    // A still box on Ignore Raycast.
+    let hidden = Settings {
+        layer: IGNORE_RAYCAST,
+        ..Settings::default()
+    };
+    w.add(
+        ThingId(3),
+        &hidden,
+        &shape,
+        Pose::at(Vec3::new(5.0, 0.5, 5.0)),
+        1.0,
+    )
+    .unwrap();
+    for _ in 0..120 {
+        w.step();
+    }
+    assert!(w.pose(ThingId(1)).unwrap().position.y > 0.0);
+    assert!(w.pose(ThingId(2)).unwrap().position.y < -1.0);
+    assert_eq!(w.layer(ThingId(2)), Some(8));
+    // Rays pass the Ignore Raycast box unless asked to see every layer.
+    let down = |mask| {
+        w.raycast(Vec3::new(5.0, 5.0, 5.0), Vec3::NEG_Y, 10.0, mask)
+            .unwrap()
+            .thing
+    };
+    assert_eq!(down(DEFAULT_RAYCAST), None, "the ground");
+    assert_eq!(down(ALL_LAYERS), Some(ThingId(3)));
+    assert!(
+        w.overlap_sphere(Vec3::new(5.0, 0.5, 5.0), 1.0, 1)
+            .is_empty()
+    );
+    assert_eq!(
+        w.overlap_sphere(Vec3::new(5.0, 0.5, 5.0), 1.0, ALL_LAYERS),
+        vec![ThingId(3)]
+    );
+    // Moved to Default, the ghost no longer passes through the ground.
+    w.set_layer(ThingId(2), 0);
+    w.add(
+        ThingId(4),
+        &ghost,
+        &shape,
+        Pose::at(Vec3::new(25.0, 2.0, 25.0)),
+        1.0,
+    )
+    .unwrap();
+    w.ignore_layers(8, 0, false);
+    for _ in 0..120 {
+        w.step();
+    }
+    assert!(w.pose(ThingId(4)).unwrap().position.y > 0.0, "bumps again");
 }

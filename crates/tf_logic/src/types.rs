@@ -469,7 +469,7 @@ impl Walk<'_> {
                 }
                 loops.pop();
             }
-            Op::Call | Op::CallOn | Op::MakeCopy | Op::CastRay => {
+            Op::Call | Op::CallOn | Op::MakeCopy | Op::CastRay | Op::WalkPlayer => {
                 self.record(id, scopes);
                 // Its Result is like a local: the boxes after it can use it.
                 if let Some(s) = scopes.last_mut() {
@@ -492,9 +492,9 @@ impl Walk<'_> {
                     _ => {}
                 }
             }
-            Op::Wait if self.method.is_some() => {
+            Op::Wait | Op::WaitUntil if self.method.is_some() => {
                 self.record(id, scopes);
-                self.issue(id, "Wait only works in a When chain: a method you call runs straight through, as a C# method does unless it is async.".into());
+                self.issue(id, format!("{} only works in a When chain: a method you call runs straight through, as a C# method does unless it is async.", k.op.word().title));
             }
             op => {
                 if op.changes_variable() {
@@ -573,6 +573,15 @@ impl Walk<'_> {
                 self.issue(
                     user,
                     "What a Ray found only exists after that Ray box, in its block, as C#'s out RaycastHit does. Keep it in a field to use it later.".into(),
+                );
+            }
+            return;
+        }
+        if k.op == Op::WalkPlayer {
+            if from.pin == 1 && !scopes.iter().flatten().any(|d| *d == from.node) {
+                self.issue(
+                    user,
+                    "Moved from Walk the player only exists after that box, in its block, as a C# local does. Keep it in a field to use it later.".into(),
                 );
             }
             return;
@@ -1005,11 +1014,14 @@ fn def_issues(b: &Behaviour, t: &Typing) -> Vec<Issue> {
                     "Add an enum under Enums in the Inspector, then pick it here.".into(),
                 );
             }
-            Op::NewStruct if !matches!(k.ty, Some(PinKind::Struct(_))) => {
+            Op::NewStruct | Op::FromJson if !matches!(k.ty, Some(PinKind::Struct(_))) => {
                 say(
                     id,
                     "Add a struct under Structs in the Inspector, then pick it here.".into(),
                 );
+            }
+            Op::ToJson if !matches!(t.box_kind(n.id), PinKind::Struct(_)) => {
+                say(id, "To JSON needs one of your structs linked in.".into());
             }
             Op::StructFields if !matches!(t.box_kind(n.id), PinKind::Struct(_)) => {
                 say(id, "Fields of needs one of your structs linked in.".into());

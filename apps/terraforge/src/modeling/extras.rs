@@ -63,7 +63,11 @@ impl EditorApp {
             before.physics = Some(self.physics.by_key.clone());
         }
         if extras.iter().any(ModelExtras::has_logic) {
-            before.logic = Some((self.logic.behaviours.clone(), self.logic.controls.clone()));
+            before.logic = Some((
+                self.logic.behaviours.clone(),
+                self.logic.controls.clone(),
+                self.logic.layers.clone(),
+            ));
         }
         if extras.iter().any(ModelExtras::has_painting) {
             before.painting = Some(PaintUndo::Whole(Box::new(self.texpaint.doc.clone())));
@@ -153,6 +157,7 @@ mod tests {
                 bounce: 0.4,
                 grip: 0.2,
                 can_skip_on_water: true,
+                layer: 9,
             }),
             logic: Some(vec![tf_logic::Behaviour::new("Roll when pushed")]),
             painting: a.texpaint.doc.projects.get(&id).cloned(),

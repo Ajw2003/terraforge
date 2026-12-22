@@ -1587,6 +1587,758 @@ fn physics_boxes_run_the_same_in_csharp() {
     assert_eq!(run(game).as_deref(), Some(want), "{cs}");
 }
 
+/// A ball bounced off the ground by its own rules: how hard it landed,
+/// which way the ground faced and how often it left, alike in C#.
+#[test]
+fn touches_and_stopping_touching_run_the_same_in_csharp() {
+    use tf_logic::{Field, PinKind};
+    let ball = Settings {
+        moves: Moves::PushedByPhysics,
+        bounce: 0.0,
+        ..Settings::default()
+    };
+    let world = || {
+        PlayWorld::new(
+            &PlayScene {
+                ground: Ground::flat(65, 65, 1.0, 0.0),
+                things: vec![SceneThing {
+                    id: 1,
+                    name: "ball".into(),
+                    key: "test:ball".into(),
+                    shape: resolve(&ball, &cube(), &[]).ok(),
+                    settings: ball,
+                    pose: Pose {
+                        position: Vec3::new(20.0, 3.0, 20.0),
+                        rotation: Quat::IDENTITY,
+                    },
+                    scale: 1.0,
+                }],
+                start: Vec3::new(32.0, 1.7, 40.0),
+                yaw: 0.0,
+                pitch: 0.0,
+                character: None,
+            },
+            PlayerKind::FreeCamera,
+            PlayerSettings::default(),
+        )
+    };
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    // void WhenSomethingTouches(Thing other, Touch touch) {
+    //   hard = (int)touch.speed; up = (int)touch.normal.Y;
+    //   Me.Rigidbody.linearVelocity = (0, 5, 0); ShowText(...);
+    // }
+    // void WhenSomethingStopsTouching(Thing other) { lifts += 1; }
+    let mut g: Graph<LogicNode> = Graph::new();
+    let touches = add(&mut g, Op::SomethingTouches, "");
+    let speed = add(&mut g, Op::ToInt, "");
+    link(&mut g, touches, 4, speed, 0);
+    let hard = add(&mut g, Op::SetVariable, "hard");
+    link(&mut g, touches, 0, hard, 0);
+    link(&mut g, speed, 0, hard, 1);
+    let parts = add(&mut g, Op::PositionParts, "");
+    link(&mut g, touches, 3, parts, 0);
+    let normal_y = add(&mut g, Op::ToInt, "");
+    link(&mut g, parts, 1, normal_y, 0);
+    let up = add(&mut g, Op::SetVariable, "up");
+    link(&mut g, hard, 0, up, 0);
+    link(&mut g, normal_y, 0, up, 1);
+    let me = add(&mut g, Op::Me, "");
+    let throw = add(&mut g, Op::SetVelocity, "");
+    g.node_mut(throw).unwrap().kind.values[2] = Some(Value::Position([0.0, 5.0, 0.0]));
+    link(&mut g, up, 0, throw, 0);
+    link(&mut g, me, 0, throw, 1);
+    let leaves = add(&mut g, Op::SomethingStopsTouching, "");
+    let lifts = add(&mut g, Op::ChangeVariable, "lifts");
+    g.node_mut(lifts).unwrap().kind.values[1] = Some(Value::Int(1));
+    link(&mut g, leaves, 0, lifts, 0);
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(&mut g, Op::TextWithValues, "{hard} {up} {lifts}");
+    link(&mut g, lifts, 0, show, 0);
+    link(&mut g, text, 0, show, 1);
+    let b = Behaviour {
+        name: "Bouncer".into(),
+        graph: g,
+        fields: vec![
+            Field::new("hard", PinKind::Int),
+            Field::new("up", PinKind::Int),
+            Field::new("lifts", PinKind::Int),
+        ],
+        ..Behaviour::default()
+    };
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    let run = |mut game: Game| {
+        for _ in 0..200 {
+            game.step_once(&Actions::default());
+        }
+        assert!(game.error().is_none(), "{:?}", game.error());
+        game.shown_text().map(str::to_owned)
+    };
+    let graphs = Behaviours::from([("test:ball".to_string(), vec![b.clone()])]);
+    let got = run(Game::new(world(), &graphs));
+    // Dropped 2.5 m it lands at about 7 m/s, then each throw brings it
+    // back at 5; the ground faces straight up; it left more than once.
+    let got = got.expect("text shown");
+    let n: Vec<i32> = got.split(' ').map(|w| w.parse().unwrap()).collect();
+    assert!((4..=5).contains(&n[0]) && n[1] == 1 && n[2] >= 2, "{got}");
+    if !have_dotnet() {
+        return;
+    }
+    let cs = csharp::text(&b);
+    assert!(
+        cs.contains("WhenSomethingTouches(Thing other, Touch touch)"),
+        "{cs}"
+    );
+    let scripts = Behaviours::from([(
+        "test:ball".to_string(),
+        vec![Behaviour::script(&b.name, cs.clone())],
+    )]);
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game), Some(got), "{cs}");
+}
+
+/// Layers: a crate on its own layer that a ray told to look at Default
+/// passes, then moved to Default and hit; alike in C#.
+#[test]
+fn layers_run_the_same_in_csharp() {
+    use tf_logic::{Field, Layers, PinKind, SCENE};
+    let crate_settings = Settings {
+        layer: 8,
+        ..Settings::default()
+    };
+    let world = || {
+        let mut w = PlayWorld::new(
+            &PlayScene {
+                ground: Ground::flat(65, 65, 1.0, 0.0),
+                things: vec![SceneThing {
+                    id: 1,
+                    name: "crate".into(),
+                    key: "test:crate".into(),
+                    shape: resolve(&crate_settings, &cube(), &[]).ok(),
+                    settings: crate_settings,
+                    pose: Pose {
+                        position: Vec3::new(20.0, 0.0, 20.0),
+                        rotation: Quat::IDENTITY,
+                    },
+                    scale: 1.0,
+                }],
+                start: Vec3::new(32.0, 1.7, 40.0),
+                yaw: 0.0,
+                pitch: 0.0,
+                character: None,
+            },
+            PlayerKind::FreeCamera,
+            PlayerSettings::default(),
+        );
+        let mut layers = Layers::default();
+        layers.names[8] = "Crate".into();
+        w.set_layers(&layers);
+        w
+    };
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    let set = |g: &mut Graph<LogicNode>, n, pin: usize, v: Value| {
+        g.node_mut(n).unwrap().kind.values[pin] = Some(v);
+    };
+    // void WhenPlayStarts() {
+    //   was = crate.layer;
+    //   bool rayHit = Physics.Raycast((20, 5, 20), (0, -1, 0), out RaycastHit rayInfo, 10f, LayerMask.GetMask("Default"));
+    //   first = (int)rayInfo.distance;
+    //   crate.layer = LayerMask.NameToLayer("Default"); await Wait(0.1f);
+    //   bool ray2Hit = Physics.Raycast(..., 10f); second = (int)ray2Info.distance;
+    //   ShowText($"{was} {first} {second}");
+    // }
+    let mut g: Graph<LogicNode> = Graph::new();
+    let start = add(&mut g, Op::PlayStarts, "");
+    let crate_ = add(&mut g, Op::FindByName, "crate");
+    let layer_of = add(&mut g, Op::LayerOf, "");
+    link(&mut g, crate_, 0, layer_of, 0);
+    let was = add(&mut g, Op::SetVariable, "was");
+    link(&mut g, start, 0, was, 0);
+    link(&mut g, layer_of, 0, was, 1);
+    let mask = add(&mut g, Op::LayerMask, "Default");
+    let ray = add(&mut g, Op::CastRay, "");
+    set(&mut g, ray, 1, Value::Position([20.0, 5.0, 20.0]));
+    set(&mut g, ray, 2, Value::Position([0.0, -1.0, 0.0]));
+    set(&mut g, ray, 3, Value::Number(10.0));
+    link(&mut g, was, 0, ray, 0);
+    link(&mut g, mask, 0, ray, 4);
+    let d1 = add(&mut g, Op::ToInt, "");
+    link(&mut g, ray, 5, d1, 0);
+    let first = add(&mut g, Op::SetVariable, "first");
+    link(&mut g, ray, 0, first, 0);
+    link(&mut g, d1, 0, first, 1);
+    let default = add(&mut g, Op::LayerNamed, "Default");
+    let move_it = add(&mut g, Op::SetLayer, "");
+    link(&mut g, first, 0, move_it, 0);
+    link(&mut g, crate_, 0, move_it, 1);
+    link(&mut g, default, 0, move_it, 2);
+    let wait = add(&mut g, Op::Wait, "");
+    set(&mut g, wait, 1, Value::Number(0.1));
+    link(&mut g, move_it, 0, wait, 0);
+    let ray2 = add(&mut g, Op::CastRay, "");
+    set(&mut g, ray2, 1, Value::Position([20.0, 5.0, 20.0]));
+    set(&mut g, ray2, 2, Value::Position([0.0, -1.0, 0.0]));
+    set(&mut g, ray2, 3, Value::Number(10.0));
+    link(&mut g, wait, 0, ray2, 0);
+    let d2 = add(&mut g, Op::ToInt, "");
+    link(&mut g, ray2, 5, d2, 0);
+    let second = add(&mut g, Op::SetVariable, "second");
+    link(&mut g, ray2, 0, second, 0);
+    link(&mut g, d2, 0, second, 1);
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(&mut g, Op::TextWithValues, "{was} {first} {second}");
+    link(&mut g, second, 0, show, 0);
+    link(&mut g, text, 0, show, 1);
+    let b = Behaviour {
+        name: "Layered".into(),
+        graph: g,
+        fields: vec![
+            Field::new("was", PinKind::Int),
+            Field::new("first", PinKind::Int),
+            Field::new("second", PinKind::Int),
+        ],
+        ..Behaviour::default()
+    };
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    let run = |mut game: Game| {
+        for _ in 0..30 {
+            game.step_once(&Actions::default());
+        }
+        assert!(game.error().is_none(), "{:?}", game.error());
+        game.shown_text().map(str::to_owned)
+    };
+    let graphs = Behaviours::from([(SCENE.to_string(), vec![b.clone()])]);
+    // On Crate it is passed: the ground, 5 m down. On Default: its top, 4 m.
+    let want = "8 5 4";
+    assert_eq!(run(Game::new(world(), &graphs)).as_deref(), Some(want));
+    if !have_dotnet() {
+        return;
+    }
+    let cs = csharp::text(&b);
+    assert!(cs.contains("LayerMask.GetMask(\"Default\")"), "{cs}");
+    let scripts = Behaviours::from([(
+        SCENE.to_string(),
+        vec![Behaviour::script(&b.name, cs.clone())],
+    )]);
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game).as_deref(), Some(want), "{cs}");
+}
+
+/// Every frame, After every step and Game speed: a pause on P that a key
+/// read in Every frame lifts; alike in C#.
+#[test]
+fn frames_late_steps_and_game_speed_run_the_same_in_csharp() {
+    use tf_logic::{Field, KeyChange, PinKind, SCENE};
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    let set = |g: &mut Graph<LogicNode>, n, pin: usize, v: Value| {
+        g.node_mut(n).unwrap().kind.values[pin] = Some(v);
+    };
+    // void EveryStep(float seconds) { steps += 1; }
+    // void AfterEveryStep(float seconds) { seen = steps; ShowText(...); }
+    // void EveryFrame(float seconds) { frames += 1; if (Input.GetKeyDown(KeyCode.R)) { Time.timeScale = 1f; resumed += 1; } }
+    // void WhenKeyPressed(string key) { if (key == "P") Time.timeScale = 0f; }
+    let mut g: Graph<LogicNode> = Graph::new();
+    let every = add(&mut g, Op::EveryStep, "");
+    let steps = add(&mut g, Op::ChangeVariable, "steps");
+    set(&mut g, steps, 1, Value::Int(1));
+    link(&mut g, every, 0, steps, 0);
+    let late = add(&mut g, Op::AfterEveryStep, "");
+    let read = add(&mut g, Op::GetVariable, "steps");
+    let seen = add(&mut g, Op::SetVariable, "seen");
+    link(&mut g, late, 0, seen, 0);
+    link(&mut g, read, 0, seen, 1);
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(
+        &mut g,
+        Op::TextWithValues,
+        "{frames} {steps} {seen} {resumed}",
+    );
+    link(&mut g, seen, 0, show, 0);
+    link(&mut g, text, 0, show, 1);
+    let frame = add(&mut g, Op::EveryFrame, "");
+    let frames = add(&mut g, Op::ChangeVariable, "frames");
+    set(&mut g, frames, 1, Value::Int(1));
+    link(&mut g, frame, 0, frames, 0);
+    let r = add(&mut g, Op::KeyWentDown, "R");
+    let iff = add(&mut g, Op::If, "");
+    link(&mut g, frames, 0, iff, 0);
+    link(&mut g, r, 0, iff, 1);
+    let go = add(&mut g, Op::SetGameSpeed, "");
+    set(&mut g, go, 1, Value::Number(1.0));
+    link(&mut g, iff, 0, go, 0);
+    let resumed = add(&mut g, Op::ChangeVariable, "resumed");
+    set(&mut g, resumed, 1, Value::Int(1));
+    link(&mut g, go, 0, resumed, 0);
+    let p = add(&mut g, Op::KeyPressed, "P");
+    let stop = add(&mut g, Op::SetGameSpeed, "");
+    set(&mut g, stop, 1, Value::Number(0.0));
+    link(&mut g, p, 0, stop, 0);
+    let b = Behaviour {
+        name: "Pauser".into(),
+        graph: g,
+        fields: ["steps", "seen", "frames", "resumed"]
+            .into_iter()
+            .map(|n| Field::new(n, PinKind::Int))
+            .collect(),
+        ..Behaviour::default()
+    };
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    // 120 frames a second for one second: P on frame 20, R on frame 80.
+    let run = |mut game: Game| {
+        for f in 0..120 {
+            let keys = match f {
+                20 => vec![KeyChange::Pressed("P".into())],
+                21 => vec![KeyChange::Released("P".into())],
+                80 => vec![KeyChange::Pressed("R".into())],
+                81 => vec![KeyChange::Released("R".into())],
+                _ => Vec::new(),
+            };
+            let out = game.frame(1.0 / 120.0, &Actions::default(), &keys);
+            assert!(out.error.is_none(), "{:?}", out.error);
+        }
+        game.shown_text().map(str::to_owned)
+    };
+    let graphs = Behaviours::from([(SCENE.to_string(), vec![b.clone()])]);
+    let got = run(Game::new(world(), &graphs)).expect("text shown");
+    let n: Vec<i32> = got.split(' ').map(|w| w.parse().unwrap()).collect();
+    // Every frame ran each frame (the text is from the last step, a frame
+    // or two before the end); the pause from frame 20 to 80 held the steps
+    // at about 10, leaving about 30 of the 60; After every step saw each
+    // step's count; R resumed once.
+    assert!((116..=120).contains(&n[0]), "{got}");
+    assert!((28..=32).contains(&n[1]), "{got}");
+    assert_eq!((n[2], n[3]), (n[1], 1), "{got}");
+    if !have_dotnet() {
+        return;
+    }
+    let cs = csharp::text(&b);
+    let scripts = Behaviours::from([(
+        SCENE.to_string(),
+        vec![Behaviour::script(&b.name, cs.clone())],
+    )]);
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game), Some(got), "{cs}");
+}
+
+/// A thing's life: When this is made, a repeating timer, Wait until, Stop
+/// timer, Hide, When hidden and Stop waiting chains; alike in C#.
+#[test]
+fn a_things_life_runs_the_same_in_csharp() {
+    use tf_logic::{Field, PinKind};
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    let set = |g: &mut Graph<LogicNode>, n, pin: usize, v: Value| {
+        g.node_mut(n).unwrap().kind.values[pin] = Some(v);
+    };
+    // void WhenMade() { made += 1; await Wait(1f); late += 1; }
+    // void WhenPlayStarts() { StartRepeatingTimer("tick", 0.1f, 0.1f); await WaitUntil(() => ticks >= 3);
+    //                         StopTimer("tick"); Hide(this thing); }
+    // void WhenTimerEnds(string timer) { if (timer == "tick") ticks += 1; }
+    // void WhenHidden() { StopAllCoroutines(); hidden += 1; ShowText(...); }
+    let mut g: Graph<LogicNode> = Graph::new();
+    let made_box = add(&mut g, Op::WhenMade, "");
+    let made = add(&mut g, Op::ChangeVariable, "made");
+    set(&mut g, made, 1, Value::Int(1));
+    link(&mut g, made_box, 0, made, 0);
+    let wait = add(&mut g, Op::Wait, "");
+    set(&mut g, wait, 1, Value::Number(1.0));
+    link(&mut g, made, 0, wait, 0);
+    let late = add(&mut g, Op::ChangeVariable, "late");
+    set(&mut g, late, 1, Value::Int(1));
+    link(&mut g, wait, 0, late, 0);
+    let start = add(&mut g, Op::PlayStarts, "");
+    let repeat = add(&mut g, Op::StartRepeatingTimer, "tick");
+    set(&mut g, repeat, 1, Value::Number(0.1));
+    set(&mut g, repeat, 2, Value::Number(0.1));
+    link(&mut g, start, 0, repeat, 0);
+    let ticks_now = add(&mut g, Op::GetVariable, "ticks");
+    let three = add(&mut g, Op::AtLeast, "");
+    link(&mut g, ticks_now, 0, three, 0);
+    set(&mut g, three, 1, Value::Int(3));
+    let until = add(&mut g, Op::WaitUntil, "");
+    link(&mut g, repeat, 0, until, 0);
+    link(&mut g, three, 0, until, 1);
+    let stop = add(&mut g, Op::StopTimer, "tick");
+    link(&mut g, until, 0, stop, 0);
+    let me = add(&mut g, Op::Me, "");
+    let hide = add(&mut g, Op::Hide, "");
+    link(&mut g, stop, 0, hide, 0);
+    link(&mut g, me, 0, hide, 1);
+    let ends = add(&mut g, Op::TimerEnds, "tick");
+    let ticks = add(&mut g, Op::ChangeVariable, "ticks");
+    set(&mut g, ticks, 1, Value::Int(1));
+    link(&mut g, ends, 0, ticks, 0);
+    let hidden_box = add(&mut g, Op::WhenHidden, "");
+    let calm = add(&mut g, Op::StopWaiting, "");
+    link(&mut g, hidden_box, 0, calm, 0);
+    let hidden = add(&mut g, Op::ChangeVariable, "hidden");
+    set(&mut g, hidden, 1, Value::Int(1));
+    link(&mut g, calm, 0, hidden, 0);
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(&mut g, Op::TextWithValues, "{made} {ticks} {hidden} {late}");
+    link(&mut g, hidden, 0, show, 0);
+    link(&mut g, text, 0, show, 1);
+    let b = Behaviour {
+        name: "Lifer".into(),
+        graph: g,
+        fields: ["made", "ticks", "hidden", "late"]
+            .into_iter()
+            .map(|n| Field::new(n, PinKind::Int))
+            .collect(),
+        ..Behaviour::default()
+    };
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    let run = |mut game: Game| {
+        for _ in 0..120 {
+            game.step_once(&Actions::default());
+        }
+        assert!(game.error().is_none(), "{:?}", game.error());
+        game.shown_text().map(str::to_owned)
+    };
+    let want = "1 3 1 0";
+    assert_eq!(
+        run(Game::new(world(), &on_door(b.clone()))).as_deref(),
+        Some(want)
+    );
+    if !have_dotnet() {
+        return;
+    }
+    let cs = csharp::text(&b);
+    let scripts = on_door(Behaviour::script(&b.name, cs.clone()));
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game).as_deref(), Some(want), "{cs}");
+}
+
+/// Saved values (PlayerPrefs): loading what an earlier play saved, saving,
+/// a load of the wrong type and a delete, alike in the graph and in C#.
+#[test]
+fn saved_values_run_the_same_in_csharp() {
+    use tf_logic::{Field, PinKind, SavedValue, SavedValues};
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    let set = |g: &mut Graph<LogicNode>, n, pin: usize, v: Value| {
+        g.node_mut(n).unwrap().kind.values[pin] = Some(v);
+    };
+    let text = |s: &str| Value::Text(s.into());
+    // void WhenPlayStarts() {
+    //     best = PlayerPrefs.GetInt("best", 0) + 1; PlayerPrefs.SetInt("best", best);
+    //     PlayerPrefs.SetFloat("volume", 0.5f); wrong = PlayerPrefs.GetInt("volume", -1);
+    //     name = PlayerPrefs.GetString("name", "") + "!"; PlayerPrefs.SetString("name", name);
+    //     PlayerPrefs.DeleteKey("gone"); ShowText($"{best} {wrong} {name}"); }
+    let mut g: Graph<LogicNode> = Graph::new();
+    let start = add(&mut g, Op::PlayStarts, "");
+    let load_best = add(&mut g, Op::LoadInt, "");
+    set(&mut g, load_best, 0, text("best"));
+    set(&mut g, load_best, 1, Value::Int(0));
+    let plus = add(&mut g, Op::Add, "");
+    link(&mut g, load_best, 0, plus, 0);
+    set(&mut g, plus, 1, Value::Int(1));
+    let set_best = add(&mut g, Op::SetVariable, "best");
+    link(&mut g, start, 0, set_best, 0);
+    link(&mut g, plus, 0, set_best, 1);
+    let best = add(&mut g, Op::GetVariable, "best");
+    let save_best = add(&mut g, Op::SaveInt, "");
+    set(&mut g, save_best, 1, text("best"));
+    link(&mut g, set_best, 0, save_best, 0);
+    link(&mut g, best, 0, save_best, 2);
+    let volume = add(&mut g, Op::SaveFloat, "");
+    set(&mut g, volume, 1, text("volume"));
+    set(&mut g, volume, 2, Value::Number(0.5));
+    link(&mut g, save_best, 0, volume, 0);
+    let load_wrong = add(&mut g, Op::LoadInt, "");
+    set(&mut g, load_wrong, 0, text("volume"));
+    set(&mut g, load_wrong, 1, Value::Int(-1));
+    let set_wrong = add(&mut g, Op::SetVariable, "wrong");
+    link(&mut g, volume, 0, set_wrong, 0);
+    link(&mut g, load_wrong, 0, set_wrong, 1);
+    let load_name = add(&mut g, Op::LoadString, "");
+    set(&mut g, load_name, 0, text("name"));
+    set(&mut g, load_name, 1, text(""));
+    let join = add(&mut g, Op::Join, "");
+    link(&mut g, load_name, 0, join, 0);
+    set(&mut g, join, 1, text("!"));
+    let set_name = add(&mut g, Op::SetVariable, "name");
+    link(&mut g, set_wrong, 0, set_name, 0);
+    link(&mut g, join, 0, set_name, 1);
+    let name = add(&mut g, Op::GetVariable, "name");
+    let save_name = add(&mut g, Op::SaveString, "");
+    set(&mut g, save_name, 1, text("name"));
+    link(&mut g, set_name, 0, save_name, 0);
+    link(&mut g, name, 0, save_name, 2);
+    let delete = add(&mut g, Op::DeleteSaved, "");
+    set(&mut g, delete, 1, text("gone"));
+    link(&mut g, save_name, 0, delete, 0);
+    let has = add(&mut g, Op::HasSaved, "");
+    set(&mut g, has, 0, text("gone"));
+    let set_has = add(&mut g, Op::SetVariable, "has");
+    link(&mut g, delete, 0, set_has, 0);
+    link(&mut g, has, 0, set_has, 1);
+    let show = add(&mut g, Op::ShowText, "");
+    let line = add(&mut g, Op::TextWithValues, "{best} {wrong} {name} {has}");
+    link(&mut g, set_has, 0, show, 0);
+    link(&mut g, line, 0, show, 1);
+    let b = Behaviour {
+        name: "Saver".into(),
+        graph: g,
+        fields: vec![
+            Field::new("best", PinKind::Int),
+            Field::new("wrong", PinKind::Int),
+            Field::new("name", PinKind::Text),
+            Field::new("has", PinKind::YesNo),
+        ],
+        ..Behaviour::default()
+    };
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    let before: SavedValues = [
+        ("best".to_owned(), SavedValue::Int(7)),
+        ("name".to_owned(), SavedValue::String("Eden".into())),
+        ("gone".to_owned(), SavedValue::Float(2.0)),
+    ]
+    .into();
+    let after: SavedValues = [
+        ("best".to_owned(), SavedValue::Int(8)),
+        ("name".to_owned(), SavedValue::String("Eden!".into())),
+        ("volume".to_owned(), SavedValue::Float(0.5)),
+    ]
+    .into();
+    let run = |mut game: Game| {
+        game.set_saved(before.clone());
+        for _ in 0..3 {
+            game.step_once(&Actions::default());
+        }
+        assert!(game.error().is_none(), "{:?}", game.error());
+        assert!(game.take_saved_changed());
+        assert_eq!(game.saved(), &after);
+        game.shown_text().map(str::to_owned)
+    };
+    let want = "8 -1 Eden! False";
+    assert_eq!(
+        run(Game::new(world(), &on_door(b.clone()))).as_deref(),
+        Some(want)
+    );
+    if !have_dotnet() {
+        return;
+    }
+    let cs = csharp::text(&b);
+    assert!(cs.contains("PlayerPrefs.SetInt(\"best\", best);"), "{cs}");
+    let scripts = on_door(Behaviour::script(&b.name, cs.clone()));
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game).as_deref(), Some(want), "{cs}");
+}
+
+/// A save slot: a struct written as JSON, saved, loaded and read back, the
+/// same text in the graph and in C#.
+#[test]
+fn a_struct_saved_as_json_runs_the_same_in_csharp() {
+    use tf_logic::{Field, Param, PinKind, StructDef};
+    let mut g: Graph<LogicNode> = Graph::new();
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    // void WhenPlayStarts() {
+    //     json = JsonUtility.ToJson(new Slot { level = 3, health = 0.1f, name = "Eden \"E\"", at = new Position(1f, 2.5f, -3f) });
+    //     PlayerPrefs.SetString("slot", json);
+    //     again = JsonUtility.ToJson(JsonUtility.FromJson<Slot>(PlayerPrefs.GetString("slot", "")));
+    //     ShowText($"{json} {again}"); }
+    let start = add(&mut g, Op::PlayStarts, "");
+    let make = add(&mut g, Op::NewStruct, "");
+    let to = add(&mut g, Op::ToJson, "");
+    let set_json = add(&mut g, Op::SetVariable, "json");
+    let get_json = add(&mut g, Op::GetVariable, "json");
+    let save = add(&mut g, Op::SaveString, "");
+    let load = add(&mut g, Op::LoadString, "");
+    let from = add(&mut g, Op::FromJson, "");
+    let to2 = add(&mut g, Op::ToJson, "");
+    let set_again = add(&mut g, Op::SetVariable, "again");
+    let show = add(&mut g, Op::ShowText, "");
+    let line = add(&mut g, Op::TextWithValues, "{json} {again}");
+    let mut b = Behaviour {
+        name: "Slots".into(),
+        graph: g,
+        fields: vec![
+            Field::new("json", PinKind::Text),
+            Field::new("again", PinKind::Text),
+        ],
+        structs: vec![StructDef {
+            name: "Slot".into(),
+            fields: [
+                ("level", PinKind::Int),
+                ("health", PinKind::Number),
+                ("name", PinKind::Text),
+                ("at", PinKind::Position),
+            ]
+            .into_iter()
+            .map(|(n, kind)| Param {
+                name: n.into(),
+                kind,
+            })
+            .collect(),
+        }],
+        ..Behaviour::default()
+    };
+    b.sync_boxes();
+    let link = |b: &mut Behaviour, a, ap, c, cp| {
+        b.graph
+            .connect(OutPin { node: a, pin: ap }, InPin { node: c, pin: cp })
+            .unwrap();
+    };
+    let set = |b: &mut Behaviour, n, pin: usize, v: Value| {
+        b.graph.node_mut(n).unwrap().kind.values[pin] = Some(v);
+    };
+    set(&mut b, make, 0, Value::Int(3));
+    set(&mut b, make, 1, Value::Number(0.1));
+    set(&mut b, make, 2, Value::Text("Eden \"E\"".into()));
+    set(&mut b, make, 3, Value::Position([1.0, 2.5, -3.0]));
+    link(&mut b, make, 0, to, 0);
+    link(&mut b, start, 0, set_json, 0);
+    link(&mut b, to, 0, set_json, 1);
+    link(&mut b, set_json, 0, save, 0);
+    set(&mut b, save, 1, Value::Text("slot".into()));
+    link(&mut b, get_json, 0, save, 2);
+    set(&mut b, load, 0, Value::Text("slot".into()));
+    set(&mut b, load, 1, Value::Text(String::new()));
+    link(&mut b, load, 0, from, 0);
+    link(&mut b, from, 0, to2, 0);
+    link(&mut b, save, 0, set_again, 0);
+    link(&mut b, to2, 0, set_again, 1);
+    link(&mut b, set_again, 0, show, 0);
+    link(&mut b, line, 0, show, 1);
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    let run = |mut game: Game| {
+        for _ in 0..2 {
+            game.step_once(&Actions::default());
+        }
+        assert!(game.error().is_none(), "{:?}", game.error());
+        game.shown_text().map(str::to_owned)
+    };
+    let slot = r#"{"level":3,"health":0.1,"name":"Eden \"E\"","at":{"X":1,"Y":2.5,"Z":-3}}"#;
+    let want = format!("{slot} {slot}");
+    assert_eq!(
+        run(Game::new(world(), &on_door(b.clone()))).as_deref(),
+        Some(want.as_str())
+    );
+    if !have_dotnet() {
+        return;
+    }
+    let cs = csharp::text(&b);
+    assert!(cs.contains("JsonUtility.FromJson<Slot>("), "{cs}");
+    let scripts = on_door(Behaviour::script(&b.name, cs.clone()));
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game).as_deref(), Some(want.as_str()), "{cs}");
+}
+
+/// Scene name and Load scene: the graph and C# say which scene plays and
+/// ask for the same next one.
+#[test]
+fn scene_name_and_load_scene_run_the_same_in_csharp() {
+    let mut g: Graph<LogicNode> = Graph::new();
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    // void WhenPlayStarts() { ShowText("in " + SceneManager.GetActiveScene().name); SceneManager.LoadScene("Level2"); }
+    let start = add(&mut g, Op::PlayStarts, "");
+    let name = add(&mut g, Op::SceneName, "");
+    let join = add(&mut g, Op::Join, "");
+    g.node_mut(join).unwrap().kind.values[0] = Some(Value::Text("in ".into()));
+    link(&mut g, name, 0, join, 1);
+    let show = add(&mut g, Op::ShowText, "");
+    link(&mut g, start, 0, show, 0);
+    link(&mut g, join, 0, show, 1);
+    let next = add(&mut g, Op::LoadScene, "Level2");
+    link(&mut g, show, 0, next, 0);
+    let b = Behaviour {
+        name: "Levels".into(),
+        graph: g,
+        ..Behaviour::default()
+    };
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    let run = |mut game: Game| {
+        game.set_scene_name("Level1");
+        game.step_once(&Actions::default());
+        assert!(game.error().is_none(), "{:?}", game.error());
+        (
+            game.shown_text().map(str::to_owned),
+            game.take_scene_request(),
+        )
+    };
+    let want = (Some("in Level1".to_owned()), Some("Level2".to_owned()));
+    assert_eq!(run(Game::new(world(), &on_door(b.clone()))), want);
+    if !have_dotnet() {
+        return;
+    }
+    let cs = csharp::text(&b);
+    assert!(cs.contains("SceneManager.LoadScene(\"Level2\");"), "{cs}");
+    let scripts = on_door(Behaviour::script(&b.name, cs.clone()));
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game), want, "{cs}");
+}
+
 /// Coins that play a sound, tell the scene and destroy themselves: the
 /// graphs and the same rules in C# play alike.
 #[test]
@@ -1739,4 +2491,87 @@ fn published_scripts_run_without_the_dotnet_command() {
     );
     assert!((game.world.pose(7).unwrap().position.y - 3.0).abs() < 0.2);
     assert_eq!(game.shown_text(), Some("Up"));
+}
+
+#[test]
+fn a_gamepad_reads_the_same_in_csharp() {
+    use tf_logic::input::Pad;
+    use tf_logic::{Field, KeyChange, PinKind, SCENE};
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    // void EveryStep(float seconds) {
+    //   fire = Input.GetButton("Fire1"); a = Input.GetKey(KeyCode.JoystickButton0);
+    //   h = Input.GetAxis("Horizontal"); rt = Input.GetAxis("Pad Right Trigger");
+    //   go = Vector2.ClampMagnitude(new Vector2(GetAxisRaw("Horizontal"), GetAxisRaw("Vertical")), 1f);
+    //   ShowText($"{fire} {a} {h} {rt} {go}");
+    // }
+    let mut g: Graph<LogicNode> = Graph::new();
+    let mut last = add(&mut g, Op::EveryStep, "");
+    let mut fields = Vec::new();
+    for (field, op, name, kind) in [
+        ("fire", Op::IsInputButtonHeld, "Fire1", PinKind::YesNo),
+        ("a", Op::IsKeyHeld, "JoystickButton0", PinKind::YesNo),
+        ("h", Op::Axis, "Horizontal", PinKind::Number),
+        ("rt", Op::Axis, "Pad Right Trigger", PinKind::Number),
+        ("go", Op::MoveInput, "", PinKind::Vector2),
+    ] {
+        let v = add(&mut g, op, name);
+        let set = add(&mut g, Op::SetVariable, field);
+        link(&mut g, last, 0, set, 0);
+        link(&mut g, v, 0, set, 1);
+        last = set;
+        fields.push(Field::new(field, kind));
+    }
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(&mut g, Op::TextWithValues, "{fire} {a} {h} {rt} {go}");
+    link(&mut g, last, 0, show, 0);
+    link(&mut g, text, 0, show, 1);
+    let b = Behaviour {
+        name: "Pad".into(),
+        graph: g,
+        fields,
+        ..Behaviour::default()
+    };
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    let cs = csharp::text(&b);
+    assert!(cs.contains("Input.GetKey(KeyCode.JoystickButton0)"), "{cs}");
+    // The A button and the left stick pushed fully up and right: Move input
+    // is no longer than 1.
+    let run = |mut game: Game| {
+        game.pad(Pad {
+            left: tf_core::glam::Vec2::new(1.0, 1.0),
+            right: tf_core::glam::Vec2::ZERO,
+            left_trigger: 0.0,
+            right_trigger: 0.5,
+        });
+        game.frame(
+            1.0 / 60.0,
+            &Actions::default(),
+            &[KeyChange::Pressed("Pad A".into())],
+        );
+        assert!(game.error().is_none(), "{:?}", game.error());
+        game.shown_text().map(str::to_owned)
+    };
+    let graphs = Behaviours::from([(SCENE.to_string(), vec![b.clone()])]);
+    let want = "True True 1 0.5 (0.71, 0.71)";
+    assert_eq!(run(Game::new(world(), &graphs)).as_deref(), Some(want));
+    if !have_dotnet() {
+        return;
+    }
+    let scripts = Behaviours::from([(
+        SCENE.to_string(),
+        vec![Behaviour::script(&b.name, cs.clone())],
+    )]);
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game).as_deref(), Some(want), "{cs}");
 }

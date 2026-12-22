@@ -121,6 +121,20 @@ impl EditorApp {
         self.guide_finished();
     }
 
+    /// Whether the running guide's current step is done in `mode`.
+    pub fn guide_step_in(&self, mode: crate::layout::Mode) -> bool {
+        self.guide
+            .as_ref()
+            .and_then(RunningGuide::current)
+            .and_then(|s| {
+                s.place.map(|p| p.mode).or(match s.sign {
+                    Sign::Mode(m) => Some(m),
+                    _ => None,
+                })
+            })
+            == Some(mode)
+    }
+
     pub fn guide_back(&mut self) {
         if let Some(g) = &mut self.guide {
             g.back();

@@ -47,6 +47,11 @@ picked, so the lists and the settings are never on the same side.
    name back.
 6. Press **Play** (F5) to try the rules. Stop puts everything back.
 
+**Tidy up**, in the strip above the canvas (also **Edit > Tidy up boxes**), puts the open
+behaviour's boxes in neat columns flowing left to right from the When boxes, using the same
+`tf_graph::auto_arrange` as Materials. When play starts keeps its place, and you can undo it.
+**Show whole graph** (F) fits every box into view.
+
 **Things to fix**, in the strip under the canvas, lists boxes that point at nothing (no screen,
 button or object picked, or one that's gone) and what C# would refuse: a link C# can't make by itself
 (with the Convert box to add), a local variable used outside its block, a variable nothing
@@ -63,7 +68,7 @@ name:
 | A screen (Show screen, Hide screen) | The screens from Menus and HUD | Make it in Menus and HUD |
 | A button (When a button is pressed) | Every button on every screen, with its screen | Add it in Menus and HUD |
 | An object (Every copy of, Find by name) | The Library objects placed in the scene, and models | Find by name: **Another name...** for one thing, like Coin 12 |
-| A variable (Variable, Set variable, Change variable...) | These rules' fields and local variables | **New variable...** adds a field |
+| A variable (Variable, Set variable, Change variable...) | These rules' fields and local variables, then the values your screens show or set (like the HUD's Health) and UiScale | **New variable...** adds a field; picking a screen's value adds it as a public field too |
 | A message | Every message a box or a button sends or hears | **New message...** |
 | A timer | Every timer these rules start or hear | **New timer...** |
 | A key, axis, input button, phone button or force mode | The names Unity and your Controls know | Add a control under Controls |
@@ -94,19 +99,20 @@ shows in Things to fix.
 
 | Group | Boxes |
 |---|---|
-| When | When play starts, Every step, When a key is pressed, When a key is let go, When something enters, When something leaves, When something touches this, When a timer ends, When a message arrives, When a button is pressed |
-| Do | Move, Set position, Push, Show text, Send message, Show screen, Hide screen, Start timer, Stop play, Destroy (`Destroy`), Hide and Show (`SetActive`), Play a sound (`PlaySound`), Write to the log (`Debug.Log`) |
-| Decide and wait | If (a No that goes straight to another If is `else if`), Repeat (with its counter `i`), While, For each (with its `Item`), Break, Continue, Wait |
+| When | When play starts, Every step, Every frame (`Update`), After every step (`LateUpdate`), When a key is pressed, When a key is let go, When something enters, When something leaves, When something touches this, When something stops touching this, When a timer ends, When a message arrives, When a button is pressed, When this is made (`Awake`), When shown (`OnEnable`), When hidden (`OnDisable`), When destroyed (`OnDestroy`) |
+| Do | Move, Set position, Push, Set game speed (`Time.timeScale =`), Start repeating timer (`InvokeRepeating`), Stop timer (`CancelInvoke`), Turn these rules on or off (`enabled =`), Show text, Send message, Show screen, Hide screen, Start timer, Stop play, Destroy (`Destroy`), Hide and Show (`SetActive`), Play a sound (`PlaySound`), Write to the log (`Debug.Log`) |
+| Decide and wait | If (a No that goes straight to another If is `else if`), Repeat (with its counter `i`), While, For each (with its `Item`), Break, Continue, Wait, Wait until (`WaitUntil`), Stop waiting chains (`StopAllCoroutines`) |
 | Variables | Variable, Set variable, Change variable (`+=`), Take from variable (`-=`), Count up (`++`), Count down (`--`), Local variable, Field of (`thing.Get<Enemy>().health`), Set field of |
-| Values | int, float, double, bool, string, char, Position, X, Y and Z of, Vector2, x and y of, Color, r, g, b and a of, This thing, The player, Nobody (`null`), Position of, Distance, Is the player, Random number, Seconds played |
+| Values | int, float, double, bool, string, char, Position, X, Y and Z of, Vector2, x and y of, Color, r, g, b and a of, This thing, The player, Nobody (`null`), Position of, Distance, Is the player, Random number, Seconds played, Game speed (`Time.timeScale`), These rules are on (`enabled`) |
 | Things and turning | Set rotation, Turn (`transform.Rotate`), Look at, Set size, Rotation of, Forward, right and up of, Size of, Name of, Every copy of (`FindAll`), Find by name (`Find`), Rotation from angles (`Rotation.Euler`), Angles of (`.EulerAngles`), Turn a position (`rotation * position`), Combine rotations (`a * b`), Rotation facing (`Rotation.LookRotation`), Make a copy (`Instantiate`), Attach to (`SetParent`), Let go (`SetParent(null)`), Parent of (`transform.parent`) |
-| Math | Add, Take away, Times, Divide, Remainder (`%`), Negative, Scale a position, Length of (`.Length`, `.magnitude`), Direction of (`.Normalized`, `.normalized`), Dot, Cross |
-| Mathf | Abs, Min, Max, Clamp, Round, Floor, Ceil, Round to int, Floor to int, Square root, Power, Sin, Cos, Lerp, Move towards, PI |
+| Math | Add, Take away, Times, Divide, Remainder (`%`), Negative, Scale a position, Length of (`.Length`, `.magnitude`), Direction of (`.Normalized`, `.normalized`), Dot, Cross, Clamp length (`Vector2.ClampMagnitude`) |
+| Mathf | Abs, Min, Max, Clamp, Round, Floor, Ceil, Round to int, Floor to int, Square root, Power, Sin, Cos, Lerp, Move towards, PI, Atan2, Move towards angle, Rad2Deg |
 | Compare and logic | Is the same as (`==`), Is not the same as (`!=`), Is more than, Is less than, Is at least (`>=`), Is at most (`<=`), Not, And, Or, Pick one (`?:`) |
 | Text | Join text, Text with values (`$"..."`), Length of text, Upper case, Lower case, Text contains, Replace in text, Part of text (`Substring`) |
 | Lists | New list, Add to list, Insert into list, Remove from list, Remove at, Clear list, Count of list, List contains, Number of item (`IndexOf`), Get item (`[i]`), Set item (`[i] =`), Sort list, Reverse list |
 | Arrays | New array (`new int[n]`), Length of array |
 | Convert | Round down to int (`(int)`), To float, To double, To text (`ToString()`), Read an int from text (`int.Parse`), Read a float from text (`float.Parse`) |
+| The player | Walk the player (`Player.Move`), Is on the ground (`isGrounded`), Jump speed, Facing of the player and Set facing (`Player.facing`), Play animation (`Animator.CrossFade`), Set animation speed (`Animator.speed`), Playing animation, Stride of |
 | Phones | When a phone joins, leaves, is swung, is shaken, throws; When a phone button is pressed or let go; Buzz phone, Recentre phone; Phone tilt, twist, turn, pointer, swing speed, stick, button held; Is a phone joined, Phones joined. Phones join through Drop Motion: docs/MOTION.md |
 
 Every box's hover note, in the list and on the canvas, says what it does, where to use it, and
@@ -114,9 +120,37 @@ its C# line. A group's hover note says how many boxes it holds. The list, with p
 `crates/tf_logic/src/vocab.rs`; where to use each box is `vocab/uses.rs`. When and Do start
 open; the rest start folded.
 
+- **Every step, Every frame and After every step** (picture:
+  docs/design/unity-csharp/app-every-frame.png). Every step runs 60 times a second on every
+  computer, as Unity's `FixedUpdate`: things that move, bump or count belong there. **Every
+  frame** runs once each time the screen is drawn, as `Update`, so more often on a fast computer;
+  its Seconds is that frame's time (`Time.deltaTime`). Use it for what only has to look smooth,
+  like a camera easing after the player. **After every step** runs at the end of each step, after
+  every other chain of that step, as `LateUpdate`, for following something that just moved.
+  Every frame starts with the first step; a key goes down for one frame only, as `GetKeyDown`.
+- **A thing's life** (picture: docs/design/unity-csharp/app-life.png). **When this is made**
+  (`Awake`) runs when a thing comes into the game, at the start of play or as a copy, before any
+  When play starts. **When shown**, **When hidden** and **When destroyed** (`OnEnable`,
+  `OnDisable`, `OnDestroy`) run at the next step after Show, Hide or Destroy, even though a
+  hidden or destroyed thing's other rules wait; a destroyed thing's fields last until that chain
+  has run, and a Wait in it ends it. **Turn these rules on or off** (`enabled`) stops these
+  rules starting chains (waiting chains carry on); **These rules are on** reads it. **Wait until**
+  (`WaitUntil`) checks its Is it so once a step and goes on when it is true. **Stop waiting
+  chains** (`StopAllCoroutines`) ends these rules' chains that are waiting. **Start repeating
+  timer** (`InvokeRepeating`) ends after First seconds and then every Every seconds, until
+  **Stop timer** (`CancelInvoke`); When a timer ends hears each one.
+- **Set game speed** (`Time.timeScale`) slows the game (0.3 for slow motion) or stops it (0 for a
+  pause menu). At 0, steps, timers and Wait stop, but Every frame, keys and screen buttons still
+  work, so a Resume button or Escape read in Every frame can set it back to 1. The editor's speed
+  buttons show the same speed.
 - **When something enters / leaves** work on things set to **Trigger zone** in their Physics
   settings. **When something touches this** works on solid things, and fires when the player walks
-  into the thing or steps onto it.
+  into the thing or steps onto it, as Unity's `OnCollisionEnter`. Besides Other it gives
+  **Point** (where they touched), **Normal** (the surface's direction there, pointing away from
+  Other toward this thing, so up when this lands on the ground) and **Speed** (how fast they came
+  together, metres a second: a crash that only breaks above 5). **When something stops touching
+  this** (`OnCollisionExit`) fires when that thing moves away again (picture:
+  docs/design/unity-csharp/app-touches.png).
 - **Move** and **Set position** work on any thing; set it to **Moved by logic** for smooth bumps.
   **Push** works on things set to **Pushed by physics**.
 - **Wait** waits, then carries on; other chains keep running meanwhile.
@@ -137,6 +171,37 @@ open; the rest start folded.
   there is copied into the scene, so the scene file and a built game have it. C#:
   `PlaySound("Coin")`.
 - See **Types and variables** below for fields, local variables and constants.
+
+## The player's own code
+
+How the player walks, jumps, turns and picks its animations is game rules like any other, so it
+can be read and changed. **The player** in the Logic list (under The whole scene) holds two
+behaviours, made by `tf_logic::player_code`:
+
+- **Player movement**: Every step calls Accelerate (the keys, turned the way the camera looks,
+  times `walkSpeed`, and `runTimes` with Shift; speeding up by `acceleration` a second, less in
+  the air by `airControl`), CountJumpPress and CountTimeOffGround (a jump pressed just before
+  landing, or just after walking off a ledge, still counts: `jumpBufferSeconds`,
+  `coyoteSeconds`), TryToJump (letting go of Space while rising halves the up speed), then **Walk
+  the player**, SlowAtWalls and FaceWhereItWalks (`turnDegrees` a second, Mathf.MoveTowardsAngle).
+  Show as C# reads like a Unity character controller.
+- **Player animation**: Every step picks Idle, Walk, Run, Jump or Fall (PickAnimation) and plays
+  it with **Play animation**, as fast as the feet move (AnimationSpeed: speed divided by **Stride
+  of**, from half to twice normal).
+
+A new scene (File > New scene, and the one Terra Forge opens with) starts with them. Scenes from
+0.10.0 and before keep the built-in code until **Show as boxes** under The player adds the same
+two behaviours; it is one step in History. While any rules have a Walk the player box, the
+built-in walking is off (the camera still follows by itself); while any have a Play animation
+box, the built-in choosing of clips is off. Delete the behaviours to go back to the built-in
+code. Set velocity also works on the player now: across the ground and up.
+
+The boxes do exactly what the built-in code does: `crates/tf_logic/tests/player_code.rs` walks
+the same ten seconds of keys (walking, running, turning, tapped and held jumps, a wall) both ways
+in first and third person and gets the same feet and speed on every step, and the same animation
+and speed as `tf_anim::locomotion::Animator`. C# scripts can't walk or animate the player yet,
+so **Turn into a C# script** leaves these behaviours as boxes; Show as C# still shows them. The
+cameras, physics, menus and the pause box stay built in, as they are in Unity.
 
 ## Types and variables
 
@@ -315,7 +380,18 @@ in **Every step**, as a Unity script reads `Input` in `Update`:
   Unity's buttons (Jump) takes that button's place. A control with no name or no keys, two with
   one name, and a box naming a control that isn't there are Things to fix. Changing the controls
   is one step in History.
-- Gamepads come next (slice 4b).
+- **Gamepads** (the first one plugged in, through the gilrs library) read as Unity's joystick
+  (picture: docs/design/unity-csharp/app-gamepad.png).
+  Its buttons are keys named Pad A, Pad B, Pad X, Pad Y, Pad LB, Pad RB, Pad Back, Pad Start, Pad
+  Left Stick, Pad Right Stick, Pad LT, Pad RT and Pad Up, Down, Left and Right, in the key lists
+  and in your own controls ("F, Pad X"). The first ten are Unity's `KeyCode.JoystickButton0` to
+  `JoystickButton9`, in that order, and Show as C# writes them that way. Unity's default buttons
+  take the pad as Unity does: Jump on Pad Y, Fire1 and Submit on Pad A, Fire2 and Cancel on Pad B,
+  Fire3 on Pad X. The left stick moves Horizontal and Vertical too: whichever of keys and stick is
+  pushed further wins, and the stick ignores the middle 0.19 as Unity's dead zone, with no easing.
+  Axis also reads Pad Left X, Pad Left Y, Pad Right X and Pad Right Y (-1 to 1, up positive) and
+  Pad Left Trigger and Pad Right Trigger (0 to 1). The player's own walk still uses WASD; read the
+  stick in your rules to move with it.
 
 ## Physics
 
@@ -342,6 +418,55 @@ Unity; on anything else it pauses play and says so. Show as C# writes `thing.Rig
   point, nearest first: solid things, trigger zones and the player. The ground isn't a thing.
 - Physics answers from the last step: a thing made or moved this step is seen by rays from the
   next one, as in Unity.
+- **Layers**, as Unity's (picture: docs/design/unity-csharp/app-layers.png). Every thing is on
+  one of 32 layers, picked in its Physics section; the player and the ground are on Default.
+  **Layers** in the Logic list names them (Unity's Default, TransparentFX, Ignore Raycast, Water
+  and UI are there already and keep their names) and, for each, which layers it **bumps into**:
+  untick one and things on the two pass through each other, as Unity's layer collision matrix.
+  **Layer of** (`thing.layer`), **Set layer**, **Layer** (`LayerMask.NameToLayer`, -1 for no such
+  name), **Layer mask** (`LayerMask.GetMask("Ground", "Enemy")`, names with commas) and **Layers
+  pass through** (`Physics.IgnoreLayerCollision`, while playing). Ray and Things near take a
+  Layers mask: Ray starts at -5, Unity's `DefaultRaycastLayers` (everything but Ignore Raycast),
+  and Things near at -1, every layer. Changing the layers is one step in History.
+
+## Levels
+
+**Load scene** (`SceneManager.LoadScene("Level2")`), in the Scenes and saving group, goes to
+another level: when the step ends, the scene file of that name in the same folder as this one
+plays in its place, from its start (picture: docs/design/unity-csharp/app-levels.png). Pick the
+scene in the Inspector from the scene files beside this one; save this scene first so they can be
+found. Saved values stay, as in Unity; everything else (things, fields, shared fields) starts as
+that scene has it. **Scene name** (`SceneManager.GetActiveScene().name`) is the name of the scene
+playing.
+
+In the editor, your scene is kept aside, with its History and any unsaved changes (which also go
+to the autosave), while other levels play, and **Stop** puts it back as it was. Saving, opening or
+starting a scene waits until play stops. **Build game** puts every scene Load scene can reach,
+from this one and from each other, inside the game file. A level with C# scripts can play in the
+editor but can't go into a built game yet: only the first scene's scripts are built into it.
+
+## Saved values
+
+Unity's PlayerPrefs, in the Scenes and saving group (picture: docs/design/unity-csharp/app-saving.png): values
+that stay when play stops and when the game closes, like a high score or the last level reached.
+Each is kept under a key you name, as an `int`, a `float` or a `string`:
+
+- **Save int**, **Save float** and **Save string** (`PlayerPrefs.SetInt`, `SetFloat`,
+  `SetString`). Saving under a key again replaces what was there, whatever its type.
+- **Load int**, **Load float** and **Load string** (`GetInt`, `GetFloat`, `GetString`) give what
+  is saved under Key, or **Default** when nothing is, or it was saved as another type.
+- **Has saved value** (`HasKey`), **Delete saved value** (`DeleteKey`) and **Delete all saved
+  values** (`DeleteAll`).
+- **To JSON** and **From JSON** (`JsonUtility.ToJson`, `JsonUtility.FromJson<Slot>`) turn one of
+  your structs into JSON text and back, each field by its name (`{"level":3,"at":{"X":1,"Y":2,"Z":3}}`),
+  so **Save string** can keep a whole save slot. Pick the struct From JSON makes in the
+  Inspector (picture: docs/design/unity-csharp/app-json.png). Fields the text leaves out keep
+  their default, and text that isn't JSON pauses play.
+  A thing in a struct is written as `null`, as ids only last while playing.
+- Each game keeps its own saved values, by its name (the one in the Build tab, or the scene's), in
+  a file in your user data folder (`saved/<game name>.json`, beside TerraForge's settings), as
+  Unity keeps PlayerPrefs for each product. The file is written a moment after a value changes and
+  when play stops, so playing in the editor and the built game share them on the same computer.
 
 ## Lists and arrays
 

@@ -61,6 +61,11 @@ impl Default for WalkerSettings {
     }
 }
 
+/// The player's layer: Default.
+// shortcut: the player is always on Default; give it a setting when games need
+// a player layer of their own.
+const PLAYER_LAYER: u8 = 0;
+
 pub struct Walker {
     pub settings: WalkerSettings,
     id: ThingId,
@@ -88,7 +93,8 @@ impl Walker {
             ColliderBuilder::capsule_y(Self::half_straight(&settings), settings.radius)
                 .user_data(id.0 as u128 + 1)
                 .active_events(ActiveEvents::COLLISION_EVENTS)
-                .active_collision_types(ActiveCollisionTypes::all()),
+                .active_collision_types(ActiveCollisionTypes::all())
+                .collision_groups(world.groups(PLAYER_LAYER)),
         );
         world.walkers.push(collider);
         Self {
@@ -202,7 +208,8 @@ impl Walker {
         let shape = SharedShape::capsule_y(Self::half_straight(&s), s.radius);
         let filter = QueryFilter::default()
             .exclude_sensors()
-            .exclude_rigid_body(self.body);
+            .exclude_rigid_body(self.body)
+            .groups(world.groups(PLAYER_LAYER));
         let queries = world.inner.query_pipeline_with_filter(filter);
         let try_move = |from: Vec3, by: Vec3, hits: &mut Vec<CharacterCollision>| {
             let pose = rapier3d::math::Pose::from_translation(to_r(from));
@@ -270,6 +277,7 @@ impl Walker {
                 hits.iter(),
             );
         }
+        let moved = (center - self.center) / dt;
         self.center = center;
         // Rapier's controller counts a slope too steep to climb as ground,
         // so the walker stood on it, stopped falling every step and could
@@ -279,7 +287,7 @@ impl Walker {
         if self.on_ground && self.fall_speed > 0.0 {
             self.fall_speed = 0.0;
         }
-        self.touch(world);
+        self.touch(world, moved);
         if let Some(b) = world.inner.bodies.get_mut(self.body) {
             b.set_next_kinematic_position(rapier3d::math::Pose::from_translation(to_r(
                 self.center,
@@ -296,7 +304,8 @@ impl Walker {
         let limit = (s.max_climb_degrees + SLIDE_MARGIN_DEGREES).to_radians();
         let filter = QueryFilter::default()
             .exclude_sensors()
-            .exclude_rigid_body(self.body);
+            .exclude_rigid_body(self.body)
+            .groups(world.groups(PLAYER_LAYER));
         let queries = world.inner.query_pipeline_with_filter(filter);
         let pose = rapier3d::math::Pose::from_translation(to_r(self.center));
         let options = rapier3d::parry::query::ShapeCastOptions {
@@ -323,31 +332,53 @@ impl Walker {
     }
 
     /// Report a touch for each thing that came within reach of the body
-    /// since the last step. The ground isn't reported.
-    fn touch(&mut self, world: &mut World) {
+    /// since the last step, and an untouch for each that moved away. The
+    /// ground isn't reported. `moved` is the walker's velocity this step.
+    fn touch(&mut self, world: &mut World, moved: Vec3) {
         let s = self.settings;
         let body = SharedShape::capsule_y(Self::half_straight(&s), s.radius);
-        let within = |margin: f32| -> BTreeSet<ThingId> {
+        let within = |margin: f32| -> Vec<(ThingId, crate::Touch)> {
             near(world, self.center, &body, Some(self.body), margin)
                 .into_iter()
-                .filter_map(crate::world::thing_of)
-                .filter(|&t| t != self.id)
+                .filter_map(|n| {
+                    let t = crate::world::thing_of(n.data)?;
+                    let normal = -n.normal;
+                    let closing = moved - world.velocity(t).unwrap_or(Vec3::ZERO);
+                    let speed = (-closing.dot(normal)).max(0.0);
+                    (t != self.id).then_some((
+                        t,
+                        crate::Touch {
+                            point: n.point,
+                            normal,
+                            speed,
+                        },
+                    ))
+                })
                 .collect()
         };
         let close = within(TOUCH_REACH);
-        let held = within(TOUCH_LETGO);
-        for &t in &close {
+        let held: BTreeSet<ThingId> = within(TOUCH_LETGO).into_iter().map(|(t, _)| t).collect();
+        for &(t, touch) in &close {
             if !self.touching.contains(&t) {
                 world.events.push(crate::Event::Touched {
                     a: Some(self.id),
                     b: Some(t),
+                    touch,
                 });
             }
         }
-        self.touching = held
+        let close: BTreeSet<ThingId> = close.into_iter().map(|(t, _)| t).collect();
+        let touching: BTreeSet<ThingId> = held
             .into_iter()
             .filter(|t| close.contains(t) || self.touching.contains(t))
             .collect();
+        for &t in self.touching.difference(&touching) {
+            world.events.push(crate::Event::Untouched {
+                a: Some(self.id),
+                b: Some(t),
+            });
+        }
+        self.touching = touching;
     }
 
     /// Take the walker out of the world.
@@ -372,7 +403,7 @@ fn near(
     shape: &SharedShape,
     skip: Option<RigidBodyHandle>,
     margin: f32,
-) -> Vec<u128> {
+) -> Vec<Near> {
     let inner = &world.inner;
     let pose = rapier3d::math::Pose::from_translation(to_r(center));
     let reach = margin.max(0.0);
@@ -380,7 +411,9 @@ fn near(
     aabb.mins -= rapier3d::math::Vector::splat(reach);
     aabb.maxs += rapier3d::math::Vector::splat(reach);
     let dispatcher = inner.narrow_phase.query_dispatcher();
-    let mut filter = QueryFilter::default().exclude_sensors();
+    let mut filter = QueryFilter::default()
+        .exclude_sensors()
+        .groups(world.groups(PLAYER_LAYER));
     if let Some(body) = skip {
         filter = filter.exclude_rigid_body(body);
     }
@@ -393,8 +426,20 @@ fn near(
         if let Ok(Some(contact)) = dispatcher.contact(&pos12, &**shape, c.shape(), reach)
             && contact.dist < margin
         {
-            found.push(c.user_data);
+            found.push(Near {
+                data: c.user_data,
+                point: from_r(pose.transform_point(contact.point1)),
+                normal: from_r(pose.rotation * contact.normal1),
+            });
         }
     }
     found
+}
+
+/// A collider [`near`] found: its user data, and the closest point on the
+/// shape with the direction from the shape toward it, in the world.
+struct Near {
+    data: u128,
+    point: Vec3,
+    normal: Vec3,
 }

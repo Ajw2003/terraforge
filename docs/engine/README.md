@@ -12,7 +12,7 @@ Start here, then read [Rust for C# and Python people](RUST-FOR-CSHARP-AND-PYTHON
 1. **Rust.** Install it with rustup from https://rustup.rs (on Windows, run `rustup-init.exe` and
    let it install the Visual Studio C++ build tools when it asks). Any Rust from 1.95 on builds
    TerraForge; the checks on GitHub use 1.97.0, so `rustup default 1.97.0` matches them exactly.
-2. **On Linux only**, the sound library: `sudo apt install libasound2-dev pkg-config`.
+2. **On Linux only**, the sound and gamepad libraries: `sudo apt install libasound2-dev libudev-dev pkg-config`.
 3. **VS Code** from https://code.visualstudio.com. Open the repository folder (**File > Open
    Folder**). VS Code offers the recommended extensions in a corner pop-up: press **Install**.
    They are:

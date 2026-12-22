@@ -405,6 +405,15 @@ impl Behaviour {
                         k2.constant = k2.ty.map(|t| self.default_value(t));
                     }
                 }
+                Op::FromJson => {
+                    let known = matches!(k.ty, Some(PinKind::Struct(t)) if usize::from(t) < self.structs.len());
+                    if !known {
+                        k2.ty = self
+                            .own_types()
+                            .into_iter()
+                            .find(|t| matches!(t, PinKind::Struct(_)));
+                    }
+                }
                 Op::NewStruct | Op::StructFields => {
                     let ty = match (k.op, k.ty) {
                         (Op::NewStruct, Some(PinKind::Struct(t))) => Some(t),
