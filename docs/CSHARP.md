@@ -57,6 +57,7 @@ out:
 | `EveryStep(float seconds)` | every fixed step, 60 a second (Unity's `FixedUpdate`) |
 | `EveryFrame(float seconds)` | once a frame, after the frame's steps (Unity's `Update`); at `Time.timeScale` 0 keys and screen buttons still arrive |
 | `AfterEveryStep(float seconds)` | at the end of each step, after every `EveryStep` (Unity's `LateUpdate`) |
+| `WhenClipEnds(string clip)` | a clip the character played with `PlayClip` reached its end |
 | `WhenMade()` | when the thing comes into the game, before `WhenPlayStarts` (Unity's `Awake`) |
 | `WhenShown()`, `WhenHidden()`, `WhenDestroyed()` | the step after the thing is shown, hidden or destroyed (Unity's `OnEnable`, `OnDisable`, `OnDestroy`); they run though the thing is away |
 | `WhenSomethingEnters(Thing other)`, `WhenSomethingLeaves(Thing other)` | a thing goes in or out of this trigger zone |
@@ -93,6 +94,8 @@ step at a time, `StopAllCoroutines()` ends its waiting methods, and `StartRepeat
 `StopTimer("spawn")` are Unity's `InvokeRepeating` and `CancelInvoke` for `WhenTimerEnds`.
 `PlaySoundLooping("Engine")`, `StopSound("Engine")`, `SetSoundVolume("Engine", 0.5f)`, `SetSoundPitch("Engine", 1.5f)` and
 `IsSoundPlaying("Engine")` work on sounds from the behaviour's thing, as Unity's AudioSource on it would.
+`PlayClip("Wave")`, `CrossFadeClip("Wave", 0.25f)`, `StopClip()`, `SetClipSpeed(2f)`,
+`IsClipPlaying("Wave")` and the event `WhenClipEnds(string clip)` play the Third-person character's own clips over its walking.
 `SceneManager.LoadScene("Level2")` plays another scene when the step ends, and `SceneManager.GetActiveScene().name`
 says which is playing.
 `PlayerPrefs` keeps ints, floats and strings between plays (`SetInt`, `GetInt("best", 0)`, `HasKey`, `DeleteKey`,

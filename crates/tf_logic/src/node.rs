@@ -457,7 +457,12 @@ impl LogicNode {
             Op::SetVariable | Op::ChangeVariable | Op::TakeFromVariable | Op::Random => {
                 start(1, Value::Number(1.0));
             }
-            Op::Scale | Op::SetSoundVolume | Op::SetSoundPitch => start(1, Value::Number(1.0)),
+            Op::Scale
+            | Op::SetSoundVolume
+            | Op::SetSoundPitch
+            | Op::SetAnimationSpeed
+            | Op::SetClipSpeed => start(1, Value::Number(1.0)),
+            Op::CrossfadeClip => start(1, Value::Number(0.25)),
             // Unity's defaults: every layer but Ignore Raycast, every layer.
             Op::CastRay => start(4, Value::Int(tf_physics::DEFAULT_RAYCAST as i32)),
             Op::ThingsNear => start(2, Value::Int(-1)),

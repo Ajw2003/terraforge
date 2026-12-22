@@ -148,6 +148,10 @@ pub struct ScriptStep {
     /// Sounds playing, by the name each was started with and the thing it
     /// plays from.
     pub playing: Vec<(String, Option<u64>)>,
+    /// The character's clip playing now.
+    pub clip: Option<String>,
+    /// The character's clips that ended since the last step.
+    pub clips_ended: Vec<String>,
 }
 
 /// One frame for the scripts' EveryFrame, as Unity's Update.
@@ -223,6 +227,8 @@ pub enum ScriptCommand {
     LoadScene(String),
     /// A sound that loops, stops or changes, from a thing or the scene's.
     Sound(String, Option<u64>, crate::run::SoundDo),
+    /// `PlayClip`, `CrossFadeClip`, `StopClip`, `SetClipSpeed`.
+    Animation(crate::run::AnimDo),
 }
 
 /// A question a C# script asks physics in the middle of its step, as

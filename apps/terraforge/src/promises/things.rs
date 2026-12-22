@@ -2511,3 +2511,92 @@ pub fn animations() -> R {
         )
     })
 }
+
+/// The Animation clips group: Fade into clip, Set clip speed, Is clip
+/// playing, When a clip ends, Play clip and Stop clip, on the Third-person
+/// character's own "Wave".
+pub fn clips() -> R {
+    let mut ch = tf_anim::samples::Sample::Person.build();
+    let markers =
+        tf_anim::rig::fit_markers(&ch.mesh, tf_anim::BodyType::TwoLegs, Default::default());
+    ch.rig(&markers, tf_anim::weights::WeightOptions::default());
+    let loco = tf_anim::locomotion::Locomotion::for_character(&ch).ok_or("no locomotion")?;
+    let mut wave = loco.clip(tf_anim::locomotion::Gait::Jump).clone();
+    wave.name = "Wave".into();
+    wave.looping = false;
+    let length = wave.length;
+    ch.clips.push(wave);
+    let mut r = Rules::new();
+    // When play starts: fade into Wave at twice its speed.
+    let start = r.add(Op::PlayStarts);
+    let fade = r.named(Op::CrossfadeClip, "Wave");
+    r.set(fade, 1, n(0.1));
+    let speed = r.add(Op::SetClipSpeed);
+    r.set(speed, 1, n(2.0));
+    chain(&mut r, (start, 0), &[fade, speed]);
+    // Every step: on = Is clip playing Wave, counting the steps it was.
+    let every = r.add(Op::EveryStep);
+    let on = r.named(Op::IsClipPlaying, "Wave");
+    let kept = r.keep((every, 0), "on", Some((on, 0)));
+    let on2 = r.named(Op::IsClipPlaying, "Wave");
+    count_when(&mut r, kept, on2, "steps");
+    // When Wave ends: last = its name, then play it again and stop it.
+    let ends = r.named(Op::ClipEnds, "Wave");
+    let last = r.keep((ends, 0), "last", Some((ends, 1)));
+    let again = r.named(Op::PlayClip, "Wave");
+    let stop = r.add(Op::StopClip);
+    let up = r.named(Op::CountUp, "ended");
+    chain(&mut r, (last, 0), &[again, stop, up]);
+    let mut s = Stage::new();
+    s.start_player(1.7);
+    s.app().chars.doc.character = Some(std::sync::Arc::new(ch));
+    super::play::play_as(&mut s, tf_play::PlayerKind::ThirdPerson)?;
+    s.app().logic.behaviours.remove(tf_logic::PLAYER);
+    put(
+        &mut s,
+        SCENE,
+        behaviour(
+            r,
+            vec![
+                field("on", PinKind::YesNo),
+                field("steps", PinKind::Number),
+                field("last", PinKind::Text),
+                field("ended", PinKind::Number),
+            ],
+        )?,
+    );
+    // At twice its speed the clip ends in half its length.
+    play(&mut s, length * 0.75)?;
+    want(number(&s, SCENE, "steps") > 0.0, || {
+        "Is clip playing should be true while Wave plays".into()
+    })?;
+    is(
+        &s,
+        SCENE,
+        "ended",
+        n(1.0),
+        "When a clip ends, once, by 3/4 of Wave's length at speed 2",
+    )?;
+    is(
+        &s,
+        SCENE,
+        "last",
+        Value::Text("Wave".into()),
+        "When a clip ends's Clip",
+    )?;
+    s.wait(0.1);
+    is(
+        &s,
+        SCENE,
+        "on",
+        Value::YesNo(false),
+        "Is clip playing after Play clip then Stop clip",
+    )?;
+    is(
+        &s,
+        SCENE,
+        "ended",
+        n(1.0),
+        "a stopped clip doesn't end again",
+    )
+}

@@ -33,6 +33,8 @@ pub(super) struct Names {
     pub layers: Vec<String>,
     /// The scenes beside this one, for Load scene.
     pub scenes: Vec<String>,
+    /// The character's clips, for the Animation boxes.
+    pub clips: Vec<String>,
 }
 
 /// What changed on the box.
@@ -195,6 +197,13 @@ impl EditorApp {
                 .into_iter()
                 .map(|l| self.logic.layers.name(l).to_owned())
                 .collect(),
+            clips: self
+                .chars
+                .doc
+                .character
+                .as_ref()
+                .map(|c| c.clips.iter().map(|k| k.name.clone()).collect())
+                .unwrap_or_default(),
             scenes: if b.graph.nodes().iter().any(|n| n.kind.op == Op::LoadScene) {
                 self.level_names()
             } else {
@@ -335,6 +344,17 @@ pub(super) fn name_picker(
                 new: None,
                 must_exist: true,
                 empty: "",
+                spot: None,
+            },
+        ),
+        "Clip" => (
+            plain(&names.clips),
+            Picker {
+                what: "clip",
+                note: "Clip\nWhich of the character's clips, made in Characters and Rigging. On When an animation ends, none picked means any clip.",
+                new: None,
+                must_exist: false,
+                empty: "The scene's character has no clips yet. Make them in Characters and Rigging.",
                 spot: None,
             },
         ),

@@ -177,6 +177,17 @@ open; the rest start folded.
   and **Set sound pitch** (1 as recorded, 2 an octave up and twice as fast, up to 3) change it
   while it plays, and **Is sound playing** is true while it does, as the speakers tell it, so it
   can lag a frame. Stop play and Load scene fade the rules' sounds out.
+- The **Animation clips** group is Unity's Animator on a layer above the walking, for the
+  character you play as in Third-person (picture: docs/design/unity-csharp/app-animation.png):
+  **Play clip** (`PlayClip("Wave")`) plays one of its own clips from the start over its walking,
+  **Fade into clip** blends into it over some seconds (`Animator.CrossFade`), **Stop clip** blends
+  back to the walking, **Set clip speed** plays the clip faster or slower, and **Is clip playing**
+  is true while a clip plays. A clip that doesn't loop goes back to the walking at its end, and
+  **When a clip ends** (`WhenClipEnds(string clip)`) starts its chain then, for one clip or, with
+  none picked, any. The walking itself (Idle, Walk, Run, Jump, Fall) is The player group's Play
+  animation and Set animation speed. Pick clips from the
+  character's own, made in Characters and Rigging. Only the character animates so far: models
+  and Library objects have no clips.
 - See **Types and variables** below for fields, local variables and constants.
 
 ## The player's own code

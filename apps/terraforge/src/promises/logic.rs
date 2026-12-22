@@ -79,6 +79,12 @@ fn check(op: Op) -> R {
         | Op::SetSoundVolume
         | Op::SetSoundPitch
         | Op::IsSoundPlaying => t::sounds(),
+        Op::ClipEnds
+        | Op::PlayClip
+        | Op::CrossfadeClip
+        | Op::StopClip
+        | Op::SetClipSpeed
+        | Op::IsClipPlaying => t::clips(),
         Op::DebugLog => v::debug_log(),
         // ---- Flow ----
         Op::If | Op::YesNo => if_box(),

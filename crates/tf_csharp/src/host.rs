@@ -358,6 +358,9 @@ impl Scripts for ScriptHost {
             "scene": step.scene,
             // [[name, thing or null]]: sounds playing now.
             "playing": step.playing.iter().map(|(n, f)| json!([n, f])).collect::<Vec<_>>(),
+            // The character's clip playing, and those that ended.
+            "clip": step.clip,
+            "clips_ended": step.clips_ended,
             // [[name, [keys], [negative keys]]], when they changed.
             "controls": step.controls.as_ref().map(|cs| {
                 cs.iter()
@@ -625,6 +628,19 @@ pub fn commands(reply: &Json) -> Vec<ScriptCommand> {
                 name.to_owned(),
                 a.get(1).and_then(Json::as_u64),
             ));
+        } else if let Some(a) = c.get("animation") {
+            use tf_logic::AnimDo as A;
+            let n = |i: usize| a.get(i).and_then(Json::as_f64).unwrap_or(0.0) as f32;
+            let anim = match a.get(0).and_then(Json::as_str) {
+                Some("play") => a
+                    .get(1)
+                    .and_then(Json::as_str)
+                    .map(|c| A::Play(c.to_owned(), n(2).max(0.0))),
+                Some("stop") => Some(A::Stop),
+                Some("speed") => Some(A::Speed(n(1).max(0.0))),
+                _ => None,
+            };
+            out.extend(anim.map(ScriptCommand::Animation));
         } else if let Some(a) = c.get("sound_do")
             && let Some(name) = a.get(0).and_then(Json::as_str)
         {

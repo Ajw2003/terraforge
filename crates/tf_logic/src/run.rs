@@ -94,6 +94,8 @@ struct Inputs {
     phone_events: Vec<(usize, tf_motion::PhoneEvent)>,
     buttons: Vec<String>,
     values: Vec<(String, f32)>,
+    /// The character's clips that ended since the last step.
+    clips_ended: Vec<String>,
 }
 
 /// A Show screen or Hide screen from a graph or a script, by screen name.
@@ -113,6 +115,15 @@ pub struct SoundPlay {
     /// The thing it plays from, and follows; none for the whole scene's.
     pub from: Option<u64>,
     pub what: SoundDo,
+}
+
+/// What an Animation box asks of the character.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AnimDo {
+    /// Play this clip, fading in over these seconds (0: at once).
+    Play(String, f32),
+    Stop,
+    Speed(f32),
 }
 
 /// What a sound box does.
@@ -339,6 +350,12 @@ pub struct Game {
     /// Sounds playing now, by the name they were started with and the
     /// thing they play from, as the app last said.
     playing_sounds: Vec<(String, Option<u64>)>,
+    /// Animation boxes since the app last took them.
+    animations: Vec<AnimDo>,
+    /// The character's clip playing now, and those that ended since the
+    /// last step, as the app last said.
+    clip_playing: Option<String>,
+    clips_ended: Vec<String>,
     started: bool,
     text: Option<(String, u64)>,
     stop: bool,
@@ -476,6 +493,9 @@ impl Game {
             screens: Vec::new(),
             sounds: Vec::new(),
             playing_sounds: Vec::new(),
+            animations: Vec::new(),
+            clip_playing: None,
+            clips_ended: Vec::new(),
             started: false,
             text: None,
             stop: false,
@@ -843,6 +863,19 @@ impl Game {
         self.playing_sounds = playing;
     }
 
+    /// What the Animation boxes asked of the character since the last call.
+    pub fn take_animations(&mut self) -> Vec<AnimDo> {
+        std::mem::take(&mut self.animations)
+    }
+
+    /// The character's clip playing now, and the clips that came to their
+    /// end, for Is animation playing and When an animation ends. Call it
+    /// each frame.
+    pub fn set_animation(&mut self, playing: Option<String>, ended: Vec<String>) {
+        self.clip_playing = playing;
+        self.clips_ended.extend(ended);
+    }
+
     fn sound_playing(&self, name: &str, from: Option<u64>) -> bool {
         let want = sound_key(name);
         self.playing_sounds
@@ -1101,6 +1134,7 @@ impl Game {
             messages: std::mem::take(&mut self.messages),
             buttons: std::mem::take(&mut self.buttons),
             values: std::mem::take(&mut self.ui_values),
+            clips_ended: std::mem::take(&mut self.clips_ended),
             phone_events,
             frame: None,
             life,
@@ -1186,6 +1220,8 @@ impl Game {
             saved: std::mem::take(&mut self.saved_for_scripts).then(|| self.saved.clone()),
             scene: inputs.first.then(|| self.scene_name.clone()),
             playing: self.playing_sounds.clone(),
+            clip: self.clip_playing.clone(),
+            clips_ended: inputs.clips_ended.clone(),
             mouse: (
                 Some(self.controls.position.to_array()),
                 self.controls.moved.to_array(),
@@ -1282,6 +1318,7 @@ impl Game {
                         what: SoundDo::Once,
                     });
                 }
+                ScriptCommand::Animation(a) => self.animations.push(a),
                 ScriptCommand::Sound(name, from, what) => {
                     let at = from.and_then(|id| self.world.pose(id)).map(|p| p.position);
                     self.sounds.push(SoundPlay {
@@ -1470,6 +1507,13 @@ impl Game {
                         for m in messages {
                             if same(&m.name) && (m.to.is_none() || m.to == inst.me) {
                                 tasks.push(start(vec![Value::Number(m.value)]));
+                            }
+                        }
+                    }
+                    Op::ClipEnds => {
+                        for n in &inputs.clips_ended {
+                            if k.name.trim().is_empty() || same(n) {
+                                tasks.push(start(vec![Value::Text(n.clone())]));
                             }
                         }
                     }
@@ -1784,6 +1828,25 @@ impl Game {
                                 self.saved_changed = true;
                                 self.saved_for_scripts = true;
                             }
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::PlayClip | Op::CrossfadeClip => {
+                            let fade = if op == Op::CrossfadeClip {
+                                self.input(graph, task, id, 1, runs)?.number().max(0.0)
+                            } else {
+                                0.0
+                            };
+                            self.animations
+                                .push(AnimDo::Play(node.kind.name.trim().to_owned(), fade));
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::StopClip => {
+                            self.animations.push(AnimDo::Stop);
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SetClipSpeed => {
+                            let s = self.input(graph, task, id, 1, runs)?.number().max(0.0);
+                            self.animations.push(AnimDo::Speed(s));
                             go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::SetGameSpeed => {
@@ -3028,6 +3091,11 @@ impl Game {
             Op::SecondsPlayed => Value::Number(self.world.clock.seconds() as f32),
             Op::GameSpeed => Value::Number(self.world.clock.speed),
             Op::SceneName => Value::Text(self.scene_name.clone()),
+            Op::IsClipPlaying => Value::YesNo(
+                self.clip_playing
+                    .as_deref()
+                    .is_some_and(|c| c.trim().eq_ignore_ascii_case(k.name.trim())),
+            ),
             Op::IsSoundPlaying => {
                 let from = self.instances[task.instance].me;
                 Value::YesNo(self.sound_playing(&k.name, from))

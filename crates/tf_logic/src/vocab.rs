@@ -372,13 +372,15 @@ pub enum Group {
     Saving,
     /// Sounds that loop, stop, and change volume and pitch: Unity's AudioSource.
     Sound,
+    /// The character's own clips over its walking: Unity's Animator layers.
+    Animation,
     /// Walking, jumping, facing and animating the player: Unity's
     /// CharacterController and Animator.
     Player,
 }
 
 impl Group {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Events,
         Self::Input,
         Self::Player,
@@ -399,6 +401,7 @@ impl Group {
         Self::Types,
         Self::Saving,
         Self::Sound,
+        Self::Animation,
         Self::Phones,
     ];
 
@@ -424,6 +427,7 @@ impl Group {
             Self::Physics => "Physics",
             Self::Saving => "Scenes and saving",
             Self::Sound => "Sound",
+            Self::Animation => "Animation clips",
             Self::Player => "The player",
         }
     }
@@ -477,6 +481,9 @@ impl Group {
             Self::Physics => {
                 "Moving things with physics and asking physics what is where, as Unity's Rigidbody and Physics do: velocity, forces, gravity, rays and things near a point. Works on things whose Moves is Pushed by physics."
             }
+            Self::Animation => {
+                "Playing the character's own clips over its walking, as Unity's Animator does on a layer above the base: a wave, a sword swing, a dance. Make clips in Characters and Rigging. Works on the character you play as in Third-person."
+            }
             Self::Sound => {
                 "Sounds that keep playing until stopped, like music or an engine, and changing a playing sound's volume and pitch, as Unity's AudioSource. Play a sound (under Do) plays one once."
             }
@@ -508,6 +515,8 @@ pub enum Op {
     SomethingTouches,
     SomethingStopsTouching,
     TimerEnds,
+    /// A clip on the character reached its end.
+    ClipEnds,
     WhenMade,
     WhenShown,
     WhenHidden,
@@ -709,6 +718,12 @@ pub enum Op {
     SetSoundVolume,
     SetSoundPitch,
     IsSoundPlaying,
+    // ---- Animation clips: Unity's Animator, on a layer over the walking ----
+    PlayClip,
+    CrossfadeClip,
+    StopClip,
+    SetClipSpeed,
+    IsClipPlaying,
     FieldOf,
     SetFieldOf,
     CallOn,
@@ -791,7 +806,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 246] = [
+    pub const ALL: [Op; 252] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::EveryFrame,
@@ -803,6 +818,7 @@ impl Op {
         Op::SomethingTouches,
         Op::SomethingStopsTouching,
         Op::TimerEnds,
+        Op::ClipEnds,
         Op::WhenMade,
         Op::WhenShown,
         Op::WhenHidden,
@@ -987,6 +1003,11 @@ impl Op {
         Op::SetSoundVolume,
         Op::SetSoundPitch,
         Op::IsSoundPlaying,
+        Op::PlayClip,
+        Op::CrossfadeClip,
+        Op::StopClip,
+        Op::SetClipSpeed,
+        Op::IsClipPlaying,
         Op::EveryCopyOf,
         Op::FindByName,
         Op::MakeRotation,
@@ -1194,6 +1215,15 @@ impl Op {
                 &[],
                 THEN,
                 Some("Timer"),
+            ),
+            Op::ClipEnds => w(
+                "When a clip ends",
+                "WhenClipEnds",
+                G::Events,
+                "Starts its chain when a clip played by Play clip or Fade into clip reaches its end, as a Unity animation event at the clip's end. Clip is its name. With no clip picked, any clip's end starts it.",
+                &[],
+                const { &[flow("Then"), pin("Clip", Text)] },
+                Some("Clip"),
             ),
             Op::MessageArrives => w(
                 "When a message arrives",
@@ -3253,6 +3283,51 @@ impl Op {
                 &[],
                 const { &[pin("Playing", YesNo)] },
                 Some("Sound"),
+            ),
+            Op::PlayClip => w(
+                "Play clip",
+                "PlayClip",
+                G::Animation,
+                "Plays one of the character's own clips from its start, over its walking, as Unity's Animator.Play on a layer above the base: a wave, a sword swing, a dance. A clip that doesn't loop goes back to the walking at its end; one that loops plays until Stop clip. Play animation (under The player) picks the walking itself.",
+                const { &[GO] },
+                THEN,
+                Some("Clip"),
+            ),
+            Op::CrossfadeClip => w(
+                "Fade into clip",
+                "CrossFadeClip",
+                G::Animation,
+                "Like Play clip, but blends into the clip over Seconds instead of at once, as Unity's Animator.CrossFade on a layer above the base.",
+                const { &[GO, pin("Seconds", Number)] },
+                THEN,
+                Some("Clip"),
+            ),
+            Op::StopClip => w(
+                "Stop clip",
+                "StopClip",
+                G::Animation,
+                "Blends the character from its clip back to its walking.",
+                const { &[GO] },
+                THEN,
+                None,
+            ),
+            Op::SetClipSpeed => w(
+                "Set clip speed",
+                "SetClipSpeed",
+                G::Animation,
+                "How fast the clip playing over the walking plays: 1 as made, 2 twice as fast, 0 frozen, as Unity's AnimatorStateInfo.speed for that layer. Set animation speed (under The player) sets the walking's.",
+                const { &[GO, pin("Speed", Number)] },
+                THEN,
+                None,
+            ),
+            Op::IsClipPlaying => w(
+                "Is clip playing",
+                "IsClipPlaying",
+                G::Animation,
+                "True while the character plays this clip over its walking, as checking Unity's GetCurrentAnimatorStateInfo(1).IsName.",
+                &[],
+                const { &[pin("Playing", YesNo)] },
+                Some("Clip"),
             ),
             Op::WalkPlayer => w(
                 "Walk the player",

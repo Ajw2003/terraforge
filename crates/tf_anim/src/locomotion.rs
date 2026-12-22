@@ -175,9 +175,27 @@ pub struct Animator {
     fading: Option<(Gait, f32, f32)>,
     /// Seconds in the air, so a small hop doesn't flash to Fall.
     in_air: f32,
+    /// A clip played over the walking, as Unity's `Animator.Play`.
+    action: Option<Action>,
+    /// How fast the clip over the walking plays: 1 as made.
+    pub clip_speed: f32,
+    /// Clips that came to their end since [`Animator::take_ended`].
+    ended: Vec<String>,
     /// How fast the gait playing now plays, so it keeps that speed while it
     /// fades out under game rules.
     speed: f32,
+}
+
+/// A clip played over the walking.
+#[derive(Clone, Debug)]
+struct Action {
+    clip: Clip,
+    time: f32,
+    /// How much it covers the walking, 0 to 1, and the seconds a full fade takes.
+    weight: f32,
+    fade: f32,
+    /// Fading away, back to the walking.
+    leaving: bool,
 }
 
 impl Animator {
@@ -188,8 +206,46 @@ impl Animator {
             time: 0.0,
             fading: None,
             in_air: 0.0,
+            action: None,
+            clip_speed: 1.0,
+            ended: Vec::new(),
             speed: 1.0,
         }
+    }
+
+    /// Play `clip` over the walking from its start, fading in over
+    /// `fade` seconds (0: at once), as Unity's `Animator.CrossFade`. A clip
+    /// that doesn't loop fades back to the walking at its end.
+    pub fn play(&mut self, clip: Clip, fade: f32) {
+        let fade = fade.max(0.0);
+        self.action = Some(Action {
+            clip,
+            time: 0.0,
+            weight: if fade > 0.0 { 0.0 } else { 1.0 },
+            fade,
+            leaving: false,
+        });
+    }
+
+    /// Fade the clip playing over the walking away over `fade` seconds.
+    pub fn stop(&mut self, fade: f32) {
+        if let Some(a) = &mut self.action {
+            a.leaving = true;
+            a.fade = fade.max(0.0);
+        }
+    }
+
+    /// The clip playing over the walking, while it plays.
+    pub fn playing(&self) -> Option<&str> {
+        self.action
+            .as_ref()
+            .filter(|a| !a.leaving)
+            .map(|a| a.clip.name.as_str())
+    }
+
+    /// The clips that reached their end since the last call, oldest first.
+    pub fn take_ended(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.ended)
     }
 
     pub fn gait(&self) -> Gait {
@@ -227,6 +283,42 @@ impl Animator {
     /// Move on by `seconds` and give the pose for now.
     pub fn update(&mut self, skeleton: &Skeleton, seconds: f32, m: &Moving) -> Pose {
         let dt = seconds.clamp(0.0, 0.25);
+        let pose = self.walking(skeleton, dt, m);
+        self.over(skeleton, dt, pose)
+    }
+
+    /// The clip playing over the walking, `dt` seconds on, laid over `pose`.
+    fn over(&mut self, skeleton: &Skeleton, dt: f32, mut pose: Pose) -> Pose {
+        let dt = dt * self.clip_speed.max(0.0);
+        if let Some(a) = &mut self.action {
+            a.time += dt;
+            if !a.clip.looping && a.time >= a.clip.length && !a.leaving {
+                self.ended.push(a.clip.name.clone());
+                a.leaving = true;
+                a.fade = FADE;
+            }
+            let target = if a.leaving { 0.0 } else { 1.0 };
+            let step = if a.fade > 0.0 { dt / a.fade } else { 1.0 };
+            a.weight = if a.weight < target {
+                (a.weight + step).min(target)
+            } else {
+                (a.weight - step).max(target)
+            };
+            let t = if a.clip.looping {
+                a.time
+            } else {
+                a.time.min(a.clip.length)
+            };
+            a.clip.apply(skeleton, &mut pose, t, a.weight);
+            if a.leaving && a.weight <= 0.0 {
+                self.action = None;
+            }
+        }
+        pose
+    }
+
+    /// The walking, running, jumping or standing pose, `dt` seconds on.
+    fn walking(&mut self, skeleton: &Skeleton, dt: f32, m: &Moving) -> Pose {
         self.in_air = if m.on_ground { 0.0 } else { self.in_air + dt };
         let next = self.pick(m);
         let rates = Gait::ALL.map(|g| self.rate(g, m));
@@ -246,9 +338,10 @@ impl Animator {
     ) -> Pose {
         let dt = seconds.clamp(0.0, 0.25);
         let old = self.speed;
-        self.advance(skeleton, dt, next, fade.max(1e-3), |g| {
+        let pose = self.advance(skeleton, dt, next, fade.max(1e-3), |g| {
             if g == next { rate } else { old }
-        })
+        });
+        self.over(skeleton, dt, pose)
     }
 
     fn advance(
@@ -373,6 +466,38 @@ mod tests {
             .map(|(a, b)| a.rotation.angle_between(b.rotation))
             .fold(0.0f32, f32::max);
         assert!(jump < 0.35, "fades rather than snaps: {jump}");
+    }
+
+    #[test]
+    fn a_clip_plays_over_the_walking_and_ends() {
+        let ch = person();
+        let skel = ch.skeleton.clone().unwrap();
+        let mut a = Animator::new(Locomotion::for_character(&ch).unwrap());
+        let still = a.update(&skel, 0.1, &walking(0.0));
+        let mut wave = a.locomotion.clip(Gait::Jump).clone();
+        wave.name = "Wave".into();
+        wave.looping = false;
+        let length = wave.length;
+        a.play(wave, 0.0);
+        assert_eq!(a.playing(), Some("Wave"));
+        let waving = a.update(&skel, length / 2.0, &walking(0.0));
+        let apart = waving
+            .local
+            .iter()
+            .zip(&still.local)
+            .map(|(x, y)| x.rotation.angle_between(y.rotation))
+            .fold(0.0f32, f32::max);
+        assert!(apart > 0.05, "the clip moves the body: {apart}");
+        assert!(a.take_ended().is_empty());
+        // Twice as fast: the rest of it in half the time.
+        a.clip_speed = 2.0;
+        a.update(&skel, length / 4.0 + 0.01, &walking(0.0));
+        assert_eq!(a.take_ended(), ["Wave"]);
+        assert_eq!(a.playing(), None);
+        for _ in 0..20 {
+            a.update(&skel, 1.0 / 60.0, &walking(0.0));
+        }
+        assert!(a.action.is_none(), "faded back to the walking");
     }
 
     #[test]

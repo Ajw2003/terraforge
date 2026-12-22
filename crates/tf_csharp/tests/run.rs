@@ -2418,6 +2418,89 @@ fn looping_sounds_run_the_same_in_csharp() {
     assert_eq!(run(game), want, "{cs}");
 }
 
+/// The character's clips: the graph and C# ask for the same animations,
+/// hear the same clip end and see the same clip playing.
+#[test]
+fn animations_run_the_same_in_csharp() {
+    use tf_logic::{AnimDo, Field, PinKind};
+    let mut g: Graph<LogicNode> = Graph::new();
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    // void WhenClipEnds(string clip) { if (clip == "Wave") { last = clip; } }
+    // void WhenPlayStarts() { PlayClip("Wave"); SetClipSpeed(2f);
+    //     CrossFadeClip("Bow", 0.5f); StopClip(); }
+    // void EveryStep(float seconds) { on = IsClipPlaying("Wave"); ShowText($"{last} {on}"); }
+    let ends = add(&mut g, Op::ClipEnds, "Wave");
+    let set_last = add(&mut g, Op::SetVariable, "last");
+    link(&mut g, ends, 0, set_last, 0);
+    link(&mut g, ends, 1, set_last, 1);
+    let start = add(&mut g, Op::PlayStarts, "");
+    let play = add(&mut g, Op::PlayClip, "Wave");
+    let speed = add(&mut g, Op::SetClipSpeed, "");
+    g.node_mut(speed).unwrap().kind.values[1] = Some(Value::Number(2.0));
+    let fade = add(&mut g, Op::CrossfadeClip, "Bow");
+    g.node_mut(fade).unwrap().kind.values[1] = Some(Value::Number(0.5));
+    let stop = add(&mut g, Op::StopClip, "");
+    link(&mut g, start, 0, play, 0);
+    link(&mut g, play, 0, speed, 0);
+    link(&mut g, speed, 0, fade, 0);
+    link(&mut g, fade, 0, stop, 0);
+    let every = add(&mut g, Op::EveryStep, "");
+    let playing = add(&mut g, Op::IsClipPlaying, "Wave");
+    let set_on = add(&mut g, Op::SetVariable, "on");
+    link(&mut g, every, 0, set_on, 0);
+    link(&mut g, playing, 0, set_on, 1);
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(&mut g, Op::TextWithValues, "{last} {on}");
+    link(&mut g, set_on, 0, show, 0);
+    link(&mut g, text, 0, show, 1);
+    let b = Behaviour {
+        name: "Dancer".into(),
+        graph: g,
+        fields: vec![
+            Field::new("last", PinKind::Text),
+            Field::new("on", PinKind::YesNo),
+        ],
+        ..Behaviour::default()
+    };
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    let run = |mut game: Game| {
+        game.step_once(&Actions::default());
+        let asked = game.take_animations();
+        game.set_animation(Some("Wave".into()), vec!["Wave".into()]);
+        game.step_once(&Actions::default());
+        assert!(game.error().is_none(), "{:?}", game.error());
+        (asked, game.shown_text().map(str::to_owned))
+    };
+    let want = (
+        vec![
+            AnimDo::Play("Wave".into(), 0.0),
+            AnimDo::Speed(2.0),
+            AnimDo::Play("Bow".into(), 0.5),
+            AnimDo::Stop,
+        ],
+        Some("Wave True".to_owned()),
+    );
+    assert_eq!(run(Game::new(world(), &on_door(b.clone()))), want);
+    if !have_dotnet() {
+        return;
+    }
+    let cs = csharp::text(&b);
+    let scripts = on_door(Behaviour::script(&b.name, cs.clone()));
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game), want, "{cs}");
+}
+
 /// Coins that play a sound, tell the scene and destroy themselves: the
 /// graphs and the same rules in C# play alike.
 #[test]

@@ -18,7 +18,7 @@ checked that the setting someone picked was the one the game used.
 cargo test -p terraforge promises
 ```
 
-290 promises, run a few at a time, in about 11 seconds. They run in every
+296 promises, run a few at a time, in about 11 seconds. They run in every
 `cargo test`, and the Checks workflow runs them on their own first (the
 "Promises" step), so a broken one is the first thing a pull request shows:
 
@@ -41,7 +41,7 @@ Inspector > Physics > Moves: "Pushed by physics" on a Model-mode model
 | Inspector > Physics > Shape (on models, whose shapes are known exactly) | Automatic, Box, Ball, Capsule, Exact |
 | Top bar > How you play | First-person, Third-person, Free camera |
 | Play strip | Stop, Pause, Go on, Step, Normal, Half, Quarter, Phones |
-| Logic mode, every box (246) | each box's help line, such as "Wait: waits this many seconds, then goes on. Other chains keep running meanwhile." Events, actions, loops, maths, text, lists and arrays, your own methods, enums and structs, things while playing, physics and layers, touching and no longer touching, a thing's life, frames, late steps, timers and game speed, saved values, JSON and levels, sounds that loop, stop and change volume and pitch, the player's walking, jumping, facing and animations, keys and the mouse, and phones (with a pretend phone added from the Phones tab while playing) |
+| Logic mode, every box (252) | each box's help line, such as "Wait: waits this many seconds, then goes on. Other chains keep running meanwhile." Events, actions, loops, maths, text, lists and arrays, your own methods, enums and structs, things while playing, physics and layers, touching and no longer touching, a thing's life, frames, late steps, timers and game speed, saved values, JSON and levels, sounds that loop, stop and change volume and pitch, the character's own clips over its walking, the player's walking, jumping, facing and animations, keys and the mouse, and phones (with a pretend phone added from the Phones tab while playing) |
 | Logic mode, boxes picked from a list | Show screen, Hide screen, When a button is pressed, Every copy of and Find by name keep working after the screen, button or model they point at is renamed |
 
 Physics promises are kept by **both** a model and a placed object, because
