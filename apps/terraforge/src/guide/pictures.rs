@@ -579,6 +579,14 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
                 &[Library, View, Inspector],
                 &[Press("Main menu"), Click, Type("What it says", "Coin hunt")]
             ),
+            p!(
+                &[Library, View, Inspector],
+                &[
+                    Press("HUD"),
+                    Press("Text: Score"),
+                    Type("What it says", "Coins: {Score}")
+                ]
+            ),
             p!(&[View], &[Choose("Look at it on", "Phone on its side")]),
             p!(
                 &[Library, View, Inspector],

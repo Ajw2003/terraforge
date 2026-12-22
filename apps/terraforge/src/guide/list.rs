@@ -975,7 +975,7 @@ pub const GAME_UI: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Add the ready-made screens",
-            how: "Press Menus and HUD in the top bar. Under Screens on the left, press Add a ready-made screen and pick Main menu, then do the same for HUD. You can undo each one.",
+            how: "Press Menus and HUD in the top bar. Under Screens on the left, press Add a ready-made screen and pick Main menu, then do the same for HUD. The HUD comes with a score at the top left. You can undo each one.",
             sign: Sign::Change(Part::Screens, "Added the"),
             place: at(Mode::GameUi),
         },
@@ -983,6 +983,15 @@ pub const GAME_UI: GuideDef = GuideDef {
             name: "Name your game",
             how: "Click Main menu under Screens on the left, then click the title text on the canvas. In the Inspector under What it says, type your game's name.",
             sign: Sign::Change(Part::Screens, ""),
+            place: at(Mode::GameUi),
+        },
+        Step {
+            name: "Make the score count coins",
+            how: "Click HUD under Screens on the left, then Text: Score under On this screen: the score at the top left. In the Inspector under What it says, type Coins: {Score}. {Score} shows the variable Score while playing. Where it sits says Sticks to top left.",
+            sign: Sign::When(
+                "the HUD's score has your words and {Score}",
+                hud_score_changed,
+            ),
             place: at(Mode::GameUi),
         },
         Step {
@@ -999,12 +1008,23 @@ pub const GAME_UI: GuideDef = GuideDef {
         },
         Step {
             name: "Play it from the menu",
-            how: "Press Play in the top bar (F5). The main menu shows over the waiting game: press Play on it, or use the arrow keys and Enter. The HUD's Score: {Score} shows the score. Quit stops playing.",
+            how: "Press Play in the top bar (F5). The main menu shows over the waiting game: press Play on it, or use the arrow keys and Enter. Coins: 0 shows at the top left. Quit stops playing.",
             sign: Sign::Playing,
             place: None,
         },
     ],
 };
+
+/// A text on a screen shows {Score} and isn't the ready-made HUD's words.
+fn hud_score_changed(a: &crate::app::EditorApp) -> bool {
+    a.game_ui.doc.screens.iter().any(|s| {
+        tf_ui::model::walk(&s.elements).iter().any(|e| {
+            e.kind
+                .text()
+                .is_some_and(|(t, _)| t.contains("{Score}") && t != "Score: {Score}")
+        })
+    })
+}
 
 // ---- Looks, effects, sound and pictures -----------------------------------------
 
