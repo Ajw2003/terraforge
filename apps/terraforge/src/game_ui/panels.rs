@@ -357,7 +357,7 @@ impl EditorApp {
             },
         );
 
-        let variables = super::screen_variables(&self.logic.behaviours);
+        let variables = super::screen_variables(&self.logic.behaviours, &self.game_ui.doc);
         let mut kind = e.kind.clone();
         match &mut kind {
             Kind::Panel(look) => {

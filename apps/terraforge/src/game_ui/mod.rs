@@ -157,8 +157,9 @@ pub fn new_element(kind: &str) -> Element {
 /// The variables a screen can show or set, spelt as the rules spell them,
 /// for Menus and HUD's lists: every graph's public number and yes/no
 /// fields (with the variables its boxes name), the public fields and
-/// `Vars["..."]` of C# scripts, and the player's menu and text size.
-pub fn screen_variables(behaviours: &Behaviours) -> Vec<String> {
+/// `Vars["..."]` of C# scripts, the values the screens already name, and
+/// the player's menu and text size.
+pub fn screen_variables(behaviours: &Behaviours, doc: &UiDoc) -> Vec<String> {
     let mut out = vec![tf_ui::UI_SCALE.to_owned()];
     for b in behaviours.values().flatten() {
         if let Some(src) = &b.script {
@@ -187,6 +188,7 @@ pub fn screen_variables(behaviours: &Behaviours) -> Vec<String> {
                 .map(|f| f.name.trim().to_owned()),
         );
     }
+    out.extend(doc.values_used());
     let mut seen = BTreeSet::new();
     out.retain(|n| !n.trim().is_empty() && seen.insert(tf_logic::names::key(n)));
     out

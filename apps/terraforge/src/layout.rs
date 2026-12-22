@@ -370,7 +370,9 @@ impl EditorApp {
                 .default_size(self.layout_state.sizes.right)
                 .size_range(240.0..=520.0)
                 .show(ui, |ui| {
-                    let editing = !self.playing();
+                    // The Phones tab works while playing: it tests the game
+                    // on a phone. right_column keeps the rest still.
+                    let editing = !self.playing() || self.phones_shown();
                     ui.add_enabled_ui(editing, |ui| self.right_column(ui, frame));
                 });
             self.layout_state.drawn.right = r.response.rect.width();
@@ -390,6 +392,8 @@ impl EditorApp {
                         self.texture_tool_options(ui);
                     } else if self.mode == Mode::Materials {
                         self.material_tool_options(ui);
+                    } else if self.mode == Mode::Logic {
+                        self.logic_tool_options(ui);
                     } else {
                         self.tool_options(ui);
                     }
@@ -873,6 +877,18 @@ impl EditorApp {
                 }
                 ui.separator();
                 self.undo_list_menu(ui);
+                if self.mode == Mode::Logic
+                    && self.logic.current().is_some_and(|b| b.script.is_none())
+                {
+                    ui.separator();
+                    if ui
+                        .button("Tidy up boxes")
+                        .note("Puts the open behaviour's boxes in neat columns. You can undo this.")
+                        .clicked()
+                    {
+                        self.tidy_logic();
+                    }
+                }
             });
             ui.menu_button("View", |ui| {
                 let mut focus = self.help.focus.is_some();
@@ -1340,6 +1356,7 @@ impl EditorApp {
 
     fn right_column(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         // Tabs only when History or Phones is open beside the Inspector.
+        let playing = self.playing();
         let ls = &self.layout_state;
         let mut tab = ls.right_tab;
         if (tab == RightTab::History && !ls.history_tab)
@@ -1356,6 +1373,11 @@ impl EditorApp {
             let mut pick = tab;
             let mut close = None;
             ui.horizontal_wrapped(|ui| {
+                // Tabs change only while editing, so playing can't open
+                // the Inspector or History to change the scene.
+                if playing {
+                    ui.disable();
+                }
                 for (t, word, open) in tabs {
                     if !open {
                         continue;
@@ -1399,9 +1421,13 @@ impl EditorApp {
                 .id_salt(("right_column", tab))
                 .auto_shrink(false)
                 .show(ui, |ui| match tab {
-                    RightTab::History => self.history_list(ui),
                     RightTab::Phones => self.phones_section(ui),
-                    RightTab::Inspector => self.inspector(ui, frame),
+                    RightTab::History => {
+                        ui.add_enabled_ui(!playing, |ui| self.history_list(ui));
+                    }
+                    RightTab::Inspector => {
+                        ui.add_enabled_ui(!playing, |ui| self.inspector(ui, frame));
+                    }
                 });
         });
         self.help.drawn(Some(Region::Inspector), r.response.rect);
@@ -1580,6 +1606,12 @@ impl EditorApp {
     }
 
     /// Open History or Phones as a tab beside the Inspector, and show it.
+    /// The Phones tab is the one showing beside the Inspector.
+    fn phones_shown(&self) -> bool {
+        let ls = &self.layout_state;
+        ls.phones_tab && ls.right_tab == RightTab::Phones
+    }
+
     pub fn open_right_tab(&mut self, tab: RightTab) {
         let ls = &mut self.layout_state;
         match tab {

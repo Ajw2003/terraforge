@@ -96,6 +96,8 @@ struct Tracked {
     /// What it is made of, to change its size while playing.
     settings: Settings,
     shape: Option<tf_physics::Resolved>,
+    /// Where it stood when play started.
+    start: Pose,
     before: Pose,
     now: Pose,
     /// Where game rules put a thing that physics moves, until the step
@@ -173,6 +175,7 @@ impl PlayWorld {
                 scale: t.scale,
                 settings: t.settings,
                 shape: t.shape.clone(),
+                start: t.pose,
                 before: t.pose,
                 now: t.pose,
                 aim: None,
@@ -282,6 +285,7 @@ impl PlayWorld {
 
     /// Start a fixed step: game rules can move things after this.
     pub fn begin_step(&mut self) {
+        self.player.begin_step();
         for t in &mut self.things {
             if t.drawn {
                 t.before = t.now;
@@ -399,6 +403,32 @@ impl PlayWorld {
     /// Where a thing is after the last step.
     pub fn pose(&self, id: u64) -> Option<Pose> {
         self.find(id).map(|m| m.aim.unwrap_or(m.now))
+    }
+
+    /// The physics settings play was started with for a thing: what its
+    /// Inspector said when Play was pressed. (Play never changes them.)
+    pub fn settings_of(&self, id: u64) -> Option<Settings> {
+        self.find(id).map(|m| m.settings)
+    }
+
+    /// Where a thing stood when play started.
+    pub fn start_pose(&self, id: u64) -> Option<Pose> {
+        self.find(id).map(|m| m.start)
+    }
+
+    /// Whether physics took the thing in. False for a thing that isn't
+    /// solid or a trigger zone, or whose shape couldn't be made.
+    pub fn in_physics(&self, id: u64) -> bool {
+        self.find(id).is_some_and(|m| m.in_physics)
+    }
+
+    /// What stands under a point, looking straight down from high above:
+    /// the first solid thing (by id) or the ground (`None`), and the height
+    /// it is hit at. This is what the player would land on there.
+    pub fn solid_below(&self, x: f32, z: f32) -> Option<(Option<u64>, f32)> {
+        self.physics
+            .ray(Vec3::new(x, 100_000.0, z), Vec3::NEG_Y, 200_000.0)
+            .map(|h| (h.thing.map(|t| t.0), h.point.y))
     }
 
     fn find(&self, id: u64) -> Option<&Tracked> {
@@ -916,6 +946,7 @@ impl PlayWorld {
             scale,
             settings,
             shape,
+            start: pose,
             before: pose,
             now: pose,
             aim: None,
@@ -1093,6 +1124,45 @@ impl PlayWorld {
 
     pub fn player_settings(&self) -> PlayerSettings {
         self.player.settings
+    }
+
+    /// Game rules walk the player (a Walk the player box): each step then
+    /// leaves walking, jumping and turning to them, and only the camera
+    /// follows by itself.
+    pub fn set_player_driven(&mut self, on: bool) {
+        self.player.driven = on;
+    }
+
+    pub fn player_driven(&self) -> bool {
+        self.player.driven
+    }
+
+    /// Walk the player one step at `velocity` across the ground (metres a
+    /// second, x and z), jumping at `jump` metres a second if given, as the
+    /// built-in controller does. Gives how fast it really moved across the
+    /// ground. None for the free camera.
+    pub fn walk_player(&mut self, velocity: Vec2, jump: Option<f32>) -> Option<Vec2> {
+        self.player.walk(&mut self.physics, velocity, jump)
+    }
+
+    /// Set the walking player's velocity, across the ground and up. False
+    /// for the free camera.
+    pub fn set_player_velocity(&mut self, v: Vec3) -> bool {
+        self.player.set_velocity(v)
+    }
+
+    /// The up speed a jump starts with. None for the free camera.
+    pub fn player_jump_speed(&self) -> Option<f32> {
+        self.player.jump_speed()
+    }
+
+    /// Which way the walking body faces, radians (as [`Motion::facing`]).
+    pub fn player_facing(&self) -> Option<f32> {
+        self.player.facing()
+    }
+
+    pub fn set_player_facing(&mut self, facing: f32) -> bool {
+        self.player.set_facing(facing)
     }
 
     /// Change the player's values while playing.

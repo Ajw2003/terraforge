@@ -94,6 +94,16 @@ namespace TerraForge
             return new Vector2(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
         }
 
+        /// <summary>The same vector, made no longer than maxLength, as Unity's.</summary>
+        public static Vector2 ClampMagnitude(Vector2 v, float maxLength)
+        {
+            // In the same order as the Logic graph's glam, so both give the same digits.
+            float squared = v.x * v.x + v.y * v.y;
+            if (!(squared > maxLength * maxLength)) return v;
+            float l = (float)Math.Sqrt(squared);
+            return new Vector2(maxLength * (v.x / l), maxLength * (v.y / l));
+        }
+
         public static Vector2 MoveTowards(Vector2 from, Vector2 to, float most)
         {
             float dx = to.x - from.x, dy = to.y - from.y;
@@ -611,6 +621,8 @@ namespace TerraForge
         UpArrow, DownArrow, LeftArrow, RightArrow,
         LeftShift, RightShift, LeftControl, RightControl, LeftAlt, RightAlt,
         Mouse0, Mouse1, Mouse2,
+        JoystickButton0, JoystickButton1, JoystickButton2, JoystickButton3, JoystickButton4,
+        JoystickButton5, JoystickButton6, JoystickButton7, JoystickButton8, JoystickButton9,
         F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15,
     }
 
@@ -625,15 +637,27 @@ namespace TerraForge
         static float AxisSpeed = 3f, StepSeconds = 1f / 60f;
         static Vector2 position, delta;
         static float wheel;
+        // The first gamepad: left stick, right stick, triggers.
+        static Vector2 leftStick, rightStick;
+        static float leftTrigger, rightTrigger;
+
+        // The pad's buttons in Unity's joystick button order (an Xbox pad's: A is button 0).
+        static readonly string[] PadButtons = { "pada", "padb", "padx", "pady", "padlb", "padrb", "padback", "padstart", "padleftstick", "padrightstick" };
+
+        // Unity's dead zone for joystick axes.
+        static float Dead(float v) => Math.Abs(v) < 0.19f ? 0f : Math.Clamp(v, -1f, 1f);
+
+        // The value further from 0, as Unity picks between two Input Manager entries with one name.
+        static float Larger(float a, float b) => Math.Abs(b) > Math.Abs(a) ? b : a;
 
         static readonly (string button, string[] keys)[] Buttons =
         {
-            ("Jump", new[] { "space" }),
-            ("Fire1", new[] { "mouse0", "control" }),
-            ("Fire2", new[] { "mouse1", "alt" }),
-            ("Fire3", new[] { "mouse2", "shift" }),
-            ("Submit", new[] { "enter", "space" }),
-            ("Cancel", new[] { "escape" }),
+            ("Jump", new[] { "space", "pady" }),
+            ("Fire1", new[] { "mouse0", "control", "pada" }),
+            ("Fire2", new[] { "mouse1", "alt", "padb" }),
+            ("Fire3", new[] { "mouse2", "shift", "padx" }),
+            ("Submit", new[] { "enter", "space", "pada" }),
+            ("Cancel", new[] { "escape", "padb" }),
         };
 
         /// <summary>A key's name in one spelling, the same as the Logic graph's.</summary>
@@ -642,6 +666,7 @@ namespace TerraForge
             string k = new string((name ?? "").Where(c => !char.IsWhiteSpace(c)).ToArray()).ToLowerInvariant();
             if (k.StartsWith("keycode.")) k = k.Substring(8);
             if (k.StartsWith("alpha") && k.Length == 6) return k.Substring(5);
+            if (k.StartsWith("joystickbutton") && int.TryParse(k.Substring(14), out int i) && i >= 0 && i < 10) return PadButtons[i];
             switch (k)
             {
                 case "return": case "keypadenter": return "enter";
@@ -677,6 +702,14 @@ namespace TerraForge
             return null;
         }
 
+        internal static void SetPad(float[] pad)
+        {
+            leftStick = new Vector2(pad[0], pad[1]);
+            rightStick = new Vector2(pad[2], pad[3]);
+            leftTrigger = pad[4];
+            rightTrigger = pad[5];
+        }
+
         /// <summary>Once a frame has seen them, keys that went down or up and the mouse's movement are forgotten.</summary>
         internal static void ClearEdges()
         {
@@ -699,8 +732,9 @@ namespace TerraForge
             if (at.HasValue) position = at.Value;
             delta = moved;
             wheel = notches;
-            horizontal = Ease(horizontal, GetAxisRaw("Horizontal"));
-            vertical = Ease(vertical, GetAxisRaw("Vertical"));
+            // Only the keys ease; a stick is read as it is.
+            horizontal = Ease(horizontal, Keys("d", "right", "a", "left"));
+            vertical = Ease(vertical, Keys("w", "up", "s", "down"));
             foreach (var c in own.Where(c => c.negative.Length > 0))
             {
                 ownAxes.TryGetValue(Axis(c.name), out var v);
@@ -747,8 +781,14 @@ namespace TerraForge
                 return (c.Value.keys.Any(k => held.Contains(Key(k))) ? 1f : 0f) - (c.Value.negative.Any(k => held.Contains(Key(k))) ? 1f : 0f);
             switch (Axis(name))
             {
-                case "horizontal": return Keys("d", "right", "a", "left");
-                case "vertical": return Keys("w", "up", "s", "down");
+                case "horizontal": return Larger(Keys("d", "right", "a", "left"), Dead(leftStick.x));
+                case "vertical": return Larger(Keys("w", "up", "s", "down"), Dead(leftStick.y));
+                case "padleftx": return Dead(leftStick.x);
+                case "padlefty": return Dead(leftStick.y);
+                case "padrightx": return Dead(rightStick.x);
+                case "padrighty": return Dead(rightStick.y);
+                case "padlefttrigger": return Math.Clamp(leftTrigger, 0f, 1f);
+                case "padrighttrigger": return Math.Clamp(rightTrigger, 0f, 1f);
                 case "mousex": return delta.x * 0.1f;
                 case "mousey": return delta.y * 0.1f;
                 case "mousescrollwheel": return wheel * 0.1f;
@@ -761,8 +801,8 @@ namespace TerraForge
             if (ownAxes.TryGetValue(Axis(name), out var eased)) return eased;
             switch (Axis(name))
             {
-                case "horizontal": return horizontal;
-                case "vertical": return vertical;
+                case "horizontal": return Larger(horizontal, Dead(leftStick.x));
+                case "vertical": return Larger(vertical, Dead(leftStick.y));
                 default: return GetAxisRaw(name);
             }
         }

@@ -185,7 +185,10 @@ fn link_sound(a: &mut EditorApp) {
     // The sound picker's "From the Library" choice, when Make a sound
     // saved Coin to the Library and the scene doesn't have it yet.
     if a.sound.store.bytes("Coin.wav").is_none() {
-        let _ = a.library_sound_to_scene("Coin.wav");
+        // Make a sound saves its file name in small letters.
+        if let Err(e) = a.library_sound_to_scene("coin.wav") {
+            eprintln!("  (no Coin sound in the Library: {e})");
+        }
     }
 }
 
@@ -253,6 +256,14 @@ fn name_screen(a: &mut EditorApp, name: &str) {
     a.game_ui.label(format!("Changed the {name} screen"));
 }
 
+/// Type Coins: {Score} under What it says for the picked text, as Make a
+/// main menu and a HUD says.
+fn type_coins(a: &mut EditorApp) {
+    if let Some((t, _)) = a.game_ui.picked_mut().and_then(|e| e.kind.text_mut()) {
+        *t = "Coins: {Score}".into();
+    }
+}
+
 /// Change the picked model, as the Inspector does.
 fn the_model(a: &mut EditorApp, f: impl FnOnce(&mut tf_model::Model)) {
     match a
@@ -263,6 +274,37 @@ fn the_model(a: &mut EditorApp, f: impl FnOnce(&mut tf_model::Model)) {
     {
         Some(m) => f(m),
         None => eprintln!("  (no model is picked)"),
+    }
+}
+
+/// Pick the first face of the model being edited, as a click on it with
+/// Select does.
+fn pick_a_face(a: &mut EditorApp) {
+    a.set_element_mode(tf_model::ElementMode::Face);
+    let doc = &mut a.models.doc;
+    if let Some(sel) = doc
+        .active_model()
+        .map(|m| tf_model::MeshSelection::from_faces(&m.mesh, [0]))
+    {
+        doc.sel = sel;
+    }
+}
+
+/// Pick a new colour for the material's Colour box, as in the Inspector.
+fn pick_colour(a: &mut EditorApp) {
+    use tf_material::nodes::Op;
+    let i = a.materials.current;
+    let Some(e) = a.materials.library.get_mut(i) else {
+        eprintln!("  (no material is open)");
+        return;
+    };
+    let ids: Vec<_> = e.material.graph.nodes().iter().map(|n| n.id).collect();
+    for id in ids {
+        if let Some(n) = e.material.graph.node_mut(id)
+            && let Op::Colour { rgb, .. } = &mut n.kind.op
+        {
+            *rgb = [0.2, 0.5, 0.9];
+        }
     }
 }
 
@@ -434,7 +476,12 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "Look around""#),
                 P(r#"click Button "Add""#),
             ],
-            &[P(r#"click Button "Edit shape""#)],
+            &[
+                P(r#"click Button "Edit shape""#),
+                Do(pick_a_face),
+                P(r#"click Button "Extrude""#),
+                APPLY,
+            ],
             &[
                 P(r#"click Button "Whole models""#),
                 P("wait 2"),
@@ -446,6 +493,16 @@ static RUNS: &[Run] = &[
             &[
                 P(r#"click DisclosureTriangle "Materials""#),
                 P(r#"click Button "Add a material slot""#),
+                P(r#"click Button "Edit shape""#),
+                Do(pick_a_face),
+                // The press lands beside the button in the test window, so do
+                // what it does.
+                Do(|a| {
+                    a.model_edit("Set the material of faces", |m, s| {
+                        tf_model::ops::set_material(m, &s.faces, 1);
+                        Ok(s.clone())
+                    })
+                }),
             ],
             &[
                 P(r#"click Button "Edit shape""#),
@@ -468,7 +525,7 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "Prepare models""#),
             ],
             &[P(r#"click Button "Boulder""#)],
-            &[P(r#"click Button "Gentle""#)],
+            &[P(r#"click Button "Far scenery""#)],
             &[
                 P(r#"click DisclosureTriangle "Clean up the mesh""#),
                 P(r#"click Button "Merge close points""#),
@@ -522,7 +579,7 @@ static RUNS: &[Run] = &[
         steps: &[
             &[P(r#"click Button "Materials""#)],
             &[P(r#"click Button "New material""#), P("wait 5")],
-            &[P(r#"click Button "Colour""#), P("wait 5")],
+            &[Do(pick_colour), P("wait 5")],
             &[
                 P(r#"click DisclosureTriangle "Use this material on""#),
                 P(r#"click CheckBox "Boulder""#),
@@ -727,8 +784,11 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "Menus""#),
                 P(r#"click Button "Add a ready-made screen""#),
                 P(r#"click Button "Main menu""#),
+                P(r#"click Button "Add a ready-made screen""#),
+                P(r#"click Button "HUD""#),
             ],
             &[CantRunHere],
+            &[P(r#"click Button "Text: Score""#), Do(type_coins)],
             &[NEXT],
             &[
                 P(r#"click Button "Logic""#),
@@ -1383,4 +1443,60 @@ fn every_guide_has_a_run_through() {
             g.title
         );
     }
+}
+
+/// A step ticks when its last act is done, not its first: opening Edit
+/// shape is not the extrude, and adding the boxes is not linking them. A
+/// done step folds to its name, so an early tick hides the rest of its
+/// words.
+#[test]
+fn steps_wait_until_they_are_done() {
+    let dir = std::env::temp_dir().join(format!("tf_guide_wait_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut h = Harness::<EditorApp>::new(&dir);
+    let press = |h: &mut Harness<EditorApp>, line: &str| {
+        let p: Press = line.parse().unwrap();
+        assert!(h.step(&p), "can't find {line}");
+        h.step(&Press::Wait(3));
+    };
+    let step = |h: &Harness<EditorApp>| h.app.guide.as_ref().map(|g| g.step);
+
+    // Make a game prop, Edit the shape.
+    h.app.start_guide(&GAME_PROP);
+    press(&mut h, r#"click Button "Model""#);
+    press(&mut h, r#"click Button "Look around""#);
+    press(&mut h, r#"click Button "Add""#);
+    assert_eq!(step(&h), Some(1));
+    press(&mut h, r#"click Button "Edit shape""#);
+    assert_eq!(step(&h), Some(1), "Edit the shape ticked on Edit shape");
+    pick_a_face(&mut h.app);
+    press(&mut h, r#"click Button "Extrude""#);
+    press(&mut h, "key enter");
+    assert_eq!(step(&h), Some(2), "Edit the shape didn't tick on Extrude");
+
+    // Make the coin count, Notice the player, on the scene's rules.
+    h.app.start_guide(&COIN_AND_SCORE);
+    h.app.guide_next();
+    press(&mut h, r#"click Button "Logic""#);
+    open_scene_rules(&mut h.app);
+    h.step(&Press::Wait(3));
+    press(&mut h, r#"click Button "Boxes""#);
+    press(&mut h, r#"click Button "When something enters""#);
+    press(&mut h, r#"click DisclosureTriangle "Decide and wait""#);
+    press(&mut h, r#"click Button "If""#);
+    press(&mut h, r#"click DisclosureTriangle "Values""#);
+    press(&mut h, r#"click Button "Is the player""#);
+    assert_eq!(
+        step(&h),
+        Some(1),
+        "Notice the player ticked before its links"
+    );
+    link_player(&mut h.app);
+    h.step(&Press::Wait(3));
+    assert_eq!(
+        step(&h),
+        Some(2),
+        "Notice the player didn't tick on its links"
+    );
 }

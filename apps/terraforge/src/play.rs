@@ -144,6 +144,8 @@ pub struct Session {
     voices: Vec<RuleVoice>,
     /// Shift, Control and Alt last frame.
     mods: egui::Modifiers,
+    /// Gamepads, read each frame; None where the computer offers no way to.
+    pads: Option<gilrs::Gilrs>,
 }
 
 /// The character third-person play walks as.
@@ -412,6 +414,14 @@ impl EditorApp {
         game.set_controls(&self.logic.controls);
         let scripts = game.running_scripts();
         let walker = (self.play.kind == PlayerKind::ThirdPerson).then(|| self.walking_character());
+        // Stride of boxes read how fast the feet move in each clip.
+        if let Some(l) = walker.as_ref().and_then(|w| w.animator.as_ref()) {
+            game.set_strides(
+                tf_anim::locomotion::Gait::ALL
+                    .iter()
+                    .map(|g| (g.word(), l.locomotion.stride(*g))),
+            );
+        }
         self.play.session = Some(Session {
             game,
             logic_error: None,
@@ -421,6 +431,7 @@ impl EditorApp {
             saved,
             voices: Vec::new(),
             mods: egui::Modifiers::NONE,
+            pads: gilrs::Gilrs::new().ok(),
             note,
             told_slow: false,
             printed: None,
@@ -650,6 +661,41 @@ impl EditorApp {
             }
         }
         s.mods = mods;
+        // Gamepad buttons are keys (Pad A and the rest), as Unity's joystick
+        // buttons; the first pad's sticks and triggers go to the game too.
+        if let Some(pads) = &mut s.pads {
+            while let Some(gilrs::Event { event, .. }) = pads.next_event() {
+                let change = match event {
+                    gilrs::EventType::ButtonPressed(b, _) => pad_key(b).map(|k| (true, k)),
+                    gilrs::EventType::ButtonReleased(b, _) => pad_key(b).map(|k| (false, k)),
+                    _ => None,
+                };
+                if let Some((down, k)) = change {
+                    keys.push(if down {
+                        tf_logic::KeyChange::Pressed(k.into())
+                    } else {
+                        tf_logic::KeyChange::Released(k.into())
+                    });
+                }
+            }
+            let pad = pads.gamepads().next().map(|(_, g)| {
+                let axis = |a| g.value(a);
+                let trigger = |b| g.button_data(b).map_or(0.0, |d| d.value());
+                tf_logic::input::Pad {
+                    left: tf_core::glam::Vec2::new(
+                        axis(gilrs::Axis::LeftStickX),
+                        axis(gilrs::Axis::LeftStickY),
+                    ),
+                    right: tf_core::glam::Vec2::new(
+                        axis(gilrs::Axis::RightStickX),
+                        axis(gilrs::Axis::RightStickY),
+                    ),
+                    left_trigger: trigger(gilrs::Button::LeftTrigger2),
+                    right_trigger: trigger(gilrs::Button::RightTrigger2),
+                }
+            });
+            s.game.pad(pad.unwrap_or_default());
+        }
         if !ctx.egui_wants_keyboard_input() {
             ctx.input(|i| {
                 for e in &i.events {
@@ -930,21 +976,29 @@ impl EditorApp {
             return;
         };
         let walk_speed = s.game.world.player_settings().walker.speed;
+        // Game rules that play animations choose; otherwise the built-in way.
+        let asked = s
+            .game
+            .animation()
+            .and_then(|x| tf_anim::locomotion::Gait::named(&x.name).map(|g| (g, x.fade, x.speed)));
         let (Some(w), Some(m)) = (&mut s.walker, s.game.world.player_motion()) else {
             self.chars.play = None;
             return;
         };
         let pose = match (&mut w.animator, &w.skeleton) {
-            (Some(a), Some(skel)) => Some(a.update(
-                skel,
-                seconds,
-                &tf_anim::locomotion::Moving {
-                    speed: m.speed,
-                    vertical_speed: m.vertical_speed,
-                    on_ground: m.on_ground,
-                    walk_speed,
-                },
-            )),
+            (Some(a), Some(skel)) => Some(match asked {
+                Some((gait, fade, speed)) => a.update_with(skel, seconds, gait, fade, speed),
+                None => a.update(
+                    skel,
+                    seconds,
+                    &tf_anim::locomotion::Moving {
+                        speed: m.speed,
+                        vertical_speed: m.vertical_speed,
+                        on_ground: m.on_ground,
+                        walk_speed,
+                    },
+                ),
+            }),
             _ => None,
         };
         self.chars.play = Some(crate::characters::PlayShow {
@@ -1164,6 +1218,32 @@ pub fn play_transform(pose: &Pose, scale: f32) -> tf_core::glam::Mat4 {
         pose.rotation,
         pose.position,
     )
+}
+
+/// A gamepad button's key name, in Unity's joystick button order (an Xbox
+/// pad's layout). gilrs calls the shoulder buttons triggers.
+fn pad_key(b: gilrs::Button) -> Option<&'static str> {
+    use gilrs::Button as B;
+    let i = match b {
+        B::South => 0,
+        B::East => 1,
+        B::West => 2,
+        B::North => 3,
+        B::LeftTrigger => 4,
+        B::RightTrigger => 5,
+        B::Select => 6,
+        B::Start => 7,
+        B::LeftThumb => 8,
+        B::RightThumb => 9,
+        B::LeftTrigger2 => 10,
+        B::RightTrigger2 => 11,
+        B::DPadUp => 12,
+        B::DPadDown => 13,
+        B::DPadLeft => 14,
+        B::DPadRight => 15,
+        _ => return None,
+    };
+    Some(tf_logic::input::PAD_BUTTONS[i])
 }
 
 #[cfg(test)]
@@ -1590,6 +1670,63 @@ mod tests {
         assert!(a.chars.play.is_none());
         assert_eq!(a.character_placement(), home, "back where it stood");
         assert_eq!(scene_bytes(&a), before, "the scene file is unchanged");
+    }
+
+    #[test]
+    fn a_new_scene_walks_and_animates_by_the_players_boxes() {
+        let mut a = editor();
+        assert!(
+            !a.logic.behaviours.contains_key(tf_logic::PLAYER),
+            "a scene from before keeps the built-in code"
+        );
+        a.new_scene();
+        let names: Vec<String> = a.logic.behaviours[tf_logic::PLAYER]
+            .iter()
+            .map(|b| b.name.clone())
+            .collect();
+        assert_eq!(names, ["Player movement", "Player animation"]);
+        assert!(!a.has_unsaved_changes(), "a new scene isn't a change");
+        a.play.kind = PlayerKind::ThirdPerson;
+        a.start_play();
+        let start = a.play.session.as_ref().unwrap().game.world.feet().unwrap();
+        let mut seen = std::collections::BTreeSet::new();
+        for i in 0..90 {
+            let keys = if i == 0 {
+                vec![tf_logic::KeyChange::Pressed("W".into())]
+            } else {
+                Vec::new()
+            };
+            let s = a.play.session.as_mut().unwrap();
+            let f = s.game.frame(1.0 / 60.0, &Actions::default(), &keys);
+            assert!(f.error.is_none(), "{:?}", f.error);
+            seen.insert(s.game.animation().unwrap().name.clone());
+            a.show_walking_character(1.0 / 60.0);
+        }
+        let s = a.play.session.as_ref().unwrap();
+        assert!(s.game.world.player_driven());
+        assert!(
+            s.game.world.feet().unwrap().distance(start) > 2.0,
+            "W walks it by the boxes"
+        );
+        assert!(seen.contains("Walk"), "the boxes played Walk: {seen:?}");
+        assert!(a.chars.play.clone().unwrap().pose.is_some(), "animated");
+        a.stop_play(None);
+    }
+
+    #[test]
+    fn show_as_boxes_puts_the_players_code_on_an_older_scene() {
+        let mut a = editor();
+        a.show_player_code();
+        a.flush_logic_edits();
+        assert!(a.history.can_undo(), "one step in History");
+        assert_eq!(a.logic.behaviours[tf_logic::PLAYER].len(), 2);
+        assert_eq!(a.logic.owner.as_deref(), Some(tf_logic::PLAYER));
+        a.show_player_code();
+        assert_eq!(a.logic.behaviours[tf_logic::PLAYER].len(), 2, "only once");
+        assert!(
+            a.logic_owners().iter().any(|o| o.name == "The player"),
+            "listed under Game rules on"
+        );
     }
 
     #[test]

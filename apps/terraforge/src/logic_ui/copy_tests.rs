@@ -1,5 +1,6 @@
 //! A copied box is a box of its own: picking another variable, screen or
-//! message on it never changes the box it was copied from.
+//! message on it never changes the box it was copied from. Also what the
+//! variable list offers.
 
 use crate::app::EditorApp;
 use crate::graph_view::NodeAction;
@@ -129,6 +130,41 @@ fn picking_another_variable_on_a_copy_leaves_the_first_box_alone() {
     let b = h.app.logic.current().unwrap();
     assert!(b.field("lives").is_some(), "the new variable is a field");
     assert!(b.field("Score").is_some(), "the first box's field stays");
+}
+
+/// A value a screen shows, like the ready-made HUD's Health bar, can be
+/// picked on a Set variable box before any rules have it, as Menus and HUD
+/// can, and becomes the field the bar reads.
+#[test]
+fn a_value_on_the_screens_is_in_the_variable_list() {
+    let mut h = harness("screen_value");
+    h.app.set_mode(Mode::GameUi);
+    h.app.game_ui.doc.add_screen(tf_ui::ready::hud());
+    h.app.flush_game_ui_edits();
+    h.app.set_mode(Mode::Logic);
+    h.app.add_behaviour(SCENE);
+    h.app.add_box(Op::SetVariable);
+    h.app.flush_logic_edits();
+    wait(&mut h);
+    let b = h.app.logic.current().unwrap();
+    assert!(b.field("Health").is_none(), "no rules have Health yet");
+    let id = b
+        .graph
+        .nodes()
+        .iter()
+        .find(|n| n.kind.op == Op::SetVariable)
+        .unwrap()
+        .id;
+    h.app.logic.view.selected = [id].into();
+    wait(&mut h);
+
+    press(&mut h, "ComboBox", "Variable\n");
+    find(&h, "Button", "UiScale");
+    press_last(&mut h, "Button", "Health");
+    assert_eq!(name(&h, id), "Health");
+    let b = h.app.logic.current().unwrap();
+    let at = b.field("Health").expect("picking it adds the field");
+    assert!(b.fields[at].public, "a screen can only read a public field");
 }
 
 #[test]

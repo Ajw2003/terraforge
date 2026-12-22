@@ -62,6 +62,12 @@ impl Target for EditorApp {
     fn plan() -> &'static Plan<Self> {
         &PLAN
     }
+
+    /// Setups change the scene the way clicks would, and clicks can't edit
+    /// while playing, so a setup in the middle of a run stops play first.
+    fn before_setup(&mut self) {
+        self.stop_play(None);
+    }
 }
 
 static PLAN: Plan<EditorApp> = Plan {
@@ -222,6 +228,19 @@ pub static SETUPS: &[Setup<EditorApp>] = &[
         start: true,
         run: game_screens,
     },
+    Setup {
+        name: "Play: a ball up in the air pushed by physics, a box moved by game rules",
+        start: true,
+        run: play_things,
+    },
+    Setup {
+        name: "Playing that, first-person",
+        start: true,
+        run: |a| {
+            play_things(a);
+            a.start_play();
+        },
+    },
 ];
 
 /// Every ready-made screen, with the main menu open and its Play button picked.
@@ -240,6 +259,73 @@ fn game_screens(a: &mut EditorApp) {
                 .find(|e| e.name == "Play")
         })
         .map(|e| e.id);
+}
+
+/// Things to play with: a ball 3 m up set to Pushed by physics, a box moved
+/// by game rules every step, and a placed boulder that stays still. Runs
+/// from here change their settings with the Inspector and press Play; the
+/// play checks below then compare the game with the Inspector.
+fn play_things(a: &mut EditorApp) {
+    use tf_logic::{Behaviour, LogicNode, Op, Value};
+    a.set_mode(Mode::Model);
+    a.add_shape(
+        "Ball",
+        tf_model::Primitive::IcoSphere {
+            radius: 0.5,
+            subdivisions: 1,
+        },
+    );
+    let ball = a.models.doc.active.unwrap();
+    if let Some(m) = a.models.doc.list.get_mut(ball) {
+        m.transform.translation.y += 3.0;
+    }
+    a.models.generation += 1;
+    a.physics.by_key.insert(
+        crate::physics_ui::model_key(ball),
+        tf_physics::Settings {
+            moves: tf_physics::Moves::PushedByPhysics,
+            ..Default::default()
+        },
+    );
+    a.add_shape("Box", tf_model::Primitive::Cube { size: 1.0 });
+    let cube = a.models.doc.active.unwrap();
+    a.physics.by_key.insert(
+        crate::physics_ui::model_key(cube),
+        tf_physics::Settings {
+            moves: tf_physics::Moves::MovedByLogic,
+            ..Default::default()
+        },
+    );
+    let mut rules = Behaviour::new("Slide");
+    let every = rules.graph.add(LogicNode::new(Op::EveryStep), [0.0, 0.0]);
+    let mut mv = LogicNode::new(Op::MoveBy);
+    mv.values[2] = Some(Value::Position([0.02, 0.0, 0.0]));
+    let mv = rules.graph.add(mv, [200.0, 0.0]);
+    let _ = rules.graph.connect(
+        tf_graph::OutPin {
+            node: every,
+            pin: 0,
+        },
+        tf_graph::InPin { node: mv, pin: 0 },
+    );
+    a.logic
+        .behaviours
+        .insert(crate::physics_ui::model_key(cube), vec![rules]);
+    if let Some(rock) = a.scatter.library.by_key("builtin:boulder").map(|o| o.id.0) {
+        let c = a.camera.position;
+        a.scatter.placements.extend([tf_scatter::Instance {
+            id: 0,
+            object: rock,
+            x: c.x,
+            z: c.z - 6.0,
+            sink: 0.0,
+            yaw: 0.0,
+            follow_slope: 0.0,
+            scale: 1.0,
+        }]);
+        a.scatter.objects_dirty = true;
+    }
+    a.tool = Tool::Move;
 }
 
 /// A short tone in the scene's sounds, placed and picked, and on a Sound
@@ -460,7 +546,82 @@ pub static CHECKS: &[Check<EditorApp>] = &[
             }
         },
     },
+    Check {
+        name: "play was given the physics settings the Inspector shows",
+        run: play_got_the_inspectors_settings,
+    },
+    Check {
+        name: "things set to Stays still don't move while playing",
+        run: still_things_stay_still,
+    },
 ];
+
+/// While playing, every thing in the game has the physics settings its
+/// Inspector shows. (Play copies them when it starts; nothing should swap
+/// them for others on the way, as 0.7.0 did with Moves for models.)
+fn play_got_the_inspectors_settings(a: &EditorApp) -> Result<(), String> {
+    let Some(s) = &a.play.session else {
+        return Ok(());
+    };
+    let world = &s.game.world;
+    for i in a.scatter.placements.iter() {
+        let Some(asset) = a.scatter.library.get(tf_assets::AssetId(i.object)) else {
+            continue;
+        };
+        let shown = a.physics.get(&asset.key, Some(asset.category));
+        if let Some(got) = world.settings_of(i.id)
+            && got != shown
+        {
+            return Err(format!(
+                "{} {}: the Inspector shows {shown:?}, play has {got:?}",
+                asset.name, i.id
+            ));
+        }
+    }
+    for m in &a.models.doc.list.models {
+        let shown = a.physics.get(&crate::physics_ui::model_key(m.id), None);
+        if let Some(got) = world.settings_of((1 << 62) | m.id)
+            && got != shown
+        {
+            return Err(format!(
+                "model {}: the Inspector shows {shown:?}, play has {got:?}",
+                m.name
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// While playing, a thing set to Stays still is where it started, unless
+/// game rules may have moved it.
+fn still_things_stay_still(a: &EditorApp) -> Result<(), String> {
+    let Some(s) = &a.play.session else {
+        return Ok(());
+    };
+    if a.logic.behaviours.values().any(|b| !b.is_empty()) {
+        return Ok(());
+    }
+    let world = &s.game.world;
+    for (id, now) in world.all_things() {
+        let Some(settings) = world.settings_of(id) else {
+            continue;
+        };
+        if settings.moves != tf_physics::Moves::StaysStill || !world.in_physics(id) {
+            continue;
+        }
+        if let Some(start) = world.start_pose(id)
+            && start.position.distance(now.position) > 1e-3
+        {
+            return Err(format!(
+                "{} is set to Stays still but moved from {} to {}",
+                world.name_of(id).unwrap_or("a thing"),
+                start.position,
+                now.position
+            ));
+        }
+    }
+    Ok(())
+}
 
 // ---- Keys -------------------------------------------------------------------
 
@@ -492,6 +653,9 @@ pub static KEYS: &[&str] = &[
     "Delete",
     "Backspace",
     "Space",
+    // Play and stop.
+    "F5",
+    "ctrl+P",
     "Tab",
     "F",
     "G",

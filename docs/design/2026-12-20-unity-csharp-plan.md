@@ -250,7 +250,9 @@ Slice 2 comes as two PRs, so each is small enough to check properly.
   them, and named controls of your own ("Shoot" on a key and a pad button) need a place to set them
   up. Both are more than 4a's boxes, so they come as their own part.
   Built first: your own controls (Controls in the Inspector, saved in the logic section as
-  controls.json and undone with the rules). Gamepads wait for the yes to add the library.
+  controls.json and undone with the rules). Then gamepads, once the library (gilrs) got its yes:
+  pad buttons as keys and Unity's JoystickButton0 to 9, the left stick in Horizontal and
+  Vertical, and stick and trigger axes.
 
 ## 12 How slice 5 is split
 - **5a, moving with physics and asking it:** Velocity of, Set velocity, Add force (Unity's four

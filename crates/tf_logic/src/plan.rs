@@ -116,7 +116,11 @@ impl Plan {
                             Some(Some(s)) if s.kind.op.is_event() => Src::Starts,
                             Some(Some(s)) => match s.kind.op {
                                 Op::Repeat => Src::Repeat,
-                                Op::Call | Op::CallOn | Op::MakeCopy | Op::CastRay => Src::Call,
+                                Op::Call
+                                | Op::CallOn
+                                | Op::MakeCopy
+                                | Op::CastRay
+                                | Op::WalkPlayer => Src::Call,
                                 Op::ForEach => Src::ForEach,
                                 _ => Src::Box,
                             },

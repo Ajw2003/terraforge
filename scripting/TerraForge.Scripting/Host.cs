@@ -725,6 +725,8 @@ namespace TerraForge
                         c[2].EnumerateArray().Select(k => k.GetString()).ToArray()));
                 Input.SetControls(own);
             }
+            if (step.TryGetProperty("pad", out var pad) && pad.ValueKind == JsonValueKind.Array)
+                Input.SetPad(pad.EnumerateArray().Select(v => v.GetSingle()).ToArray());
             Input.BeginStep(changes, at, moved, wheel);
         }
 

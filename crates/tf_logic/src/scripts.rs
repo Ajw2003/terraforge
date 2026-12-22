@@ -131,6 +131,9 @@ pub struct ScriptStep {
     /// The mouse this step, as the Keys and mouse boxes see it: where it is
     /// (None while it looks around), how far it moved and the wheel.
     pub mouse: (Option<[f32; 2]>, [f32; 2], f32),
+    /// The first gamepad: left stick x and y, right stick x and y, left and
+    /// right trigger.
+    pub pad: [f32; 6],
     /// The game's own controls, when they changed since the last step.
     pub controls: Option<Vec<crate::input::Control>>,
     /// The layers' names, 32 of them, on the first step.

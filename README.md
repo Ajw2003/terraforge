@@ -166,8 +166,9 @@ sh packaging/macos/build-dmg.sh
 It prints where the disk image is:
 `target/dmg/TerraForge-<version>-macos-arm64.dmg`.
 
-On 64-bit Linux, install Rust, curl and the sound library's build files
-(Ubuntu or Debian: `sudo apt install libasound2-dev pkg-config`), then:
+On 64-bit Linux, install Rust, curl and the sound and gamepad libraries' build
+files (Ubuntu or Debian: `sudo apt install libasound2-dev libudev-dev pkg-config`),
+then:
 
 ```
 sh packaging/linux/build-appimage.sh

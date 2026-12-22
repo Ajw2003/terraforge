@@ -149,7 +149,7 @@ fn show_as_csharp_writes_unitys_input_lines() {
         "c = Input.GetKeyUp(\"Semicolon\");",
         "d = Input.GetAxisRaw(\"Mouse X\");",
         "e = Input.mouseScrollDelta.y;",
-        "f = new Vector2(Input.GetAxisRaw(\"Horizontal\"), Input.GetAxisRaw(\"Vertical\")).normalized;",
+        "f = Vector2.ClampMagnitude(new Vector2(Input.GetAxisRaw(\"Horizontal\"), Input.GetAxisRaw(\"Vertical\")), 1f);",
         "g = Input.GetButtonUp(\"Fire2\");",
     ] {
         assert!(cs.contains(want), "missing {want} in\n{cs}");
