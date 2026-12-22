@@ -1,1 +1,0 @@
-- New: When something touches this now tells you where they touched, which way the surface faced and how hard they hit, so a crate can break only on a hard landing. A new box, When something stops touching this, fires when they move apart. C# scripts get the same as Unity's OnCollisionEnter and OnCollisionExit.

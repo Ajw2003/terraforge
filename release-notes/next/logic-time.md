@@ -1,1 +1,0 @@
-- New: Every frame and After every step, as Unity's Update and LateUpdate, for smooth cameras and things that follow what just moved. Set game speed slows the game down or pauses it (0), and keys and screen buttons still work while it is paused, so a pause menu can start it again. C# scripts get the same, with Unity's Time.

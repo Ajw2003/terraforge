@@ -195,6 +195,9 @@ pub trait Target: eframe::App + Sized + 'static {
     /// A new app, with its files kept in `dir`.
     fn start(dir: &std::path::Path) -> Self;
     fn plan() -> &'static plan::Plan<Self>;
+    /// Called before a setup in the middle of a run, to leave anything a
+    /// person would have to leave first to get there (such as playing).
+    fn before_setup(&mut self) {}
 }
 
 /// Runs an app with no window: feeds it input and reads back the controls.
@@ -330,6 +333,12 @@ impl<A: Target> Harness<A> {
         self.run_frame(vec![egui::Event::PointerMoved(pos)], egui::Modifiers::NONE);
     }
 
+    /// Let one frame pass with these raw events, such as a mouse wheel
+    /// turn or a mouse button going down.
+    pub fn events(&mut self, events: Vec<egui::Event>) {
+        self.run_frame(events, egui::Modifiers::NONE);
+    }
+
     /// Press and let go of one key, as a keyboard does.
     pub fn press_key(&mut self, key: egui::Key) {
         let none = egui::Modifiers::NONE;
@@ -380,6 +389,28 @@ impl<A: Target> Harness<A> {
         }
     }
 
+    /// Let `n` frames pass with nothing pressed.
+    pub fn frames(&mut self, n: u32) {
+        for _ in 0..n {
+            self.run_frame(Vec::new(), egui::Modifiers::NONE);
+        }
+    }
+
+    /// Hold keys down for `n` frames, then let them go, as a person holds W
+    /// to walk. Keys are egui key names: "W", "Space", "E".
+    pub fn hold(&mut self, keys: &[&str], n: u32) {
+        let none = egui::Modifiers::NONE;
+        let keys: Vec<egui::Key> = keys
+            .iter()
+            .map(|k| egui::Key::from_name(k).unwrap_or_else(|| panic!("no key {k}")))
+            .collect();
+        let down = keys.iter().map(|k| key_event(*k, true, none)).collect();
+        self.run_frame(down, none);
+        self.frames(n.saturating_sub(1));
+        let up = keys.iter().map(|k| key_event(*k, false, none)).collect();
+        self.run_frame(up, none);
+    }
+
     fn find(&self, w: &Widget) -> Option<&Seen> {
         self.seen.iter().find(|s| s.widget == *w)
     }
@@ -402,6 +433,7 @@ impl<A: Target> Harness<A> {
                 let Some(setup) = A::plan().setups.iter().find(|s| s.name == name) else {
                     return false;
                 };
+                self.app.before_setup();
                 (setup.run)(&mut self.app);
                 self.run_frame(Vec::new(), none);
             }

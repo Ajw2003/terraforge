@@ -154,7 +154,7 @@ fn event_params(op: Op) -> (&'static str, Option<&'static str>) {
         }
         Op::SomethingTouches => ("Thing other, Touch touch", None),
         Op::TimerEnds => ("string timer", Some("timer")),
-        Op::AnimationEnds => ("string clip", Some("clip")),
+        Op::ClipEnds => ("string clip", Some("clip")),
         Op::MessageArrives => ("string message, float value", Some("message")),
         Op::ButtonPressed => ("string button", Some("button")),
         op if op.is_phone() => phones::params(op),
@@ -462,6 +462,36 @@ impl<'a> Writer<'a> {
                 self.line(Some(id), s);
                 self.chain(event, then);
             }
+            Op::WalkPlayer => {
+                let taken = self
+                    .calls
+                    .values()
+                    .filter(|v| v.starts_with("moved"))
+                    .count();
+                let base = if taken == 0 {
+                    "moved".to_string()
+                } else {
+                    format!("moved{}", taken + 1)
+                };
+                self.calls.insert(id, base.clone());
+                let s = format!(
+                    "Vector2 {base} = Player.Move({}, {});",
+                    arg(self, 1),
+                    arg(self, 2)
+                );
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::SetPlayerFacing | Op::SetAnimationSpeed => {
+                let s = format!("{} {};", k.op.word().csharp, arg(self, 1));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::PlayAnimation => {
+                let s = format!("Animator.CrossFade({}, {});", arg(self, 1), arg(self, 2));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
             Op::CastRay => {
                 let taken = self.calls.values().filter(|v| v.starts_with("ray")).count();
                 let base = if taken == 0 {
@@ -564,26 +594,26 @@ impl<'a> Writer<'a> {
                 self.line(Some(id), s);
                 self.chain(event, then);
             }
-            Op::PlayAnimation => {
-                let s = format!("PlayAnimation({});", string(k.name.trim()));
+            Op::PlayClip => {
+                let s = format!("PlayClip({});", string(k.name.trim()));
                 self.line(Some(id), s);
                 self.chain(event, then);
             }
-            Op::CrossfadeAnimation => {
+            Op::CrossfadeClip => {
                 let s = format!(
-                    "CrossFadeAnimation({}, {});",
+                    "CrossFadeClip({}, {});",
                     string(k.name.trim()),
                     arg(self, 1)
                 );
                 self.line(Some(id), s);
                 self.chain(event, then);
             }
-            Op::StopAnimation => {
-                self.line(Some(id), "StopAnimation();".into());
+            Op::StopClip => {
+                self.line(Some(id), "StopClip();".into());
                 self.chain(event, then);
             }
-            Op::SetAnimationSpeed => {
-                self.line(Some(id), format!("SetAnimationSpeed({});", arg(self, 1)));
+            Op::SetClipSpeed => {
+                self.line(Some(id), format!("SetClipSpeed({});", arg(self, 1)));
                 self.chain(event, then);
             }
             Op::SetSoundVolume | Op::SetSoundPitch => {
@@ -896,7 +926,7 @@ impl<'a> Writer<'a> {
                     .map_or_else(|| "default".into(), |p| p.name.trim().to_owned()),
                 Op::EveryStep | Op::EveryFrame | Op::AfterEveryStep => "seconds".into(),
                 Op::MessageArrives => "value".into(),
-                Op::AnimationEnds => "clip".into(),
+                Op::ClipEnds => "clip".into(),
                 Op::SomethingTouches => match from.pin {
                     2 => "touch.point",
                     3 => "touch.normal",
@@ -962,6 +992,17 @@ impl<'a> Writer<'a> {
                 format!("{ty}.{}({}, {}, {})", k.op.word().csharp, a(0), a(1), a(2))
             }
             Op::Pi => "Mathf.PI".into(),
+            Op::Rad2Deg => "Mathf.Rad2Deg".into(),
+            Op::ClampLength => format!("Vector2.ClampMagnitude({}, {})", a(0), a(1)),
+            Op::IsOnGround | Op::JumpSpeed | Op::PlayerFacing | Op::PlayingAnimation => {
+                k.op.word().csharp.into()
+            }
+            Op::StrideOf => format!("Animator.Stride({})", a(0)),
+            Op::WalkPlayer => self
+                .calls
+                .get(&from.node)
+                .cloned()
+                .unwrap_or_else(|| "default /* only after its Walk the player */".into()),
             op if op.word().group == crate::vocab::Group::Mathf => {
                 let args: Vec<String> = (0..op.word().inputs.len()).map(a).collect();
                 format!("{}({})", op.word().csharp, args.join(", "))
@@ -1112,7 +1153,7 @@ impl<'a> Writer<'a> {
             Op::ToJson => format!("JsonUtility.ToJson({})", a(0)),
             Op::SceneName => "SceneManager.GetActiveScene().name".into(),
             Op::IsSoundPlaying => format!("IsSoundPlaying({})", string(k.name.trim())),
-            Op::IsAnimationPlaying => format!("IsAnimationPlaying({})", string(k.name.trim())),
+            Op::IsClipPlaying => format!("IsClipPlaying({})", string(k.name.trim())),
             Op::FromJson => format!("JsonUtility.FromJson<{}>({})", self.b.type_name(kind), a(0)),
             Op::RulesOn => "enabled".into(),
             Op::IsKeyHeld | Op::KeyWentDown | Op::KeyWentUp => {

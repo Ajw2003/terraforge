@@ -372,14 +372,18 @@ pub enum Group {
     Saving,
     /// Sounds that loop, stop, and change volume and pitch: Unity's AudioSource.
     Sound,
-    /// The character's clips: Unity's Animator.
+    /// The character's own clips over its walking: Unity's Animator layers.
     Animation,
+    /// Walking, jumping, facing and animating the player: Unity's
+    /// CharacterController and Animator.
+    Player,
 }
 
 impl Group {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Events,
         Self::Input,
+        Self::Player,
         Self::Physics,
         Self::Actions,
         Self::Flow,
@@ -423,7 +427,8 @@ impl Group {
             Self::Physics => "Physics",
             Self::Saving => "Scenes and saving",
             Self::Sound => "Sound",
-            Self::Animation => "Animation",
+            Self::Animation => "Animation clips",
+            Self::Player => "The player",
         }
     }
 
@@ -477,13 +482,16 @@ impl Group {
                 "Moving things with physics and asking physics what is where, as Unity's Rigidbody and Physics do: velocity, forces, gravity, rays and things near a point. Works on things whose Moves is Pushed by physics."
             }
             Self::Animation => {
-                "Playing the character's own clips over its walking, as Unity's Animator: a wave, a sword swing, a dance. Make clips in Characters and Rigging. Works on the character you play as in Third-person."
+                "Playing the character's own clips over its walking, as Unity's Animator does on a layer above the base: a wave, a sword swing, a dance. Make clips in Characters and Rigging. Works on the character you play as in Third-person."
             }
             Self::Sound => {
                 "Sounds that keep playing until stopped, like music or an engine, and changing a playing sound's volume and pitch, as Unity's AudioSource. Play a sound (under Do) plays one once."
             }
             Self::Saving => {
                 "Levels and values that stay when the game closes. Load scene goes to another level, as Unity's SceneManager. Saved values are Unity's PlayerPrefs: a high score, the volume, the last level reached. Each is saved under a key you name, as an int, a float or a string. To JSON and From JSON (JsonUtility) keep a whole struct as a string, for save slots."
+            }
+            Self::Player => {
+                "Walking, jumping, turning and animating the player, as Unity's CharacterController and Animator do. A new project's player moves by these boxes: open The player in the Logic list to see how."
             }
             Self::Input => {
                 "Reading the keys, the mouse, axes and buttons yourself, as Unity's Input class does: is a key held, where the mouse is, Horizontal and Vertical, Fire1 and Jump. Usually read in Every step."
@@ -508,7 +516,7 @@ pub enum Op {
     SomethingStopsTouching,
     TimerEnds,
     /// A clip on the character reached its end.
-    AnimationEnds,
+    ClipEnds,
     WhenMade,
     WhenShown,
     WhenHidden,
@@ -710,12 +718,12 @@ pub enum Op {
     SetSoundVolume,
     SetSoundPitch,
     IsSoundPlaying,
-    // ---- Animation: Unity's Animator ----
-    PlayAnimation,
-    CrossfadeAnimation,
-    StopAnimation,
-    SetAnimationSpeed,
-    IsAnimationPlaying,
+    // ---- Animation clips: Unity's Animator, on a layer over the walking ----
+    PlayClip,
+    CrossfadeClip,
+    StopClip,
+    SetClipSpeed,
+    IsClipPlaying,
     FieldOf,
     SetFieldOf,
     CallOn,
@@ -734,6 +742,21 @@ pub enum Op {
     LayerNamed,
     LayerMask,
     IgnoreLayers,
+    // ---- The player ----
+    WalkPlayer,
+    IsOnGround,
+    JumpSpeed,
+    PlayerFacing,
+    SetPlayerFacing,
+    PlayAnimation,
+    SetAnimationSpeed,
+    PlayingAnimation,
+    StrideOf,
+    // ---- More maths ----
+    Atan2,
+    MoveTowardsAngle,
+    Rad2Deg,
+    ClampLength,
     // ---- Input ----
     IsKeyHeld,
     KeyWentDown,
@@ -783,7 +806,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 239] = [
+    pub const ALL: [Op; 252] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::EveryFrame,
@@ -795,7 +818,7 @@ impl Op {
         Op::SomethingTouches,
         Op::SomethingStopsTouching,
         Op::TimerEnds,
-        Op::AnimationEnds,
+        Op::ClipEnds,
         Op::WhenMade,
         Op::WhenShown,
         Op::WhenHidden,
@@ -980,11 +1003,11 @@ impl Op {
         Op::SetSoundVolume,
         Op::SetSoundPitch,
         Op::IsSoundPlaying,
-        Op::PlayAnimation,
-        Op::CrossfadeAnimation,
-        Op::StopAnimation,
-        Op::SetAnimationSpeed,
-        Op::IsAnimationPlaying,
+        Op::PlayClip,
+        Op::CrossfadeClip,
+        Op::StopClip,
+        Op::SetClipSpeed,
+        Op::IsClipPlaying,
         Op::EveryCopyOf,
         Op::FindByName,
         Op::MakeRotation,
@@ -1023,6 +1046,19 @@ impl Op {
         Op::LayerNamed,
         Op::LayerMask,
         Op::IgnoreLayers,
+        Op::WalkPlayer,
+        Op::IsOnGround,
+        Op::JumpSpeed,
+        Op::PlayerFacing,
+        Op::SetPlayerFacing,
+        Op::PlayAnimation,
+        Op::SetAnimationSpeed,
+        Op::PlayingAnimation,
+        Op::StrideOf,
+        Op::Atan2,
+        Op::MoveTowardsAngle,
+        Op::Rad2Deg,
+        Op::ClampLength,
     ];
 
     pub fn word(self) -> Word {
@@ -1180,11 +1216,11 @@ impl Op {
                 THEN,
                 Some("Timer"),
             ),
-            Op::AnimationEnds => w(
-                "When an animation ends",
-                "WhenAnimationEnds",
+            Op::ClipEnds => w(
+                "When a clip ends",
+                "WhenClipEnds",
                 G::Events,
-                "Starts its chain when a clip played by Play animation reaches its end, as a Unity animation event at the clip's end. Clip is its name. With no clip picked, any clip's end starts it.",
+                "Starts its chain when a clip played by Play clip or Fade into clip reaches its end, as a Unity animation event at the clip's end. Clip is its name. With no clip picked, any clip's end starts it.",
                 &[],
                 const { &[flow("Then"), pin("Clip", Text)] },
                 Some("Clip"),
@@ -2896,9 +2932,9 @@ impl Op {
             ),
             Op::MoveInput => w(
                 "Move input",
-                "new Vector2(Input.GetAxisRaw(\"Horizontal\"), Input.GetAxisRaw(\"Vertical\")).normalized",
+                "Vector2.ClampMagnitude(new Vector2(Input.GetAxisRaw(\"Horizontal\"), Input.GetAxisRaw(\"Vertical\")), 1f)",
                 G::Input,
-                "WASD or the arrow keys as one direction: x is right, y is forward, no longer than 1 so diagonals aren't faster.",
+                "WASD, the arrow keys or a gamepad's left stick as one direction: x is right, y is forward, no longer than 1 so diagonals aren't faster. A stick pushed halfway gives half.",
                 &[],
                 const { &[pin("Move", Vector2)] },
                 None,
@@ -3248,50 +3284,167 @@ impl Op {
                 const { &[pin("Playing", YesNo)] },
                 Some("Sound"),
             ),
-            Op::PlayAnimation => w(
-                "Play animation",
-                "PlayAnimation",
+            Op::PlayClip => w(
+                "Play clip",
+                "PlayClip",
                 G::Animation,
-                "Plays one of the character's clips from its start, over its walking, as Unity's Animator.Play. A clip that doesn't loop goes back to the walking at its end; one that loops plays until Stop animation.",
+                "Plays one of the character's own clips from its start, over its walking, as Unity's Animator.Play on a layer above the base: a wave, a sword swing, a dance. A clip that doesn't loop goes back to the walking at its end; one that loops plays until Stop clip. Play animation (under The player) picks the walking itself.",
                 const { &[GO] },
                 THEN,
                 Some("Clip"),
             ),
-            Op::CrossfadeAnimation => w(
-                "Crossfade animation",
-                "CrossFadeAnimation",
+            Op::CrossfadeClip => w(
+                "Fade into clip",
+                "CrossFadeClip",
                 G::Animation,
-                "Like Play animation, but blends into the clip over Seconds instead of at once, as Unity's Animator.CrossFade.",
+                "Like Play clip, but blends into the clip over Seconds instead of at once, as Unity's Animator.CrossFade on a layer above the base.",
                 const { &[GO, pin("Seconds", Number)] },
                 THEN,
                 Some("Clip"),
             ),
-            Op::StopAnimation => w(
-                "Stop animation",
-                "StopAnimation",
+            Op::StopClip => w(
+                "Stop clip",
+                "StopClip",
                 G::Animation,
                 "Blends the character from its clip back to its walking.",
                 const { &[GO] },
                 THEN,
                 None,
             ),
-            Op::SetAnimationSpeed => w(
-                "Set animation speed",
-                "SetAnimationSpeed",
+            Op::SetClipSpeed => w(
+                "Set clip speed",
+                "SetClipSpeed",
                 G::Animation,
-                "How fast the character's clips and walking play: 1 as made, 2 twice as fast, 0 frozen, as Unity's animator.speed.",
+                "How fast the clip playing over the walking plays: 1 as made, 2 twice as fast, 0 frozen, as Unity's AnimatorStateInfo.speed for that layer. Set animation speed (under The player) sets the walking's.",
                 const { &[GO, pin("Speed", Number)] },
                 THEN,
                 None,
             ),
-            Op::IsAnimationPlaying => w(
-                "Is animation playing",
-                "IsAnimationPlaying",
+            Op::IsClipPlaying => w(
+                "Is clip playing",
+                "IsClipPlaying",
                 G::Animation,
-                "True while the character plays this clip, as checking Unity's GetCurrentAnimatorStateInfo(0).IsName.",
+                "True while the character plays this clip over its walking, as checking Unity's GetCurrentAnimatorStateInfo(1).IsName.",
                 &[],
                 const { &[pin("Playing", YesNo)] },
                 Some("Clip"),
+            ),
+            Op::WalkPlayer => w(
+                "Walk the player",
+                "Player.Move",
+                G::Player,
+                "Walks the player one step at Velocity across the ground (metres a second along the world's X and Z), as Unity's CharacterController.Move. A Jump above 0 leaves the ground at that many metres a second upwards. It climbs slopes and ledges, falls and bumps into things by itself. Moved is how fast it really went, which is less when something is in the way. While any rules walk the player, the built-in walking is off.",
+                const { &[GO, pin("Velocity", Vector2), pin("Jump", Number)] },
+                const { &[flow("Then"), pin("Moved", Vector2)] },
+                None,
+            ),
+            Op::IsOnGround => w(
+                "Is on the ground",
+                "Player.isGrounded",
+                G::Player,
+                "True while the player's feet are on the ground or something solid, as Unity's CharacterController.isGrounded.",
+                &[],
+                const { &[pin("On ground", YesNo)] },
+                None,
+            ),
+            Op::JumpSpeed => w(
+                "Jump speed",
+                "Player.jumpSpeed",
+                G::Player,
+                "The up speed, metres a second, that makes the player rise as high as its jump height. A bigger character jumps higher.",
+                &[],
+                const { &[pin("Speed", Number)] },
+                None,
+            ),
+            Op::PlayerFacing => w(
+                "Facing of the player",
+                "Player.facing",
+                G::Player,
+                "Which way the player's body faces, in degrees around up: 0 faces along +Z and turning left adds. In third person this is the way the character looks.",
+                &[],
+                const { &[pin("Degrees", Number)] },
+                None,
+            ),
+            Op::SetPlayerFacing => w(
+                "Set facing",
+                "Player.facing =",
+                G::Player,
+                "Turns the player's body to face a number of degrees around up, then goes on along Then. The camera stays where it is.",
+                const { &[GO, pin("Degrees", Number)] },
+                THEN,
+                None,
+            ),
+            Op::PlayAnimation => w(
+                "Play animation",
+                "Animator.CrossFade",
+                G::Player,
+                "Fades the character into one of its animations over Fade seconds, as Unity's Animator.CrossFade: Idle, Walk, Run, Jump or Fall. Playing the one already playing changes nothing. Walk and Run keep their step when one fades into the other. While any rules play animations, the built-in choosing is off.",
+                const { &[GO, pin("Animation", Text), pin("Fade", Number)] },
+                THEN,
+                None,
+            ),
+            Op::SetAnimationSpeed => w(
+                "Set animation speed",
+                "Animator.speed =",
+                G::Player,
+                "How fast the character's animation plays: 1 is normal, 2 twice as fast, as Unity's Animator.speed. Then goes on along Then.",
+                const { &[GO, pin("Speed", Number)] },
+                THEN,
+                None,
+            ),
+            Op::PlayingAnimation => w(
+                "Playing animation",
+                "Animator.current",
+                G::Player,
+                "The name of the animation playing now: Idle, Walk, Run, Jump or Fall. Idle until one is played.",
+                &[],
+                const { &[pin("Animation", Text)] },
+                None,
+            ),
+            Op::StrideOf => w(
+                "Stride of",
+                "Animator.Stride",
+                G::Player,
+                "How fast the character's feet cover the ground in an animation at normal speed, metres a second. Divide the player's speed by it to play the animation as fast as the feet move. 0 for an animation that stands still, like Idle.",
+                const { &[pin("Animation", Text)] },
+                const { &[pin("Metres a second", Number)] },
+                None,
+            ),
+            Op::Atan2 => w(
+                "Atan2",
+                "Mathf.Atan2",
+                G::Mathf,
+                "The angle, in radians, of the point (X, Y) from the X axis, as Unity's Mathf.Atan2(y, x). Times Rad2Deg makes degrees. To face the way a velocity goes, give its x as Y and its y as X.",
+                const { &[pin("Y", Number), pin("X", Number)] },
+                const { &[pin("Radians", Number)] },
+                None,
+            ),
+            Op::MoveTowardsAngle => w(
+                "Move towards angle",
+                "Mathf.MoveTowardsAngle",
+                G::Mathf,
+                "Turns an angle in degrees towards another by at most Most degrees, the short way round, as Unity's Mathf.MoveTowardsAngle. It never goes past the target.",
+                const { &[pin("From", Number), pin("To", Number), pin("Most", Number)] },
+                const { &[pin("Result", Number)] },
+                None,
+            ),
+            Op::Rad2Deg => w(
+                "Rad2Deg",
+                "Mathf.Rad2Deg",
+                G::Mathf,
+                "Radians times this are degrees: 57.29578, as Unity's Mathf.Rad2Deg.",
+                &[],
+                const { &[pin("Value", Number)] },
+                None,
+            ),
+            Op::ClampLength => w(
+                "Clamp length",
+                "Vector2.ClampMagnitude",
+                G::Math,
+                "The same Vector2, made shorter if it is longer than Most, as Unity's Vector2.ClampMagnitude. Keeps walking diagonally from being faster.",
+                const { &[pin("Vector2", Vector2), pin("Most", Number)] },
+                const { &[pin("Result", Vector2)] },
+                None,
             ),
             Op::ParentOf => w(
                 "Parent of",

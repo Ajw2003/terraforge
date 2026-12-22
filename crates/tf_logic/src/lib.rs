@@ -22,6 +22,7 @@ pub mod names;
 pub mod node;
 pub mod others;
 pub mod plan;
+pub mod player_code;
 pub mod rotation;
 pub mod run;
 pub mod saved;
@@ -35,11 +36,13 @@ pub use csharp::{Line, class_name};
 pub use defs::{EnumDef, MethodDef, Param, StructDef};
 pub use items::Items;
 pub use node::PinInfo;
-pub use node::{Behaviour, Behaviours, Field, LogicNode, SCENE, ThingRef, Value, script_class};
+pub use node::{
+    Behaviour, Behaviours, Field, LogicNode, PLAYER, SCENE, ThingRef, Value, script_class,
+};
 pub use others::{link_scene, scene_issues};
 pub use run::{
-    AnimDo, Game, GameFrame, KeyChange, LogicError, MAX_RUNS_A_STEP, ScreenChange, SoundDo,
-    SoundPlay, find_sound, sound_key,
+    ANIMATIONS, AnimDo, Animation, Game, GameFrame, KeyChange, LogicError, MAX_RUNS_A_STEP,
+    ScreenChange, SoundDo, SoundPlay, find_sound, sound_key,
 };
 pub use saved::{SavedValue, SavedValues};
 pub use scripts::{

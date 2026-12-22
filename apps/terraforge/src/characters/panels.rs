@@ -45,6 +45,10 @@ impl EditorApp {
                 self.chars.preview = None;
                 if last {
                     self.message = "Your character is ready. It stays in the scene.".into();
+                    // Finishing the Rigging steps finishes a guide's step here too.
+                    if self.guide_step_in(crate::layout::Mode::Characters) {
+                        self.guide_next();
+                    }
                 } else {
                     self.chars.doc.next_step();
                     self.tool_for_step();

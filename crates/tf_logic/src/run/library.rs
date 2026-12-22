@@ -117,6 +117,33 @@ pub(super) fn lerp(kind: PinKind, a: &Value, b: &Value, t: f32) -> Value {
     }
 }
 
+/// Unity's Mathf.MoveTowardsAngle: degrees, the short way round, never
+/// past the target.
+pub(super) fn move_towards_angle(from: f32, to: f32, most: f32) -> f32 {
+    let delta = delta_angle(from, to);
+    if -most < delta && delta < most {
+        return to;
+    }
+    let to = from + delta;
+    if (to - from).abs() <= most {
+        to
+    } else {
+        from + (to - from).signum() * most
+    }
+}
+
+/// Unity's Mathf.DeltaAngle: the shortest turn from one angle to another,
+/// degrees, from -180 to 180.
+fn delta_angle(from: f32, to: f32) -> f32 {
+    // Mathf.Repeat(t, 360): t - floor(t / 360) * 360.
+    let t = to - from;
+    let mut d = (t - (t / 360.0).floor() * 360.0).clamp(0.0, 360.0);
+    if d > 180.0 {
+        d -= 360.0;
+    }
+    d
+}
+
 /// MoveTowards on a float, Position or Vector2, as Unity writes it.
 pub(super) fn move_towards(kind: PinKind, from: &Value, to: &Value, most: f32) -> Value {
     fn vector<const N: usize>(from: [f32; N], to: [f32; N], most: f32) -> [f32; N] {
@@ -252,6 +279,15 @@ mod tests {
             2.0,
         );
         assert_eq!(v, Value::Number(10.0));
+    }
+
+    #[test]
+    fn move_towards_angle_goes_the_short_way() {
+        // Unity: MoveTowardsAngle(350, 10, 5) is 355, (10, 350, 5) is 5.
+        assert!((move_towards_angle(350.0, 10.0, 5.0) - 355.0).abs() < 1e-4);
+        assert!((move_towards_angle(10.0, 350.0, 5.0) - 5.0).abs() < 1e-4);
+        assert_eq!(move_towards_angle(10.0, 12.0, 5.0), 12.0);
+        assert!((move_towards_angle(0.0, 180.0, 5.0) - 5.0).abs() < 1e-4);
     }
 
     #[test]
