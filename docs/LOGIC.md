@@ -188,6 +188,12 @@ open; the rest start folded.
   animation and Set animation speed. Pick clips from the
   character's own, made in Characters and Rigging. Only the character animates so far: models
   and Library objects have no clips.
+- The **Effects** group is Unity's ParticleSystem (picture: docs/design/unity-csharp/app-effects.png):
+  **Play effect** (`PlayEffect("Sparks", thing, offset)`) plays the scene's effect, made in
+  Effects mode, at a thing (an empty Thing is the rules' own; link The player for the player),
+  moved by Offset and following it as it moves. A repeating effect plays until **Stop effects**
+  (`StopEffects(thing)`), which lets the particles already out fade. Effects are drawn over the
+  view, so for now a hill or a wall doesn't hide them.
 - See **Types and variables** below for fields, local variables and constants.
 
 ## The player's own code

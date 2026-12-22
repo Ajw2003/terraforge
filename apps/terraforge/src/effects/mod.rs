@@ -7,6 +7,7 @@
 
 mod panel;
 mod view;
+pub use view::Projector;
 
 use crate::app::EditorApp;
 use crate::history::Snapshot;

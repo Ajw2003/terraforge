@@ -1066,6 +1066,18 @@ namespace TerraForge
         /// <summary>Wait until this is true, checking once a step: <c>await WaitUntil(() => doorOpen);</c></summary>
         public UntilWait WaitUntil(Func<bool> until) => new UntilWait(until);
         public void StopPlay() => Host.Stop();
+        /// <summary>Plays the scene's effect at the thing, moved by offset, and following it, as ParticleSystem.Play.</summary>
+        public void PlayEffect(string effect, Thing thing, Position offset)
+        {
+            Need(thing, "play an effect on");
+            Host.Effect(effect ?? "", thing.Id, offset, false);
+        }
+        /// <summary>Stops the effects on the thing, as ParticleSystem.Stop.</summary>
+        public void StopEffects(Thing thing)
+        {
+            Need(thing, "stop the effects on");
+            Host.Effect("", thing.Id, default, true);
+        }
         /// <summary>Takes the thing out of the game for good, as Unity's <c>Destroy(gameObject)</c>. Stop brings it back.</summary>
         public void Destroy(Thing thing)
         {
