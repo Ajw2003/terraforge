@@ -1,2 +1,0 @@
-- New: Animation clips boxes, as Unity's Animator on a layer above the walking: Play clip, Fade into clip, Stop clip, Set clip speed, Is clip playing and When a clip ends play your Third-person character's own clips over its walking, like a wave or a sword swing. C# scripts get the same.
-- Good to know: Only the character you play as animates so far; models and Library objects have no clips yet.
