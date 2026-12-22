@@ -59,6 +59,24 @@ impl Session {
     }
 }
 
+/// An effect a rule started: its own copy (so Stop effects can end it), the
+/// thing it follows (None for the player), and where it stands now.
+struct RuleEffect {
+    on: Option<u64>,
+    offset: Vec3,
+    effect: tf_fx::Effect,
+    sim: tf_fx::Sim,
+    at: Vec3,
+}
+
+/// The world around an effect while playing: no wind or water of its own.
+fn play_env() -> tf_fx::Env<'static> {
+    tf_fx::Env {
+        water_level: None,
+        ..tf_fx::Env::calm()
+    }
+}
+
 /// A sound a rule started: the name the box gave, the thing it plays from.
 struct RuleVoice {
     name: String,
@@ -144,6 +162,8 @@ pub struct Session {
     voices: Vec<RuleVoice>,
     /// Problems already put in Notices this play, so each is told once.
     told: Vec<String>,
+    /// Effects the rules started, while they play.
+    effects: Vec<RuleEffect>,
     /// Shift, Control and Alt last frame.
     mods: egui::Modifiers,
 }
@@ -426,6 +446,7 @@ impl EditorApp {
             saved,
             voices: Vec::new(),
             told: Vec::new(),
+            effects: Vec::new(),
             mods: egui::Modifiers::NONE,
             note,
             told_slow: false,
@@ -760,6 +781,7 @@ impl EditorApp {
         }
         self.play_rule_sounds(sounds);
         self.play_rule_animations();
+        self.play_rule_effects(if paused { 0.0 } else { dt * speed });
         ctx.request_repaint();
     }
 
@@ -876,6 +898,78 @@ impl EditorApp {
         let ended = a.take_ended();
         s.game.set_animation(a.playing().map(str::to_owned), ended);
         Self::tell_once(&mut s.told, &mut self.notices, problems);
+    }
+
+    /// Play effect and Stop effects: the scene's effect runs where its
+    /// thing is, `seconds` on.
+    fn play_rule_effects(&mut self, seconds: f32) {
+        let Some(s) = &mut self.play.session else {
+            return;
+        };
+        let env = play_env();
+        let mut problems = Vec::new();
+        for e in s.game.take_effects() {
+            if e.stop {
+                for r in s.effects.iter_mut().filter(|r| r.on == e.on) {
+                    // No new particles from now; those out fade as they would.
+                    r.effect.repeats = false;
+                    r.effect.duration = r.effect.duration.min(r.sim.time);
+                }
+                continue;
+            }
+            let scene = &self.fx.effect;
+            if scene.emitters.is_empty() {
+                problems.push(
+                    "A Play effect box ran, and this scene has no effect yet. Make one in Effects mode."
+                        .to_owned(),
+                );
+                continue;
+            }
+            if !e.name.trim().is_empty() && !e.name.trim().eq_ignore_ascii_case(scene.name.trim()) {
+                problems.push(format!(
+                    "A Play effect box asked for {}, and this scene's effect is called {}. Pick it in the box's settings.",
+                    e.name.trim(),
+                    scene.name.trim()
+                ));
+                continue;
+            }
+            s.effects.push(RuleEffect {
+                on: e.on,
+                offset: e.offset,
+                sim: tf_fx::Sim::new(scene, &env),
+                effect: scene.clone(),
+                at: Vec3::ZERO,
+            });
+        }
+        let world = &s.game.world;
+        for r in &mut s.effects {
+            let base = match r.on {
+                Some(id) => world.pose(id).map_or(r.at - r.offset, |p| p.position),
+                None => world.player_position(),
+            };
+            r.at = base + r.offset;
+            r.sim.advance(&r.effect, &env, seconds);
+        }
+        s.effects.retain(|r| !r.sim.finished(&r.effect));
+        Self::tell_once(&mut s.told, &mut self.notices, problems);
+    }
+
+    /// The rules' effects, over the 3D view through the play camera.
+    fn draw_play_effects(&mut self, ui: &egui::Ui, rect: egui::Rect) {
+        let Some(s) = &mut self.play.session else {
+            return;
+        };
+        let effects = std::mem::take(&mut s.effects);
+        let painter = ui.painter_at(rect);
+        let camera = self.camera.clone();
+        for r in &effects {
+            // shortcut: drawn over the view, not hidden behind hills or walls; draw them in the 3D pass if that shows.
+            let proj = crate::effects::Projector::for_play(&camera, rect, r.at);
+            self.draw_effect(ui.ctx(), &painter, &proj, &r.effect, &r.sim);
+        }
+        if let Some(s) = &mut self.play.session {
+            s.effects = effects;
+        }
     }
 
     fn tell_once(told: &mut Vec<String>, notices: &mut Vec<String>, problems: Vec<String>) {
@@ -1016,6 +1110,7 @@ impl EditorApp {
 
     /// The strip on top of the 3D view while playing.
     pub fn play_strip(&mut self, ui: &mut egui::Ui, rect: egui::Rect) {
+        self.draw_play_effects(ui, rect);
         self.game_ui_play_draw(ui, rect);
         let Some(s) = &self.play.session else { return };
         let paused = s.game.world.clock.paused;
@@ -1653,6 +1748,56 @@ mod tests {
             "{:?}",
             a.notices
         );
+    }
+
+    #[test]
+    fn play_effect_runs_the_scenes_effect_where_its_thing_is() {
+        use tf_logic::{Behaviour, LogicNode, Op};
+        let mut a = editor();
+        a.fx.effect = tf_fx::Preset::Sparks.effect();
+        // One burst, not repeating: it ends by itself.
+        a.fx.effect.repeats = false;
+        let name = a.fx.effect.name.clone();
+        // When play starts: PlayEffect(<the scene's effect>, Player, offset).
+        let mut rules = Behaviour::new("Sparker");
+        let start = rules.graph.add(LogicNode::new(Op::PlayStarts), [0.0, 0.0]);
+        let mut play = LogicNode::new(Op::PlayEffect);
+        play.name = name;
+        play.values[2] = Some(tf_logic::Value::Position([0.0, 2.0, 0.0]));
+        let play = rules.graph.add(play, [0.0, 0.0]);
+        let player = rules.graph.add(LogicNode::new(Op::ThePlayer), [0.0, 0.0]);
+        let link = |b: &mut Behaviour, x, xp, y, yp| {
+            b.graph
+                .connect(
+                    tf_graph::OutPin { node: x, pin: xp },
+                    tf_graph::InPin { node: y, pin: yp },
+                )
+                .unwrap();
+        };
+        link(&mut rules, start, 0, play, 0);
+        link(&mut rules, player, 0, play, 1);
+        a.logic
+            .behaviours
+            .insert(tf_logic::SCENE.into(), vec![rules]);
+        a.start_play();
+        a.play
+            .session
+            .as_mut()
+            .unwrap()
+            .game
+            .step_once(&Actions::default());
+        a.play_rule_effects(0.3);
+        let s = a.play.session.as_ref().unwrap();
+        assert_eq!(s.effects.len(), 1, "{:?}", a.notices);
+        let r = &s.effects[0];
+        let at = s.game.world.player_position() + Vec3::Y * 2.0;
+        assert!(r.at.distance(at) < 1e-3);
+        assert!(!r.sim.particles.is_empty(), "sparks fly");
+        // It ends by itself once its particles are gone.
+        for _ in 0..600 {
+            a.play_rule_effects(0.05);
+        }
+        assert!(a.play.session.as_ref().unwrap().effects.is_empty());
     }
 
     #[test]

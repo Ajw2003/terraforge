@@ -31,6 +31,8 @@ pub(super) struct Names {
     pub scenes: Vec<String>,
     /// The character's clips, for the Animation boxes.
     pub clips: Vec<String>,
+    /// The scene's effect, for Play effect.
+    pub effects: Vec<String>,
 }
 
 /// What changed on the box.
@@ -169,6 +171,11 @@ impl EditorApp {
                 .into_iter()
                 .map(|l| self.logic.layers.name(l).to_owned())
                 .collect(),
+            effects: if self.fx.effect.emitters.is_empty() {
+                Vec::new()
+            } else {
+                vec![self.fx.effect.name.trim().to_owned()]
+            },
             clips: self
                 .chars
                 .doc
@@ -316,6 +323,17 @@ pub(super) fn name_picker(
                 new: None,
                 must_exist: true,
                 empty: "",
+                spot: None,
+            },
+        ),
+        "Effect" => (
+            plain(&names.effects),
+            Picker {
+                what: "effect",
+                note: "Effect\nThe scene's effect, made in Effects mode.",
+                new: None,
+                must_exist: false,
+                empty: "This scene has no effect yet. Make one in Effects mode.",
                 spot: None,
             },
         ),

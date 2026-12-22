@@ -78,7 +78,7 @@ Have = works now. Partial = some of it. Missing = not there. Elsewhere = another
 | Stop, volume, pitch, music that loops | Sound group: Play sound on loop, Stop sound, Set sound volume, Set sound pitch, Is sound playing | Have |
 | `Animator`: play a clip, crossfade, speed, clip ended | Animation group, on the Third-person character | Partial |
 | Play a Timeline (`PlayableDirector`) | None | Missing |
-| Particle effects (`ParticleSystem.Play`) | Effects can't be placed or started | Missing |
+| Particle effects (`ParticleSystem.Play`) | Play effect, Stop effects (the scene's effect, on a thing) | Have |
 | Change a colour or material (`renderer.material.color`) | None | Missing |
 | Lights on and off, colour, brightness | None | Missing |
 | **Camera and UI** | | |
@@ -294,3 +294,6 @@ Slice 2 comes as two PRs, so each is small enough to check properly.
   Stop animation, Set animation speed, Is animation playing and When an animation ends, playing
   the Third-person character's own clips over its walking. Models and Library objects have no
   clips yet, so only the character animates.
+- **8c, effects:** the Effects group, Unity's ParticleSystem: Play effect and Stop effects run
+  the scene's effect on a thing while playing, drawn over the view. Colours and lights (8d)
+  need the renderer to tint solid things and to have lights of its own, so they come next.
