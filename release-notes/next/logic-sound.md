@@ -1,0 +1,1 @@
+- New: Sounds that keep playing, as Unity's AudioSource: Play sound on loop for music or an engine, Stop sound, Set sound volume, Set sound pitch and Is sound playing. Sounds from a thing follow it as it moves, and stop when play stops. C# scripts get the same.

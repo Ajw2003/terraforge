@@ -396,6 +396,80 @@ pub fn play_sound() -> R {
     )
 }
 
+/// Play sound on loop, Set sound volume, Set sound pitch, Stop sound and
+/// Is sound playing, on a thing's rules.
+pub fn sounds() -> R {
+    use tf_logic::SoundDo;
+    let (mut s, p) = prop(8.0, 0.0, &[])?;
+    let mut r = Rules::new();
+    let every = r.add(Op::EveryStep);
+    let looped = r.named(Op::PlaySoundLooping, "Hum");
+    let volume = r.named(Op::SetSoundVolume, "Hum");
+    r.set(volume, 1, n(0.5));
+    let pitch = r.named(Op::SetSoundPitch, "Hum");
+    r.set(pitch, 1, n(2.0));
+    let stop = r.named(Op::StopSound, "Hum");
+    let end = chain(&mut r, (every, 0), &[looped, volume, pitch, stop]);
+    let on = r.named(Op::IsSoundPlaying, "Hum");
+    r.keep(end, "on", Some((on, 0)));
+    put(
+        &mut s,
+        &p.key.clone(),
+        behaviour(r, vec![field("on", PinKind::YesNo)])?,
+    );
+    play(&mut s, 0.2)?;
+    // shortcut: tests clear the mixer every frame (no sound card), so this
+    // reads what the game asks the mixer for and tells it what plays.
+    let game = &mut s.app().play.session.as_mut().expect("playing").game;
+    game.step_once(&tf_play::Actions::default());
+    let sounds = game.take_sounds();
+    let what: Vec<SoundDo> = sounds.iter().map(|x| x.what).collect();
+    want(
+        what == [
+            SoundDo::Loop,
+            SoundDo::Volume(0.5),
+            SoundDo::Pitch(2.0),
+            SoundDo::Stop,
+        ],
+        || {
+            format!(
+                "the boxes should loop, set volume 0.5, set pitch 2 and stop, in that order: {sounds:?}"
+            )
+        },
+    )?;
+    let from = sounds[0].from;
+    want(
+        sounds.iter().all(|x| {
+            x.name == "Hum" && x.from == from && x.at.is_some_and(|at| at.distance(p.start) < 1.0)
+        }) && from.is_some(),
+        || {
+            format!(
+                "each should be the thing's Hum, from where the thing is, {}: {sounds:?}",
+                p.start
+            )
+        },
+    )?;
+    game.set_playing_sounds(vec![("hum.wav".into(), from)]);
+    game.step_once(&tf_play::Actions::default());
+    is(
+        &s,
+        &p.key,
+        "on",
+        Value::YesNo(true),
+        "Is sound playing while the thing's hum plays",
+    )?;
+    let game = &mut s.app().play.session.as_mut().expect("playing").game;
+    game.set_playing_sounds(vec![("hum".into(), None)]);
+    game.step_once(&tf_play::Actions::default());
+    is(
+        &s,
+        &p.key,
+        "on",
+        Value::YesNo(false),
+        "Is sound playing when only the whole scene plays a hum",
+    )
+}
+
 // ---- Turning, size, copies, attaching, names --------------------------------------
 
 /// Rules on a Moved by logic prop; play `seconds`.

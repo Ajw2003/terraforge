@@ -2339,6 +2339,85 @@ fn scene_name_and_load_scene_run_the_same_in_csharp() {
     assert_eq!(run(game), want, "{cs}");
 }
 
+/// Sounds that loop, change and stop, and Is sound playing: the graph and
+/// C# ask for the same sounds and hear the same answer.
+#[test]
+fn looping_sounds_run_the_same_in_csharp() {
+    use tf_logic::{Field, PinKind, SoundDo};
+    let mut g: Graph<LogicNode> = Graph::new();
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    // void WhenPlayStarts() { PlaySoundLooping("Engine"); SetSoundVolume("Engine", 0.5f);
+    //     SetSoundPitch("Engine", 2f); StopSound("Horn"); }
+    // void EveryStep(float seconds) { on = IsSoundPlaying("Engine"); ShowText($"{on}"); }
+    let start = add(&mut g, Op::PlayStarts, "");
+    let looped = add(&mut g, Op::PlaySoundLooping, "Engine");
+    let volume = add(&mut g, Op::SetSoundVolume, "Engine");
+    g.node_mut(volume).unwrap().kind.values[1] = Some(Value::Number(0.5));
+    let pitch = add(&mut g, Op::SetSoundPitch, "Engine");
+    g.node_mut(pitch).unwrap().kind.values[1] = Some(Value::Number(2.0));
+    let stop = add(&mut g, Op::StopSound, "Horn");
+    link(&mut g, start, 0, looped, 0);
+    link(&mut g, looped, 0, volume, 0);
+    link(&mut g, volume, 0, pitch, 0);
+    link(&mut g, pitch, 0, stop, 0);
+    let every = add(&mut g, Op::EveryStep, "");
+    let playing = add(&mut g, Op::IsSoundPlaying, "Engine");
+    let set_on = add(&mut g, Op::SetVariable, "on");
+    link(&mut g, every, 0, set_on, 0);
+    link(&mut g, playing, 0, set_on, 1);
+    let show = add(&mut g, Op::ShowText, "");
+    let text = add(&mut g, Op::TextWithValues, "{on}");
+    link(&mut g, set_on, 0, show, 0);
+    link(&mut g, text, 0, show, 1);
+    let b = Behaviour {
+        name: "Engine".into(),
+        graph: g,
+        fields: vec![Field::new("on", PinKind::YesNo)],
+        ..Behaviour::default()
+    };
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    let run = |mut game: Game| {
+        game.step_once(&Actions::default());
+        let sounds = game.take_sounds();
+        let what: Vec<(String, SoundDo)> =
+            sounds.iter().map(|s| (s.name.clone(), s.what)).collect();
+        let door = sounds[0].from;
+        assert!(door.is_some() && sounds.iter().all(|s| s.from == door));
+        game.set_playing_sounds(vec![("engine.wav".into(), door)]);
+        game.step_once(&Actions::default());
+        assert!(game.error().is_none(), "{:?}", game.error());
+        (what, game.shown_text().map(str::to_owned))
+    };
+    let want = (
+        vec![
+            ("Engine".to_owned(), SoundDo::Loop),
+            ("Engine".to_owned(), SoundDo::Volume(0.5)),
+            ("Engine".to_owned(), SoundDo::Pitch(2.0)),
+            ("Horn".to_owned(), SoundDo::Stop),
+        ],
+        Some("True".to_owned()),
+    );
+    assert_eq!(run(Game::new(world(), &on_door(b.clone()))), want);
+    if !have_dotnet() {
+        return;
+    }
+    let cs = csharp::text(&b);
+    let scripts = on_door(Behaviour::script(&b.name, cs.clone()));
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game), want, "{cs}");
+}
+
 /// Coins that play a sound, tell the scene and destroy themselves: the
 /// graphs and the same rules in C# play alike.
 #[test]

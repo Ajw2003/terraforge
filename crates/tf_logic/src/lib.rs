@@ -42,7 +42,7 @@ pub use node::{
 pub use others::{link_scene, scene_issues};
 pub use run::{
     ANIMATIONS, Animation, Game, GameFrame, KeyChange, LogicError, MAX_RUNS_A_STEP, ScreenChange,
-    SoundPlay, find_sound,
+    SoundDo, SoundPlay, find_sound, sound_key,
 };
 pub use saved::{SavedValue, SavedValues};
 pub use scripts::{

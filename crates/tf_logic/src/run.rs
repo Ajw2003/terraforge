@@ -110,6 +110,34 @@ pub struct SoundPlay {
     pub name: String,
     /// Where it plays from; none for the whole scene's rules.
     pub at: Option<Vec3>,
+    /// The thing it plays from, and follows; none for the whole scene's.
+    pub from: Option<u64>,
+    pub what: SoundDo,
+}
+
+/// What a sound box does.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum SoundDo {
+    /// Play it once: Play a sound.
+    #[default]
+    Once,
+    /// Play it until stopped.
+    Loop,
+    /// Stop it, or every sound from the thing when the name is empty.
+    Stop,
+    Volume(f32),
+    Pitch(f32),
+}
+
+/// A sound's name as Play a sound matches it to a file: no ending, and
+/// spaces, dashes and underscores the same, in any case.
+pub fn sound_key(name: &str) -> String {
+    let name = name.trim();
+    let stem = std::path::Path::new(name)
+        .file_stem()
+        .and_then(|x| x.to_str())
+        .unwrap_or(name);
+    names::key(&stem.replace(['_', '-'], " "))
 }
 
 /// The scene sound file a Play a sound box means: the file itself
@@ -308,6 +336,9 @@ pub struct Game {
     /// Play a sound: the sound's name and where it plays from, waiting for
     /// the editor (or a built game) to play them.
     sounds: Vec<SoundPlay>,
+    /// Sounds playing now, by the name they were started with and the
+    /// thing they play from, as the app last said.
+    playing_sounds: Vec<(String, Option<u64>)>,
     started: bool,
     text: Option<(String, u64)>,
     stop: bool,
@@ -444,6 +475,7 @@ impl Game {
             values: BTreeMap::new(),
             screens: Vec::new(),
             sounds: Vec::new(),
+            playing_sounds: Vec::new(),
             started: false,
             text: None,
             stop: false,
@@ -805,6 +837,19 @@ impl Game {
     }
 
     /// Play a sound since the last call, oldest first.
+    /// The sounds playing now, by the name each was started with and the
+    /// thing it plays from, for Is sound playing. Call it each frame.
+    pub fn set_playing_sounds(&mut self, playing: Vec<(String, Option<u64>)>) {
+        self.playing_sounds = playing;
+    }
+
+    fn sound_playing(&self, name: &str, from: Option<u64>) -> bool {
+        let want = sound_key(name);
+        self.playing_sounds
+            .iter()
+            .any(|(n, f)| *f == from && sound_key(n) == want)
+    }
+
     pub fn take_sounds(&mut self) -> Vec<SoundPlay> {
         std::mem::take(&mut self.sounds)
     }
@@ -1140,6 +1185,7 @@ impl Game {
             speed: self.world.clock.speed,
             saved: std::mem::take(&mut self.saved_for_scripts).then(|| self.saved.clone()),
             scene: inputs.first.then(|| self.scene_name.clone()),
+            playing: self.playing_sounds.clone(),
             mouse: (
                 Some(self.controls.position.to_array()),
                 self.controls.moved.to_array(),
@@ -1227,9 +1273,23 @@ impl Game {
                 ScriptCommand::SetActive(id, on) => {
                     self.act_on(if on { Op::Show } else { Op::Hide }, id)
                 }
-                ScriptCommand::PlaySound(name, at) => {
-                    let at = at.and_then(|id| self.world.pose(id)).map(|p| p.position);
-                    self.sounds.push(SoundPlay { name, at });
+                ScriptCommand::PlaySound(name, from) => {
+                    let at = from.and_then(|id| self.world.pose(id)).map(|p| p.position);
+                    self.sounds.push(SoundPlay {
+                        name,
+                        at,
+                        from,
+                        what: SoundDo::Once,
+                    });
+                }
+                ScriptCommand::Sound(name, from, what) => {
+                    let at = from.and_then(|id| self.world.pose(id)).map(|p| p.position);
+                    self.sounds.push(SoundPlay {
+                        name,
+                        at,
+                        from,
+                        what,
+                    });
                 }
                 ScriptCommand::Value(n, v) => {
                     self.values.insert(names::key(&n), v);
@@ -1996,14 +2056,31 @@ impl Game {
                             self.act_on(op, target);
                             go(&mut task.stack, graph.plan, id, 0);
                         }
-                        Op::PlaySound => {
-                            let at = self.instances[task.instance]
-                                .me
-                                .and_then(|me| self.world.pose(me))
-                                .map(|p| p.position);
+                        Op::PlaySound
+                        | Op::PlaySoundLooping
+                        | Op::StopSound
+                        | Op::SetSoundVolume
+                        | Op::SetSoundPitch => {
+                            let from = self.instances[task.instance].me;
+                            let at = from.and_then(|me| self.world.pose(me)).map(|p| p.position);
+                            let what = match op {
+                                Op::PlaySoundLooping => SoundDo::Loop,
+                                Op::StopSound => SoundDo::Stop,
+                                Op::SetSoundVolume => SoundDo::Volume(
+                                    self.input(graph, task, id, 1, runs)?
+                                        .number()
+                                        .clamp(0.0, 1.0),
+                                ),
+                                Op::SetSoundPitch => {
+                                    SoundDo::Pitch(self.input(graph, task, id, 1, runs)?.number())
+                                }
+                                _ => SoundDo::Once,
+                            };
                             self.sounds.push(SoundPlay {
                                 name: node.kind.name.trim().to_owned(),
                                 at,
+                                from,
+                                what,
                             });
                             go(&mut task.stack, graph.plan, id, 0);
                         }
@@ -2951,6 +3028,10 @@ impl Game {
             Op::SecondsPlayed => Value::Number(self.world.clock.seconds() as f32),
             Op::GameSpeed => Value::Number(self.world.clock.speed),
             Op::SceneName => Value::Text(self.scene_name.clone()),
+            Op::IsSoundPlaying => {
+                let from = self.instances[task.instance].me;
+                Value::YesNo(self.sound_playing(&k.name, from))
+            }
             Op::LoadInt | Op::LoadFloat | Op::LoadString => {
                 use crate::SavedValue as S;
                 let key = self.input(graph, task, node, 0, runs)?.text();

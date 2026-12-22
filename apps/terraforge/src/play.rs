@@ -59,6 +59,13 @@ impl Session {
     }
 }
 
+/// A sound a rule started: the name the box gave, the thing it plays from.
+struct RuleVoice {
+    name: String,
+    from: Option<u64>,
+    id: tf_sound::VoiceId,
+}
+
 /// The file a game's saved values (PlayerPrefs) live in, between plays.
 struct SavedFile {
     path: Option<std::path::PathBuf>,
@@ -133,6 +140,8 @@ pub struct Session {
     buttons_down: [bool; 3],
     /// Where the game's saved values are kept between plays.
     saved: SavedFile,
+    /// Sounds the rules started, while they play.
+    voices: Vec<RuleVoice>,
     /// Shift, Control and Alt last frame.
     mods: egui::Modifiers,
     /// Gamepads, read each frame; None where the computer offers no way to.
@@ -420,6 +429,7 @@ impl EditorApp {
             mouse_held: false,
             buttons_down: [false; 3],
             saved,
+            voices: Vec::new(),
             mods: egui::Modifiers::NONE,
             pads: gilrs::Gilrs::new().ok(),
             note,
@@ -451,6 +461,7 @@ impl EditorApp {
         if let Some(m) = s.keep_saved() {
             self.notices.push(m);
         }
+        self.stop_rule_sounds(&s);
         self.camera = s.editor_camera.clone();
         self.put_levels_away();
         // Things hidden for editing were drawn while playing: draw again.
@@ -795,7 +806,40 @@ impl EditorApp {
     /// that name once, from where its thing is. A name the scene has no
     /// sound for is told once in Notices.
     fn play_rule_sounds(&mut self, sounds: Vec<tf_logic::SoundPlay>) {
+        use tf_logic::SoundDo;
         for p in sounds {
+            let Some(s) = &mut self.play.session else {
+                return;
+            };
+            // The playing sounds this box means: its name from its thing,
+            // or every sound from the thing when Stop sound names none.
+            let key = tf_logic::sound_key(&p.name);
+            let hits: Vec<tf_sound::VoiceId> = s
+                .voices
+                .iter()
+                .filter(|v| {
+                    v.from == p.from && (key.is_empty() || tf_logic::sound_key(&v.name) == key)
+                })
+                .map(|v| v.id)
+                .collect();
+            match p.what {
+                SoundDo::Stop => {
+                    self.sound
+                        .with_mixer(|m| hits.iter().for_each(|&id| m.stop(id, 0.05)));
+                    continue;
+                }
+                SoundDo::Volume(v) => {
+                    self.sound
+                        .with_mixer(|m| hits.iter().for_each(|&id| m.set_volume(id, v, 0.05)));
+                    continue;
+                }
+                SoundDo::Pitch(x) => {
+                    self.sound
+                        .with_mixer(|m| hits.iter().for_each(|&id| m.set_pitch(id, x)));
+                    continue;
+                }
+                SoundDo::Once | SoundDo::Loop => {}
+            }
             let names: Vec<String> = self.sound.store.names().map(str::to_owned).collect();
             let Some(file) = tf_logic::find_sound(&p.name, names.iter().map(String::as_str)) else {
                 let text = format!(
@@ -817,11 +861,49 @@ impl EditorApp {
                 None => tf_sound::Place::Everywhere,
             };
             let play = tf_sound::Play {
-                volume: 1.0,
+                looping: p.what == SoundDo::Loop,
                 ..tf_sound::Play::once(place)
             };
-            self.sound.with_mixer(|m| m.play(data, play));
+            if let Some(id) = self.sound.with_mixer(|m| m.play(data, play))
+                && let Some(s) = &mut self.play.session
+            {
+                s.voices.push(RuleVoice {
+                    name: p.name.clone(),
+                    from: p.from,
+                    id,
+                });
+            }
         }
+        self.follow_rule_sounds();
+    }
+
+    /// Sounds the rules started follow their things, and the game hears
+    /// which still play (Is sound playing).
+    fn follow_rule_sounds(&mut self) {
+        let Some(s) = &mut self.play.session else {
+            return;
+        };
+        let world = &s.game.world;
+        let voices = &mut s.voices;
+        self.sound.with_mixer(|m| {
+            voices.retain(|v| m.is_playing(v.id));
+            for v in voices.iter() {
+                if let Some(p) = v.from.and_then(|t| world.pose(t)) {
+                    m.set_place(
+                        v.id,
+                        tf_sound::Place::At(p.position, tf_sound::Falloff::default()),
+                    );
+                }
+            }
+        });
+        let playing = s.voices.iter().map(|v| (v.name.clone(), v.from)).collect();
+        s.game.set_playing_sounds(playing);
+    }
+
+    /// Play stopped or another level began: the rules' sounds fade out.
+    pub(crate) fn stop_rule_sounds(&mut self, s: &Session) {
+        self.sound
+            .with_mixer(|m| s.voices.iter().for_each(|v| m.stop(v.id, 0.2)));
     }
 
     /// Draw Model-mode models where play has moved them.
@@ -1462,6 +1544,66 @@ mod tests {
             serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(saved.get("plays"), Some(&SavedValue::Int(2)));
+    }
+
+    #[test]
+    fn a_looping_sound_plays_until_play_stops() {
+        use tf_graph::{InPin, OutPin};
+        use tf_logic::{Behaviour, Field, LogicNode, Op, PinKind};
+        let mut a = editor();
+        let beep = tf_sound::SoundData::from_mono(&[0.0, 0.5, -0.5, 0.25]);
+        a.sound.store.insert(
+            "engine.wav",
+            tf_sound::wav_bytes(&beep.frames, tf_sound::Channels::Mono),
+        );
+        // When play starts: PlaySoundLooping("Engine").
+        // Every step: on = IsSoundPlaying("Engine"); ShowText($"{on}").
+        let mut rules = Behaviour::new("Music");
+        rules.fields = vec![Field::new("on", PinKind::YesNo)];
+        let g = &mut rules.graph;
+        let start = g.add(LogicNode::new(Op::PlayStarts), [0.0, 0.0]);
+        let mut looped = LogicNode::new(Op::PlaySoundLooping);
+        looped.name = "Engine".into();
+        let looped = g.add(looped, [0.0, 0.0]);
+        let every = g.add(LogicNode::new(Op::EveryStep), [0.0, 0.0]);
+        let mut playing = LogicNode::new(Op::IsSoundPlaying);
+        playing.name = "Engine".into();
+        let playing = g.add(playing, [0.0, 0.0]);
+        let mut set = LogicNode::new(Op::SetVariable);
+        set.name = "on".into();
+        let set = g.add(set, [0.0, 0.0]);
+        let show = g.add(LogicNode::new(Op::ShowText), [0.0, 0.0]);
+        let mut text = LogicNode::new(Op::TextWithValues);
+        text.name = "{on}".into();
+        let text = g.add(text, [0.0, 0.0]);
+        let mut link = |a, ap, b, bp| {
+            g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+                .unwrap();
+        };
+        link(start, 0, looped, 0);
+        link(every, 0, set, 0);
+        link(playing, 0, set, 1);
+        link(set, 0, show, 0);
+        link(text, 0, show, 1);
+        a.logic
+            .behaviours
+            .insert(tf_logic::SCENE.into(), vec![rules]);
+        a.start_play();
+        let step = |a: &mut EditorApp| {
+            let s = a.play.session.as_mut().unwrap();
+            s.game.step_once(&Actions::default());
+            assert!(s.game.error().is_none(), "{:?}", s.game.error());
+            let sounds = s.game.take_sounds();
+            a.play_rule_sounds(sounds);
+        };
+        step(&mut a);
+        let id = a.play.session.as_ref().unwrap().voices[0].id;
+        assert_eq!(a.sound.with_mixer(|m| m.is_playing(id)), Some(true));
+        step(&mut a);
+        let s = a.play.session.as_ref().unwrap();
+        assert_eq!(s.game.shown_text(), Some("True"));
+        a.stop_play(None);
+        assert_eq!(a.sound.with_mixer(|m| m.is_playing(id)), Some(false));
     }
 
     fn walk_ahead(a: &mut EditorApp, steps: usize) {

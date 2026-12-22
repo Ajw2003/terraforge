@@ -381,3 +381,29 @@ fn store_reads_each_file_once_and_names_do_not_clash() {
     assert!(Arc::ptr_eq(&a, &b));
     assert!(store.sound("missing.wav").is_err());
 }
+
+#[test]
+fn pitch_plays_faster_and_between_frames() {
+    let ramp = Arc::new(SoundData::new(
+        (0..100).map(|i| [i as f32 / 100.0; 2]).collect(),
+    ));
+    let mut m = Mixer::new();
+    let id = m.play(
+        ramp.clone(),
+        Play {
+            pitch: 2.0,
+            ..Play::once(Place::Everywhere)
+        },
+    );
+    let mut out = vec![[0.0f32; 2]; 60];
+    m.mix(&mut out);
+    // Twice as fast: every other frame, and done in half the frames.
+    assert!((out[3][0] - 0.06).abs() < 1e-3, "{}", out[3][0]);
+    assert!(!m.is_playing(id));
+    let id = m.play(ramp, Play::once(Place::Everywhere));
+    m.set_pitch(id, 0.5);
+    let mut out = vec![[0.0f32; 2]; 4];
+    m.mix(&mut out);
+    // Half as fast: halfway between frames 1 and 2.
+    assert!((out[3][0] - 0.015).abs() < 1e-3, "{}", out[3][0]);
+}

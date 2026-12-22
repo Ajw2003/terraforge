@@ -136,20 +136,24 @@ impl LogicState {
             .extend(added.iter().cloned());
     }
 
-    /// The sound names every Play a sound box and every C# `PlaySound("...")`
-    /// asks for, so the scene keeps those sound files.
+    /// The sound names every Play a sound or Play sound on loop box and
+    /// every C# `PlaySound("...")` or `PlaySoundLooping("...")` asks for, so the scene keeps those sound files.
     pub fn sounds_played(&self) -> Vec<String> {
         let mut out = Vec::new();
         for b in self.behaviours.values().flatten() {
             for n in b.graph.nodes() {
-                if n.kind.op == Op::PlaySound && !n.kind.name.trim().is_empty() {
+                if matches!(n.kind.op, Op::PlaySound | Op::PlaySoundLooping)
+                    && !n.kind.name.trim().is_empty()
+                {
                     out.push(n.kind.name.trim().to_owned());
                 }
             }
             if let Some(script) = &b.script {
-                for part in script.split("PlaySound(\"").skip(1) {
-                    if let Some(end) = part.find('"') {
-                        out.push(part[..end].to_owned());
+                for call in ["PlaySound(\"", "PlaySoundLooping(\""] {
+                    for part in script.split(call).skip(1) {
+                        if let Some(end) = part.find('"') {
+                            out.push(part[..end].to_owned());
+                        }
                     }
                 }
             }

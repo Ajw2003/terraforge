@@ -1084,6 +1084,16 @@ namespace TerraForge
 
         /// <summary>Plays the scene's sound with this name once, from where this thing is.</summary>
         public void PlaySound(string sound) => Host.Sound(sound ?? "", me);
+        /// <summary>Plays the sound over and over until StopSound, as an AudioSource with loop on.</summary>
+        public void PlaySoundLooping(string sound) => Host.SoundDo(sound ?? "", me, "loop", 1f);
+        /// <summary>Stops the sound from this thing, as AudioSource.Stop; "" stops every sound from it.</summary>
+        public void StopSound(string sound) => Host.SoundDo(sound ?? "", me, "stop", 1f);
+        /// <summary>0 silent to 1 full, as AudioSource.volume.</summary>
+        public void SetSoundVolume(string sound, float volume) => Host.SoundDo(sound ?? "", me, "volume", volume);
+        /// <summary>1 as recorded, 2 an octave higher and twice as fast, as AudioSource.pitch.</summary>
+        public void SetSoundPitch(string sound, float pitch) => Host.SoundDo(sound ?? "", me, "pitch", pitch);
+        /// <summary>True while the sound plays from this thing, as AudioSource.isPlaying.</summary>
+        public bool IsSoundPlaying(string sound) => Host.SoundPlaying(sound ?? "", me);
 
         /// <summary>Shows the screen with this name from Menus and HUD, on top of the others.</summary>
         public void ShowScreen(string screen) => Host.Screen("show_screen", screen ?? "");

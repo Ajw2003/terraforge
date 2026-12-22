@@ -588,8 +588,19 @@ impl<'a> Writer<'a> {
                 self.line(Some(id), format!("SetActive({}, {on});", arg(self, 1)));
                 self.chain(event, then);
             }
-            Op::PlaySound => {
-                self.line(Some(id), format!("PlaySound({});", string(k.name.trim())));
+            Op::PlaySound | Op::PlaySoundLooping | Op::StopSound => {
+                let s = format!("{}({});", k.op.word().csharp, string(k.name.trim()));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::SetSoundVolume | Op::SetSoundPitch => {
+                let s = format!(
+                    "{}({}, {});",
+                    k.op.word().csharp,
+                    string(k.name.trim()),
+                    arg(self, 1)
+                );
+                self.line(Some(id), s);
                 self.chain(event, then);
             }
             Op::LocalVariable => {
@@ -1117,6 +1128,7 @@ impl<'a> Writer<'a> {
             Op::HasSaved => format!("PlayerPrefs.HasKey({})", a(0)),
             Op::ToJson => format!("JsonUtility.ToJson({})", a(0)),
             Op::SceneName => "SceneManager.GetActiveScene().name".into(),
+            Op::IsSoundPlaying => format!("IsSoundPlaying({})", string(k.name.trim())),
             Op::FromJson => format!("JsonUtility.FromJson<{}>({})", self.b.type_name(kind), a(0)),
             Op::RulesOn => "enabled".into(),
             Op::IsKeyHeld | Op::KeyWentDown | Op::KeyWentUp => {

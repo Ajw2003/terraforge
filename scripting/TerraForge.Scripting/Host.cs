@@ -523,6 +523,42 @@ namespace TerraForge
             if (at.HasValue) w.WriteNumberValue(at.Value); else w.WriteNullValue();
             w.WriteEndArray();
         });
+        internal static void SoundDo(string name, ulong? at, string what, float value) => commands.Add(w =>
+        {
+            w.WriteStartArray("sound_do");
+            w.WriteStringValue(name);
+            if (at.HasValue) w.WriteNumberValue(at.Value); else w.WriteNullValue();
+            w.WriteStringValue(what);
+            w.WriteNumberValue(value);
+            w.WriteEndArray();
+        });
+
+        /// <summary>Sounds playing, by the name they were started with and the thing they play from.</summary>
+        static readonly List<(string name, ulong? from)> playingSounds = new List<(string, ulong?)>();
+
+        /// <summary>A sound's name as files are matched: no ending, spaces, dashes and underscores alike, any case.</summary>
+        static string SoundKey(string name)
+        {
+            string n = (name ?? "").Trim();
+            int dot = n.LastIndexOf('.');
+            if (dot > 0) n = n.Substring(0, dot);
+            return NameKey(n);
+        }
+
+        internal static bool SoundPlaying(string name, ulong? from)
+        {
+            string want = SoundKey(name);
+            return playingSounds.Any(p => p.from == from && SoundKey(p.name) == want);
+        }
+
+        static void ReadPlaying(JsonElement step)
+        {
+            if (!step.TryGetProperty("playing", out var all) || all.ValueKind != JsonValueKind.Array) return;
+            playingSounds.Clear();
+            foreach (var p in all.EnumerateArray())
+                playingSounds.Add((p[0].GetString() ?? "", p[1].ValueKind == JsonValueKind.Number ? p[1].GetUInt64() : (ulong?)null));
+        }
+
         internal static void Screen(string what, string name) => commands.Add(w => w.WriteString(what, name));
         /// <summary>A name with only its letters and digits, lower case, as screens match names.</summary>
         static string NameKey(string name) =>
@@ -742,6 +778,7 @@ namespace TerraForge
             ReadPhones(step);
             ReadInput(step);
             ReadSaved(step);
+            ReadPlaying(step);
             commands.Clear();
             setThisStep.Clear();
             gravitySet.Clear();

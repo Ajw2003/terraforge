@@ -356,6 +356,8 @@ impl Scripts for ScriptHost {
             "saved": step.saved,
             // The scene's name, on the first step.
             "scene": step.scene,
+            // [[name, thing or null]]: sounds playing now.
+            "playing": step.playing.iter().map(|(n, f)| json!([n, f])).collect::<Vec<_>>(),
             // [[name, [keys], [negative keys]]], when they changed.
             "controls": step.controls.as_ref().map(|cs| {
                 cs.iter()
@@ -623,6 +625,25 @@ pub fn commands(reply: &Json) -> Vec<ScriptCommand> {
                 name.to_owned(),
                 a.get(1).and_then(Json::as_u64),
             ));
+        } else if let Some(a) = c.get("sound_do")
+            && let Some(name) = a.get(0).and_then(Json::as_str)
+        {
+            use tf_logic::SoundDo as D;
+            let n = a.get(3).and_then(Json::as_f64).unwrap_or(1.0) as f32;
+            let what = match a.get(2).and_then(Json::as_str) {
+                Some("loop") => Some(D::Loop),
+                Some("stop") => Some(D::Stop),
+                Some("volume") => Some(D::Volume(n.clamp(0.0, 1.0))),
+                Some("pitch") => Some(D::Pitch(n)),
+                _ => None,
+            };
+            if let Some(what) = what {
+                out.push(ScriptCommand::Sound(
+                    name.to_owned(),
+                    a.get(1).and_then(Json::as_u64),
+                    what,
+                ));
+            }
         } else if let Some(n) = c.get("show_screen").and_then(Json::as_str) {
             out.push(ScriptCommand::ShowScreen(n.to_owned()));
         } else if let Some(n) = c.get("hide_screen").and_then(Json::as_str) {

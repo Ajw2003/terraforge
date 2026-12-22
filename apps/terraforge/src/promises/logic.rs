@@ -74,6 +74,11 @@ fn check(op: Op) -> R {
         Op::Destroy => t::destroy(),
         Op::Hide | Op::Show => t::hide_and_show(),
         Op::PlaySound => t::play_sound(),
+        Op::PlaySoundLooping
+        | Op::StopSound
+        | Op::SetSoundVolume
+        | Op::SetSoundPitch
+        | Op::IsSoundPlaying => t::sounds(),
         Op::DebugLog => v::debug_log(),
         // ---- Flow ----
         Op::If | Op::YesNo => if_box(),
