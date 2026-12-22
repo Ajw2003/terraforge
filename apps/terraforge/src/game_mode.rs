@@ -15,6 +15,8 @@ use crate::project::SceneFile;
 
 pub struct GameMode {
     pub info: GameInfo,
+    /// The game file, where its levels are (levels.rs).
+    pub file: std::path::PathBuf,
     /// The built-in pause is up (the game has no screen named Pause).
     pub paused: bool,
     /// Why the game can't go on: it couldn't start, or a rule went wrong.
@@ -173,6 +175,7 @@ impl EditorApp {
         app.guides.picker_open = false;
         app.settings.check_updates_on_start = false;
         app.game = Some(GameMode {
+            file: path.clone(),
             full_screen: info.full_screen,
             info,
             paused: false,

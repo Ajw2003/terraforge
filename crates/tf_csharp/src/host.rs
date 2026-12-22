@@ -354,6 +354,8 @@ impl Scripts for ScriptHost {
             "speed": step.speed,
             // {key: {"int": 3}}, on the first step and after the boxes change one.
             "saved": step.saved,
+            // The scene's name, on the first step.
+            "scene": step.scene,
             // [[name, [keys], [negative keys]]], when they changed.
             "controls": step.controls.as_ref().map(|cs| {
                 cs.iter()
@@ -570,6 +572,8 @@ pub fn commands(reply: &Json) -> Vec<ScriptCommand> {
             }
         } else if let Some(key) = c.get("delete_saved").and_then(Json::as_str) {
             out.push(ScriptCommand::DeleteSaved(key.to_owned()));
+        } else if let Some(name) = c.get("load_scene").and_then(Json::as_str) {
+            out.push(ScriptCommand::LoadScene(name.to_owned()));
         } else if c.get("delete_all_saved").is_some() {
             out.push(ScriptCommand::DeleteAllSaved);
         } else if let Some(s) = c.get("speed").and_then(Json::as_f64) {

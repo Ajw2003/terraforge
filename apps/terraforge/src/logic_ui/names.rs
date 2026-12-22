@@ -27,6 +27,8 @@ pub(super) struct Names {
     pub input_buttons: Vec<String>,
     /// The layers that have names.
     pub layers: Vec<String>,
+    /// The scenes beside this one, for Load scene.
+    pub scenes: Vec<String>,
 }
 
 /// What changed on the box.
@@ -165,6 +167,11 @@ impl EditorApp {
                 .into_iter()
                 .map(|l| self.logic.layers.name(l).to_owned())
                 .collect(),
+            scenes: if b.graph.nodes().iter().any(|n| n.kind.op == Op::LoadScene) {
+                self.level_names()
+            } else {
+                Vec::new()
+            },
         }
     }
 }
@@ -300,6 +307,17 @@ pub(super) fn name_picker(
                 new: None,
                 must_exist: true,
                 empty: "",
+                spot: None,
+            },
+        ),
+        "Scene" => (
+            plain(&names.scenes),
+            Picker {
+                what: "scene",
+                note: "Scene\nWhich scene file beside this one plays next, by its name. Save this scene first, then keep your levels in the same folder.",
+                new: Some("Another name..."),
+                must_exist: false,
+                empty: "Save this scene, and keep your levels beside it, to pick them here.",
                 spot: None,
             },
         ),

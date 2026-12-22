@@ -2284,6 +2284,61 @@ fn a_struct_saved_as_json_runs_the_same_in_csharp() {
     assert_eq!(run(game).as_deref(), Some(want.as_str()), "{cs}");
 }
 
+/// Scene name and Load scene: the graph and C# say which scene plays and
+/// ask for the same next one.
+#[test]
+fn scene_name_and_load_scene_run_the_same_in_csharp() {
+    let mut g: Graph<LogicNode> = Graph::new();
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    // void WhenPlayStarts() { ShowText("in " + SceneManager.GetActiveScene().name); SceneManager.LoadScene("Level2"); }
+    let start = add(&mut g, Op::PlayStarts, "");
+    let name = add(&mut g, Op::SceneName, "");
+    let join = add(&mut g, Op::Join, "");
+    g.node_mut(join).unwrap().kind.values[0] = Some(Value::Text("in ".into()));
+    link(&mut g, name, 0, join, 1);
+    let show = add(&mut g, Op::ShowText, "");
+    link(&mut g, start, 0, show, 0);
+    link(&mut g, join, 0, show, 1);
+    let next = add(&mut g, Op::LoadScene, "Level2");
+    link(&mut g, show, 0, next, 0);
+    let b = Behaviour {
+        name: "Levels".into(),
+        graph: g,
+        ..Behaviour::default()
+    };
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    let run = |mut game: Game| {
+        game.set_scene_name("Level1");
+        game.step_once(&Actions::default());
+        assert!(game.error().is_none(), "{:?}", game.error());
+        (
+            game.shown_text().map(str::to_owned),
+            game.take_scene_request(),
+        )
+    };
+    let want = (Some("in Level1".to_owned()), Some("Level2".to_owned()));
+    assert_eq!(run(Game::new(world(), &on_door(b.clone()))), want);
+    if !have_dotnet() {
+        return;
+    }
+    let cs = csharp::text(&b);
+    assert!(cs.contains("SceneManager.LoadScene(\"Level2\");"), "{cs}");
+    let scripts = on_door(Behaviour::script(&b.name, cs.clone()));
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game), want, "{cs}");
+}
+
 /// Coins that play a sound, tell the scene and destroy themselves: the
 /// graphs and the same rules in C# play alike.
 #[test]

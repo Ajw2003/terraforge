@@ -409,6 +409,11 @@ impl<'a> Writer<'a> {
                 self.line(Some(id), s);
                 self.chain(event, then);
             }
+            Op::LoadScene => {
+                let s = format!("SceneManager.LoadScene({});", string(k.name.trim()));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
             Op::DeleteAllSaved => {
                 self.line(Some(id), "PlayerPrefs.DeleteAll();".into());
                 self.chain(event, then);
@@ -1070,6 +1075,7 @@ impl<'a> Writer<'a> {
             }
             Op::HasSaved => format!("PlayerPrefs.HasKey({})", a(0)),
             Op::ToJson => format!("JsonUtility.ToJson({})", a(0)),
+            Op::SceneName => "SceneManager.GetActiveScene().name".into(),
             Op::FromJson => format!("JsonUtility.FromJson<{}>({})", self.b.type_name(kind), a(0)),
             Op::RulesOn => "enabled".into(),
             Op::IsKeyHeld | Op::KeyWentDown | Op::KeyWentUp => {

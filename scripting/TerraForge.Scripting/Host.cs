@@ -63,8 +63,19 @@ namespace TerraForge
             commands.Add(w => w.WriteBoolean("delete_all_saved", true));
         }
 
+        /// <summary>The playing scene's name, from the first step.</summary>
+        internal static string SceneName = "";
+
+        internal static void LoadScene(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("LoadScene needs the name of a scene.");
+            commands.Add(w => w.WriteString("load_scene", name.Trim()));
+        }
+
         static void ReadSaved(JsonElement step)
         {
+            if (step.TryGetProperty("scene", out var scene) && scene.ValueKind == JsonValueKind.String)
+                SceneName = scene.GetString() ?? "";
             if (!step.TryGetProperty("saved", out var all) || all.ValueKind != JsonValueKind.Object) return;
             Saved.Clear();
             foreach (var entry in all.EnumerateObject())

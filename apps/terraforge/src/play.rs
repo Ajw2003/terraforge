@@ -41,6 +41,22 @@ pub struct PlayState {
     /// Where saved values (PlayerPrefs) go instead of the user's data
     /// folder, for tests.
     pub saved_dir: Option<std::path::PathBuf>,
+    /// The editor's scene and view, kept aside while Load scene plays
+    /// other levels (levels.rs).
+    pub home: Option<(crate::project::Home, FlyCamera)>,
+    /// That scene's name.
+    pub home_name: String,
+    /// The level playing in its place, by name.
+    pub level: Option<String>,
+}
+
+impl Session {
+    /// Write the saved values now if they changed. A message when they
+    /// couldn't be.
+    pub(crate) fn keep_saved(&mut self) -> Option<String> {
+        self.saved.dirty |= self.game.take_saved_changed();
+        self.saved.keep(self.game.saved(), true)
+    }
 }
 
 /// The file a game's saved values (PlayerPrefs) live in, between plays.
@@ -97,7 +113,7 @@ pub struct Session {
     /// A mistake in a behaviour that paused play.
     pub logic_error: Option<tf_logic::LogicError>,
     /// The editor's view, put back on Stop.
-    editor_camera: FlyCamera,
+    pub(crate) editor_camera: FlyCamera,
     /// The mouse turns the view without a button held.
     pub mouse_held: bool,
     /// The last problem, shown in the bottom bar.
@@ -382,6 +398,7 @@ impl EditorApp {
         let mut game = game;
         let (saved, values) = SavedFile::read(self.saved_path());
         game.set_saved(values);
+        game.set_scene_name(&self.playing_scene_name());
         game.set_phones(self.play.phones.hub.clone());
         game.set_controls(&self.logic.controls);
         let scripts = game.running_scripts();
@@ -420,11 +437,11 @@ impl EditorApp {
         let Some(mut s) = self.play.session.take() else {
             return;
         };
-        s.saved.dirty |= s.game.take_saved_changed();
-        if let Some(m) = s.saved.keep(s.game.saved(), true) {
+        if let Some(m) = s.keep_saved() {
             self.notices.push(m);
         }
-        self.camera = s.editor_camera;
+        self.camera = s.editor_camera.clone();
+        self.put_levels_away();
         // Things hidden for editing were drawn while playing: draw again.
         self.models.play_poses = None;
         self.models.play_copies.clear();
@@ -668,6 +685,10 @@ impl EditorApp {
             s.logic_error = Some(e);
             s.mouse_held = false;
             free_mouse(&ctx);
+        }
+        if let Some(name) = s.game.take_scene_request() {
+            self.load_level(&name, Some(&ctx));
+            return;
         }
         if s.game.stop_requested() {
             self.stop_play(Some(&ctx));

@@ -48,6 +48,12 @@ impl Op {
             Op::FromJson => {
                 "Loading a save slot: Load string the text, then turn it back into your struct."
             }
+            Op::LoadScene => {
+                "Going to the next level when the player reaches the exit, or back to the menu scene."
+            }
+            Op::SceneName => {
+                "Rules shared by several levels that act a little differently in each, or saving which level was reached."
+            }
             Op::StartRepeatingTimer => {
                 "Something that happens again and again: a spawner every 3 seconds, a clock that ticks."
             }

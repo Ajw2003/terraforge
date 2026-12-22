@@ -43,6 +43,24 @@ pub struct Info {
     pub autosave: bool,
 }
 
+/// The scene the editor had open while Load scene plays other levels in
+/// its place: put back, with its history, when play stops.
+pub struct Home {
+    file: SceneFile,
+    history: History,
+    saved_state: u64,
+    autosaved_state: u64,
+    changed_at: Option<Instant>,
+    last_save: Option<Instant>,
+}
+
+impl Home {
+    /// The scene as it was, for a Load scene that names it.
+    pub fn file(&self) -> &SceneFile {
+        &self.file
+    }
+}
+
 /// The scene file the editor is working on and its save state.
 pub struct ProjectState {
     /// Where Ctrl+S saves. None until the scene is first saved.
@@ -189,6 +207,10 @@ impl EditorApp {
     /// Save the whole scene to `path` and make it the scene's file.
     /// Returns true when it worked.
     pub fn save_scene_to(&mut self, path: &Path) -> bool {
+        if self.play.home.is_some() {
+            self.message = "Stop play first: another level is playing in place of your scene, and Stop puts your scene back.".into();
+            return false;
+        }
         self.flush_material_edits();
         self.flush_texture_edits();
         self.flush_paint_edits();
@@ -312,6 +334,10 @@ impl EditorApp {
     /// Open a scene file, replacing the scene. Unsaved changes to the scene
     /// that was open go to its autosave first, so nothing is lost.
     pub fn open_scene(&mut self, path: &Path) -> bool {
+        if self.play.home.is_some() {
+            self.message = "Stop play first: another level is playing in place of your scene, and Stop puts your scene back.".into();
+            return false;
+        }
         let file = match SceneFile::read(path) {
             Ok(f) => f,
             Err(e) => {
@@ -367,6 +393,10 @@ impl EditorApp {
     /// File > New scene: a fresh terrain and empty scene. Unsaved changes
     /// go to the autosave first.
     pub fn new_scene(&mut self) {
+        if self.play.home.is_some() {
+            self.message = "Stop play first: another level is playing in place of your scene, and Stop puts your scene back.".into();
+            return;
+        }
         let kept = self.keep_unsaved_before_replacing();
         self.clear_unfinished();
         for s in SECTIONS {
@@ -381,6 +411,33 @@ impl EditorApp {
             ),
             None => "Started a new scene.".into(),
         };
+    }
+
+    /// Take the scene out of the editor to play a level in its place. Its
+    /// unsaved changes go to the autosave too, so closing TerraForge while a
+    /// level plays loses nothing.
+    pub fn take_home(&mut self) -> Result<Home, String> {
+        let file = self.scene_file(None)?;
+        self.keep_unsaved_before_replacing();
+        Ok(Home {
+            file,
+            history: std::mem::take(&mut self.history),
+            saved_state: self.project.saved_state,
+            autosaved_state: self.project.autosaved_state,
+            changed_at: self.project.changed_at,
+            last_save: self.project.last_save,
+        })
+    }
+
+    /// Put the scene taken by [`Self::take_home`] back, as it was.
+    pub fn put_home_back(&mut self, home: Home) -> Vec<String> {
+        let problems = self.load_scene_file(&home.file);
+        self.history = home.history;
+        self.project.saved_state = home.saved_state;
+        self.project.autosaved_state = home.autosaved_state;
+        self.project.changed_at = home.changed_at;
+        self.project.last_save = home.last_save;
+        problems
     }
 
     /// Before the scene is replaced: put unsaved changes in the autosave.

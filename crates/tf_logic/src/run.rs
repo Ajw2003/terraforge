@@ -311,6 +311,10 @@ pub struct Game {
     started: bool,
     text: Option<(String, u64)>,
     stop: bool,
+    /// The scene playing, for Scene name.
+    scene_name: String,
+    /// A Load scene ran: the scene to play next, when this step ends.
+    scene_request: Option<String>,
     /// Lines Write to the log boxes wrote since the last call.
     logged: Vec<String>,
     error: Option<LogicError>,
@@ -402,6 +406,8 @@ impl Game {
             started: false,
             text: None,
             stop: false,
+            scene_name: String::new(),
+            scene_request: None,
             logged: Vec::new(),
             error: None,
             seed: 0x9E37_79B9_7F4A_7C15,
@@ -672,6 +678,17 @@ impl Game {
             Some((t, until)) if *until > self.world.clock.steps => Some(t),
             _ => None,
         }
+    }
+
+    /// The playing scene's name, for Scene name and C#'s
+    /// `SceneManager.GetActiveScene().name`. Call it before the first step.
+    pub fn set_scene_name(&mut self, name: &str) {
+        self.scene_name = name.to_owned();
+    }
+
+    /// The scene a Load scene asked for, once.
+    pub fn take_scene_request(&mut self) -> Option<String> {
+        self.scene_request.take()
     }
 
     /// A Stop play box ran.
@@ -1046,6 +1063,7 @@ impl Game {
             layers: inputs.first.then(|| self.world.layers().names.clone()),
             speed: self.world.clock.speed,
             saved: std::mem::take(&mut self.saved_for_scripts).then(|| self.saved.clone()),
+            scene: inputs.first.then(|| self.scene_name.clone()),
             mouse: (
                 Some(self.controls.position.to_array()),
                 self.controls.moved.to_array(),
@@ -1125,6 +1143,7 @@ impl Game {
                     value,
                 }),
                 ScriptCommand::Stop => self.stop = true,
+                ScriptCommand::LoadScene(name) => self.scene_request = Some(name),
                 ScriptCommand::ShowScreen(n) => self.screens.push(ScreenChange::Show(n)),
                 ScriptCommand::HideScreen(n) => self.screens.push(ScreenChange::Hide(n)),
                 ScriptCommand::Destroy(id) => self.act_on(Op::Destroy, id),
@@ -1812,6 +1831,10 @@ impl Game {
                                 task.wake = now + 1;
                                 return Ok(Ran::Waiting);
                             }
+                        }
+                        Op::LoadScene => {
+                            self.scene_request = Some(node.kind.name.trim().to_owned());
+                            go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::StopPlay => {
                             self.stop = true;
@@ -2743,6 +2766,7 @@ impl Game {
             }
             Op::SecondsPlayed => Value::Number(self.world.clock.seconds() as f32),
             Op::GameSpeed => Value::Number(self.world.clock.speed),
+            Op::SceneName => Value::Text(self.scene_name.clone()),
             Op::LoadInt | Op::LoadFloat | Op::LoadString => {
                 use crate::SavedValue as S;
                 let key = self.input(graph, task, node, 0, runs)?.text();

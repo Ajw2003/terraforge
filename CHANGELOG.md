@@ -5,6 +5,10 @@ using TerraForge read in Help > What's new is in release-notes/, and each
 pull request adds its line there in a file of its own in release-notes/next/
 (release-notes/README.md).
 
+## 2026-12-22
+
+- Added: levels (slice 7b of the Unity plan): Load scene (`SceneManager.LoadScene`, `Game::take_scene_request`) and Scene name (`GetActiveScene().name`, `Game::set_scene_name`); the editor keeps its scene aside with its history (`project::Home`, `take_home`, `put_home_back`) while levels play and puts it back on Stop, refusing save, open and new until then; Build game bundles every reachable level as `build/levels/<name>.tfscene` and `GameInfo::scene` names the first; C# gets `SceneManager` through a `scene` step field and a `load_scene` command, apps/terraforge/src/levels.rs, apps/terraforge/src/play.rs, apps/terraforge/src/project/mod.rs, apps/terraforge/src/build_game.rs, apps/terraforge/src/game_mode.rs, apps/terraforge/src/logic_ui/names.rs, crates/tf_logic/src/run.rs, crates/tf_logic/src/vocab.rs, crates/tf_logic/src/csharp.rs, crates/tf_logic/src/scripts.rs, crates/tf_csharp/src/host.rs, scripting/TerraForge.Scripting/, docs/LOGIC.md, docs/CSHARP.md
+
 ## 2026-12-21
 
 - Added: saved values (slice 7a of the Unity plan): the Saving group, Unity's `PlayerPrefs` (Save int, Save float, Save string, Load int, Load float, Load string with a default, Has saved value, Delete saved value, Delete all saved values) and To JSON and From JSON (`JsonUtility`, crates/tf_logic/src/json.rs: a struct's fields by name, the same text C# writes), kept in `Game::saved` (`tf_logic::SavedValues`) and written by the app for each game's name to `saved/<name>.json` in the user data folder, at most once a second and when play stops; C# gets `PlayerPrefs` through a `saved` step field and `save`, `delete_saved` and `delete_all_saved` commands, crates/tf_logic/src/saved.rs, crates/tf_logic/src/run.rs, crates/tf_logic/src/vocab.rs, crates/tf_logic/src/csharp.rs, crates/tf_logic/src/scripts.rs, crates/tf_csharp/src/host.rs, scripting/TerraForge.Scripting/, apps/terraforge/src/play.rs, docs/LOGIC.md, docs/CSHARP.md

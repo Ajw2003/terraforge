@@ -86,7 +86,7 @@ Have = works now. Partial = some of it. Missing = not there. Elsewhere = another
 | UI: show a screen, buttons, text and bars from fields | Show screen, Hide screen, When a button is pressed, fill-ins and bars read fields | Have |
 | Set an element's text, colour or picture by name | None | Missing |
 | **Scenes and saving** | | |
-| `SceneManager.LoadScene` (levels), `DontDestroyOnLoad` | One scene plays at a time | Missing |
+| `SceneManager.LoadScene` (levels), `DontDestroyOnLoad` | Load scene, Scene name; nothing is kept between scenes but saved values | Partial |
 | `PlayerPrefs` (save and load between launches) | Saving group: Save, Load and Delete for int, float and string | Have |
 | `JsonUtility` (save a struct) | To JSON, From JSON | Have |
 | **AI and the rest** | | |
@@ -281,3 +281,9 @@ Slice 2 comes as two PRs, so each is small enough to check properly.
   int, float and string with a default, Has saved value, Delete saved value, Delete all saved
   values), kept for each game's name in the user data folder, and To JSON and From JSON
   (`JsonUtility`) for save slots of your structs. 7b brings Load scene and Keep between scenes.
+- **7b, levels:** Load scene (`SceneManager.LoadScene`) and Scene name
+  (`GetActiveScene().name`). In the editor the open scene is kept aside, with its history, and
+  Stop puts it back; Build game carries every reachable level inside the game file. Keep between
+  scenes (`DontDestroyOnLoad`) is left for later: a kept thing would need its model, physics and
+  rules carried into another scene's world, and saved values already carry a score or a level
+  reached from one scene to the next. Levels with C# scripts can't go into a built game yet.

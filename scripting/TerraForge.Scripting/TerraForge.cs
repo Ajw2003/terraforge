@@ -380,6 +380,21 @@ namespace TerraForge
         }
     }
 
+    /// <summary>A scene, as Unity's SceneManager gives it.</summary>
+    public readonly struct Scene
+    {
+        public readonly string name;
+        internal Scene(string name) { this.name = name; }
+    }
+
+    /// <summary>Unity's SceneManager: go to another level, or ask which one is playing.</summary>
+    public static class SceneManager
+    {
+        /// <summary>When this step ends, the scene file of this name beside this one plays in its place, from its start.</summary>
+        public static void LoadScene(string sceneName) => Host.LoadScene(sceneName);
+        public static Scene GetActiveScene() => new Scene(Host.SceneName);
+    }
+
     /// <summary>Unity's PlayerPrefs: ints, floats and strings kept under a key, even after the game closes.</summary>
     public static class PlayerPrefs
     {

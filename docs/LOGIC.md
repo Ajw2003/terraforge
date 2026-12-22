@@ -381,9 +381,25 @@ Unity; on anything else it pauses play and says so. Show as C# writes `thing.Rig
   Layers mask: Ray starts at -5, Unity's `DefaultRaycastLayers` (everything but Ignore Raycast),
   and Things near at -1, every layer. Changing the layers is one step in History.
 
+## Levels
+
+**Load scene** (`SceneManager.LoadScene("Level2")`), in the Scenes and saving group, goes to
+another level: when the step ends, the scene file of that name in the same folder as this one
+plays in its place, from its start (picture: docs/design/unity-csharp/app-levels.png). Pick the
+scene in the Inspector from the scene files beside this one; save this scene first so they can be
+found. Saved values stay, as in Unity; everything else (things, fields, shared fields) starts as
+that scene has it. **Scene name** (`SceneManager.GetActiveScene().name`) is the name of the scene
+playing.
+
+In the editor, your scene is kept aside, with its History and any unsaved changes (which also go
+to the autosave), while other levels play, and **Stop** puts it back as it was. Saving, opening or
+starting a scene waits until play stops. **Build game** puts every scene Load scene can reach,
+from this one and from each other, inside the game file. A level with C# scripts can play in the
+editor but can't go into a built game yet: only the first scene's scripts are built into it.
+
 ## Saved values
 
-Unity's PlayerPrefs, in the Saving group (picture: docs/design/unity-csharp/app-saving.png): values
+Unity's PlayerPrefs, in the Scenes and saving group (picture: docs/design/unity-csharp/app-saving.png): values
 that stay when play stops and when the game closes, like a high score or the last level reached.
 Each is kept under a key you name, as an `int`, a `float` or a `string`:
 

@@ -140,6 +140,8 @@ pub struct ScriptStep {
     /// Every saved value (`PlayerPrefs`), on the first step and after the
     /// boxes change one.
     pub saved: Option<crate::SavedValues>,
+    /// The scene's name, on the first step.
+    pub scene: Option<String>,
 }
 
 /// One frame for the scripts' EveryFrame, as Unity's Update.
@@ -211,6 +213,8 @@ pub enum ScriptCommand {
     DeleteSaved(String),
     /// `PlayerPrefs.DeleteAll`.
     DeleteAllSaved,
+    /// `SceneManager.LoadScene(name)`.
+    LoadScene(String),
 }
 
 /// A question a C# script asks physics in the middle of its step, as

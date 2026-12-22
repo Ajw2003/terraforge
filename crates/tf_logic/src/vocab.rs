@@ -415,7 +415,7 @@ impl Group {
             Self::Things => "Things and turning",
             Self::Input => "Keys and mouse",
             Self::Physics => "Physics",
-            Self::Saving => "Saving",
+            Self::Saving => "Scenes and saving",
         }
     }
 
@@ -469,7 +469,7 @@ impl Group {
                 "Moving things with physics and asking physics what is where, as Unity's Rigidbody and Physics do: velocity, forces, gravity, rays and things near a point. Works on things whose Moves is Pushed by physics."
             }
             Self::Saving => {
-                "Values that stay when the game closes, as Unity's PlayerPrefs: a high score, the volume, the last level reached. Each is saved under a key you name, as an int, a float or a string. To JSON and From JSON (JsonUtility) keep a whole struct as a string, for save slots."
+                "Levels and values that stay when the game closes. Load scene goes to another level, as Unity's SceneManager. Saved values are Unity's PlayerPrefs: a high score, the volume, the last level reached. Each is saved under a key you name, as an int, a float or a string. To JSON and From JSON (JsonUtility) keep a whole struct as a string, for save slots."
             }
             Self::Input => {
                 "Reading the keys, the mouse, axes and buttons yourself, as Unity's Input class does: is a key held, where the mouse is, Horizontal and Vertical, Fire1 and Jump. Usually read in Every step."
@@ -684,6 +684,10 @@ pub enum Op {
     ToJson,
     /// Unity's `JsonUtility.FromJson<T>`.
     FromJson,
+    /// Unity's `SceneManager.LoadScene`.
+    LoadScene,
+    /// Unity's `SceneManager.GetActiveScene().name`.
+    SceneName,
     FieldOf,
     SetFieldOf,
     CallOn,
@@ -751,7 +755,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 226] = [
+    pub const ALL: [Op; 228] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::EveryFrame,
@@ -940,6 +944,8 @@ impl Op {
         Op::DeleteAllSaved,
         Op::ToJson,
         Op::FromJson,
+        Op::LoadScene,
+        Op::SceneName,
         Op::EveryCopyOf,
         Op::FindByName,
         Op::MakeRotation,
@@ -3129,6 +3135,24 @@ impl Op {
                 "Makes one of your structs from JSON text, as Unity's JsonUtility.FromJson. Fields the text leaves out keep their default; text that isn't JSON pauses play. Pick the struct in the Inspector.",
                 const { &[pin("JSON", Text)] },
                 const { &[pin("Struct", Same)] },
+                None,
+            ),
+            Op::LoadScene => w(
+                "Load scene",
+                "SceneManager.LoadScene",
+                G::Saving,
+                "Goes to another level, as Unity's SceneManager.LoadScene: when this step ends, the scene file of this name beside this one plays in its place, from its start. Saved values stay; everything else starts as that scene has it. Pick the scene in the Inspector.",
+                const { &[GO] },
+                THEN,
+                Some("Scene"),
+            ),
+            Op::SceneName => w(
+                "Scene name",
+                "SceneManager.GetActiveScene().name",
+                G::Saving,
+                "The name of the scene playing now, as Unity's SceneManager.GetActiveScene().name.",
+                &[],
+                const { &[pin("Name", Text)] },
                 None,
             ),
             Op::ParentOf => w(
