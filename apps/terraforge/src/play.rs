@@ -142,6 +142,8 @@ pub struct Session {
     saved: SavedFile,
     /// Sounds the rules started, while they play.
     voices: Vec<RuleVoice>,
+    /// Problems already put in Notices this play, so each is told once.
+    told: Vec<String>,
     /// Shift, Control and Alt last frame.
     mods: egui::Modifiers,
 }
@@ -149,6 +151,8 @@ pub struct Session {
 /// The character third-person play walks as.
 struct WalkingCharacter {
     animator: Option<tf_anim::locomotion::Animator>,
+    /// The character's own clips, for the Animation boxes.
+    clips: Vec<tf_anim::Clip>,
     skeleton: Option<tf_anim::Skeleton>,
     stand_in: Option<std::sync::Arc<tf_anim::Character>>,
     size: f32,
@@ -219,6 +223,7 @@ impl EditorApp {
         }
         WalkingCharacter {
             animator: locomotion.map(tf_anim::locomotion::Animator::new),
+            clips: shown.clips.clone(),
             skeleton: shown.skeleton.clone(),
             stand_in,
             size,
@@ -420,6 +425,7 @@ impl EditorApp {
             buttons_down: [false; 3],
             saved,
             voices: Vec::new(),
+            told: Vec::new(),
             mods: egui::Modifiers::NONE,
             note,
             told_slow: false,
@@ -753,6 +759,7 @@ impl EditorApp {
             self.scatter.objects_dirty = true;
         }
         self.play_rule_sounds(sounds);
+        self.play_rule_animations();
         ctx.request_repaint();
     }
 
@@ -829,6 +836,55 @@ impl EditorApp {
             }
         }
         self.follow_rule_sounds();
+    }
+
+    /// The Animation boxes play the character's clips over its walking, and
+    /// the game hears which clip plays and which ended.
+    fn play_rule_animations(&mut self) {
+        use tf_logic::AnimDo;
+        let Some(s) = &mut self.play.session else {
+            return;
+        };
+        let asked = s.game.take_animations();
+        let mut problems = Vec::new();
+        let Some(w) = s.walker.as_mut().filter(|w| w.animator.is_some()) else {
+            if !asked.is_empty() {
+                problems.push(
+                    "Animation boxes play the clips of the character you play as in Third-person, and this play has none to animate."
+                        .to_owned(),
+                );
+            }
+            Self::tell_once(&mut s.told, &mut self.notices, problems);
+            return;
+        };
+        let Some(a) = w.animator.as_mut() else { return };
+        for d in asked {
+            match d {
+                AnimDo::Play(name, fade) => {
+                    match w.clips.iter().find(|c| c.name.trim().eq_ignore_ascii_case(name.trim())) {
+                        Some(c) => a.play(c.clone(), fade),
+                        None => problems.push(format!(
+                            "A Play animation box asked for {}, and the character has no clip of that name. Make one in Characters and Rigging, or pick one in the box's settings.",
+                            if name.trim().is_empty() { "no clip" } else { name.trim() }
+                        )),
+                    }
+                }
+                AnimDo::Stop => a.stop(tf_anim::locomotion::FADE),
+                AnimDo::Speed(x) => a.speed = x,
+            }
+        }
+        let ended = a.take_ended();
+        s.game.set_animation(a.playing().map(str::to_owned), ended);
+        Self::tell_once(&mut s.told, &mut self.notices, problems);
+    }
+
+    fn tell_once(told: &mut Vec<String>, notices: &mut Vec<String>, problems: Vec<String>) {
+        for p in problems {
+            if !told.contains(&p) {
+                told.push(p.clone());
+                notices.push(p);
+            }
+        }
     }
 
     /// Sounds the rules started follow their things, and the game hears
@@ -1539,6 +1595,64 @@ mod tests {
             );
             a.show_walking_character(1.0 / 60.0);
         }
+    }
+
+    #[test]
+    fn play_animation_plays_the_characters_clip_until_it_ends() {
+        use tf_logic::{Behaviour, LogicNode, Op};
+        let mut a = editor();
+        let mut hero = stand_in_person();
+        hero.name = "Hero".into();
+        let loco = tf_anim::locomotion::Locomotion::for_character(&hero).unwrap();
+        let mut wave = loco.clip(tf_anim::locomotion::Gait::Jump).clone();
+        wave.name = "Wave".into();
+        wave.looping = false;
+        hero.clips.push(wave);
+        a.chars.doc.character = Some(std::sync::Arc::new(hero));
+        a.play.kind = PlayerKind::ThirdPerson;
+        // When play starts: PlayAnimation("Wave").
+        let mut rules = Behaviour::new("Waver");
+        let start = rules.graph.add(LogicNode::new(Op::PlayStarts), [0.0, 0.0]);
+        let mut play = LogicNode::new(Op::PlayAnimation);
+        play.name = "Wave".into();
+        let play = rules.graph.add(play, [0.0, 0.0]);
+        rules
+            .graph
+            .connect(
+                tf_graph::OutPin {
+                    node: start,
+                    pin: 0,
+                },
+                tf_graph::InPin { node: play, pin: 0 },
+            )
+            .unwrap();
+        a.logic
+            .behaviours
+            .insert(tf_logic::SCENE.into(), vec![rules]);
+        a.start_play();
+        a.play
+            .session
+            .as_mut()
+            .unwrap()
+            .game
+            .step_once(&Actions::default());
+        a.play_rule_animations();
+        let playing = |a: &EditorApp| {
+            let w = a.play.session.as_ref().unwrap().walker.as_ref().unwrap();
+            w.animator.as_ref().unwrap().playing().map(str::to_owned)
+        };
+        assert_eq!(playing(&a).as_deref(), Some("Wave"));
+        // A few seconds of frames: the clip ends and the walking comes back.
+        for _ in 0..240 {
+            a.show_walking_character(1.0 / 60.0);
+            a.play_rule_animations();
+        }
+        assert_eq!(playing(&a), None);
+        assert!(
+            a.notices.iter().all(|n| !n.contains("no clip")),
+            "{:?}",
+            a.notices
+        );
     }
 
     #[test]

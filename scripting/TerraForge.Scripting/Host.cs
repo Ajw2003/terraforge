@@ -523,6 +523,18 @@ namespace TerraForge
             if (at.HasValue) w.WriteNumberValue(at.Value); else w.WriteNullValue();
             w.WriteEndArray();
         });
+        /// <summary>The character's clip playing now, from the step.</summary>
+        internal static string ClipPlaying;
+
+        internal static void Animation(string what, string clip, float value) => commands.Add(w =>
+        {
+            w.WriteStartArray("animation");
+            w.WriteStringValue(what);
+            if (what == "play") { w.WriteStringValue(clip.Trim()); w.WriteNumberValue(value); }
+            else if (what == "speed") w.WriteNumberValue(value);
+            w.WriteEndArray();
+        });
+
         internal static void SoundDo(string name, ulong? at, string what, float value) => commands.Add(w =>
         {
             w.WriteStartArray("sound_do");
@@ -777,6 +789,7 @@ namespace TerraForge
             ReadInput(step);
             ReadSaved(step);
             ReadPlaying(step);
+            ClipPlaying = step.TryGetProperty("clip", out var clip) && clip.ValueKind == JsonValueKind.String ? clip.GetString() : null;
             commands.Clear();
             setThisStep.Clear();
             gravitySet.Clear();
@@ -871,6 +884,9 @@ namespace TerraForge
                         Call(b, "WhenTimerEnds", name);
                     }
                 }
+                if (step.TryGetProperty("clips_ended", out var clipsEnded))
+                    foreach (var c in clipsEnded.EnumerateArray())
+                        foreach (var b in running) Call(b, "WhenAnimationEnds", c.GetString());
                 foreach (var m in step.GetProperty("messages").EnumerateArray())
                 {
                     // [name, the thing it is for or null, number]; older lines sent just the name.

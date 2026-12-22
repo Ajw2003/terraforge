@@ -154,6 +154,7 @@ fn event_params(op: Op) -> (&'static str, Option<&'static str>) {
         }
         Op::SomethingTouches => ("Thing other, Touch touch", None),
         Op::TimerEnds => ("string timer", Some("timer")),
+        Op::AnimationEnds => ("string clip", Some("clip")),
         Op::MessageArrives => ("string message, float value", Some("message")),
         Op::ButtonPressed => ("string button", Some("button")),
         op if op.is_phone() => phones::params(op),
@@ -563,6 +564,28 @@ impl<'a> Writer<'a> {
                 self.line(Some(id), s);
                 self.chain(event, then);
             }
+            Op::PlayAnimation => {
+                let s = format!("PlayAnimation({});", string(k.name.trim()));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::CrossfadeAnimation => {
+                let s = format!(
+                    "CrossFadeAnimation({}, {});",
+                    string(k.name.trim()),
+                    arg(self, 1)
+                );
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::StopAnimation => {
+                self.line(Some(id), "StopAnimation();".into());
+                self.chain(event, then);
+            }
+            Op::SetAnimationSpeed => {
+                self.line(Some(id), format!("SetAnimationSpeed({});", arg(self, 1)));
+                self.chain(event, then);
+            }
             Op::SetSoundVolume | Op::SetSoundPitch => {
                 let s = format!(
                     "{}({}, {});",
@@ -873,6 +896,7 @@ impl<'a> Writer<'a> {
                     .map_or_else(|| "default".into(), |p| p.name.trim().to_owned()),
                 Op::EveryStep | Op::EveryFrame | Op::AfterEveryStep => "seconds".into(),
                 Op::MessageArrives => "value".into(),
+                Op::AnimationEnds => "clip".into(),
                 Op::SomethingTouches => match from.pin {
                     2 => "touch.point",
                     3 => "touch.normal",
@@ -1088,6 +1112,7 @@ impl<'a> Writer<'a> {
             Op::ToJson => format!("JsonUtility.ToJson({})", a(0)),
             Op::SceneName => "SceneManager.GetActiveScene().name".into(),
             Op::IsSoundPlaying => format!("IsSoundPlaying({})", string(k.name.trim())),
+            Op::IsAnimationPlaying => format!("IsAnimationPlaying({})", string(k.name.trim())),
             Op::FromJson => format!("JsonUtility.FromJson<{}>({})", self.b.type_name(kind), a(0)),
             Op::RulesOn => "enabled".into(),
             Op::IsKeyHeld | Op::KeyWentDown | Op::KeyWentUp => {

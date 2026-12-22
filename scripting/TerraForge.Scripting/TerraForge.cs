@@ -1054,6 +1054,16 @@ namespace TerraForge
         public void SetSoundPitch(string sound, float pitch) => Host.SoundDo(sound ?? "", me, "pitch", pitch);
         /// <summary>True while the sound plays from this thing, as AudioSource.isPlaying.</summary>
         public bool IsSoundPlaying(string sound) => Host.SoundPlaying(sound ?? "", me);
+        /// <summary>Plays the character's clip from its start over its walking, as Animator.Play.</summary>
+        public void PlayAnimation(string clip) => Host.Animation("play", clip ?? "", 0f);
+        /// <summary>Blends into the character's clip over seconds, as Animator.CrossFade.</summary>
+        public void CrossFadeAnimation(string clip, float seconds) => Host.Animation("play", clip ?? "", Math.Max(0f, seconds));
+        /// <summary>Blends the character from its clip back to its walking.</summary>
+        public void StopAnimation() => Host.Animation("stop", "", 0f);
+        /// <summary>How fast the character's clips and walking play, as animator.speed.</summary>
+        public void SetAnimationSpeed(float speed) => Host.Animation("speed", "", Math.Max(0f, speed));
+        /// <summary>True while the character plays this clip.</summary>
+        public bool IsAnimationPlaying(string clip) => string.Equals(Host.ClipPlaying, (clip ?? "").Trim(), StringComparison.OrdinalIgnoreCase);
 
         /// <summary>Shows the screen with this name from Menus and HUD, on top of the others.</summary>
         public void ShowScreen(string screen) => Host.Screen("show_screen", screen ?? "");

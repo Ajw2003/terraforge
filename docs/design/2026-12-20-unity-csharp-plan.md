@@ -76,7 +76,7 @@ Have = works now. Partial = some of it. Missing = not there. Elsewhere = another
 | **Sound, looks, animation** | | |
 | `AudioSource.Play` | Being added for the guides | Elsewhere |
 | Stop, volume, pitch, music that loops | Sound group: Play sound on loop, Stop sound, Set sound volume, Set sound pitch, Is sound playing | Have |
-| `Animator`: play a clip, crossfade, speed, clip ended | Only the player's own walk, run and jump | Missing |
+| `Animator`: play a clip, crossfade, speed, clip ended | Animation group, on the Third-person character | Partial |
 | Play a Timeline (`PlayableDirector`) | None | Missing |
 | Particle effects (`ParticleSystem.Play`) | Effects can't be placed or started | Missing |
 | Change a colour or material (`renderer.material.color`) | None | Missing |
@@ -290,3 +290,7 @@ Slice 2 comes as two PRs, so each is small enough to check properly.
 - **8a, sound:** the Sound group, Unity's AudioSource: Play sound on loop, Stop sound, Set sound
   volume, Set sound pitch and Is sound playing, from the rules' thing and following it, with
   pitch in the mixer. 8b brings animation clips, 8c effects, colours and lights.
+- **8b, animation:** the Animation group, Unity's Animator: Play animation, Crossfade animation,
+  Stop animation, Set animation speed, Is animation playing and When an animation ends, playing
+  the Third-person character's own clips over its walking. Models and Library objects have no
+  clips yet, so only the character animates.

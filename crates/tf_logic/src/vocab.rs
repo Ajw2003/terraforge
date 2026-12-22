@@ -372,10 +372,12 @@ pub enum Group {
     Saving,
     /// Sounds that loop, stop, and change volume and pitch: Unity's AudioSource.
     Sound,
+    /// The character's clips: Unity's Animator.
+    Animation,
 }
 
 impl Group {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Events,
         Self::Input,
         Self::Physics,
@@ -395,6 +397,7 @@ impl Group {
         Self::Types,
         Self::Saving,
         Self::Sound,
+        Self::Animation,
         Self::Phones,
     ];
 
@@ -420,6 +423,7 @@ impl Group {
             Self::Physics => "Physics",
             Self::Saving => "Scenes and saving",
             Self::Sound => "Sound",
+            Self::Animation => "Animation",
         }
     }
 
@@ -472,6 +476,9 @@ impl Group {
             Self::Physics => {
                 "Moving things with physics and asking physics what is where, as Unity's Rigidbody and Physics do: velocity, forces, gravity, rays and things near a point. Works on things whose Moves is Pushed by physics."
             }
+            Self::Animation => {
+                "Playing the character's own clips over its walking, as Unity's Animator: a wave, a sword swing, a dance. Make clips in Characters and Rigging. Works on the character you play as in Third-person."
+            }
             Self::Sound => {
                 "Sounds that keep playing until stopped, like music or an engine, and changing a playing sound's volume and pitch, as Unity's AudioSource. Play a sound (under Do) plays one once."
             }
@@ -500,6 +507,8 @@ pub enum Op {
     SomethingTouches,
     SomethingStopsTouching,
     TimerEnds,
+    /// A clip on the character reached its end.
+    AnimationEnds,
     WhenMade,
     WhenShown,
     WhenHidden,
@@ -701,6 +710,12 @@ pub enum Op {
     SetSoundVolume,
     SetSoundPitch,
     IsSoundPlaying,
+    // ---- Animation: Unity's Animator ----
+    PlayAnimation,
+    CrossfadeAnimation,
+    StopAnimation,
+    SetAnimationSpeed,
+    IsAnimationPlaying,
     FieldOf,
     SetFieldOf,
     CallOn,
@@ -768,7 +783,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 233] = [
+    pub const ALL: [Op; 239] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::EveryFrame,
@@ -780,6 +795,7 @@ impl Op {
         Op::SomethingTouches,
         Op::SomethingStopsTouching,
         Op::TimerEnds,
+        Op::AnimationEnds,
         Op::WhenMade,
         Op::WhenShown,
         Op::WhenHidden,
@@ -964,6 +980,11 @@ impl Op {
         Op::SetSoundVolume,
         Op::SetSoundPitch,
         Op::IsSoundPlaying,
+        Op::PlayAnimation,
+        Op::CrossfadeAnimation,
+        Op::StopAnimation,
+        Op::SetAnimationSpeed,
+        Op::IsAnimationPlaying,
         Op::EveryCopyOf,
         Op::FindByName,
         Op::MakeRotation,
@@ -1158,6 +1179,15 @@ impl Op {
                 &[],
                 THEN,
                 Some("Timer"),
+            ),
+            Op::AnimationEnds => w(
+                "When an animation ends",
+                "WhenAnimationEnds",
+                G::Events,
+                "Starts its chain when a clip played by Play animation reaches its end, as a Unity animation event at the clip's end. Clip is its name. With no clip picked, any clip's end starts it.",
+                &[],
+                const { &[flow("Then"), pin("Clip", Text)] },
+                Some("Clip"),
             ),
             Op::MessageArrives => w(
                 "When a message arrives",
@@ -3217,6 +3247,51 @@ impl Op {
                 &[],
                 const { &[pin("Playing", YesNo)] },
                 Some("Sound"),
+            ),
+            Op::PlayAnimation => w(
+                "Play animation",
+                "PlayAnimation",
+                G::Animation,
+                "Plays one of the character's clips from its start, over its walking, as Unity's Animator.Play. A clip that doesn't loop goes back to the walking at its end; one that loops plays until Stop animation.",
+                const { &[GO] },
+                THEN,
+                Some("Clip"),
+            ),
+            Op::CrossfadeAnimation => w(
+                "Crossfade animation",
+                "CrossFadeAnimation",
+                G::Animation,
+                "Like Play animation, but blends into the clip over Seconds instead of at once, as Unity's Animator.CrossFade.",
+                const { &[GO, pin("Seconds", Number)] },
+                THEN,
+                Some("Clip"),
+            ),
+            Op::StopAnimation => w(
+                "Stop animation",
+                "StopAnimation",
+                G::Animation,
+                "Blends the character from its clip back to its walking.",
+                const { &[GO] },
+                THEN,
+                None,
+            ),
+            Op::SetAnimationSpeed => w(
+                "Set animation speed",
+                "SetAnimationSpeed",
+                G::Animation,
+                "How fast the character's clips and walking play: 1 as made, 2 twice as fast, 0 frozen, as Unity's animator.speed.",
+                const { &[GO, pin("Speed", Number)] },
+                THEN,
+                None,
+            ),
+            Op::IsAnimationPlaying => w(
+                "Is animation playing",
+                "IsAnimationPlaying",
+                G::Animation,
+                "True while the character plays this clip, as checking Unity's GetCurrentAnimatorStateInfo(0).IsName.",
+                &[],
+                const { &[pin("Playing", YesNo)] },
+                Some("Clip"),
             ),
             Op::ParentOf => w(
                 "Parent of",

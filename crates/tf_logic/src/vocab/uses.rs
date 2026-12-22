@@ -48,6 +48,20 @@ impl Op {
             Op::FromJson => {
                 "Loading a save slot: Load string the text, then turn it back into your struct."
             }
+            Op::AnimationEnds => {
+                "Dealing the damage when a sword swing finishes, or going on after a wave."
+            }
+            Op::PlayAnimation => {
+                "A wave when the player presses a key, a sword swing, a dance on a win."
+            }
+            Op::CrossfadeAnimation => {
+                "Moving smoothly into a clip, like slowing from a run into a bow."
+            }
+            Op::StopAnimation => {
+                "Ending a looping clip, like a dance, so the character walks again."
+            }
+            Op::SetAnimationSpeed => "Slow motion, or a character that tires and moves slower.",
+            Op::IsAnimationPlaying => "Not starting a swing again while one is still going.",
             Op::PlaySoundLooping => "Music for a level, an engine's hum, rain on a roof.",
             Op::StopSound => "Stopping the music at the menu, or an engine when its car stops.",
             Op::SetSoundVolume => {

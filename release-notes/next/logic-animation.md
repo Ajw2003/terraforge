@@ -1,0 +1,2 @@
+- New: Animation boxes, as Unity's Animator: Play animation, Crossfade animation, Stop animation, Set animation speed, Is animation playing and When an animation ends play your Third-person character's own clips over its walking, like a wave or a sword swing. C# scripts get the same.
+- Good to know: Only the character you play as animates so far; models and Library objects have no clips yet.
