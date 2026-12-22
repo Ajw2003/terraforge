@@ -620,6 +620,60 @@ impl EditorApp {
         }
     }
 
+    /// The strip above the Logic canvas: behaviour name, Tidy up, Show whole graph.
+    pub fn logic_tool_options(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_centered(|ui| {
+            let Some(b) = self.logic.current() else {
+                ui.label(RichText::new("Pick what the rules are on, on the left.").weak());
+                return;
+            };
+            ui.label(RichText::new(b.name.clone()).strong());
+            if b.script.is_some() {
+                return;
+            }
+            ui.separator();
+            if ui
+                .button("Tidy up")
+                .note("Puts the boxes in neat columns, flowing left to right from the When boxes. You can undo this.")
+                .clicked()
+            {
+                self.tidy_logic();
+            }
+            if ui
+                .button("Show whole graph")
+                .note("Fits every box into the view. Key: F")
+                .clicked()
+            {
+                self.logic.view.fit_next_frame();
+            }
+            ui.separator();
+            ui.label(
+                RichText::new("Right-click the canvas or press Space to add a box.").weak(),
+            );
+        });
+    }
+
+    /// Puts the open behaviour's boxes in neat columns, as Tidy up does in Materials.
+    pub fn tidy_logic(&mut self) {
+        let Some(b) = self.logic.current_mut() else {
+            return;
+        };
+        if b.script.is_some() || b.graph.nodes().is_empty() {
+            return;
+        }
+        // Keep the first box (When play starts) where it is, so the view does not jump.
+        let anchor = b.graph.nodes().first().map(|n| n.id);
+        tf_graph::auto_arrange(
+            &mut b.graph,
+            crate::graph_view::node_size,
+            tf_graph::ArrangeSpacing::default(),
+            anchor,
+        );
+        self.logic.view.fit_next_frame();
+        self.logic.label("Tidied up the boxes");
+        self.message = "Put the boxes in neat columns. You can undo this.".into();
+    }
+
     /// The canvas in the middle in Logic mode.
     pub fn logic_canvas(&mut self, ui: &mut egui::Ui) {
         if self.logic.current().is_none() {

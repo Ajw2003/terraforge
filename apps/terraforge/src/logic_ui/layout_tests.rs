@@ -414,3 +414,42 @@ fn space_while_typing_a_name_types_a_space_and_opens_nothing() {
         "Space in a name box opened the box search"
     );
 }
+
+#[test]
+fn tidy_up_in_the_strip_above_the_canvas_puts_the_boxes_in_columns() {
+    let mut h = harness("tidy");
+    // A second box dropped on top of When play starts, and linked to it.
+    let b = h.app.logic.current_mut().unwrap();
+    let start = b.graph.nodes()[0].id;
+    let start_pos = b.graph.nodes()[0].pos;
+    let wait_box = b.graph.add(tf_logic::LogicNode::new(Op::Wait), start_pos);
+    b.graph
+        .connect(
+            tf_graph::OutPin {
+                node: start,
+                pin: 0,
+            },
+            tf_graph::InPin {
+                node: wait_box,
+                pin: 0,
+            },
+        )
+        .unwrap();
+    h.app.flush_logic_edits();
+    wait(&mut h, 3);
+    let tidy = find(&h, "Button", "Tidy up");
+    let r = h.rect_of(&tidy).unwrap();
+    h.mouse_click(r.center(), egui::PointerButton::Primary);
+    let g = &h.app.logic.current().unwrap().graph;
+    let (a, w) = (g.node(start).unwrap().pos, g.node(wait_box).unwrap().pos);
+    assert_eq!(a, start_pos, "When play starts moved");
+    assert!(
+        w[0] > a[0],
+        "the linked box is not in a column to the right"
+    );
+    assert_eq!(
+        h.app.history.recent().next(),
+        Some("Tidied up the boxes"),
+        "Tidy up is not in the undo history"
+    );
+}

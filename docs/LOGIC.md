@@ -47,6 +47,11 @@ picked, so the lists and the settings are never on the same side.
    name back.
 6. Press **Play** (F5) to try the rules. Stop puts everything back.
 
+**Tidy up**, in the strip above the canvas (also **Edit > Tidy up boxes**), puts the open
+behaviour's boxes in neat columns flowing left to right from the When boxes, using the same
+`tf_graph::auto_arrange` as Materials. When play starts keeps its place, and you can undo it.
+**Show whole graph** (F) fits every box into view.
+
 **Things to fix**, in the strip under the canvas, lists boxes that point at nothing (no screen,
 button or object picked, or one that's gone) and what C# would refuse: a link C# can't make by itself
 (with the Convert box to add), a local variable used outside its block, a variable nothing
