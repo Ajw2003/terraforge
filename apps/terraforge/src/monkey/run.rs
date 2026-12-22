@@ -357,6 +357,24 @@ pub fn explore<A: Target>(opts: &Options) -> Report {
         .filter(|s| s.start)
         .map(|s| (s.name.to_owned(), 0))
         .collect();
+    // MONKEY_START=Play,Logic starts runs only from setups with one of
+    // these words in their names (the Checks workflow does this for the
+    // parts of the app a pull request changes).
+    if let Ok(only) = std::env::var("MONKEY_START") {
+        let words: Vec<String> = only
+            .split(',')
+            .map(|w| w.trim().to_lowercase())
+            .filter(|w| !w.is_empty())
+            .collect();
+        let picked: Vec<(String, usize)> = starts
+            .iter()
+            .filter(|(name, _)| words.iter().any(|w| name.to_lowercase().contains(w)))
+            .cloned()
+            .collect();
+        if !picked.is_empty() {
+            starts = picked;
+        }
+    }
     if starts.is_empty() {
         starts.push((String::new(), 0));
     }

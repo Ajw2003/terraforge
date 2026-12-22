@@ -96,6 +96,8 @@ struct Tracked {
     /// What it is made of, to change its size while playing.
     settings: Settings,
     shape: Option<tf_physics::Resolved>,
+    /// Where it stood when play started.
+    start: Pose,
     before: Pose,
     now: Pose,
     /// Where game rules put a thing that physics moves, until the step
@@ -173,6 +175,7 @@ impl PlayWorld {
                 scale: t.scale,
                 settings: t.settings,
                 shape: t.shape.clone(),
+                start: t.pose,
                 before: t.pose,
                 now: t.pose,
                 aim: None,
@@ -399,6 +402,32 @@ impl PlayWorld {
     /// Where a thing is after the last step.
     pub fn pose(&self, id: u64) -> Option<Pose> {
         self.find(id).map(|m| m.aim.unwrap_or(m.now))
+    }
+
+    /// The physics settings play was started with for a thing: what its
+    /// Inspector said when Play was pressed. (Play never changes them.)
+    pub fn settings_of(&self, id: u64) -> Option<Settings> {
+        self.find(id).map(|m| m.settings)
+    }
+
+    /// Where a thing stood when play started.
+    pub fn start_pose(&self, id: u64) -> Option<Pose> {
+        self.find(id).map(|m| m.start)
+    }
+
+    /// Whether physics took the thing in. False for a thing that isn't
+    /// solid or a trigger zone, or whose shape couldn't be made.
+    pub fn in_physics(&self, id: u64) -> bool {
+        self.find(id).is_some_and(|m| m.in_physics)
+    }
+
+    /// What stands under a point, looking straight down from high above:
+    /// the first solid thing (by id) or the ground (`None`), and the height
+    /// it is hit at. This is what the player would land on there.
+    pub fn solid_below(&self, x: f32, z: f32) -> Option<(Option<u64>, f32)> {
+        self.physics
+            .ray(Vec3::new(x, 100_000.0, z), Vec3::NEG_Y, 200_000.0)
+            .map(|h| (h.thing.map(|t| t.0), h.point.y))
     }
 
     fn find(&self, id: u64) -> Option<&Tracked> {
@@ -881,6 +910,7 @@ impl PlayWorld {
             scale,
             settings,
             shape,
+            start: pose,
             before: pose,
             now: pose,
             aim: None,
