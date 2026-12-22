@@ -49,6 +49,8 @@ serde_json = "1"
 egui-wgpu = "0.38"
 # Physics engine (Apache-2.0). Uses its own glam through glamx, so values cross as plain numbers.
 rapier3d = "0.36"
+# Gamepads while playing: buttons, sticks and triggers.
+gilrs = "0.11"
 
 [profile.dev.package."*"]
 opt-level = 2

@@ -65,6 +65,8 @@ pub struct Session {
     buttons_down: [bool; 3],
     /// Shift, Control and Alt last frame.
     mods: egui::Modifiers,
+    /// Gamepads, read each frame; None where the computer offers no way to.
+    pads: Option<gilrs::Gilrs>,
 }
 
 /// The character third-person play walks as.
@@ -321,6 +323,7 @@ impl EditorApp {
             mouse_held: false,
             buttons_down: [false; 3],
             mods: egui::Modifiers::NONE,
+            pads: gilrs::Gilrs::new().ok(),
             note,
             told_slow: false,
             printed: None,
@@ -545,6 +548,41 @@ impl EditorApp {
             }
         }
         s.mods = mods;
+        // Gamepad buttons are keys (Pad A and the rest), as Unity's joystick
+        // buttons; the first pad's sticks and triggers go to the game too.
+        if let Some(pads) = &mut s.pads {
+            while let Some(gilrs::Event { event, .. }) = pads.next_event() {
+                let change = match event {
+                    gilrs::EventType::ButtonPressed(b, _) => pad_key(b).map(|k| (true, k)),
+                    gilrs::EventType::ButtonReleased(b, _) => pad_key(b).map(|k| (false, k)),
+                    _ => None,
+                };
+                if let Some((down, k)) = change {
+                    keys.push(if down {
+                        tf_logic::KeyChange::Pressed(k.into())
+                    } else {
+                        tf_logic::KeyChange::Released(k.into())
+                    });
+                }
+            }
+            let pad = pads.gamepads().next().map(|(_, g)| {
+                let axis = |a| g.value(a);
+                let trigger = |b| g.button_data(b).map_or(0.0, |d| d.value());
+                tf_logic::input::Pad {
+                    left: tf_core::glam::Vec2::new(
+                        axis(gilrs::Axis::LeftStickX),
+                        axis(gilrs::Axis::LeftStickY),
+                    ),
+                    right: tf_core::glam::Vec2::new(
+                        axis(gilrs::Axis::RightStickX),
+                        axis(gilrs::Axis::RightStickY),
+                    ),
+                    left_trigger: trigger(gilrs::Button::LeftTrigger2),
+                    right_trigger: trigger(gilrs::Button::RightTrigger2),
+                }
+            });
+            s.game.pad(pad.unwrap_or_default());
+        }
         if !ctx.egui_wants_keyboard_input() {
             ctx.input(|i| {
                 for e in &i.events {
@@ -980,6 +1018,32 @@ pub fn play_transform(pose: &Pose, scale: f32) -> tf_core::glam::Mat4 {
         pose.rotation,
         pose.position,
     )
+}
+
+/// A gamepad button's key name, in Unity's joystick button order (an Xbox
+/// pad's layout). gilrs calls the shoulder buttons triggers.
+fn pad_key(b: gilrs::Button) -> Option<&'static str> {
+    use gilrs::Button as B;
+    let i = match b {
+        B::South => 0,
+        B::East => 1,
+        B::West => 2,
+        B::North => 3,
+        B::LeftTrigger => 4,
+        B::RightTrigger => 5,
+        B::Select => 6,
+        B::Start => 7,
+        B::LeftThumb => 8,
+        B::RightThumb => 9,
+        B::LeftTrigger2 => 10,
+        B::RightTrigger2 => 11,
+        B::DPadUp => 12,
+        B::DPadDown => 13,
+        B::DPadLeft => 14,
+        B::DPadRight => 15,
+        _ => return None,
+    };
+    Some(tf_logic::input::PAD_BUTTONS[i])
 }
 
 #[cfg(test)]

@@ -353,6 +353,8 @@ impl Scripts for ScriptHost {
                     .map(|c| json!([c.name, c.keys, c.negative]))
                     .collect::<Vec<_>>()
             }),
+            // [left x, left y, right x, right y, left trigger, right trigger]
+            "pad": step.pad,
             // [x, y, moved x, moved y, wheel]
             "mouse": [
                 step.mouse.0.map(|p| p[0]),

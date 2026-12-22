@@ -87,6 +87,10 @@ Unity's `Input` reads keys, the mouse, axes and buttons as the step saw them: `I
 `GetKeyDown`, `GetKeyUp`, `GetMouseButton(0)`, `mousePosition`, `mousePositionDelta`, `mouseScrollDelta`,
 `GetAxis("Horizontal")`, `GetAxisRaw` and `GetButton("Jump")`, with the same keys, axes and buttons as the
 Keys and mouse boxes (docs/LOGIC.md), and the game's own Controls from the Inspector by name.
+A gamepad reads as Unity's joystick: `KeyCode.JoystickButton0` (A) to `JoystickButton9`, the pad keys by
+name (`Input.GetKey("Pad RT")`), the left stick in Horizontal and Vertical, and the axes `Pad Left X` to
+`Pad Right Trigger`. The host sends them in each step's line as `"pad"`: left stick x and y, right
+stick x and y, left and right trigger.
 `mousePosition` is a `Vector2` here, where Unity's is a `Vector3`.
 `thing.Rigidbody` is Unity's Rigidbody: `linearVelocity`, `angularVelocity`, `mass`, `useGravity` and
 `AddForce(force, ForceMode.Impulse)`, with the same rules as the Physics boxes. `Physics.Raycast(origin,

@@ -534,6 +534,12 @@ impl Game {
         self.controls.point(p);
     }
 
+    /// The first gamepad's sticks and triggers this frame. Call it before
+    /// `frame`; its buttons come as keys (Pad A and the rest).
+    pub fn pad(&mut self, pad: crate::input::Pad) {
+        self.controls.set_pad(pad);
+    }
+
     /// The game's own controls (Unity's Input Manager entries). Call it
     /// before the first step; C# scripts get them with the next step.
     pub fn set_controls(&mut self, controls: &[crate::input::Control]) {
@@ -906,6 +912,7 @@ impl Game {
                 self.controls.moved.to_array(),
                 self.controls.wheel,
             ),
+            pad: self.controls.pad.to_array(),
         };
         let Some(scripts) = self.scripts.as_mut() else {
             return Ok(());
