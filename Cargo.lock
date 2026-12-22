@@ -3993,6 +3993,7 @@ version = "0.10.0"
 dependencies = [
  "serde",
  "serde_json",
+ "tf_anim",
  "tf_core",
  "tf_graph",
  "tf_motion",

@@ -11,7 +11,7 @@ use tf_play::{Actions, PlayWorld, Problem};
 
 use crate::items::Items;
 use crate::names;
-use crate::node::{Behaviours, LogicNode, SCENE, ThingRef, Value};
+use crate::node::{Behaviours, LogicNode, PLAYER, SCENE, ThingRef, Value};
 use crate::plan::{Plan, Src};
 use crate::rotation;
 use crate::scripts::{
@@ -345,6 +345,45 @@ pub struct Game {
     statics: BTreeMap<(String, String), Value>,
     /// Call on boxes running inside each other now, for C#'s stack limit.
     calls_on: usize,
+    /// The character's animation as Play animation and Set animation
+    /// speed boxes left it.
+    animation: Animation,
+    /// Some rules play the character's animations, so the editor's own
+    /// choosing is off.
+    animation_driven: bool,
+    /// How fast each animation's feet cover the ground, by its name.
+    strides: BTreeMap<String, f32>,
+}
+
+/// The animations Play animation can play: the ones a walking character has.
+pub const ANIMATIONS: [&str; 5] = ["Idle", "Walk", "Run", "Jump", "Fall"];
+
+/// The animation of that name, any case and spaces at the ends.
+fn animation_named(name: &str) -> Option<&'static str> {
+    ANIMATIONS
+        .into_iter()
+        .find(|a| a.eq_ignore_ascii_case(name.trim()))
+}
+
+/// What game rules asked the character's animation to do.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Animation {
+    /// One of [`ANIMATIONS`].
+    pub name: String,
+    /// Seconds to fade into it from the one before.
+    pub fade: f32,
+    /// How fast it plays: 1 is normal.
+    pub speed: f32,
+}
+
+impl Default for Animation {
+    fn default() -> Self {
+        Self {
+            name: "Idle".into(),
+            fade: 0.0,
+            speed: 1.0,
+        }
+    }
 }
 
 impl Game {
@@ -381,6 +420,8 @@ impl Game {
         for key in behaviours.keys() {
             let owners: Vec<Option<u64>> = if key == SCENE {
                 vec![None]
+            } else if key == PLAYER {
+                vec![Some(PlayWorld::player_id())]
             } else {
                 world.things_with_key(key).map(Some).collect()
             };
@@ -424,8 +465,35 @@ impl Game {
             made_for_scripts: Vec::new(),
             statics: BTreeMap::new(),
             calls_on: 0,
+            animation: Animation::default(),
+            animation_driven: uses_box(behaviours, Op::PlayAnimation),
+            strides: BTreeMap::new(),
         }
         .with_shared_fields()
+        .with_driven_player(behaviours)
+    }
+
+    /// Rules that walk the player turn the built-in walking off.
+    fn with_driven_player(mut self, behaviours: &Behaviours) -> Self {
+        if uses_box(behaviours, Op::WalkPlayer) {
+            self.world.set_player_driven(true);
+        }
+        self
+    }
+
+    /// What game rules asked the character's animation to do, when some
+    /// rules play its animations (otherwise the editor picks them itself).
+    pub fn animation(&self) -> Option<&Animation> {
+        self.animation_driven.then_some(&self.animation)
+    }
+
+    /// How fast the feet cover the ground in each animation, metres a
+    /// second, for Stride of. Call before the first step.
+    pub fn set_strides<'a>(&mut self, strides: impl IntoIterator<Item = (&'a str, f32)>) {
+        self.strides = strides
+            .into_iter()
+            .filter_map(|(n, s)| animation_named(n).map(|n| (n.to_owned(), s)))
+            .collect();
     }
 
     /// Like [`Game::new`], with the C# behaviours run by `scripts`. A script
@@ -440,6 +508,8 @@ impl Game {
         for (key, list) in behaviours {
             let owners: Vec<Option<u64>> = if key == SCENE {
                 vec![None]
+            } else if key == PLAYER {
+                vec![Some(PlayWorld::player_id())]
             } else {
                 game.world.things_with_key(key).map(Some).collect()
             };
@@ -1715,8 +1785,14 @@ impl Game {
                                         self.world.add_force(t, Vec3::from(v.position()), mode)
                                     }
                                 },
+                                ThingRef::Player if node.kind.op == Op::SetVelocity => {
+                                    if !self.world.set_player_velocity(Vec3::from(v.position())) {
+                                        return Err(self.error_at(graph, task, id, "the free camera flies, so it has no velocity to set. Pick First-person or Third-person next to Play.".into()));
+                                    }
+                                    true
+                                }
                                 ThingRef::Player => {
-                                    return Err(self.error_at(graph, task, id, "the player walks by its own rules, not by physics. Use it on a thing whose Moves is Pushed by physics.".into()));
+                                    return Err(self.error_at(graph, task, id, "the player walks by its own rules, not by physics: set its velocity, or walk it with Walk the player. Use this on a thing whose Moves is Pushed by physics.".into()));
                                 }
                                 _ => {
                                     return Err(self.error_at(graph, task, id, "there is no thing to move: the Thing is null. In C# this is a NullReferenceException.".into()));
@@ -1725,6 +1801,52 @@ impl Game {
                             if !ok {
                                 return Err(self.error_at(graph, task, id, "only things set to Pushed by physics have a velocity, forces and gravity, as only a Rigidbody does in Unity. Change its Moves in the Physics section.".into()));
                             }
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::WalkPlayer => {
+                            let v = self.input(graph, task, id, 1, runs)?.vector2();
+                            let jump = self.input(graph, task, id, 2, runs)?.number();
+                            let Some(moved) = self.world.walk_player(
+                                tf_core::glam::Vec2::from(v),
+                                (jump > 0.0).then_some(jump),
+                            ) else {
+                                return Err(self.error_at(graph, task, id, "the free camera flies, so it can't walk. Pick First-person or Third-person next to Play.".into()));
+                            };
+                            task.results.insert(id, Value::Vector2(moved.to_array()));
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SetPlayerFacing => {
+                            let degrees = self.input(graph, task, id, 1, runs)?.number();
+                            self.world.set_player_facing(degrees.to_radians());
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::PlayAnimation => {
+                            let name = self.input(graph, task, id, 1, runs)?.text();
+                            let fade = self.input(graph, task, id, 2, runs)?.number();
+                            let Some(found) = animation_named(&name) else {
+                                return Err(self.error_at(
+                                    graph,
+                                    task,
+                                    id,
+                                    format!(
+                                        "there is no animation called {}. Play one of {}.",
+                                        if name.trim().is_empty() {
+                                            "\"\""
+                                        } else {
+                                            name.trim()
+                                        },
+                                        ANIMATIONS.join(", ")
+                                    ),
+                                ));
+                            };
+                            if found != self.animation.name {
+                                self.animation.name = found.into();
+                                self.animation.fade = fade.max(0.0);
+                            }
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SetAnimationSpeed => {
+                            self.animation.speed = self.input(graph, task, id, 1, runs)?.number();
                             go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::CastRay => {
@@ -2134,6 +2256,9 @@ impl Game {
                         if source.is_some_and(|k| k.op == Op::MakeCopy) {
                             return Value::Thing(ThingRef::Nobody);
                         }
+                        if source.is_some_and(|k| k.op == Op::WalkPlayer) {
+                            return Value::Vector2([0.0; 2]);
+                        }
                         let back = source.and_then(|k| k.returns);
                         self.default_value(task, back.unwrap_or(PinKind::Number))
                     }))
@@ -2147,6 +2272,7 @@ impl Game {
         let v = raw.unwrap_or(Value::Number(0.0));
         let v = match v {
             Value::Thing(ThingRef::Me) => Value::Thing(match self.instances[task.instance].me {
+                Some(id) if id == PlayWorld::player_id() => ThingRef::Player,
                 Some(id) => ThingRef::Id(id),
                 None => ThingRef::Nobody,
             }),
@@ -2468,6 +2594,7 @@ impl Game {
                 Value::Position([x, y, z])
             }
             Op::Me => Value::Thing(match self.instances[task.instance].me {
+                Some(id) if id == PlayWorld::player_id() => ThingRef::Player,
                 Some(id) => ThingRef::Id(id),
                 None => ThingRef::Nobody,
             }),
@@ -2504,6 +2631,12 @@ impl Game {
                         ThingRef::Id(i) => self.world.scale_of(i).map(Value::Number),
                         _ => None,
                     },
+                    // The player's flat directions, worked out as its walking does.
+                    Op::Directions if t == ThingRef::Player => {
+                        let (s, c) = self.world.view().yaw.sin_cos();
+                        let axes = [[-s, 0.0, -c], [c, 0.0, -s], [0.0, 1.0, 0.0]];
+                        Some(Value::Position(axes.get(pin).copied().unwrap_or(axes[0])))
+                    }
                     _ => self.rotation_of(t).map(|q| {
                         if k.op == Op::RotationOf {
                             Value::Rotation(q)
@@ -2576,6 +2709,50 @@ impl Game {
             },
             Op::LayerNamed => Value::Int(self.world.layers().layer(&k.name).map_or(-1, i32::from)),
             Op::LayerMask => Value::Int(self.world.layers().mask(k.name.split(',')) as i32),
+            Op::IsOnGround => Value::YesNo(self.world.on_ground()),
+            Op::JumpSpeed => Value::Number(self.world.player_jump_speed().unwrap_or(0.0)),
+            Op::PlayerFacing => {
+                Value::Number(self.world.player_facing().map_or(0.0, |f| f.to_degrees()))
+            }
+            Op::PlayingAnimation => Value::Text(self.animation.name.clone()),
+            Op::StrideOf => {
+                let name = self.input(graph, task, node, 0, runs)?.text();
+                let Some(found) = animation_named(&name) else {
+                    return Err(self.error_at(
+                        graph,
+                        task,
+                        node,
+                        format!(
+                            "there is no animation called {}. Use one of {}.",
+                            if name.trim().is_empty() {
+                                "\"\""
+                            } else {
+                                name.trim()
+                            },
+                            ANIMATIONS.join(", ")
+                        ),
+                    ));
+                };
+                Value::Number(self.strides.get(found).copied().unwrap_or(0.0))
+            }
+            Op::Atan2 => {
+                let y = self.input(graph, task, node, 0, runs)?.number();
+                let x = self.input(graph, task, node, 1, runs)?.number();
+                Value::Number(y.atan2(x))
+            }
+            Op::MoveTowardsAngle => {
+                let from = self.input(graph, task, node, 0, runs)?.number();
+                let to = self.input(graph, task, node, 1, runs)?.number();
+                let most = self.input(graph, task, node, 2, runs)?.number();
+                Value::Number(library::move_towards_angle(from, to, most))
+            }
+            Op::Rad2Deg => Value::Number(57.295_78),
+            Op::ClampLength => {
+                let v =
+                    tf_core::glam::Vec2::from(self.input(graph, task, node, 0, runs)?.vector2());
+                let most = self.input(graph, task, node, 1, runs)?.number();
+                Value::Vector2(v.clamp_length_max(most.max(0.0)).to_array())
+            }
             Op::ThingsNear => {
                 let centre = Vec3::from(self.input(graph, task, node, 0, runs)?.position());
                 let radius = self.input(graph, task, node, 1, runs)?.number();
@@ -3268,11 +3445,8 @@ impl Game {
         }
         let id = match thing {
             ThingRef::Id(id) => id,
-            ThingRef::Player => {
-                return Err(format!(
-                    "the player has no {class} rules, so it has no {name}."
-                ));
-            }
+            // The player's own rules are on The player.
+            ThingRef::Player => PlayWorld::player_id(),
             _ => {
                 return Err(format!(
                     "there is no thing to reach {name} on: the Thing is null. In C# this is a NullReferenceException."
@@ -3286,7 +3460,11 @@ impl Game {
             .find_map(|(n, i)| at_in(i).map(|at| (n, at)))
             .map(Some)
             .ok_or_else(|| {
-                let who = self.world.name_of(id).unwrap_or("That thing").to_owned();
+                let who = self.world.name_of(id).unwrap_or(if id == PlayWorld::player_id() {
+                    "The player"
+                } else {
+                    "That thing"
+                });
                 format!(
                     "{who} has no {class} rules, so it has no {name}. In C# Get<{class}>() gives null there."
                 )
@@ -3319,16 +3497,23 @@ impl Game {
             return fail(self, m);
         }
         let thing = self.input(graph, task, id, 1, runs)?.thing();
+        let thing = match thing {
+            ThingRef::Player => ThingRef::Id(PlayWorld::player_id()),
+            t => t,
+        };
         let target = match thing {
             ThingRef::Id(t) => self
                 .instances
                 .iter()
                 .position(|i| i.me == Some(t) && i.class == class)
                 .ok_or_else(|| {
-                    let who = self.world.name_of(t).unwrap_or("That thing").to_owned();
+                    let who = self.world.name_of(t).unwrap_or(if t == PlayWorld::player_id() {
+                        "The player"
+                    } else {
+                        "That thing"
+                    });
                     format!("{who} has no {class} rules, so it has no {name} to call. In C# Get<{class}>() gives null there.")
                 }),
-            ThingRef::Player => Err(format!("the player has no {class} rules to call {name} on.")),
             _ => Err(format!(
                 "there is no thing to call {name} on: the Thing is null. In C# this is a NullReferenceException."
             )),
@@ -3649,4 +3834,13 @@ fn answer(world: &PlayWorld, q: crate::ScriptAsk) -> crate::ScriptAnswer {
             }
         })),
     }
+}
+
+/// Some graph behaviour has a box of this kind.
+fn uses_box(behaviours: &Behaviours, op: Op) -> bool {
+    behaviours
+        .values()
+        .flatten()
+        .filter(|b| b.script.is_none())
+        .any(|b| b.graph.nodes().iter().any(|n| n.kind.op == op))
 }

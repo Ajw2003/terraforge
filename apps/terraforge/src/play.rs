@@ -405,6 +405,14 @@ impl EditorApp {
         game.set_controls(&self.logic.controls);
         let scripts = game.running_scripts();
         let walker = (self.play.kind == PlayerKind::ThirdPerson).then(|| self.walking_character());
+        // Stride of boxes read how fast the feet move in each clip.
+        if let Some(l) = walker.as_ref().and_then(|w| w.animator.as_ref()) {
+            game.set_strides(
+                tf_anim::locomotion::Gait::ALL
+                    .iter()
+                    .map(|g| (g.word(), l.locomotion.stride(*g))),
+            );
+        }
         self.play.session = Some(Session {
             game,
             logic_error: None,
@@ -886,21 +894,29 @@ impl EditorApp {
             return;
         };
         let walk_speed = s.game.world.player_settings().walker.speed;
+        // Game rules that play animations choose; otherwise the built-in way.
+        let asked = s
+            .game
+            .animation()
+            .and_then(|x| tf_anim::locomotion::Gait::named(&x.name).map(|g| (g, x.fade, x.speed)));
         let (Some(w), Some(m)) = (&mut s.walker, s.game.world.player_motion()) else {
             self.chars.play = None;
             return;
         };
         let pose = match (&mut w.animator, &w.skeleton) {
-            (Some(a), Some(skel)) => Some(a.update(
-                skel,
-                seconds,
-                &tf_anim::locomotion::Moving {
-                    speed: m.speed,
-                    vertical_speed: m.vertical_speed,
-                    on_ground: m.on_ground,
-                    walk_speed,
-                },
-            )),
+            (Some(a), Some(skel)) => Some(match asked {
+                Some((gait, fade, speed)) => a.update_with(skel, seconds, gait, fade, speed),
+                None => a.update(
+                    skel,
+                    seconds,
+                    &tf_anim::locomotion::Moving {
+                        speed: m.speed,
+                        vertical_speed: m.vertical_speed,
+                        on_ground: m.on_ground,
+                        walk_speed,
+                    },
+                ),
+            }),
             _ => None,
         };
         self.chars.play = Some(crate::characters::PlayShow {
@@ -1512,6 +1528,63 @@ mod tests {
         assert!(a.chars.play.is_none());
         assert_eq!(a.character_placement(), home, "back where it stood");
         assert_eq!(scene_bytes(&a), before, "the scene file is unchanged");
+    }
+
+    #[test]
+    fn a_new_scene_walks_and_animates_by_the_players_boxes() {
+        let mut a = editor();
+        assert!(
+            !a.logic.behaviours.contains_key(tf_logic::PLAYER),
+            "a scene from before keeps the built-in code"
+        );
+        a.new_scene();
+        let names: Vec<String> = a.logic.behaviours[tf_logic::PLAYER]
+            .iter()
+            .map(|b| b.name.clone())
+            .collect();
+        assert_eq!(names, ["Player movement", "Player animation"]);
+        assert!(!a.has_unsaved_changes(), "a new scene isn't a change");
+        a.play.kind = PlayerKind::ThirdPerson;
+        a.start_play();
+        let start = a.play.session.as_ref().unwrap().game.world.feet().unwrap();
+        let mut seen = std::collections::BTreeSet::new();
+        for i in 0..90 {
+            let keys = if i == 0 {
+                vec![tf_logic::KeyChange::Pressed("W".into())]
+            } else {
+                Vec::new()
+            };
+            let s = a.play.session.as_mut().unwrap();
+            let f = s.game.frame(1.0 / 60.0, &Actions::default(), &keys);
+            assert!(f.error.is_none(), "{:?}", f.error);
+            seen.insert(s.game.animation().unwrap().name.clone());
+            a.show_walking_character(1.0 / 60.0);
+        }
+        let s = a.play.session.as_ref().unwrap();
+        assert!(s.game.world.player_driven());
+        assert!(
+            s.game.world.feet().unwrap().distance(start) > 2.0,
+            "W walks it by the boxes"
+        );
+        assert!(seen.contains("Walk"), "the boxes played Walk: {seen:?}");
+        assert!(a.chars.play.clone().unwrap().pose.is_some(), "animated");
+        a.stop_play(None);
+    }
+
+    #[test]
+    fn show_as_boxes_puts_the_players_code_on_an_older_scene() {
+        let mut a = editor();
+        a.show_player_code();
+        a.flush_logic_edits();
+        assert!(a.history.can_undo(), "one step in History");
+        assert_eq!(a.logic.behaviours[tf_logic::PLAYER].len(), 2);
+        assert_eq!(a.logic.owner.as_deref(), Some(tf_logic::PLAYER));
+        a.show_player_code();
+        assert_eq!(a.logic.behaviours[tf_logic::PLAYER].len(), 2, "only once");
+        assert!(
+            a.logic_owners().iter().any(|o| o.name == "The player"),
+            "listed under Game rules on"
+        );
     }
 
     #[test]

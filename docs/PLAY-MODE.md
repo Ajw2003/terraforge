@@ -31,7 +31,9 @@ Change this note with them.
 
 ## The walking controller
 
-First-person and Third-person share one controller:
+First-person and Third-person share one controller. In a new scene it is game rules on **The
+player** in Logic mode, which you can read and change (docs/LOGIC.md, "The player's own code");
+older scenes run the same controller built in until **Show as boxes**:
 
 - Walking speeds up and slows down over about a sixth of a second instead of starting and
   stopping dead, and steers only a little in the air.

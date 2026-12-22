@@ -461,6 +461,36 @@ impl<'a> Writer<'a> {
                 self.line(Some(id), s);
                 self.chain(event, then);
             }
+            Op::WalkPlayer => {
+                let taken = self
+                    .calls
+                    .values()
+                    .filter(|v| v.starts_with("moved"))
+                    .count();
+                let base = if taken == 0 {
+                    "moved".to_string()
+                } else {
+                    format!("moved{}", taken + 1)
+                };
+                self.calls.insert(id, base.clone());
+                let s = format!(
+                    "Vector2 {base} = Player.Move({}, {});",
+                    arg(self, 1),
+                    arg(self, 2)
+                );
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::SetPlayerFacing | Op::SetAnimationSpeed => {
+                let s = format!("{} {};", k.op.word().csharp, arg(self, 1));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::PlayAnimation => {
+                let s = format!("Animator.CrossFade({}, {});", arg(self, 1), arg(self, 2));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
             Op::CastRay => {
                 let taken = self.calls.values().filter(|v| v.starts_with("ray")).count();
                 let base = if taken == 0 {
@@ -927,6 +957,17 @@ impl<'a> Writer<'a> {
                 format!("{ty}.{}({}, {}, {})", k.op.word().csharp, a(0), a(1), a(2))
             }
             Op::Pi => "Mathf.PI".into(),
+            Op::Rad2Deg => "Mathf.Rad2Deg".into(),
+            Op::ClampLength => format!("Vector2.ClampMagnitude({}, {})", a(0), a(1)),
+            Op::IsOnGround | Op::JumpSpeed | Op::PlayerFacing | Op::PlayingAnimation => {
+                k.op.word().csharp.into()
+            }
+            Op::StrideOf => format!("Animator.Stride({})", a(0)),
+            Op::WalkPlayer => self
+                .calls
+                .get(&from.node)
+                .cloned()
+                .unwrap_or_else(|| "default /* only after its Walk the player */".into()),
             op if op.word().group == crate::vocab::Group::Mathf => {
                 let args: Vec<String> = (0..op.word().inputs.len()).map(a).collect();
                 format!("{}({})", op.word().csharp, args.join(", "))

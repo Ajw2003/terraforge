@@ -490,10 +490,16 @@ impl EditorApp {
     /// What can have rules: the scene, every Library object placed in it,
     /// every model, and anything that still has rules from before.
     pub fn logic_owners(&self) -> Vec<Owner> {
-        let mut out = vec![Owner {
-            key: SCENE.into(),
-            name: "The whole scene".into(),
-        }];
+        let mut out = vec![
+            Owner {
+                key: SCENE.into(),
+                name: "The whole scene".into(),
+            },
+            Owner {
+                key: tf_logic::PLAYER.into(),
+                name: "The player".into(),
+            },
+        ];
         let mut seen = std::collections::BTreeSet::new();
         for i in self.scatter.placements.iter() {
             if let Some(a) = self.scatter.library.get(tf_assets::AssetId(i.object))
@@ -515,7 +521,7 @@ impl EditorApp {
             }
         }
         for key in self.logic.behaviours.keys() {
-            if key != SCENE && !seen.contains(key) {
+            if key != SCENE && key != tf_logic::PLAYER && !seen.contains(key) {
                 out.push(Owner {
                     key: key.clone(),
                     name: format!("{key} (not in the scene now)"),
@@ -545,6 +551,19 @@ impl EditorApp {
         self.message = format!(
             "Added {name}. Add boxes from Boxes on the left, or right-click the canvas. You can undo this."
         );
+    }
+
+    /// Show as boxes: put the player's built-in walking and animation on
+    /// The player as boxes that do the same, to read and change.
+    pub fn show_player_code(&mut self) {
+        if !tf_logic::player_code::add_to(&mut self.logic.behaviours) {
+            return;
+        }
+        self.logic.owner = Some(tf_logic::PLAYER.into());
+        self.logic.open = 0;
+        self.logic.view = GraphView::default();
+        self.logic.label("Showed the player's code as boxes");
+        self.message = "The player now walks and animates by these boxes, which do what the built-in code did. Change them to change how it moves. You can undo this.".into();
     }
 
     pub(super) fn delete_behaviour(&mut self, owner: &str) {

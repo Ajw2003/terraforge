@@ -285,6 +285,7 @@ impl PlayWorld {
 
     /// Start a fixed step: game rules can move things after this.
     pub fn begin_step(&mut self) {
+        self.player.begin_step();
         for t in &mut self.things {
             if t.drawn {
                 t.before = t.now;
@@ -1123,6 +1124,45 @@ impl PlayWorld {
 
     pub fn player_settings(&self) -> PlayerSettings {
         self.player.settings
+    }
+
+    /// Game rules walk the player (a Walk the player box): each step then
+    /// leaves walking, jumping and turning to them, and only the camera
+    /// follows by itself.
+    pub fn set_player_driven(&mut self, on: bool) {
+        self.player.driven = on;
+    }
+
+    pub fn player_driven(&self) -> bool {
+        self.player.driven
+    }
+
+    /// Walk the player one step at `velocity` across the ground (metres a
+    /// second, x and z), jumping at `jump` metres a second if given, as the
+    /// built-in controller does. Gives how fast it really moved across the
+    /// ground. None for the free camera.
+    pub fn walk_player(&mut self, velocity: Vec2, jump: Option<f32>) -> Option<Vec2> {
+        self.player.walk(&mut self.physics, velocity, jump)
+    }
+
+    /// Set the walking player's velocity, across the ground and up. False
+    /// for the free camera.
+    pub fn set_player_velocity(&mut self, v: Vec3) -> bool {
+        self.player.set_velocity(v)
+    }
+
+    /// The up speed a jump starts with. None for the free camera.
+    pub fn player_jump_speed(&self) -> Option<f32> {
+        self.player.jump_speed()
+    }
+
+    /// Which way the walking body faces, radians (as [`Motion::facing`]).
+    pub fn player_facing(&self) -> Option<f32> {
+        self.player.facing()
+    }
+
+    pub fn set_player_facing(&mut self, facing: f32) -> bool {
+        self.player.set_facing(facing)
     }
 
     /// Change the player's values while playing.
