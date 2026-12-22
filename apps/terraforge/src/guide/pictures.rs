@@ -255,7 +255,7 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         ],
         "game_prop" => &[
             p!(
-                &[Tools, Inspector],
+                &[TopBar, Tools, Inspector],
                 &[
                     Tool("Look around"),
                     Choose("Add a shape", "Cube"),
@@ -275,8 +275,12 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
                 ]
             ),
             p!(
-                &[Inspector],
-                &[Open("Materials"), Press("Add a material slot")]
+                &[Inspector, View],
+                &[
+                    Press("Add a material slot"),
+                    Choose("the list", "Material 2"),
+                    Press("Give picked faces this material")
+                ]
             ),
             p!(&[Inspector], &[Open("UV map"), Press("Smart project")]),
             p!(
@@ -289,7 +293,7 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             p!(&[Library], &[Press("Boulder")]),
             p!(
                 &[Inspector],
-                &[Open("Detail levels (LODs)"), Press("Balanced")]
+                &[Open("Detail levels (LODs)"), Press("Far scenery")]
             ),
             p!(
                 &[Inspector],
@@ -299,7 +303,10 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
                     Press("Apply")
                 ]
             ),
-            p!(&[Tools, Library, View], &[Tool("Scatter objects"), Stroke]),
+            p!(
+                &[TopBar, Tools, Library, View],
+                &[Tool("Scatter objects"), Stroke]
+            ),
         ],
         "paint_a_texture" => &[
             p!(
@@ -337,13 +344,7 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         "make_a_material" => &[
             p!(&[TopBar, View], &[Press("Materials")]),
             p!(&[Library], &[Press("New material")]),
-            p!(
-                &[Tools, Inspector, View],
-                &[
-                    Press("Colour"),
-                    Wire("new box", "Colour", "Material output", "Base colour")
-                ]
-            ),
+            p!(&[View, Inspector], &[Click, Colour("Colour")]),
             p!(
                 &[Inspector],
                 &[Open("Use this material on"), Tick("Boulder")]
@@ -368,16 +369,13 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
                 ]
             ),
             p!(
-                &[Inspector],
-                &[
-                    Open("Ready-made poses"),
-                    Press("Waving"),
-                    Press("Use this pose")
-                ]
+                &[Right, Inspector],
+                &[Press("Next step"), Press("Waving"), Press("Use this pose")]
             ),
             p!(
-                &[Inspector, TopBar],
+                &[Right, Inspector, TopBar],
                 &[
+                    Press("Next step"),
                     Press("New clip from the pose"),
                     Choose("next to Play", "Third-person")
                 ]
@@ -403,7 +401,7 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         ],
         "fall_and_roll" => &[
             p!(
-                &[Tools, Inspector],
+                &[TopBar, Tools, Inspector],
                 &[
                     Choose("Add a shape", "Ball (rings)"),
                     Press("Add"),
@@ -425,7 +423,7 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
                 &[Press("Place joint markers"), Press("Make this skeleton")]
             ),
             p!(
-                &[Library, Tools, View],
+                &[TopBar, Library, Tools, View],
                 &[Press("Practice person"), Tool("Move"), Gizmo]
             ),
             p!(&[TopBar], &[Press("Play"), Keys("W A S D")]),
@@ -433,7 +431,7 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         ],
         "make_a_coin" => &[
             p!(
-                &[Tools, Inspector],
+                &[TopBar, Tools, Inspector],
                 &[
                     Tool("Look around"),
                     Choose("Add a shape", "Cylinder"),
@@ -498,7 +496,7 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         ],
         "win_and_lose" => &[
             p!(
-                &[Library, Inspector],
+                &[TopBar, Library, Inspector],
                 &[
                     Press("Add a ready-made screen"),
                     Press("Message"),
@@ -510,9 +508,9 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
                 &[Press("Message"), Type("What it says", "Time's up")]
             ),
             p!(
-                &[Library, View],
+                &[TopBar, Library, View],
                 &[
-                    Open("Decide and wait"),
+                    Choose("Game rules on", "The whole scene"),
                     Press("If"),
                     Wire("Change variable", "Then", "If", "Go")
                 ]
@@ -551,9 +549,12 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             p!(&[TopBar], &[Press("Play"), Keys("Esc")]),
         ],
         "place_coins" => &[
-            p!(&[Tools, Library], &[Tool("Look around"), Press("Coin")]),
+            p!(
+                &[TopBar, Tools, Library],
+                &[Tool("Look around"), Press("Coin")]
+            ),
             p!(&[Inspector], &[Press("Duplicate"), Keys("Shift+D")]),
-            p!(&[View], &[Gizmo, Press("Duplicate")]),
+            p!(&[View, Inspector], &[Gizmo, Press("Duplicate")]),
             p!(&[TopBar], &[Press("Play"), Keys("F5")]),
         ],
         "rule_in_csharp" => &[
@@ -619,20 +620,24 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         ],
         "scene_sound" => &[
             p!(
-                &[TopBar, Inspector],
+                &[TopBar, Tools, Inspector],
                 &[Press("Model"), Press("Add a sound...")]
             ),
             p!(&[Tools, View], &[Tool("Move"), Gizmo]),
             p!(
                 &[Inspector, View],
-                &[Slider("Full volume within"), Slider("Silent beyond")]
+                &[
+                    Slider("Full volume within"),
+                    Slider("Silent beyond"),
+                    Press("Play")
+                ]
             ),
             p!(
                 &[TopBar, Inspector],
                 &[Press("Sky and Weather"), Open("Sound")]
             ),
             p!(
-                &[Inspector, Bottom],
+                &[TopBar, Inspector, Bottom],
                 &[
                     Press("Animate"),
                     Open("Add a track"),
@@ -683,7 +688,14 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             p!(&[TopBar], &[Press("Scene")]),
             p!(&[TopBar], &[Menu("File", "Export whole scene (.glb)")]),
             p!(&[TopBar], &[Menu("File", "Export scene for Godot")]),
-            p!(&[TopBar], &[Menu("TerraForge", "Open TerraForge window")]),
+            p!(
+                &[Right],
+                &[
+                    Menu("TerraForge", "Open TerraForge window"),
+                    Look("Start here"),
+                    Press("Next step")
+                ]
+            ),
         ],
         "check_performance" => &[
             p!(
@@ -736,7 +748,7 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
                 &[Open("Export"), Press("Export for Unity (.fbx)")]
             ),
             p!(
-                &[Tools, Library],
+                &[TopBar, Tools, Library],
                 &[Tool("Prepare models"), Press("Boulder")]
             ),
             p!(
