@@ -70,8 +70,29 @@ pub const PICTURES: PathDef = PathDef {
     ],
 };
 
+pub const PHONE_GAMES: PathDef = PathDef {
+    id: "phone_games",
+    title: "Phone mini games",
+    summary: "Four games from an empty scene, all made with Logic boxes and a phone: tilt a marble, twist a safe open, swing to ring a bell, point to pop targets.",
+    guides: &[
+        &PHONE_READY,
+        &PHONE_MARBLE,
+        &PHONE_SAFE,
+        &PHONE_BELL,
+        &PHONE_AIM,
+        &PHONE_TARGETS,
+    ],
+};
+
 /// Every path, in the order "What do you want to make?" lists them.
-pub const PATHS: [&PathDef; 5] = [&WORLD, &SMALL_GAME, &MODELS, &CHARACTER, &PICTURES];
+pub const PATHS: [&PathDef; 6] = [
+    &WORLD,
+    &SMALL_GAME,
+    &PHONE_GAMES,
+    &MODELS,
+    &CHARACTER,
+    &PICTURES,
+];
 
 pub fn find(id: &str) -> Option<&'static PathDef> {
     PATHS.into_iter().find(|p| p.id == id)

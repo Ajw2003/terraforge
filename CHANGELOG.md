@@ -5,6 +5,10 @@ using TerraForge read in Help > What's new is in release-notes/, and each
 pull request adds its line there in a file of its own in release-notes/next/
 (release-notes/README.md).
 
+## 2026-12-26
+
+- Added: the guide path Phone mini games, six guides that make four games from an empty scene with only Logic boxes and the Phones shelf, no ready-made player: Get a scene ready for phone games (new scene, flat ground, Free camera, The player's behaviours deleted, a pretend phone), Tilt: roll a marble to the goal, Twist: crack the safe, Swing: ring the bell, Point: aim across a board and Point: pop the targets; a practice scene `practice::PHONE_READY`; a Why line under each step (`guide/why.rs`, shown by the Guide panel, tested for every step of a guide that has them); pictures for every step; run-throughs for each guide, and `run_phone_games` does the whole path in one scene and plays each game with the pretend phone, apps/terraforge/src/guide/list.rs, apps/terraforge/src/guide/paths.rs, apps/terraforge/src/guide/practice.rs, apps/terraforge/src/guide/why.rs, apps/terraforge/src/guide/panel.rs, apps/terraforge/src/guide/pictures.rs, apps/terraforge/src/guide/runthrough.rs, apps/terraforge/src/guide/tests.rs, docs/GUIDES.md, docs/MOTION.md
+
 ## 2026-12-22
 
 - Fixed: the Release workflow for v0.11.0 failed to start: Checks (#136's app tester step) asks for `pull-requests: read`, and a called workflow can't have more than its caller gives it, so release.yml now gives it too, .github/workflows/release.yml

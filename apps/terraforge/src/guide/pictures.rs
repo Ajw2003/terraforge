@@ -399,6 +399,263 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             p!(&[TopBar], &[Press("Play"), Keys("W A S D")]),
             p!(&[TopBar], &[Press("Stop"), Keys("Esc")]),
         ],
+        "phone_ready" => &[
+            p!(&[TopBar], &[Menu("File", "New scene")]),
+            p!(
+                &[TopBar, Inspector, View],
+                &[Press("Terrain"), Press("New flat terrain"), Press("Apply")]
+            ),
+            p!(&[TopBar], &[Choose("Next to Play", "Free camera")]),
+            p!(
+                &[TopBar, Library],
+                &[
+                    Press("Logic"),
+                    Choose("Game rules on", "The player"),
+                    Press("Delete")
+                ]
+            ),
+            p!(
+                &[TopBar, Inspector],
+                &[
+                    Menu("Window", "Phones"),
+                    Press("Add a pretend phone"),
+                    Press("Inspector")
+                ]
+            ),
+        ],
+        "phone_marble" => &[
+            p!(
+                &[TopBar, Tools, Inspector],
+                &[
+                    Choose("Add a shape", "Ball (rings)"),
+                    Type("Name", "Marble"),
+                    Press("Pushed by physics")
+                ]
+            ),
+            p!(
+                &[TopBar, Library],
+                &[
+                    Press("Logic"),
+                    Choose("Game rules on", "Model: Marble"),
+                    Press("Add a behaviour")
+                ]
+            ),
+            p!(
+                &[Library, View, Inspector],
+                &[
+                    Wire("Every step", "Then", "Add force", "Go"),
+                    Wire("Phone tilt", "Move", "Add force", "Force"),
+                    Choose("Mode", "VelocityChange")
+                ]
+            ),
+            p!(
+                &[Inspector, Tools, View],
+                &[
+                    Type("Name", "Wall"),
+                    Type("Size", "4, 1, 0.3"),
+                    Tool("Move")
+                ]
+            ),
+            p!(
+                &[Inspector, View],
+                &[
+                    Choose("Add a shape", "Cylinder"),
+                    Type("Name", "Goal"),
+                    Tick("Trigger zone")
+                ]
+            ),
+            p!(
+                &[Library, View, Inspector],
+                &[
+                    Wire("When something enters", "Then", "Show text", "Go"),
+                    Wire("Show text", "Then", "Buzz phone", "Go"),
+                    Type("Text", "You win!")
+                ]
+            ),
+            p!(
+                &[TopBar, Inspector],
+                &[Press("Play"), Press("Phones"), Slider("Lean right")]
+            ),
+        ],
+        "phone_safe" => &[
+            p!(
+                &[View, Inspector],
+                &[
+                    Keys("W A S D"),
+                    Choose("Add a shape", "Cube"),
+                    Type("Size", "3, 0.2, 0.2")
+                ]
+            ),
+            p!(
+                &[TopBar, Library],
+                &[
+                    Press("Logic"),
+                    Choose("Game rules on", "Model: Needle"),
+                    Press("Add a behaviour")
+                ]
+            ),
+            p!(
+                &[Library, View],
+                &[
+                    Wire("Every step", "Then", "Set rotation", "Go"),
+                    Wire("Rotation from angles", "Rotation", "Set rotation", "To")
+                ]
+            ),
+            p!(
+                &[Library, View, Inspector],
+                &[
+                    Wire("Phone twist", "Twist", "Times", "A"),
+                    Wire("Times", "Result", "Rotation from angles", "Y"),
+                    Type("B", "-90")
+                ]
+            ),
+            p!(
+                &[TopBar, Inspector, View],
+                &[
+                    Type("Name", "Door"),
+                    Type("Size", "2, 3, 0.3"),
+                    Tool("Move")
+                ]
+            ),
+            p!(
+                &[Library, View],
+                &[
+                    Wire("When a phone button is pressed", "Then", "If", "Go"),
+                    Wire("If", "Yes", "Hide", "Go"),
+                    Wire("If", "No", "Buzz phone", "Go")
+                ]
+            ),
+            p!(
+                &[Library, View],
+                &[
+                    Wire("Take away", "Left", "Abs", "A"),
+                    Wire("Abs", "Result", "Is less than", "A"),
+                    Wire("Is less than", "Result", "If", "Is it so")
+                ]
+            ),
+            p!(
+                &[TopBar, Inspector],
+                &[Press("Phones"), Slider("Lean right"), Press("Hold A")]
+            ),
+        ],
+        "phone_bell" => &[
+            p!(
+                &[View, Inspector],
+                &[
+                    Choose("Add a shape", "Ball (rings)"),
+                    Type("Name", "Puck"),
+                    Press("Pushed by physics")
+                ]
+            ),
+            p!(
+                &[Inspector, Tools, View],
+                &[Type("Name", "Bell"), Gizmo, Tick("Trigger zone")]
+            ),
+            p!(
+                &[Library, View, Inspector],
+                &[
+                    Choose("Game rules on", "Model: Puck"),
+                    Wire("When a phone is swung", "Then", "Add force", "Go"),
+                    Choose("Mode", "VelocityChange")
+                ]
+            ),
+            p!(
+                &[Library, View, Inspector],
+                &[
+                    Wire("Times", "Result", "Position", "Y"),
+                    Wire("Position", "Position", "Add force", "Force"),
+                    Type("B", "20")
+                ]
+            ),
+            p!(
+                &[Library, View, Inspector],
+                &[
+                    Press("Add a behaviour"),
+                    Wire("Show text", "Then", "Buzz phone", "Go"),
+                    Type("Text", "Ding!")
+                ]
+            ),
+            p!(
+                &[TopBar, Inspector],
+                &[Press("Play"), Press("Phones"), Press("Swing")]
+            ),
+        ],
+        "phone_aim" => &[
+            p!(
+                &[View, Inspector],
+                &[
+                    Keys("W A S D"),
+                    Type("Name", "Board"),
+                    Type("Size", "10, 6, 0.3")
+                ]
+            ),
+            p!(
+                &[Inspector],
+                &[
+                    Choose("Add a shape", "Ball (rings)"),
+                    Type("Name", "Aim"),
+                    Press("Moved by logic")
+                ]
+            ),
+            p!(
+                &[TopBar, Library],
+                &[
+                    Press("Logic"),
+                    Choose("Game rules on", "Model: Aim"),
+                    Press("Add a behaviour")
+                ]
+            ),
+            p!(
+                &[Library, View, Inspector],
+                &[
+                    Wire("Position of", "Position", "Add", "A"),
+                    Wire("Add", "Sum", "Set position", "To"),
+                    Choose("Find by name", "Board")
+                ]
+            ),
+            p!(
+                &[Library, View, Inspector],
+                &[
+                    Wire("Phone pointer", "X", "Lerp", "T"),
+                    Wire("Lerp", "Result", "Position", "X"),
+                    Type("A", "-4")
+                ]
+            ),
+            p!(
+                &[View, Inspector],
+                &[
+                    Wire("Phone pointer", "Y", "Lerp", "T"),
+                    Wire("Lerp", "Result", "Position", "Y"),
+                    Type("Z", "0.4")
+                ]
+            ),
+            p!(
+                &[TopBar, Inspector],
+                &[Press("Play"), Press("Phones"), Slider("Turn right")]
+            ),
+        ],
+        "phone_targets" => &[
+            p!(
+                &[Inspector, Tools, View],
+                &[Type("Name", "Target"), Tool("Move"), Tick("Trigger zone")]
+            ),
+            p!(
+                &[Library, View],
+                &[
+                    Press("Add a behaviour"),
+                    Wire("When something enters", "Then", "Buzz phone", "Go"),
+                    Wire("Buzz phone", "Then", "Destroy", "Go")
+                ]
+            ),
+            p!(
+                &[Library, View],
+                &[Press("Target"), Keys("Ctrl+D"), Tool("Move")]
+            ),
+            p!(
+                &[TopBar, Inspector],
+                &[Press("Play"), Press("Phones"), Slider("Turn right")]
+            ),
+        ],
         "fall_and_roll" => &[
             p!(
                 &[TopBar, Tools, Inspector],

@@ -1101,6 +1101,418 @@ fn hud_score_changed(a: &crate::app::EditorApp) -> bool {
     })
 }
 
+// ---- Phone mini games -------------------------------------------------------------
+//
+// Four small games made from an empty scene with only Logic boxes and the
+// Phones shelf: no ready-made player. A pretend phone stands in for a real
+// one while making them, and in the run-throughs.
+
+/// The scene's model with this name.
+fn model<'a>(a: &'a EditorApp, name: &str) -> Option<&'a tf_model::Model> {
+    a.models.doc.list.models.iter().find(|m| m.name == name)
+}
+
+/// The physics settings of the model with this name.
+fn physics_of(a: &EditorApp, name: &str) -> Option<tf_physics::Settings> {
+    model(a, name).map(|m| a.physics.get(&crate::physics_ui::model_key(m.id), None))
+}
+
+/// The model with this name is resized: wider, flatter or longer than the
+/// cube or ball it started as.
+fn resized(a: &EditorApp, name: &str) -> bool {
+    model(a, name).is_some_and(|m| m.transform.scale != tf_core::glam::Vec3::ONE)
+}
+
+/// The open rules have a box titled `title` whose input `pin` holds `v`.
+fn typed(a: &EditorApp, title: &str, pin: usize, v: f32) -> bool {
+    a.logic.current().is_some_and(|b| {
+        b.graph.nodes().iter().any(|n| {
+            n.kind.op.word().title == title
+                && matches!(
+                    n.kind.values.get(pin),
+                    Some(Some(tf_logic::Value::Number(x))) if (x - v).abs() < 0.01
+                )
+        })
+    })
+}
+
+/// The open rules are on the model with this name.
+fn rules_on(a: &EditorApp, name: &str) -> bool {
+    model(a, name).is_some_and(|m| {
+        a.logic.owner.as_deref() == Some(crate::physics_ui::model_key(m.id).as_str())
+            && a.logic.current().is_some()
+    })
+}
+
+pub const PHONE_READY: GuideDef = GuideDef {
+    id: "phone_ready",
+    title: "Get a scene ready for phone games",
+    result: "Flat ground, the free camera, no ready-made player, and a pretend phone to try games with.",
+    group: Group::Game,
+    practice: None,
+    steps: &[
+        Step {
+            name: "Start an empty scene",
+            how: "Press File in the top bar, then New scene. Anything you hadn't saved goes to the autosave first.",
+            sign: Sign::Said("Started a new scene"),
+            place: None,
+        },
+        Step {
+            name: "Make the ground flat",
+            how: "Press Terrain in the top bar. In the Inspector, press New flat terrain, then Apply at the top of the 3D view.",
+            sign: Sign::Change(Part::Ground, "Made a new flat"),
+            place: at(Mode::Terrain),
+        },
+        Step {
+            name: "Pick Free camera",
+            how: "Next to Play in the top bar, click the list and pick Free camera. When you press Play, the camera starts where your view is and stays there unless you press W A S D.",
+            sign: Sign::When("Free camera is picked", |a| {
+                a.play.kind == tf_play::PlayerKind::FreeCamera
+            }),
+            place: None,
+        },
+        Step {
+            name: "Clear out the ready-made player",
+            how: "Press Logic in the top bar. In Logic list on the left, pick The player under Game rules on. Press Delete under the list, then Delete again, until no behaviours are left.",
+            sign: Sign::When("The player has no rules left", |a| {
+                a.logic
+                    .behaviours
+                    .get(tf_logic::PLAYER)
+                    .is_none_or(|l| l.is_empty())
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a pretend phone",
+            how: "Press Window in the top bar, then Phones: a Phones tab opens beside the Inspector. Press Add a pretend phone; its sliders lean and turn it. Then press Inspector, above the tab, to go back.",
+            sign: Sign::When("a pretend phone is in and the Inspector shows", |a| {
+                a.layout_state.right_tab == crate::layout::RightTab::Inspector
+                    && a.play
+                        .phones
+                        .hub
+                        .lock()
+                        .is_ok_and(|p| (0..tf_motion::SEATS).any(|s| p.is_pretend(s)))
+            }),
+            place: None,
+        },
+    ],
+};
+
+pub const PHONE_MARBLE: GuideDef = GuideDef {
+    id: "phone_marble",
+    title: "Tilt: roll a marble to the goal",
+    result: "A marble that rolls the way the phone leans, a wall to steer around, and a goal that says You win.",
+    group: Group::Game,
+    practice: Some(&practice::PHONE_READY),
+    steps: &[
+        Step {
+            name: "Add the marble",
+            how: "Press Model, then Look around in the Tool shelf. Under Add a shape pick Ball (rings) and press Add, then F. Type Marble in Name. Open Physics and press Pushed by physics.",
+            sign: Sign::When("a ball called Marble is pushed by physics", |a| {
+                physics_of(a, "Marble")
+                    .is_some_and(|s| s.moves == tf_physics::Moves::PushedByPhysics)
+            }),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Give the marble rules",
+            how: "Press Logic in the top bar, then Logic list on the left. Pick Model: Marble under Game rules on, then press Add a behaviour.",
+            sign: Sign::When("the Marble has rules open", |a| rules_on(a, "Marble")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Roll it with tilt",
+            how: "Press Boxes. Add Every step, open Physics for Add force and Phones for Phone tilt. Link Then to Go, and Move to Force. Click Add force and pick VelocityChange in the Inspector's Mode list.",
+            sign: Sign::When("Phone tilt is linked to Add force", |a| {
+                linked(a, "Every step", "Add force", "")
+                    && linked(a, "Phone tilt", "Add force", "VelocityChange")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a wall to steer around",
+            how: "Press Model. Pick Cube and press Add. Type Wall in Name. Under Place, turn and size, type 4, 1 and 0.3 in Size. Pick Move (W) and drag it beside the marble.",
+            sign: Sign::When("a resized cube called Wall", |a| resized(a, "Wall")),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Add the goal",
+            how: "Under Add a shape pick Cylinder and press Add. Type Goal in Name, and 1.5, 0.1 and 1.5 in Size. Move it past the wall. Open Physics and tick Trigger zone, so the marble rolls in.",
+            sign: Sign::When("a Goal that is a trigger zone", |a| {
+                physics_of(a, "Goal").is_some_and(|s| s.trigger_zone)
+            }),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Say You win",
+            how: "Press Logic, then Logic list, pick Model: Goal and press Add a behaviour. From Boxes add When something enters, Show text and Buzz phone. Link Then to Go, and Then on Show text to Go on Buzz phone. Type You win! in Text.",
+            sign: Sign::When("Show text is linked to Buzz phone", |a| {
+                linked(a, "When something enters", "Show text", "")
+                    && linked(a, "Show text", "Buzz phone", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Play it",
+            how: "Press Model, click Marble in the scene list and press F. Press Play, then Phones beside Stop. Drag Lean right and Tip away: the marble rolls that way. Steer it round the wall into the goal.",
+            sign: Sign::Playing,
+            place: None,
+        },
+    ],
+};
+
+pub const PHONE_SAFE: GuideDef = GuideDef {
+    id: "phone_safe",
+    title: "Twist: crack the safe",
+    result: "A needle that turns as you twist the phone like a key, and a door that opens when you press A at the secret spot.",
+    group: Group::Game,
+    practice: Some(&practice::PHONE_READY),
+    steps: &[
+        Step {
+            name: "Add the needle",
+            how: "Fly to an empty patch: hold the right mouse button and press W A S D. Press Model. Under Add a shape pick Cube and press Add, then F. Type Needle in Name, and 3, 0.2 and 0.2 in Size.",
+            sign: Sign::When("a long thin cube called Needle", |a| resized(a, "Needle")),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Give the needle rules",
+            how: "Press Logic in the top bar, then Logic list on the left. Pick Model: Needle under Game rules on, then press Add a behaviour.",
+            sign: Sign::When("the Needle has rules open", |a| rules_on(a, "Needle")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Turn it every step",
+            how: "Press Boxes. Add Every step, then open Things and turning for Set rotation and Rotation from angles. Link Then to Go, and Rotation to To.",
+            sign: Sign::When("Rotation from angles is linked to Set rotation", |a| {
+                linked(a, "Every step", "Set rotation", "")
+                    && linked(a, "Rotation from angles", "Set rotation", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Follow the twist",
+            how: "Open Phones for Phone twist and Math for Times. Link Twist to A, and Result to Y on Rotation from angles. Click Times and type -90 in B: a full twist turns the needle a quarter.",
+            sign: Sign::When("Phone twist turns the needle through Times", |a| {
+                linked(a, "Phone twist", "Times", "")
+                    && linked(a, "Times", "Rotation from angles", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add the door",
+            how: "Press Model, pick Cube and press Add. Type Door in Name, and 2, 3 and 0.3 in Size. Pick Move (W) and drag it beside the needle.",
+            sign: Sign::When("a resized cube called Door", |a| resized(a, "Door")),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Open on A",
+            how: "Press Logic, then Logic list, pick Model: Door, press Add a behaviour. From Boxes add When a phone button is pressed, If, Hide and Buzz phone. Link Then to Go, Yes to Go on Hide, and No to Go on Buzz phone.",
+            sign: Sign::When("If is linked to Hide and Buzz phone", |a| {
+                linked(a, "When a phone button is pressed", "If", "")
+                    && linked(a, "If", "Hide", "")
+                    && linked(a, "If", "Buzz phone", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Check the secret spot",
+            how: "Add Phone twist, Take away, Abs from Mathf, and Is less than. Link Twist to A, Left to A on Abs, Result to A on Is less than, then to Is it so on If. Type 0.5 and 0.15 in their B.",
+            sign: Sign::When("Is less than decides on If", |a| {
+                linked(a, "Phone twist", "Take away", "")
+                    && linked(a, "Take away", "Abs", "")
+                    && linked(a, "Abs", "Is less than", "")
+                    && linked(a, "Is less than", "If", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Play it",
+            how: "Press Model, click Needle and press F. Press Play, then Phones beside Stop. Drag Lean right to twist, and press Hold A to try. The door opens when the needle is a little right of straight.",
+            sign: Sign::Playing,
+            place: None,
+        },
+    ],
+};
+
+pub const PHONE_BELL: GuideDef = GuideDef {
+    id: "phone_bell",
+    title: "Swing: ring the bell",
+    result: "A puck that flies up as hard as you swing the phone, and a bell high above that says Ding.",
+    group: Group::Game,
+    practice: Some(&practice::PHONE_READY),
+    steps: &[
+        Step {
+            name: "Add the puck",
+            how: "Fly to an empty patch: hold the right mouse button and press W A S D. Press Model. Under Add a shape pick Ball (rings), press Add, then F. Type Puck in Name. Open Physics and press Pushed by physics.",
+            sign: Sign::When("a ball called Puck is pushed by physics", |a| {
+                physics_of(a, "Puck").is_some_and(|s| s.moves == tf_physics::Moves::PushedByPhysics)
+            }),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Hang the bell",
+            how: "Pick Cylinder and press Add. Type Bell in Name. Pick Move (W) and drag the green arrow up about 6 metres. Open Physics and tick Trigger zone, so the puck flies into it.",
+            sign: Sign::When("a Bell that is a trigger zone", |a| {
+                physics_of(a, "Bell").is_some_and(|s| s.trigger_zone)
+            }),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Throw it up on a swing",
+            how: "Press Logic, then Logic list, pick Model: Puck under Game rules on, then Add a behaviour. From Boxes add When a phone is swung, then Add force from Physics. Link Then to Go. Click Add force and pick VelocityChange in Mode.",
+            sign: Sign::When("When a phone is swung is linked to Add force", |a| {
+                linked(a, "When a phone is swung", "Add force", "VelocityChange")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Harder swing, higher puck",
+            how: "Open Math for Times and Values for Position. Link Strength to A on Times, Result to Y on Position, and Position to Force on Add force. Click Times and type 20 in B.",
+            sign: Sign::When(
+                "Strength goes through Times and Position into Add force",
+                |a| {
+                    linked(a, "When a phone is swung", "Times", "")
+                        && linked(a, "Times", "Position", "")
+                        && linked(a, "Position", "Add force", "")
+                },
+            ),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Ring the bell",
+            how: "Press Logic list, pick Model: Bell and press Add a behaviour. From Boxes add When something enters, Show text and Buzz phone. Link Then to Go, and Then on Show text to Go on Buzz phone. Type Ding! in Text.",
+            sign: Sign::When("Show text is linked to Buzz phone on the Bell", |a| {
+                rules_on(a, "Bell")
+                    && linked(a, "When something enters", "Show text", "")
+                    && linked(a, "Show text", "Buzz phone", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Play it",
+            how: "Press Model, click Puck and press F. Press Play, then Phones beside Stop. Press Swing: the puck flies up and rings the bell. A gentler swing on a real phone sends it lower.",
+            sign: Sign::Playing,
+            place: None,
+        },
+    ],
+};
+
+pub const PHONE_AIM: GuideDef = GuideDef {
+    id: "phone_aim",
+    title: "Point: aim across a board",
+    result: "A board and a small Aim ball that follows where the phone points, like a laser pointer.",
+    group: Group::Game,
+    practice: Some(&practice::PHONE_READY),
+    steps: &[
+        Step {
+            name: "Add the board",
+            how: "Fly to an empty patch (right mouse button and W A S D). Press Model. Under Add a shape pick Cube, press Add, then F. Type Board in Name, and 10, 6 and 0.3 in Size. Move it up to stand on the ground.",
+            sign: Sign::When("a resized cube called Board", |a| resized(a, "Board")),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Add the aim",
+            how: "Under Add a shape pick Ball (rings) and press Add. Type Aim in Name, and 0.4, 0.4 and 0.4 in Size. Open Physics and press Moved by logic: your boxes move it.",
+            sign: Sign::When("a ball called Aim is moved by logic", |a| {
+                physics_of(a, "Aim").is_some_and(|s| s.moves == tf_physics::Moves::MovedByLogic)
+            }),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Give the aim rules",
+            how: "Press Logic in the top bar, then Logic list on the left. Pick Model: Aim under Game rules on, then press Add a behaviour.",
+            sign: Sign::When("the Aim has rules open", |a| rules_on(a, "Aim")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Stay on the board",
+            how: "Press Boxes. Add Every step and Set position, then Find by name, Position of and Add. Link Then to Go, Thing to Thing, Position to A, and Sum to To. Click Find by name and pick Board.",
+            sign: Sign::When(
+                "the Board's position goes through Add to Set position",
+                |a| {
+                    linked(a, "Find by name", "Position of", "")
+                        && linked(a, "Position of", "Add", "")
+                        && linked(a, "Add", "Set position", "")
+                },
+            ),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Across with the pointer",
+            how: "Open Phones for Phone pointer, Mathf for Lerp, and Values for Position. Link X to T, Result to X on Position, and Position to B on Add. Click Lerp and type -4 in A and 4 in B.",
+            sign: Sign::When("Phone pointer goes through Lerp into Position", |a| {
+                linked(a, "Phone pointer", "Lerp", "")
+                    && linked(a, "Lerp", "Position", "")
+                    && linked(a, "Position", "Add", "")
+                    && typed(a, "Lerp", 0, -4.0)
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Up with the pointer",
+            how: "Add another Lerp. Link Y on Phone pointer to its T, and its Result to Y on Position. Type 0 in A and 5.5 in B. Click Position and type 0.4 in Z, so the aim sits in front.",
+            sign: Sign::When("both Lerps feed Position", |a| {
+                typed(a, "Lerp", 1, 5.5) && typed(a, "Position", 2, 0.4)
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Try it",
+            how: "Press Model, click Board and press F. Press Play, then Phones beside Stop. Drag Turn right and Tip away: the aim moves across and up the board.",
+            sign: Sign::Playing,
+            place: None,
+        },
+    ],
+};
+
+pub const PHONE_TARGETS: GuideDef = GuideDef {
+    id: "phone_targets",
+    title: "Point: pop the targets",
+    result: "Targets on the board that pop with a buzz when the aim touches them.",
+    group: Group::Game,
+    practice: Some(&practice::PHONE_READY),
+    steps: &[
+        Step {
+            name: "Add a target",
+            how: "Press Model, pick Ball (rings) and press Add. Type Target in Name. Pick Move (W) and drag it onto the board, a little in front. Open Physics and tick Trigger zone.",
+            sign: Sign::When("a Target that is a trigger zone", |a| {
+                physics_of(a, "Target").is_some_and(|s| s.trigger_zone)
+            }),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Pop when the aim touches",
+            how: "Press Logic, then Logic list, pick Model: Target and press Add a behaviour. From Boxes add When something enters, Buzz phone and Destroy. Link Then to Go, and Then on Buzz phone to Go on Destroy.",
+            sign: Sign::When("Buzz phone is linked to Destroy", |a| {
+                linked(a, "When something enters", "Buzz phone", "")
+                    && linked(a, "Buzz phone", "Destroy", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Make more targets",
+            how: "Press Model and click Target in the scene list. Press Ctrl+D to copy it, then Move it somewhere else on the board. Make three or four. Each copy has the same rules.",
+            sign: Sign::When("there are three targets", |a| {
+                a.models
+                    .doc
+                    .list
+                    .models
+                    .iter()
+                    .filter(|m| m.name.starts_with("Target"))
+                    .count()
+                    >= 3
+            }),
+            place: with(Mode::Model, Tool::Move),
+        },
+        Step {
+            name: "Play it",
+            how: "Click Board and press F, then Play, then Phones beside Stop. Drag Turn right and Tip away to point the aim at each target. Each one buzzes and pops.",
+            sign: Sign::Playing,
+            place: None,
+        },
+    ],
+};
+
 // ---- Looks, effects, sound and pictures -----------------------------------------
 
 pub const PAINTED_LOOK: GuideDef = GuideDef {
@@ -1706,7 +2118,7 @@ pub const SEND_SCREENS: GuideDef = GuideDef {
 };
 
 /// Every guide, in the order the Help > Guides list shows them within a group.
-pub const ALL: [&GuideDef; 40] = [
+pub const ALL: [&GuideDef; 46] = [
     &NEW_TERRAIN,
     &PAINT_GROUND,
     &BRING_IN_HEIGHTMAP,
@@ -1731,6 +2143,12 @@ pub const ALL: [&GuideDef; 40] = [
     &WIN_AND_LOSE,
     &PLACE_COINS,
     &RULE_IN_CSHARP,
+    &PHONE_READY,
+    &PHONE_MARBLE,
+    &PHONE_SAFE,
+    &PHONE_BELL,
+    &PHONE_AIM,
+    &PHONE_TARGETS,
     &PAINTED_LOOK,
     &MAKE_AN_EFFECT,
     &SCENE_SOUND,

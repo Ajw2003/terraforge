@@ -1,0 +1,61 @@
+//! A "Why" line under a step's words: the reason for the step, for people
+//! who learn best knowing why they do something, not only what. The Guide
+//! panel shows it under the step's words. Guides without a list here show
+//! no Why line; `guide/tests.rs` checks every step of a guide that has one
+//! gets one, and that each is short.
+
+/// The Why line of each step of a guide, in order, or None.
+pub fn why(id: &str) -> Option<&'static [&'static str]> {
+    Some(match id {
+        "phone_ready" => &[
+            "Starting empty means every rule in your games is one you made, so you know what each part does.",
+            "Flat ground keeps balls still until your rules move them, and makes it easy to see where things go.",
+            "The free camera has no body that walks, so only your boxes move things. It also shows the game from where you look.",
+            "A new scene's player walks by boxes made for you. The free camera can't walk, so those rules would stop play. Without them, nothing moves unless you say so.",
+            "A pretend phone sends the same tilt, twist, swing and pointer as a real one, so you can make and try games with no phone in your hand.",
+        ],
+        "phone_marble" => &[
+            "Pushed by physics lets the marble roll, fall and bump into things on its own. Your rules only push it.",
+            "Rules on a model go with it. These ones say what the marble does while you play.",
+            "Every step runs 60 times a second. Each time, the lean adds a little speed in that direction, so a bigger lean rolls faster, like a real marble.",
+            "A game needs something in the way. The wall stays still and is solid, so the marble bumps into it and you have to steer round.",
+            "A trigger zone is a shape things pass into instead of bumping, and it tells its rules when something comes in.",
+            "When something enters runs when the marble rolls in. Show text tells you that you won, and the buzz lets you feel it on a real phone.",
+            "The camera starts where your view is, so framing the marble first puts the game on screen.",
+        ],
+        "phone_safe" => &[
+            "Games in one scene sit side by side, so each starts on empty ground. A long thin box shows which way it points, unlike a round shape.",
+            "These rules turn the needle while you play.",
+            "Set rotation points the needle a new way each step. Rotation from angles builds that way from degrees, which are easy to think in.",
+            "Twist goes from -1 to 1 as you turn the phone like a key. Times turns that into degrees. The minus makes the needle turn the same way as your hand.",
+            "The door is what the safe keeps shut. Hiding it is how it opens.",
+            "When a phone button is pressed waits for A. If picks one of two ways: Yes hides the door, No buzzes so you know to try again.",
+            "Take away gives how far the twist is from the secret spot, 0.5. Abs drops the minus, so too far left and too far right count the same.",
+            "Twisting a real phone and pressing A on its screen works the same as the slider and the Hold A button.",
+        ],
+        "phone_bell" => &[
+            "A new patch keeps this game apart from the others. Pushed by physics lets gravity pull the puck back down after each swing.",
+            "Up high, the bell is only reached by a hard swing. As a trigger zone, it notices the puck flying in without stopping it.",
+            "When a phone is swung runs once for each flick. Velocity change gives the puck speed at once, like a hit, however heavy it is.",
+            "Strength is 0 to 1, from a gentle flick to a hard one. Times turns it into metres a second, and Position points that speed straight up.",
+            "The bell's own rules notice the puck coming in and say Ding, with a buzz you can feel.",
+            "The Swing button makes one hard flick. On a real phone, how hard you swing sets how high the puck goes.",
+        ],
+        "phone_aim" => &[
+            "The board is what you aim at. Growing a box grows it from its middle, so half sinks into the ground until you move it up.",
+            "Moved by logic means your rules place it each step, and it still touches things, so targets will notice it.",
+            "These rules move the aim while you play.",
+            "Set position needs a place in the world. Starting from the board's position keeps the aim on the board wherever you put it.",
+            "Pointer X goes from 0 at the left to 1 at the right. Lerp turns it into -4 to 4 metres: from the board's left to its right.",
+            "Position of gives the spot a thing stands on, its bottom middle. So Y goes from the board's foot, 0, to near its top. Z brings the aim out in front.",
+            "Turning the phone moves the pointer across, and tipping it moves it up, the same as Turn right and Tip away.",
+        ],
+        "phone_targets" => &[
+            "A trigger zone lets the aim pass in, and tells the target's rules when it does.",
+            "When something enters runs when the aim touches. Buzz phone comes first, because Destroy stops this target's rules.",
+            "Copies keep the rules of the one they came from, so you make one target's rules and get all of them.",
+            "The aim pops what it touches, so the game is pointing well. A timer or a score can come next.",
+        ],
+        _ => return None,
+    })
+}

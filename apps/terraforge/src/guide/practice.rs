@@ -109,3 +109,23 @@ pub fn dig_valley(a: &mut EditorApp, radius: f32, depth: f32) {
     a.terrain_changed_shape();
     crate::app::frame_camera(&mut a.camera, &a.terrain);
 }
+
+/// What Get a scene ready for phone games leaves you with: flat ground,
+/// the free camera, The player with no rules, and a pretend phone.
+pub static PHONE_READY: Practice = Practice {
+    what: "Flat ground, the free camera, no ready-made player, and a pretend phone in the Phones tab.",
+    build: |a| {
+        a.terrain = tf_terrain::Heightmap::flat(a.terrain.width(), a.terrain.depth(), 1.0);
+        a.paint = PaintLayers::for_heightmap(&a.terrain);
+        a.terrain_changed_shape();
+        crate::app::frame_camera(&mut a.camera, &a.terrain);
+        a.play.kind = tf_play::PlayerKind::FreeCamera;
+        a.logic.behaviours.remove(tf_logic::PLAYER);
+        if let Ok(mut p) = a.play.phones.hub.lock()
+            && !(0..tf_motion::SEATS).any(|s| p.is_pretend(s))
+        {
+            p.pretend_join(0);
+        }
+        a.history = Default::default();
+    },
+};

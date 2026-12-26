@@ -78,6 +78,13 @@ nothing in its pointer sample. Here each has its own box:
 - **Phone turn** is turning to face left or right, like turning your head. It also moves the
   pointer across.
 
+## Learn by making games
+
+Help > What do you want to make? > **Phone mini games** builds four small
+games from an empty scene with only these boxes and Logic: tilt a marble,
+twist a safe open, swing to ring a bell, and point to pop targets
+(docs/GUIDES.md).
+
 ## Pretend phones
 
 **Add a pretend phone** puts one in the first free number. Its sliders lean, tip and turn it; its
