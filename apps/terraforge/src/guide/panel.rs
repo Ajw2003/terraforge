@@ -192,6 +192,9 @@ impl EditorApp {
                 if state == StepState::Current {
                     let block = ui.indent(("guide_how", i), |ui| {
                         ui.label(as_shown(ui.ctx(), &running.fill(step.how)));
+                        if let Some(why) = super::why::why(def.id).and_then(|w| w.get(i)) {
+                            ui.label(RichText::new(format!("Why: {why}")).weak());
+                        }
                         let ctx = ui.ctx().clone();
                         super::pictures::show(ui, def, i, step, &|t| as_shown(&ctx, t));
                         let ticks = match step

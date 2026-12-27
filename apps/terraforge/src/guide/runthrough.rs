@@ -330,6 +330,140 @@ fn change_budget(a: &mut EditorApp) {
 
 // ---- The run-throughs ---------------------------------------------------------
 
+// ---- Phone mini games ------------------------------------------------------
+
+/// How the rules list's picker is called on screen.
+const RULES_ON: &str = r#"click ComboBox "Rules on a Library object run on every copy of it. Rules on the whole scene run once.""#;
+
+/// Where each game is built in the path's one scene, as a person flies to
+/// an empty patch first: games sit 20 m apart along -z.
+fn patch(game: usize) -> tf_core::glam::Vec3 {
+    tf_core::glam::Vec3::new(0.0, 0.0, -20.0 * game as f32)
+}
+
+/// Name, size and move the picked model, as typed under Name and Place,
+/// turn and size, and dragged with Move.
+fn shape(a: &mut EditorApp, name: &str, size: [f32; 3], by: tf_core::glam::Vec3) {
+    the_model(a, |m| {
+        m.name = name.into();
+        m.transform.scale = size.into();
+        m.transform.translation += by;
+    });
+    a.flush_model_edits();
+}
+
+/// Type text into a box's input `pin`, as in the Inspector.
+fn text_box(a: &mut EditorApp, title: &str, pin: usize, t: &str) {
+    let Some(id) = box_id(a, title) else {
+        eprintln!("  (no {title} box to type in)");
+        return;
+    };
+    let b = a.logic.current_mut().unwrap();
+    b.graph.node_mut(id).unwrap().kind.values[pin] = Some(tf_logic::Value::Text(t.into()));
+}
+
+fn link_tilt(a: &mut EditorApp) {
+    name_box(a, "Add force", "VelocityChange");
+    wire(a, "Every step", 0, "Add force", 0);
+    wire(a, "Phone tilt", 0, "Add force", 2);
+}
+
+/// When something enters, Show text saying `says`, then Buzz phone.
+fn link_says(a: &mut EditorApp, says: &str) {
+    text_box(a, "Show text", 1, says);
+    wire(a, "When something enters", 0, "Show text", 0);
+    wire(a, "Show text", 0, "Buzz phone", 0);
+}
+
+fn link_turn(a: &mut EditorApp) {
+    wire(a, "Every step", 0, "Set rotation", 0);
+    wire(a, "Rotation from angles", 0, "Set rotation", 2);
+}
+
+fn link_twist(a: &mut EditorApp) {
+    number_box(a, "Times", 1, -90.0);
+    wire(a, "Phone twist", 0, "Times", 0);
+    wire(a, "Times", 0, "Rotation from angles", 1);
+}
+
+fn link_door(a: &mut EditorApp) {
+    wire(a, "When a phone button is pressed", 0, "If", 0);
+    wire(a, "If", 0, "Hide", 0);
+    wire(a, "If", 1, "Buzz phone", 0);
+}
+
+fn link_secret(a: &mut EditorApp) {
+    number_box(a, "Take away", 1, 0.5);
+    number_box(a, "Is less than", 1, 0.15);
+    wire(a, "Phone twist", 0, "Take away", 0);
+    wire(a, "Take away", 0, "Abs", 0);
+    wire(a, "Abs", 0, "Is less than", 0);
+    wire(a, "Is less than", 0, "If", 1);
+}
+
+fn link_throw(a: &mut EditorApp) {
+    name_box(a, "Add force", "VelocityChange");
+    wire(a, "When a phone is swung", 0, "Add force", 0);
+}
+
+fn link_strength(a: &mut EditorApp) {
+    number_box(a, "Times", 1, 20.0);
+    wire(a, "When a phone is swung", 2, "Times", 0);
+    wire(a, "Times", 0, "Position", 1);
+    wire(a, "Position", 0, "Add force", 2);
+}
+
+fn link_board(a: &mut EditorApp) {
+    name_box(a, "Find by name", "Board");
+    wire(a, "Every step", 0, "Set position", 0);
+    wire(a, "Find by name", 0, "Position of", 0);
+    wire(a, "Position of", 0, "Add", 0);
+    wire(a, "Add", 0, "Set position", 2);
+}
+
+fn link_across(a: &mut EditorApp) {
+    number_box(a, "Lerp", 0, -4.0);
+    number_box(a, "Lerp", 1, 4.0);
+    wire(a, "Phone pointer", 0, "Lerp", 2);
+    wire(a, "Lerp", 0, "Position", 0);
+    wire(a, "Position", 0, "Add", 1);
+}
+
+fn link_up(a: &mut EditorApp) {
+    number_box(a, "Lerp", 0, 0.0);
+    number_box(a, "Lerp", 1, 5.5);
+    number_box(a, "Position", 2, 0.4);
+    wire(a, "Phone pointer", 1, "Lerp", 2);
+    wire(a, "Lerp", 0, "Position", 1);
+}
+
+fn link_pop(a: &mut EditorApp) {
+    wire(a, "When something enters", 0, "Buzz phone", 0);
+    wire(a, "Buzz phone", 0, "Destroy", 0);
+}
+
+/// Pick the model with this name, as a click in the scene list does.
+fn pick_model(a: &mut EditorApp, name: &str) {
+    match a.models.doc.list.models.iter().find(|m| m.name == name) {
+        Some(m) => {
+            let id = m.id;
+            a.pick_thing(Some(crate::things::Thing::Model(id)), false, false);
+        }
+        None => eprintln!("  (no model called {name})"),
+    }
+}
+
+/// Copy the picked target twice with Ctrl+D, moving each copy along the
+/// board.
+fn copy_targets(a: &mut EditorApp) {
+    pick_model(a, "Target");
+    for _ in 0..2 {
+        a.duplicate_models();
+        the_model(a, |m| m.transform.translation.x -= 2.5);
+        a.flush_model_edits();
+    }
+}
+
 const MODE_TERRAIN: Act = P(r#"click Button "Terrain""#);
 const APPLY: Act = P("key enter");
 const NEXT: Act = P(r#"click Button "Next step""#);
@@ -762,6 +896,387 @@ static RUNS: &[Run] = &[
                 Do(link_count),
                 P("wait 3"),
             ],
+            &[PLAY],
+        ],
+    },
+    Run {
+        guide: &PHONE_READY,
+        practice: false,
+        steps: &[
+            &[
+                P(r#"click Button "File""#),
+                P(r#"click Button "New scene  (Ctrl+N)""#),
+            ],
+            &[MODE_TERRAIN, P(r#"click Button "New flat terrain""#), APPLY],
+            &[
+                P(
+                    r#"click ComboBox "How you play: First-person walks on the ground at a person's height; Third-person walks as the scene's character with the camera behind it; Free camera flies through everything.""#,
+                ),
+                P(r#"click Button "Free camera""#),
+            ],
+            &[
+                P(r#"click Button "Logic""#),
+                P(RULES_ON),
+                P(r#"click Button "The player (2)""#),
+                P("key escape"),
+                P(r#"click Button "Delete""#),
+                P(r#"click Button "Delete""#),
+            ],
+            &[
+                P(r#"click Button "Window""#),
+                P(r#"click Button "Phones""#),
+                P(r#"click Button "Add a pretend phone""#),
+                P(r#"click Button "Inspector""#),
+            ],
+        ],
+    },
+    Run {
+        guide: &PHONE_MARBLE,
+        practice: true,
+        steps: &[
+            &[
+                P(r#"click Button "Model""#),
+                P(r#"click Button "Look around""#),
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Ball (rings)""#),
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Add""#),
+                Do(|a| shape(a, "Marble", [1.0; 3], patch(0))),
+                P(r#"click DisclosureTriangle "Physics""#),
+                P(r#"click Button "Pushed by physics""#),
+            ],
+            &[
+                P(r#"click Button "Logic""#),
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                P(r#"click Button "Model: Marble""#),
+                P("key escape"),
+                P(r#"click Button "Add a behaviour""#),
+            ],
+            &[
+                P(r#"click Button "Boxes""#),
+                P(r#"click Button "Every step""#),
+                P(r#"click DisclosureTriangle "Physics""#),
+                P(r#"click Button "Add force""#),
+                P(r#"click DisclosureTriangle "Phones""#),
+                P(r#"click Button "Phone tilt""#),
+                Do(link_tilt),
+                P("wait 3"),
+            ],
+            &[
+                P(r#"click Button "Model""#),
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Cube""#),
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Add""#),
+                Do(|a| {
+                    shape(
+                        a,
+                        "Wall",
+                        [4.0, 1.0, 0.3],
+                        patch(0) + tf_core::glam::Vec3::new(2.5, 0.0, -2.5),
+                    )
+                }),
+                P("wait 3"),
+            ],
+            &[
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Cylinder""#),
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Add""#),
+                Do(|a| {
+                    shape(
+                        a,
+                        "Goal",
+                        [1.5, 0.1, 1.5],
+                        patch(0) + tf_core::glam::Vec3::new(5.0, 0.0, 0.0),
+                    )
+                }),
+                P(r#"click DisclosureTriangle "Physics""#),
+                P(r#"click CheckBox "Trigger zone""#),
+            ],
+            &[
+                P(r#"click Button "Logic""#),
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                P(r#"click Button "Model: Goal""#),
+                P("key escape"),
+                P(r#"click Button "Add a behaviour""#),
+                P(r#"click Button "Boxes""#),
+                P(r#"click Button "When something enters""#),
+                P(r#"click DisclosureTriangle "Do""#),
+                P(r#"click Button "Show text""#),
+                P(r#"click DisclosureTriangle "Phones""#),
+                P(r#"click Button "Buzz phone""#),
+                Do(|a| link_says(a, "You win!")),
+                P("wait 3"),
+            ],
+            &[PLAY],
+        ],
+    },
+    Run {
+        guide: &PHONE_SAFE,
+        practice: true,
+        steps: &[
+            &[
+                P(r#"click Button "Model""#),
+                P(r#"click Button "Look around""#),
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Cube""#),
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Add""#),
+                Do(|a| shape(a, "Needle", [3.0, 0.2, 0.2], patch(1))),
+                P("wait 3"),
+            ],
+            &[
+                P(r#"click Button "Logic""#),
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                P(r#"click Button "Model: Needle""#),
+                P("key escape"),
+                P(r#"click Button "Add a behaviour""#),
+            ],
+            &[
+                P(r#"click Button "Boxes""#),
+                P(r#"click Button "Every step""#),
+                P(r#"click DisclosureTriangle "Things and turning""#),
+                P(r#"click Button "Set rotation""#),
+                P(r#"click Button "Rotation from angles""#),
+                Do(link_turn),
+                P("wait 3"),
+            ],
+            &[
+                P(r#"click DisclosureTriangle "Phones""#),
+                P(r#"click Button "Phone twist""#),
+                P(r#"click DisclosureTriangle "Math""#),
+                P(r#"click Button "Times""#),
+                Do(link_twist),
+                P("wait 3"),
+            ],
+            &[
+                P(r#"click Button "Model""#),
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Cube""#),
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Add""#),
+                Do(|a| {
+                    shape(
+                        a,
+                        "Door",
+                        [2.0, 3.0, 0.3],
+                        patch(1) + tf_core::glam::Vec3::new(3.0, 0.0, 0.0),
+                    )
+                }),
+                P("wait 3"),
+            ],
+            &[
+                P(r#"click Button "Logic""#),
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                P(r#"click Button "Model: Door""#),
+                P("key escape"),
+                P(r#"click Button "Add a behaviour""#),
+                P(r#"click Button "Boxes""#),
+                P(r#"click DisclosureTriangle "Phones""#),
+                P(r#"click Button "When a phone button is pressed""#),
+                P(r#"click Button "Buzz phone""#),
+                P(r#"click DisclosureTriangle "Decide and wait""#),
+                P(r#"click Button "If""#),
+                P(r#"click DisclosureTriangle "Do""#),
+                P(r#"click Button "Hide""#),
+                Do(link_door),
+                P("wait 3"),
+            ],
+            &[
+                P(r#"click Button "Phone twist""#),
+                P(r#"click DisclosureTriangle "Math""#),
+                P(r#"click Button "Take away""#),
+                P(r#"click DisclosureTriangle "Mathf""#),
+                P(r#"click Button "Abs""#),
+                P(r#"click DisclosureTriangle "Compare and logic""#),
+                P(r#"click Button "Is less than""#),
+                Do(link_secret),
+                P("wait 3"),
+            ],
+            &[PLAY],
+        ],
+    },
+    Run {
+        guide: &PHONE_BELL,
+        practice: true,
+        steps: &[
+            &[
+                P(r#"click Button "Model""#),
+                P(r#"click Button "Look around""#),
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Ball (rings)""#),
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Add""#),
+                Do(|a| shape(a, "Puck", [1.0; 3], patch(2))),
+                P(r#"click DisclosureTriangle "Physics""#),
+                P(r#"click Button "Pushed by physics""#),
+            ],
+            &[
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Cylinder""#),
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Add""#),
+                Do(|a| {
+                    shape(
+                        a,
+                        "Bell",
+                        [1.0; 3],
+                        patch(2) + tf_core::glam::Vec3::new(0.0, 6.0, 0.0),
+                    )
+                }),
+                P(r#"click DisclosureTriangle "Physics""#),
+                P(r#"click CheckBox "Trigger zone""#),
+            ],
+            &[
+                P(r#"click Button "Logic""#),
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                P(r#"click Button "Model: Puck""#),
+                P("key escape"),
+                P(r#"click Button "Add a behaviour""#),
+                P(r#"click Button "Boxes""#),
+                P(r#"click DisclosureTriangle "Phones""#),
+                P(r#"click Button "When a phone is swung""#),
+                P(r#"click DisclosureTriangle "Physics""#),
+                P(r#"click Button "Add force""#),
+                Do(link_throw),
+                P("wait 3"),
+            ],
+            &[
+                P(r#"click DisclosureTriangle "Math""#),
+                P(r#"click Button "Times""#),
+                P(r#"click DisclosureTriangle "Values""#),
+                P(r#"click Button "Position""#),
+                Do(link_strength),
+                P("wait 3"),
+            ],
+            &[
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                P(r#"click Button "Model: Bell""#),
+                P("key escape"),
+                P(r#"click Button "Add a behaviour""#),
+                P(r#"click Button "Boxes""#),
+                P(r#"click Button "When something enters""#),
+                P(r#"click DisclosureTriangle "Do""#),
+                P(r#"click Button "Show text""#),
+                P(r#"click DisclosureTriangle "Phones""#),
+                P(r#"click Button "Buzz phone""#),
+                Do(|a| link_says(a, "Ding!")),
+                P("wait 3"),
+            ],
+            &[PLAY],
+        ],
+    },
+    Run {
+        guide: &PHONE_AIM,
+        practice: true,
+        steps: &[
+            &[
+                P(r#"click Button "Model""#),
+                P(r#"click Button "Look around""#),
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Cube""#),
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Add""#),
+                Do(|a| {
+                    shape(
+                        a,
+                        "Board",
+                        [10.0, 6.0, 0.3],
+                        patch(3) + 2.5 * tf_core::glam::Vec3::Y,
+                    )
+                }),
+                P("wait 3"),
+            ],
+            &[
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Ball (rings)""#),
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Add""#),
+                Do(|a| shape(a, "Aim", [0.4; 3], patch(3) + tf_core::glam::Vec3::Z)),
+                P(r#"click DisclosureTriangle "Physics""#),
+                P(r#"click Button "Moved by logic""#),
+            ],
+            &[
+                P(r#"click Button "Logic""#),
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                P(r#"click Button "Model: Aim""#),
+                P("key escape"),
+                P(r#"click Button "Add a behaviour""#),
+            ],
+            &[
+                P(r#"click Button "Boxes""#),
+                P(r#"click Button "Every step""#),
+                P(r#"click DisclosureTriangle "Do""#),
+                P(r#"click Button "Set position""#),
+                P(r#"click DisclosureTriangle "Things and turning""#),
+                P(r#"click Button "Find by name""#),
+                P(r#"click DisclosureTriangle "Values""#),
+                P(r#"click Button "Position of""#),
+                P(r#"click DisclosureTriangle "Math""#),
+                P(r#"click Button "Add""#),
+                Do(link_board),
+                P("wait 3"),
+            ],
+            &[
+                P(r#"click DisclosureTriangle "Phones""#),
+                P(r#"click Button "Phone pointer""#),
+                P(r#"click DisclosureTriangle "Mathf""#),
+                P(r#"click Button "Lerp""#),
+                P(r#"click Button "Position""#),
+                Do(link_across),
+                P("wait 3"),
+            ],
+            &[P(r#"click Button "Lerp""#), Do(link_up), P("wait 3")],
+            &[PLAY],
+        ],
+    },
+    Run {
+        guide: &PHONE_TARGETS,
+        practice: true,
+        steps: &[
+            &[
+                P(r#"click Button "Model""#),
+                P(r#"click Button "Look around""#),
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Ball (rings)""#),
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Add""#),
+                Do(|a| {
+                    shape(
+                        a,
+                        "Target",
+                        [0.8; 3],
+                        patch(3) + tf_core::glam::Vec3::new(2.5, 1.0, 0.4),
+                    )
+                }),
+                P(r#"click DisclosureTriangle "Physics""#),
+                P(r#"click CheckBox "Trigger zone""#),
+            ],
+            &[
+                P(r#"click Button "Logic""#),
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                P(r#"click Button "Model: Target""#),
+                P("key escape"),
+                P(r#"click Button "Add a behaviour""#),
+                P(r#"click Button "Boxes""#),
+                P(r#"click Button "When something enters""#),
+                P(r#"click DisclosureTriangle "Phones""#),
+                P(r#"click Button "Buzz phone""#),
+                P(r#"click DisclosureTriangle "Do""#),
+                P(r#"click Button "Destroy""#),
+                Do(link_pop),
+                P("wait 3"),
+            ],
+            &[P(r#"click Button "Model""#), Do(copy_targets), P("wait 3")],
             &[PLAY],
         ],
     },
@@ -1377,6 +1892,248 @@ fn run_small_game(dir: &Path) -> Vec<String> {
     problems
 }
 
+/// Phone mini games, every guide in turn in one scene, from What do you
+/// want to make? with no practice scenes; then each game is played with
+/// the pretend phone, as a person with no phone would try it.
+fn run_phone_games(dir: &Path) -> Vec<String> {
+    let work = dir.join("phone_games");
+    std::fs::create_dir_all(&work).unwrap();
+    let mut h = Harness::<EditorApp>::new(&work);
+    h.app.start_path(&paths::PHONE_GAMES);
+    h.step(&Press::Wait(2));
+    let mut problems = Vec::new();
+    for def in paths::PHONE_GAMES.guides {
+        let on = h.app.guide.as_ref().map(|g| g.id.clone());
+        if on.as_deref() != Some(def.id) {
+            problems.push(format!(
+                "Phone mini games: expected {} next, but the guide running is {on:?}",
+                def.title
+            ));
+            return problems;
+        }
+        let run = RUNS.iter().find(|r| r.guide.id == def.id).unwrap();
+        problems.extend(
+            run_steps(&mut h, run)
+                .into_iter()
+                .map(|p| format!("Phone mini games: {p}")),
+        );
+    }
+    if h.app.guide.is_some() {
+        problems.push(format!("Phone mini games: still running {:?}", h.app.guide));
+    }
+    let played = play_phone_games(&mut h.app);
+    if !played.is_empty() {
+        for (key, list) in &h.app.logic.behaviours {
+            for b in list {
+                eprintln!("  ({key}:\n{})", tf_logic::csharp::text(b));
+            }
+        }
+    }
+    problems.extend(
+        played
+            .into_iter()
+            .map(|p| format!("Phone mini games, played: {p}")),
+    );
+    problems
+}
+
+/// The play id of the model with this name.
+fn play_id(a: &EditorApp, name: &str) -> Option<u64> {
+    a.models
+        .doc
+        .list
+        .models
+        .iter()
+        .find(|m| m.name == name)
+        .map(|m| crate::play::MODEL_BIT | m.id)
+}
+
+/// The pretend phone in seat 1.
+fn phone(a: &EditorApp) -> std::sync::MutexGuard<'_, tf_motion::Phones> {
+    a.play.phones.hub.lock().unwrap()
+}
+
+fn pose(a: &EditorApp, lean_right: f32, tip_away: f32, turn_right: f32) {
+    phone(a).set_pretend_pose(
+        0,
+        tf_motion::PretendPose {
+            lean_right,
+            tip_away,
+            turn_right,
+        },
+    );
+}
+
+/// Let play run for this many seconds, stopping early when `done` is true.
+fn play_for(a: &mut EditorApp, seconds: f32, done: impl Fn(&EditorApp) -> bool) -> bool {
+    for _ in 0..(seconds * 60.0) as usize {
+        if let Some(s) = a.play.session.as_mut() {
+            s.game.frame(1.0 / 60.0, &tf_play::Actions::default(), &[]);
+        }
+        if done(a) {
+            return true;
+        }
+    }
+    false
+}
+
+fn shown(a: &EditorApp, text: &str) -> bool {
+    a.play
+        .session
+        .as_ref()
+        .is_some_and(|s| s.game.shown_text() == Some(text))
+}
+
+fn where_is(a: &EditorApp, name: &str) -> Option<tf_core::glam::Vec3> {
+    let id = play_id(a, name)?;
+    a.play
+        .session
+        .as_ref()?
+        .game
+        .world
+        .pose(id)
+        .map(|p| p.position)
+}
+
+fn in_play(a: &EditorApp, name: &str) -> bool {
+    play_id(a, name).is_some_and(|id| {
+        a.play
+            .session
+            .as_ref()
+            .is_some_and(|s| s.game.world.all_things().any(|(t, _)| t == id))
+    })
+}
+
+/// Turn and tip the pretend phone until its pointer is at (x, y), as a
+/// person moves the phone while watching the aim.
+fn point_at(a: &mut EditorApp, x: f32, y: f32) {
+    let (mut turn, mut tip) = (0.0_f32, 0.0_f32);
+    for _ in 0..30 {
+        pose(a, 0.0, tip, turn);
+        play_for(a, 0.1, |_| false);
+        let p = phone(a).last_step().readings[0].pointer;
+        turn += (x - p.x) * 30.0;
+        tip += (y - p.y) * 20.0;
+    }
+}
+
+/// Start play afresh with the pretend phone held straight.
+fn start_game(a: &mut EditorApp, game: &str, problems: &mut Vec<String>) -> bool {
+    a.stop_play(None);
+    pose(a, 0.0, 0.0, 0.0);
+    a.start_play();
+    if a.play.session.is_none() {
+        problems.push(format!("{game}: Play didn't start: {}", a.message));
+        return false;
+    }
+    play_for(a, 0.2, |_| false);
+    true
+}
+
+fn play_phone_games(a: &mut EditorApp) -> Vec<String> {
+    let mut problems = Vec::new();
+    let error = |a: &EditorApp| {
+        a.play
+            .session
+            .as_ref()
+            .and_then(|s| s.game.error())
+            .map(|e| e.line())
+    };
+
+    // Marble run: lean right and the marble rolls into the goal.
+    if start_game(a, "Marble run", &mut problems) {
+        let from = where_is(a, "Marble");
+        pose(a, 30.0, 0.0, 0.0);
+        if !play_for(a, 5.0, |a| shown(a, "You win!")) {
+            problems.push(format!(
+                "Marble run: leaning right for 5 seconds didn't reach the goal; the marble went from {from:?} to {:?}",
+                where_is(a, "Marble")
+            ));
+        }
+        problems.extend(error(a).map(|e| format!("Marble run: {e}")));
+    }
+
+    // Crack the safe: A far from the secret spot buzzes, A at it opens.
+    if start_game(a, "Crack the safe", &mut problems) {
+        let press_a = |a: &mut EditorApp| {
+            phone(a).pretend_button(0, 1, true);
+            play_for(a, 0.2, |_| false);
+            phone(a).pretend_button(0, 1, false);
+            play_for(a, 0.2, |_| false);
+        };
+        pose(a, -20.0, 0.0, 0.0);
+        play_for(a, 0.3, |_| false);
+        press_a(a);
+        if !in_play(a, "Door") {
+            problems.push("Crack the safe: the door opened far from the secret spot".into());
+        }
+        let turned_off = a
+            .play
+            .session
+            .as_ref()
+            .and_then(|s| s.game.world.pose(play_id(a, "Needle")?))
+            .map(|p| p.rotation);
+        // A twist of 0.5 is half of a full lean.
+        pose(a, 15.0, 0.0, 0.0);
+        play_for(a, 0.3, |_| false);
+        let twist = phone(a).last_step().readings[0].twist;
+        let turned_on = a
+            .play
+            .session
+            .as_ref()
+            .and_then(|s| s.game.world.pose(play_id(a, "Needle")?))
+            .map(|p| p.rotation);
+        if turned_off == turned_on {
+            problems.push("Crack the safe: the needle didn't turn with the twist".into());
+        }
+        press_a(a);
+        if in_play(a, "Door") {
+            problems.push(format!(
+                "Crack the safe: A at the secret spot (twist {twist:.2}) didn't open the door"
+            ));
+        }
+        problems.extend(error(a).map(|e| format!("Crack the safe: {e}")));
+    }
+
+    // Ring the bell: one hard swing sends the puck up into the bell.
+    if start_game(a, "Ring the bell", &mut problems) {
+        phone(a).pretend_move(0, tf_motion::PretendMove::Swing);
+        if !play_for(a, 3.0, |a| shown(a, "Ding!")) {
+            problems.push(format!(
+                "Ring the bell: a swing didn't ring the bell; the puck is at {:?}, the bell at {:?}",
+                where_is(a, "Puck"),
+                where_is(a, "Bell")
+            ));
+        }
+        problems.extend(error(a).map(|e| format!("Ring the bell: {e}")));
+    }
+
+    // Aim and pop: pointing right moves the aim right on the board, and
+    // pointing at a target pops it.
+    if start_game(a, "Pop the targets", &mut problems) {
+        let board = where_is(a, "Board").unwrap_or_default();
+        point_at(a, 0.9, 0.5);
+        let aim = where_is(a, "Aim").unwrap_or_default() - board;
+        if !(aim.x > 2.0 && (2.0..3.5).contains(&aim.y) && (aim.z - 0.4).abs() < 0.1) {
+            problems.push(format!(
+                "Aim: pointing right should put the aim right of the board's middle, in front; it is {aim:?} from it"
+            ));
+        }
+        let target = where_is(a, "Target").unwrap_or_default() - board;
+        // Lerp(-4, 4, x) = target.x and Lerp(0, 5.5, y) = target.y.
+        point_at(a, (target.x + 4.0) / 8.0, target.y / 5.5);
+        if !play_for(a, 1.0, |a| !in_play(a, "Target")) {
+            problems.push(format!(
+                "Pop the targets: pointing at a target didn't pop it; the aim is at {:?}, the target at {target:?} from the board",
+                where_is(a, "Aim").map(|p| p - board)
+            ));
+        }
+        problems.extend(error(a).map(|e| format!("Pop the targets: {e}")));
+    }
+    a.stop_play(None);
+    problems
+}
+
 const CHILD: &str = "guide::runthrough::child";
 
 /// Every guide, done end to end. Runs in a child test program in a fresh
@@ -1422,6 +2179,9 @@ fn child() {
     }
     if only.as_deref().is_none_or(|o| o == paths::SMALL_GAME.id) {
         problems.extend(run_small_game(&dir));
+    }
+    if only.as_deref().is_none_or(|o| o == paths::PHONE_GAMES.id) {
+        problems.extend(run_phone_games(&dir));
     }
     for p in &problems {
         eprintln!("- {p}");

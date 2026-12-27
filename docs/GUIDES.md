@@ -17,7 +17,7 @@ the `guide/` folder next to it. The design is
   can run. Sending work to Unity, Godot, Unreal or USD has guides of its
   own in Take it to another engine, the last group, closed until you open
   it. A test checks that no other guide or path names another engine.
-- **Help > What do you want to make?** offers five paths. The first time
+- **Help > What do you want to make?** offers six paths. The first time
   TerraForge opens on a computer (no saved settings yet), it shows by itself.
   A path runs short guides one after another; when one finishes, the next
   starts and the bottom bar says so. "Just look around for now" closes it.
@@ -81,6 +81,12 @@ the `guide/` folder next to it. The design is
 | | Win and lose | Coin hunt so far |
 | | Place more coins | Coin hunt so far |
 | | Write a rule in C# | Hills |
+| | Get a scene ready for phone games | |
+| | Tilt: roll a marble to the goal | Phone games, ready |
+| | Twist: crack the safe | Phone games, ready |
+| | Swing: ring the bell | Phone games, ready |
+| | Point: aim across a board | Phone games, ready |
+| | Point: pop the targets | Phone games, ready |
 | Looks, effects, sound and pictures | Give the scene a painted look | Hills |
 | | Make an effect | |
 | | Add sound to a scene | Hills |
@@ -98,9 +104,9 @@ the `guide/` folder next to it. The design is
 | | Send a character and a shot to Unity | Hills |
 | | Send menus and HUD to Godot and Unity | Hills |
 
-The paths (`guide/paths.rs`): A world to walk around, A small game, Models
-for a game, A character that moves, Pictures and video. A path has 2 to 10
-guides.
+The paths (`guide/paths.rs`): A world to walk around, A small game, Phone
+mini games, Models for a game, A character that moves, Pictures and video. A
+path has 2 to 10 guides.
 
 **A small game** makes Coin hunt, ten guides in one scene: Make a new
 terrain, Choose your player, Make a coin, Make a sound, Make the coin count,
@@ -112,6 +118,20 @@ Play is pressed, adds 1 for each Coin message, shows You win at 5 and Time's
 up when the clock ends. The score lives on the scene's rules, not the coin's,
 so every coin adds to one score. `sample_game.rs` builds the same game by
 code for the release checks.
+
+**Phone mini games** makes four small games in one empty scene with nothing
+but Logic boxes and the Phones shelf (docs/MOTION.md): no ready-made player.
+Get a scene ready starts a new scene with flat ground, picks Free camera,
+deletes The player's two behaviours (in Free camera, Walk the player would
+stop play) and adds a pretend phone. Then: a marble that Add force
+(VelocityChange) rolls by Phone tilt into a Goal trigger zone that says You
+win; a Needle that Set rotation turns by Phone twist, and a Door that Hide
+opens when A is pressed with the twist near 0.5; a Puck that When a phone is
+swung throws up (Add force, Strength x 20) into a Bell; and an Aim that Set
+position keeps on a Board, placed by Phone pointer through two Lerps, popping
+Target trigger zones it touches. Logic can't point the camera yet, so each
+game is framed with F before Play: the free camera starts where the view is.
+Each of its steps has a Why line too (below).
 
 ## Writing a guide
 
@@ -184,6 +204,13 @@ When you add or change a step, change its picture too. Every name a
 picture shows (a button, menu item, tool, box, list and choice, slider,
 keys) must be in the step's name or words, or the test fails.
 
+### A Why line on a step
+
+`guide/why.rs` gives a guide's steps a "Why:" line, shown under the step's
+words: the reason for the step, for people who learn best knowing why. A
+guide with Why lines has one for every step, 35 words at most (tested); the
+Phone mini games guides have them. Change it with the step.
+
 ### The tests
 
 - `guide/tests.rs`: lengths, unique ids, places, at most two `Sign::You`
@@ -202,7 +229,11 @@ keys) must be in the step's name or words, or the test fails.
   to its next guide, and does **all of A small game in one scene**, from
   the first guide to the last with no practice scenes, then plays the game
   it made: five coins must win and standing still must run out of time
-  (`GUIDE=small_game` runs only that). Run one guide with
+  (`GUIDE=small_game` runs only that). It does **all of Phone mini games**
+  the same way and plays each game with the pretend phone: leaning right
+  rolls the marble into the goal, A far from the secret spot leaves the
+  door and A at it opens it, a swing rings the bell, and pointing moves the
+  aim and pops a target (`GUIDE=phone_games`). Run one guide with
   `GUIDE=lake_and_river cargo test -p terraforge every_guide_runs_through`.
   A new guide needs a run-through (tested).
 

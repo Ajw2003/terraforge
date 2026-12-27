@@ -28,6 +28,7 @@ mod runthrough;
 pub mod spot;
 #[cfg(test)]
 mod tests;
+pub mod why;
 
 pub use list::*;
 pub use practice::add_coin_sound;

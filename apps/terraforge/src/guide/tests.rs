@@ -362,3 +362,38 @@ fn rigging_finish_goes_on_in_the_guide() {
     press(&mut h, "Finish");
     assert_eq!(on(&h), Some((SHORT_SHOT.id.into(), 0)));
 }
+
+/// A guide with Why lines has one for every step, each short enough to
+/// read at a glance.
+#[test]
+fn why_lines_fit_their_guide() {
+    for g in ALL {
+        let Some(why) = super::why::why(g.id) else {
+            continue;
+        };
+        assert_eq!(
+            why.len(),
+            g.steps.len(),
+            "{} has {} steps but {} Why lines",
+            g.title,
+            g.steps.len(),
+            why.len()
+        );
+        for w in why {
+            let n = w.split_whitespace().count();
+            assert!(
+                n <= 35,
+                "{}: a Why line has {n} words; keep it to 35: {w}",
+                g.title
+            );
+        }
+    }
+    // Every guide of Phone mini games explains each step.
+    for g in super::paths::PHONE_GAMES.guides {
+        assert!(
+            super::why::why(g.id).is_some(),
+            "{} has no Why lines",
+            g.title
+        );
+    }
+}
