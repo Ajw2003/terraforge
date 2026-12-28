@@ -5,6 +5,10 @@ using TerraForge read in Help > What's new is in release-notes/, and each
 pull request adds its line there in a file of its own in release-notes/next/
 (release-notes/README.md).
 
+## 2026-12-28
+
+- Changed: panels read at a glance (part 1 of 4): every choice drawn as a box (egui widget theme `Boxes` in theme.rs, egui feature `experimental`), mode tabs in a row of their own with painted pictures (`MODE_ROW_HEIGHT`, `NARROW_MODE_ROW`), painted pictures for every tool and the right-column tabs (`ui_kit::Glyph`), Tool shelf 150 wide, `ui_kit::{list_header, tag, status, Tone, counts, does}`, Logic list bands, behaviour Inspector tiles and Show as C# section, Phones tab state pill and list band, guides say "row of modes", picture tour test `ui_tour`, apps/terraforge/src/theme.rs, apps/terraforge/src/ui_kit.rs, apps/terraforge/src/ui_kit/glyph.rs, apps/terraforge/src/layout.rs, apps/terraforge/src/logic_ui.rs, apps/terraforge/src/logic_ui/list.rs, apps/terraforge/src/phones_ui.rs, apps/terraforge/src/ui_tour.rs, apps/terraforge/src/guide/, docs/UI-RULES.md, docs/design/ui-read-at-a-glance/
+
 ## 2026-12-27
 
 - Changed: version 0.11.5, with the Phone mini games guide path (#149); release-notes/0.11.5.md gathers its line from release-notes/next/, Cargo.toml, Cargo.lock, release-notes/

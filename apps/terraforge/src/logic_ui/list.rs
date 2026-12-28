@@ -119,7 +119,7 @@ impl EditorApp {
         ui_kit::list_header(ui, Kind::Parts, "Behaviours", Some(names.len()), |_| {});
         ui.horizontal_wrapped(|ui| {
             if ui
-                .button("+ Add a behaviour")
+                .add(egui::Button::new((ui_kit::Glyph::Plus.atom(12.0), "Add a behaviour")))
                 .note("Add a behaviour\nAdds a new set of rules here, starting with When play starts.")
                 .spot(Spot::Named("logic.add_behaviour"))
                 .clicked()
@@ -127,7 +127,7 @@ impl EditorApp {
                 self.add_behaviour(&current);
             }
             if ui
-                .button("+ C# script")
+                .add(egui::Button::new((ui_kit::Glyph::Plus.atom(12.0), "Add a C# script")))
                 .note("Add a C# script\nAdds rules written in C# instead of boxes. Running them needs the free .NET 10 SDK.")
                 .clicked()
             {
@@ -247,7 +247,7 @@ impl EditorApp {
         ui.add_space(8.0);
         ui_kit::list_header(ui, Kind::Amount, "Fields", Some(fields.len()), |ui| {
             if ui
-                .button("+ Add")
+                .add(egui::Button::new((ui_kit::Glyph::Plus.atom(12.0), "Add")))
                 .note("Add a field\nA new float field, starting at 0. Drag a field onto the canvas for Get or Set.")
                 .clicked()
             {
@@ -337,7 +337,10 @@ impl EditorApp {
             ui.add_space(8.0);
             let mut add = false;
             ui_kit::list_header(ui, kind, title, Some(names.len()), |ui| {
-                add = ui.button("+ Add").note(add_note).clicked();
+                add = ui
+                    .add(egui::Button::new((ui_kit::Glyph::Plus.atom(12.0), "Add")))
+                    .note(add_note)
+                    .clicked();
             });
             if add {
                 let n = names.len();
@@ -380,7 +383,7 @@ impl EditorApp {
         let named = super::layers::named(&self.logic.layers).len();
         ui_kit::list_header(ui, Kind::World, "Layers", Some(named), |ui| {
             add = ui
-                .button("+ Add")
+                .add(egui::Button::new((ui_kit::Glyph::Plus.atom(12.0), "Add")))
                 .note("Add a layer\nNames the next free layer, to rename. Things pick their layer in their Physics section. Layers are shared by every behaviour in the scene.")
                 .clicked();
         });

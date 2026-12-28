@@ -48,6 +48,8 @@ pub enum Glyph {
     Target,
     AddJoint,
     Pose,
+    // Buttons.
+    Plus,
     // Panels.
     Inspector,
     History,
@@ -441,6 +443,10 @@ impl Glyph {
                 seg(at(0.0, 0.0), at(0.0, -0.45));
                 seg(at(0.0, 0.0), at(0.35, 0.2));
             }
+            Self::Plus => {
+                seg(at(0.0, -0.7), at(0.0, 0.7));
+                seg(at(-0.7, 0.0), at(0.7, 0.0));
+            }
             Self::Phone => {
                 painter.rect_stroke(
                     Rect::from_min_max(at(-0.5, -0.95), at(0.5, 0.95)),
@@ -469,7 +475,7 @@ mod tests {
         let modes: std::collections::HashSet<_> = Mode::ALL.map(Glyph::of_mode).into();
         assert_eq!(modes.len(), Mode::ALL.len());
         let ctx = egui::Context::default();
-        let out = ctx.run_ui(Default::default(), |ui| {
+        let mut out = ctx.run_ui(Default::default(), |ui| {
             for g in &all {
                 g.paint(
                     ui.painter(),
@@ -478,6 +484,7 @@ mod tests {
                 );
             }
         });
+        out.textures_delta.clear();
         assert!(out.shapes.len() >= all.len());
     }
 }

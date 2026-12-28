@@ -146,7 +146,7 @@ impl EditorApp {
             |ui| {
                 if free.is_some() {
                     pretend_now = ui
-                    .button("+ Pretend phone")
+                    .add(egui::Button::new((ui_kit::Glyph::Plus.atom(12.0), "Add a pretend phone")))
                     .note("Add a pretend phone\nA phone moved with sliders, for making and checking rules with no phone in your hand. It works everywhere, also without Drop Motion.")
                     .clicked();
                 }

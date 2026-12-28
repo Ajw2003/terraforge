@@ -91,7 +91,7 @@ pub const VARIABLE: GuideDef = GuideDef {
     steps: &[
         Step {
             name: "Open Logic",
-            how: "Press Logic in the top bar. Game rules, and the variables they keep, are made there.",
+            how: "Press Logic in the row of modes. Game rules, and the variables they keep, are made there.",
             sign: Sign::Mode(Mode::Logic),
             place: None,
         },

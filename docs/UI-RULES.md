@@ -4,8 +4,9 @@ Every feature (terrain, scatter, weather, rigging, timeline and later ones) foll
 The layout itself is built in `apps/terraforge/src/layout.rs`.
 
 ## Fixed layout (never moves)
-- Top bar: menus in words, twelve mode tabs (Scene, Terrain, Model, Paint and Scatter, Materials, Sky and Weather, Characters and Rigging, Effects, Sound, Animate, Logic, Menus and HUD), save state, Undo/Redo, Settings.
-- Left edge: Tool shelf (tools for the current mode, icon + name).
+- Top bar: menus in words, Play and how you play, save state, Undo/Redo, Settings.
+- Mode row, under the top bar: twelve mode tabs (Scene, Terrain, Model, Paint and Scatter, Materials, Sky and Weather, Characters and Rigging, Effects, Sound, Animate, Logic, Menus and HUD), each a painted picture and its full name (short names under 1500 points wide). Guides say "Press Terrain in the row of modes".
+- Left edge: Tool shelf (tools for the current mode, painted picture + name, `ui_kit::Glyph`).
 - Left column: Scene list (top), Library drawer of placeable objects (below), and the help panel at its foot (Guide, Glossary, Keyboard shortcuts and the other help tabs; one line when idle). Lists and help live on the left, like Unity's Hierarchy and Unreal's Outliner.
 - Centre: Viewport, with a one-row tool options strip on top.
 - Right column: the Inspector only, so what you change is never beside what you read. History and Phones open as tabs beside it (Window > History, Edit > Undo history, Window > Phones).
@@ -33,7 +34,8 @@ The layout itself is built in `apps/terraforge/src/layout.rs`.
 9. Every change goes into the one undo list, with a plain History line ("Spread 120 pine trees").
 10. Changes to more than one object, or that replace data, show a preview (ghost + count + "You can undo this") first and a Status bar line after.
 11. No pop-up over the work. Notices go to the Notices list.
-12. Theme colours only; colour plus a word for every state; no motion when Reduce motion is on.
+12. Theme colours only; colour plus a word for every state (`ui_kit::status` pill: Off grey, Starting amber, On green, Needs a look red); no motion when Reduce motion is on.
+13. Every choice is a box. Tabs and choices (`Button::selectable`, `selectable_value`) are drawn as a filled box with an edge, the picked one in the accent blue (theme.rs `Boxes`), so a choice never looks like plain text. Buttons that add something start with the painted + (`Glyph::Plus`) and keep their words ("Add a behaviour").
 
 A job with more than three steps also gets a guide in the Guide panel (steps marked done/current/next, Next step and Back).
 A check that tells you to fix something gets a Show me how walk that takes you there and outlines the control (docs/GUIDES.md); a button that only picks something already picked shows nothing. Each step names the sign TerraForge sees when it is done, so it ticks by itself, and every guide has a run-through test. A new mode or tool fails a test until a guide covers it. How to write one: docs/GUIDES.md.
@@ -65,6 +67,12 @@ Code: `apps/terraforge/src/ui_kit.rs`.
 5. **Sizes.** Section rows are 46 px tall: 15 px title over a 12.5 px summary, 18 px icon, 4 px colour bar on the left. Settings inside use normal 15 px text.
 6. **Picked item.** When the mode has a picked part (an emitter, a layer), show a `ui_kit::heading` with its name, then that part's own sections under it.
 7. Icons are painted (no emoji font), and each always has its word next to it. Help > "What the section colours mean" shows the legend.
+8. **Lists in the left column** get a title band, `ui_kit::list_header(ui, Kind, title, count, buttons)`: the Kind's colour down the left edge, its icon, the title, how many, and the list's buttons (Add) at the right. Pick the Kind by what the list holds, with the table above (Logic: Behaviours Parts, Fields Amount, Methods Play, Enums and Structs Shape, Controls Motion, Layers World; Game rules on and Phones Links).
+9. **Small helpers.** `ui_kit::does(ui, text)`: the italic "what this is for" line under a heading. `ui_kit::counts`: big count tiles in their Kind colours ("11 boxes, 1 field"). `ui_kit::tag(colour, word)`: a dot and a word on a row, such as a field's type in its canvas pin colour.
+10. **Mode tabs and tools carry pictures, not section colours**, so a colour keeps one meaning: the open one is the accent blue like every picked choice.
+
+Check the look of every mode with the picture tour, which draws each mode with the real code and no window:
+`TF_TOUR=some/folder cargo test -p terraforge ui_tour -- --ignored`.
 
 ## Theme (dark)
 Background #1E2126, panel #262A30, raised #2E333A, border #3A4048, text #E6E8EB, second text #A9B0B8,

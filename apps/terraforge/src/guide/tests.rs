@@ -330,7 +330,7 @@ fn rigging_finish_goes_on_in_the_guide() {
         h.step(&Press::Wait(3));
     };
     for name in [
-        "Characters",
+        "Characters and Rigging",
         "Practice person",
         "Next step",
         "Place joint markers",

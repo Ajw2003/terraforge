@@ -1,0 +1,7 @@
+- Better: Every tab, tool and choice is now a filled box, with the open one in blue, so choices never look like plain words.
+- Better: The twelve modes have a row of their own under the top bar, each with a picture and its full name. Undo, Redo and Play keep their room.
+- Better: Every tool in the Tool shelf has a picture beside its name, and the Inspector, History and Phones tabs have pictures too.
+- Better: The Logic list reads at a glance: each list (Behaviours, Fields, Methods, Enums, Structs, Controls, Layers) has a coloured band with its icon, how many, and Add, in the same colours as the Inspector sections. A field shows its type with the same colour dot as on the canvas.
+- Better: A behaviour's Inspector shows how many boxes, fields and methods it has as coloured tiles, and Show as C# folds into a section.
+- Better: The Phones tab shows Off, Starting, On or Needs a look as a coloured pill, and joined phones as a list with a count.
+- Good to know: Guides now say "the row of modes" where they used to say "the top bar" for a mode.
