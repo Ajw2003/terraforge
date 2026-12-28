@@ -200,6 +200,10 @@ pub struct PrefabsState {
     pub search: String,
     /// The folder the drawer shows; None for all.
     pub folder: Option<String>,
+    /// Goes up whenever a prefab is saved or removed (for `links`).
+    pub revision: u64,
+    /// Which copies follow their prefab (prefab_links.rs).
+    pub links: std::cell::RefCell<crate::prefab_links::LinkCache>,
 }
 
 /// A file name for a prefab's name: letters, digits, spaces, - and _.
@@ -285,6 +289,7 @@ impl PrefabsState {
         self.list.retain(|x| x.id != p.id);
         self.list.push(p);
         self.list.sort_by_key(|p| p.name.to_lowercase());
+        self.revision += 1;
         Ok(path)
     }
 
@@ -293,6 +298,7 @@ impl PrefabsState {
     pub fn remove(&mut self, id: u64) -> Option<Prefab> {
         let i = self.list.iter().position(|p| p.id == id)?;
         let p = self.list.remove(i);
+        self.revision += 1;
         let from = self.path_of(&p);
         let bin = self.dir.join("deleted");
         if std::fs::create_dir_all(&bin).is_ok() {
@@ -316,7 +322,7 @@ impl PrefabsState {
 }
 
 /// Where a copy goes: one undo step holding every part it changes.
-fn snapshot_for_place(a: &EditorApp) -> Snapshot {
+pub(crate) fn snapshot_for_place(a: &EditorApp) -> Snapshot {
     Snapshot {
         models: Some(Box::new(a.models.doc.clone())),
         objects: Some(a.scatter.placements.clone()),
@@ -344,6 +350,11 @@ impl EditorApp {
     /// groups inside, or (with None) the picked things. The player alone
     /// when it is what is picked.
     pub fn prefab_from_scene(&self, g: Option<u64>) -> Result<Prefab, String> {
+        self.prefab_and_middle(g).map(|(p, _)| p)
+    }
+
+    /// The prefab from the scene, and the spot its middle stands at.
+    pub fn prefab_and_middle(&self, g: Option<u64>) -> Result<(Prefab, Vec3), String> {
         if g.is_none() && self.active_thing() == Some(Thing::Character) {
             let rules = self
                 .logic
@@ -351,7 +362,7 @@ impl EditorApp {
                 .get(tf_logic::PLAYER)
                 .cloned()
                 .unwrap_or_default();
-            return Ok(Prefab {
+            let p = Prefab {
                 id: new_id(),
                 name: "Player".into(),
                 folder: "Players".into(),
@@ -361,7 +372,8 @@ impl EditorApp {
                     character: self.chars.doc.character.as_deref().cloned(),
                 }),
                 ..Default::default()
-            });
+            };
+            return Ok((p, self.character_home().position));
         }
         let mut p = Prefab {
             id: new_id(),
@@ -439,7 +451,7 @@ impl EditorApp {
             p.parts
                 .push(self.part_of(t, mid).ok_or("A part of it is gone.")?);
         }
-        Ok(p)
+        Ok((p, mid))
     }
 
     /// One thing as a prefab part, placed from `mid`.
@@ -521,11 +533,31 @@ impl EditorApp {
     /// Place a copy of prefab `id` standing at `at`, as one History line.
     /// Returns the copy's group (None for the player, which has none).
     pub fn place_prefab(&mut self, id: u64, at: Vec3) -> Option<u64> {
-        let p = self.prefabs.get(id)?.clone();
+        let name = self.prefabs.get(id)?.name.clone();
         self.flush_logic_edits();
         self.flush_model_edits();
         let before = snapshot_for_place(self);
-        let label = format!("Placed {}", p.name);
+        let label = format!("Placed {name}");
+        let player = self.prefabs.get(id)?.player.is_some();
+        let (copy, missing) = self.put_prefab(id, at)?;
+        self.history.push(label.clone(), before);
+        self.message = if player {
+            format!("{label}: the player now plays with its values. Ctrl+Z undoes it.")
+        } else if missing.is_empty() {
+            format!("{label}. Ctrl+Z undoes it.")
+        } else {
+            format!(
+                "{label}, without {}: this computer's Library doesn't have it. Ctrl+Z undoes it.",
+                missing.join(", ")
+            )
+        };
+        copy
+    }
+
+    /// Put a copy of prefab `id` at `at`, with no History line: its group
+    /// (None for the player) and the Library objects this computer lacks.
+    pub(crate) fn put_prefab(&mut self, id: u64, at: Vec3) -> Option<(Option<u64>, Vec<String>)> {
+        let p = self.prefabs.get(id)?.clone();
         if let Some(pl) = &p.player {
             self.play.player = pl.doc;
             self.logic
@@ -543,10 +575,7 @@ impl EditorApp {
                 size: home.size,
             });
             self.restore_characters(doc);
-            self.history.push(label.clone(), before);
-            self.message =
-                format!("{label}: the player now plays with its values. Ctrl+Z undoes it.");
-            return None;
+            return Some((None, Vec::new()));
         }
         let mut made: Vec<Option<Member>> = Vec::new();
         let mut missing = Vec::new();
@@ -649,16 +678,7 @@ impl EditorApp {
         self.models.doc.picked_group = copy;
         self.models.committed = self.models.doc.clone();
         self.models.touch();
-        self.history.push(label.clone(), before);
-        self.message = if missing.is_empty() {
-            format!("{label}. Ctrl+Z undoes it.")
-        } else {
-            format!(
-                "{label}, without {}: this computer's Library doesn't have it. Ctrl+Z undoes it.",
-                missing.join(", ")
-            )
-        };
-        copy
+        Some((copy, missing))
     }
 
     /// The groups in the scene that are copies of prefab `id`.
@@ -815,6 +835,11 @@ mod tests {
         b.scatter.placements = Default::default();
         let at = Vec3::new(80.0, 0.0, 90.0);
         let copy = b.place_prefab(p.id, at).expect("a copy");
+        assert_eq!(
+            b.copy_link(copy),
+            Some(crate::prefab_links::Link::Follows),
+            "a fresh copy with an object, a sound and rules follows its prefab"
+        );
         let grp = b.groups().get(copy).unwrap().clone();
         assert_eq!(grp.prefab, Some(p.id));
         assert_eq!(grp.name, "Coin spot");

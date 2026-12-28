@@ -490,7 +490,11 @@ impl EditorApp {
             self.delete_group(g);
             ui.close();
         }
-        if item(
+        if self.copy_link(g).is_some() {
+            ui.separator();
+            self.copy_buttons(ui, g);
+            ui.separator();
+        } else if item(
             ui,
             "Save as prefab",
             "Saves the group and everything in it to the Prefabs tab, down to its Logic. This group becomes its first copy.",

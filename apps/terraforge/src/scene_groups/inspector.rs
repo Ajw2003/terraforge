@@ -89,6 +89,7 @@ impl EditorApp {
                     RichText::new(format!("A copy of the prefab {p}."))
                         .color(crate::prefab_drawer::PREFAB_BLUE),
                 );
+                self.copy_buttons(ui, g);
             }
             None => {
                 if ui

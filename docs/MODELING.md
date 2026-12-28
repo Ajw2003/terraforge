@@ -52,6 +52,18 @@ a whole prop step by step.
   another computer. Right-click a tile to place one, pick its copies or
   delete it (it moves to `prefabs/deleted`).
   - ![The Prefabs tab with a Cube prefab and its copy in the scene list](prefab-drawer.png)
+- **Linked copies:** a copy follows its prefab until something in it is
+  changed here; where the copy stands, and its name, are its own. A changed
+  copy gets an orange dot on its prefab mark. Right-click it, or look in its
+  Inspector, for **Apply to the prefab** (the prefab takes the change, and
+  so does every copy that still followed it; copies changed on their own
+  keep their change), **Revert to the prefab** (throw the change away, in
+  the same place) and **Unlink from the prefab** (a plain group). Ctrl+Z
+  undoes each in the scene; Apply's change to the prefab file stays.
+  A tile's right-click menu has **Export...** to save a `.tfprefab` file
+  for another computer; **Import...** in the drawer, or dropping the file
+  on the window, adds it there (the same prefab is updated, not doubled).
+  - ![A changed copy's right-click menu with Apply, Revert and Unlink](prefab-copy-changed.png)
 - **Hiding:** the eye at the start of every model, object, sound and group
   row hides it in the 3D view while you work, so it is out of the way and
   can't be clicked or box-picked. A hidden row is greyed out, and so is

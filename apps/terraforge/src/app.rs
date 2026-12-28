@@ -1332,6 +1332,7 @@ impl eframe::App for EditorApp {
             ));
         }
         self.handle_dropped_scene(ui.ctx());
+        self.handle_dropped_prefabs(ui.ctx());
         self.handle_dropped_models(ui.ctx());
 
         self.poll_scripts(ui.ctx());
