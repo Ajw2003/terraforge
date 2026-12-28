@@ -114,6 +114,8 @@ pub struct GroupsView {
     pub shut: BTreeSet<u64>,
     /// A group's name being typed in its row, with the text so far.
     pub renaming: Option<(u64, String)>,
+    /// A model's name being typed in its row (the right-click menu's Rename).
+    pub renaming_model: Option<(u64, String)>,
     /// The row clicked last without Shift: where a Shift+click range starts.
     pub anchor: Option<Member>,
 }

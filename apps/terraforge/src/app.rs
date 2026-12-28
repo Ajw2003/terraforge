@@ -1188,11 +1188,22 @@ impl EditorApp {
         if self.tool != Tool::Sculpt {
             self.cancel_ramp();
         }
+        if self.mode == Mode::Model
+            && ctx.input(|i| i.key_pressed(Key::F2))
+            && let Some(crate::things::Thing::Model(id)) = self.active_thing()
+            && let Some(m) = self.models.doc.list.get(id)
+        {
+            self.models.groups_view.renaming_model = Some((id, m.name.clone()));
+        }
         if ctx.input(|i| i.key_pressed(Key::F)) {
             if self.mode == Mode::Effects {
                 self.frame_effect();
             } else if self.mode == Mode::Model {
-                self.frame_models();
+                // The player, an object or a sound: frame it; models as before.
+                match self.active_thing() {
+                    Some(t) if !matches!(t, crate::things::Thing::Model(_)) => self.frame_thing(t),
+                    _ => self.frame_models(),
+                }
             } else if self.mode == Mode::Characters && self.chars.doc.character.is_some() {
                 self.frame_character();
             } else {

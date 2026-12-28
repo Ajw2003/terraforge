@@ -13,14 +13,30 @@ Pick **Model** at the top. Help > Guides > **Make a game prop** walks through
 a whole prop step by step.
 
 - **In the scene list (left):** everything you can change here, under
-  **Groups** (your own folders, see "Groups" below), **Models**, **Objects**
-  (trees, rocks and buildings placed from the Library or by scattering),
-  **Character** (a rigged character's bones show under it while it or a bone
-  is picked), **Sounds** and **Ground**. Click a row to pick just it,
+  **Player** (always first; the character is its body, and a rigged
+  character's bones show under it while it or a bone is picked; see
+  docs/PLAY-MODE.md, "The player"), **Groups** (your own folders, see
+  "Groups" below), **Models**, **Objects** (trees, rocks and buildings placed
+  from the Library or by scattering), **Sounds**, **World** (Terrain, Sky and
+  weather, Look and each lake or river; a click opens Scene mode with it
+  picked) and **Ground**. Click a row to pick just it,
   **Ctrl+click** (Cmd on a Mac) to add it or take it out, and **Shift+click**
   to pick every row from the last one clicked down or up to it (a group's
   row in that run brings what it holds). A bone row and the Ground row are
   always picked on their own.
+- **Finding things** (`apps/terraforge/src/hierarchy.rs`): **Search the scene**
+  at the top shows only rows whose name has what you type (Esc empties it),
+  in Model and Scene mode alike, and **All, Player, Models, Objects, Sounds
+  and World** under it show only that kind. Each row has a small picture of
+  its kind. Picking a thing in the 3D view opens the groups it is in and
+  scrolls its row into view.
+- **Right-click a row** for what you can do with it: **Rename** (F2, models),
+  **Duplicate** (Shift+D, models), **Delete** (Del; models, objects and
+  sounds, one Ctrl+Z), **Frame in the view** (F), **Group** (Ctrl+G) and
+  **Open its Logic**. A group's row has Rename, Duplicate, Delete and Frame.
+  **Double-click** a thing's row to frame it; F frames the player, an
+  object or a sound when it is what the Inspector shows.
+  - ![A model row's right-click menu](scene-list-menu.png)
 - **Hiding:** the eye at the start of every model, object, sound and group
   row hides it in the 3D view while you work, so it is out of the way and
   can't be clicked or box-picked. A hidden row is greyed out, and so is

@@ -29,26 +29,40 @@ impl EditorApp {
     /// character with its bones, and the ground. Click a row to pick it.
     pub fn model_list(&mut self, ui: &mut egui::Ui) {
         ui.label(RichText::new("In the scene").strong());
+        // Scene mode draws the same search and filters above its world rows.
+        if self.mode != crate::layout::Mode::Scene {
+            self.hierarchy_filters(ui);
+        }
+        self.follow_pick(ui);
+        use crate::hierarchy::Show;
+        let show = crate::hierarchy::shown_kind(ui.ctx());
         let how = Click::from_keys(ui.input(|i| i.modifiers));
         let row_size = |ui: &egui::Ui| egui::vec2(ui.available_width(), 24.0);
         let mut spots = Vec::new();
         // The player first: the thing tuned most, never in a group. Its
         // body is the scene's character, whose bones show while it is picked.
-        ui.label(RichText::new("Player").small().strong());
-        {
+        if crate::hierarchy::row_passes(ui.ctx(), "Player", Show::Player) {
+            ui.label(RichText::new("Player").small().strong());
             let doc = &self.models.doc;
             let picked = doc.picked_character && doc.picked_bone.is_none();
             let body = match &self.chars.doc.character {
                 Some(c) => c.name.clone(),
                 None => self.play.player.kind.word().to_owned(),
             };
-            let row =
-                egui::Button::selectable(picked, format!("Player · {body}")).min_size(row_size(ui));
-            if ui
-                .add(row)
-                .note("Player\nWhere play starts and every value the player plays with. Click to pick. Ctrl+click adds it to what is picked, or takes it out. Its bones are listed below while it is picked.")
-                .clicked()
-            {
+            let r = ui
+                .horizontal(|ui| {
+                    crate::hierarchy::kind_icon(ui, Show::Player, false, false);
+                    let row = egui::Button::selectable(picked, format!("Player · {body}"))
+                        .min_size(row_size(ui));
+                    ui.add(row)
+                        .note("Player\nWhere play starts and every value the player plays with. Click to pick. Ctrl+click adds it to what is picked, or takes it out. Double-click to show it in the view. Right-click for more. Its bones are listed below while it is picked.")
+                })
+                .inner;
+            self.scroll_if_followed(ui, Thing::Character, &r);
+            r.context_menu(|ui| self.thing_menu(ui, Thing::Character));
+            if r.double_clicked() {
+                self.frame_thing(Thing::Character);
+            } else if r.clicked() {
                 match how {
                     Click::Toggle => self.toggle_thing(Thing::Character),
                     Click::Range => self.pick_thing(Some(Thing::Character), true, false),
@@ -95,9 +109,12 @@ impl EditorApp {
             .collect();
         let any_grouped = groups.has_groups();
 
-        ui.add_space(4.0);
-        ui.label(RichText::new("Models").small().strong());
-        if loose_models.is_empty() {
+        let models_shown = show.shows(Show::Models);
+        if models_shown {
+            ui.add_space(4.0);
+            ui.label(RichText::new("Models").small().strong());
+        }
+        if models_shown && loose_models.is_empty() {
             let empty = if self.models.doc.list.models.is_empty() {
                 "No models yet. Add a shape in the Inspector."
             } else {
@@ -114,9 +131,12 @@ impl EditorApp {
             });
         }
 
-        ui.add_space(4.0);
-        ui.label(RichText::new("Objects").small().strong());
-        if loose_objects.is_empty() {
+        let objects_shown = show.shows(Show::Objects);
+        if objects_shown {
+            ui.add_space(4.0);
+            ui.label(RichText::new("Objects").small().strong());
+        }
+        if objects_shown && loose_objects.is_empty() {
             let empty = if any_grouped && !self.scatter.placements.is_empty() {
                 "Every placed object is in a group."
             } else {
@@ -133,18 +153,25 @@ impl EditorApp {
             });
         }
 
-        self.sound_list_rows(ui, how, &mut spots);
+        if show.shows(Show::Sounds) {
+            self.sound_list_rows(ui, how, &mut spots);
+        }
 
-        ui.add_space(4.0);
-        ui.label(RichText::new("Ground").small().strong());
-        let row = egui::Button::selectable(self.models.doc.picked_ground, "Ground")
-            .min_size(row_size(ui));
-        if ui
-            .add(row)
-            .note("The terrain. Shape it with Sculpt ground.")
-            .clicked()
-        {
-            self.pick_ground();
+        if self.mode != crate::layout::Mode::Scene {
+            self.world_rows(ui);
+        }
+        if crate::hierarchy::row_passes(ui.ctx(), "Ground", Show::World) {
+            ui.add_space(4.0);
+            ui.label(RichText::new("Ground").small().strong());
+            let row = egui::Button::selectable(self.models.doc.picked_ground, "Ground")
+                .min_size(row_size(ui));
+            if ui
+                .add(row)
+                .note("The terrain. Shape it with Sculpt ground.")
+                .clicked()
+            {
+                self.pick_ground();
+            }
         }
         self.drop_group_rows(ui, &spots, strip);
     }

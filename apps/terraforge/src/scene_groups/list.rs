@@ -256,6 +256,7 @@ impl EditorApp {
         {
             self.set_group_shown(g, !grp.shown);
         }
+        crate::hierarchy::kind_icon(ui, crate::hierarchy::Show::All, true, false);
         // A group hidden itself or inside a hidden group reads greyed out.
         let drawn = self.groups().shows(Member::Group(g)) && grp.shown;
         let count = describe(inside);
@@ -296,6 +297,7 @@ impl EditorApp {
             let r = ui.add(row).note(
                 "Click to pick everything in this group, so the handles move, turn and resize it as one. Ctrl+click adds it to what is picked, or takes it out. Shift+click picks every row from the last one you clicked to this one. Double-click to rename. Drag it onto another group to put it inside.",
             );
+            r.context_menu(|ui| self.group_menu(ui, g));
             r.dnd_set_drag_payload(RowsDrag(vec![Member::Group(g)]));
             if r.dragged() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -312,14 +314,12 @@ impl EditorApp {
     /// One thing's row (a model, a placed object or a placed sound), in a
     /// group or under its kind. Click to pick; drag onto a group.
     pub fn thing_row(&mut self, ui: &mut egui::Ui, t: Thing, how: Click) -> egui::Response {
-        // Scene mode's search box hides rows whose name doesn't match.
-        let search = super::scene_search(ui.ctx());
-        if !search.trim().is_empty()
-            && !self
-                .thing_name(t)
-                .to_lowercase()
-                .contains(&search.trim().to_lowercase())
-        {
+        // The search box and kind filters hide rows that don't match.
+        if !crate::hierarchy::row_passes(
+            ui.ctx(),
+            &self.thing_name(t),
+            crate::hierarchy::kind_of(t),
+        ) {
             return ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
         }
         let row_size = egui::vec2(ui.available_width(), 24.0);
@@ -343,6 +343,34 @@ impl EditorApp {
         if eye(ui, open, &words).note(note).clicked() {
             self.set_thing_shown(t, !open);
         }
+        crate::hierarchy::kind_icon(ui, crate::hierarchy::kind_of(t), false, false);
+        // Rename from the right-click menu: the row becomes a text box.
+        if let Thing::Model(id) = t
+            && let Some((rid, text)) = self.models.groups_view.renaming_model.clone()
+            && rid == id
+        {
+            let mut text = text;
+            let edit = ui.add_sized(
+                [ui.available_width(), 22.0],
+                egui::TextEdit::singleline(&mut text).hint_text("Model name"),
+            );
+            edit.request_focus();
+            let (enter, escape) = ui.input(|i| {
+                (
+                    i.key_pressed(egui::Key::Enter),
+                    i.key_pressed(egui::Key::Escape),
+                )
+            });
+            if escape {
+                self.models.groups_view.renaming_model = None;
+            } else if enter || edit.lost_focus() {
+                self.models.groups_view.renaming_model = None;
+                self.rename_model(id, &text);
+            } else {
+                self.models.groups_view.renaming_model = Some((id, text));
+            }
+            return edit;
+        }
         let name = match t {
             Thing::Sound(_) => format!("Sound: {}", self.thing_name(t)),
             _ => self.thing_name(t),
@@ -361,7 +389,9 @@ impl EditorApp {
             .sense(egui::Sense::click_and_drag());
         let r = ui
             .add(row)
-            .note("Click to pick. Ctrl+click adds it to what is picked, or takes it out. Shift+click picks every row from the last one you clicked to this one. Drag onto a group's row to put it in that group.");
+            .note("Click to pick. Ctrl+click adds it to what is picked, or takes it out. Shift+click picks every row from the last one you clicked to this one. Double-click to show it in the view. Right-click for everything you can do with it. Drag onto a group's row to put it in that group.");
+        self.scroll_if_followed(ui, t, &r);
+        r.context_menu(|ui| self.thing_menu(ui, t));
         // Dragging a picked row takes every picked row with it.
         let payload: Vec<Member> = if picked {
             picked_things.into_iter().filter_map(member_of).collect()
@@ -372,7 +402,9 @@ impl EditorApp {
         if r.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
-        if r.clicked() {
+        if r.double_clicked() {
+            self.frame_thing(t);
+        } else if r.clicked() {
             match member_of(t) {
                 Some(m) => self.pick_row(m, how),
                 None => self.pick_thing(Some(t), how != Click::Only, false),

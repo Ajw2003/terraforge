@@ -21,6 +21,7 @@ mod graph_view;
 mod ground_looks;
 mod guide;
 mod help;
+mod hierarchy;
 mod history;
 mod layout;
 mod left_off;
