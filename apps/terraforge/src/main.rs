@@ -43,6 +43,8 @@ mod pick_list;
 mod plants_ui;
 mod play;
 mod player;
+mod prefab_drawer;
+mod prefabs;
 mod project;
 #[cfg(test)]
 mod promises;

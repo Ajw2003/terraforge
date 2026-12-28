@@ -58,7 +58,7 @@ impl EditorApp {
 
     /// Add to `before` the parts of the scene that putting `extras` on
     /// models will change, so one undo step takes them all back.
-    pub(super) fn snapshot_for_extras(&self, extras: &[ModelExtras], before: &mut Snapshot) {
+    pub(crate) fn snapshot_for_extras(&self, extras: &[ModelExtras], before: &mut Snapshot) {
         if extras.iter().any(ModelExtras::has_physics) {
             before.physics = Some(self.physics.by_key.clone());
         }
@@ -76,7 +76,7 @@ impl EditorApp {
 
     /// Put `extras` on model `id`. The caller records the undo step (see
     /// [`EditorApp::snapshot_for_extras`]).
-    pub(super) fn put_model_extras(&mut self, id: u64, extras: ModelExtras) {
+    pub(crate) fn put_model_extras(&mut self, id: u64, extras: ModelExtras) {
         let ModelExtras {
             physics,
             logic,

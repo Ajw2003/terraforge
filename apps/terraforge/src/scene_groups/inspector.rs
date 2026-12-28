@@ -83,6 +83,23 @@ impl EditorApp {
             }
         }
         ui.label(format!("Holds {}.", self.group_holds(g)));
+        match self.prefab_of_group(g).map(|p| p.name.clone()) {
+            Some(p) => {
+                ui.label(
+                    RichText::new(format!("A copy of the prefab {p}."))
+                        .color(crate::prefab_drawer::PREFAB_BLUE),
+                );
+            }
+            None => {
+                if ui
+                    .button("Save as prefab")
+                    .note("Save as prefab\nSaves the group and everything in it, down to its Logic, to the Prefabs tab. This group becomes its first copy.")
+                    .clicked()
+                {
+                    self.save_as_prefab(Some(g));
+                }
+            }
+        }
         ui.add_space(4.0);
         ui.columns(2, |cols| {
             let (label, help) = if grp.shown {

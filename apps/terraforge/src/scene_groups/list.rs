@@ -256,7 +256,17 @@ impl EditorApp {
         {
             self.set_group_shown(g, !grp.shown);
         }
-        crate::hierarchy::kind_icon(ui, crate::hierarchy::Show::All, true, false);
+        if grp.prefab.is_some() {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(16.0, 18.0), egui::Sense::hover());
+            crate::prefab_drawer::prefab_mark(
+                ui.painter(),
+                rect.center(),
+                6.0,
+                crate::prefab_drawer::PREFAB_BLUE,
+            );
+        } else {
+            crate::hierarchy::kind_icon(ui, crate::hierarchy::Show::All, true, false);
+        }
         // A group hidden itself or inside a hidden group reads greyed out.
         let drawn = self.groups().shows(Member::Group(g)) && grp.shown;
         let count = describe(inside);
@@ -288,6 +298,10 @@ impl EditorApp {
             }
         } else {
             let mut name = RichText::new(&grp.name).strong();
+            // A prefab's copy reads blue, as in Unity.
+            if grp.prefab.is_some() {
+                name = name.color(crate::prefab_drawer::PREFAB_BLUE);
+            }
             if !drawn {
                 name = name.color(ui.visuals().weak_text_color());
             }

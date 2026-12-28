@@ -365,12 +365,25 @@ impl EditorApp {
             self.group_inspector(ui, g);
             return true;
         }
+        self.finish_thing_row_drag(
+            ui.input(|i| i.pointer.any_down()),
+            ui.memory(|m| m.focused()),
+        );
         match self.active_thing() {
             Some(Thing::Object(id)) => self.object_rows(ui, id),
             Some(Thing::Character) => self.character_rows(ui),
             Some(Thing::Bone(b)) => self.bone_rows(ui, b),
             Some(Thing::Sound(id)) => self.sound_rows(ui, id),
-            _ => return false,
+            // A model picked in Scene mode: its whole-model settings, as in
+            // Model mode (its shape is edited there).
+            Some(Thing::Model(_)) => {
+                let before = self.models.doc.active_model().cloned();
+                self.whole_model_sections(ui);
+                if self.models.doc.active_model() != before.as_ref() {
+                    self.models.touch();
+                }
+            }
+            None => return false,
         }
         true
     }

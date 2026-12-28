@@ -10,7 +10,8 @@ use crate::help::Note;
 use crate::layout::Mode;
 use crate::scene_groups;
 use crate::things::Thing;
-use eframe::egui::{self, Color32, Pos2, Stroke, vec2};
+use crate::ui_kit;
+use eframe::egui::{self, Pos2, Stroke, vec2};
 use tf_core::glam::Vec3;
 
 /// Which kinds of row In the scene shows.
@@ -94,10 +95,14 @@ pub fn kind_icon(ui: &mut egui::Ui, kind: Show, group: bool, water: bool) {
     let (rect, _) = ui.allocate_exact_size(vec2(16.0, 18.0), egui::Sense::hover());
     let p = ui.painter();
     let c = rect.center();
-    let colour = |r, g, b| Color32::from_rgb(r, g, b);
+    // The shared section colours (ui_kit.rs), so a colour means the same
+    // here as everywhere: Shape for models, Parts for objects and groups,
+    // World for sounds, water and the world, Motion for the player.
+    let dark = ui.visuals().dark_mode;
+    let kit = |k: ui_kit::Kind| k.colour(dark);
     let s = |col| Stroke::new(1.6, col);
     if group {
-        let col = ui.visuals().weak_text_color();
+        let col = kit(ui_kit::Kind::Parts);
         p.add(egui::Shape::closed_line(
             vec![
                 c + vec2(-6.0, -4.0),
@@ -112,7 +117,7 @@ pub fn kind_icon(ui: &mut egui::Ui, kind: Show, group: bool, water: bool) {
         return;
     }
     if water {
-        let col = colour(95, 168, 216);
+        let col = kit(ui_kit::Kind::World);
         for dy in [-2.0, 3.0] {
             let pts: Vec<Pos2> = (0..=8)
                 .map(|i| {
@@ -126,7 +131,7 @@ pub fn kind_icon(ui: &mut egui::Ui, kind: Show, group: bool, water: bool) {
     }
     match kind {
         Show::Player => {
-            let col = colour(124, 196, 127);
+            let col = kit(ui_kit::Kind::Motion);
             p.circle_filled(c + vec2(0.0, -4.0), 3.0, col);
             p.rect_filled(
                 egui::Rect::from_center_size(c + vec2(0.0, 3.5), vec2(8.0, 7.0)),
@@ -135,7 +140,7 @@ pub fn kind_icon(ui: &mut egui::Ui, kind: Show, group: bool, water: bool) {
             );
         }
         Show::Models => {
-            let col = colour(106, 167, 232);
+            let col = kit(ui_kit::Kind::Shape);
             p.rect_stroke(
                 egui::Rect::from_center_size(c, vec2(11.0, 11.0)),
                 2.0,
@@ -144,7 +149,7 @@ pub fn kind_icon(ui: &mut egui::Ui, kind: Show, group: bool, water: bool) {
             );
         }
         Show::Objects => {
-            let col = colour(143, 191, 143);
+            let col = kit(ui_kit::Kind::Parts);
             p.add(egui::Shape::convex_polygon(
                 vec![c + vec2(0.0, -6.0), c + vec2(5.5, 3.0), c + vec2(-5.5, 3.0)],
                 col,
@@ -153,7 +158,7 @@ pub fn kind_icon(ui: &mut egui::Ui, kind: Show, group: bool, water: bool) {
             p.line_segment([c + vec2(0.0, 3.0), c + vec2(0.0, 6.0)], s(col));
         }
         Show::Sounds => {
-            let col = colour(226, 184, 103);
+            let col = kit(ui_kit::Kind::World);
             p.add(egui::Shape::convex_polygon(
                 vec![
                     c + vec2(-6.0, -2.0),
@@ -168,7 +173,7 @@ pub fn kind_icon(ui: &mut egui::Ui, kind: Show, group: bool, water: bool) {
             ));
         }
         Show::World | Show::All => {
-            let col = colour(127, 179, 200);
+            let col = kit(ui_kit::Kind::World);
             p.circle_stroke(c, 6.0, s(col));
             p.line_segment([c + vec2(-6.0, 0.0), c + vec2(6.0, 0.0)], s(col));
         }
@@ -448,6 +453,19 @@ impl EditorApp {
                 ui.close();
             }
         }
+        ui.separator();
+        if item(
+            ui,
+            "Save as prefab",
+            "",
+            "Saves it (with whatever else is picked) to the Prefabs tab, down to its Logic, to reuse in any scene.",
+        ) {
+            if !self.picked_things().contains(&t) {
+                self.pick_thing(Some(t), false, false);
+            }
+            self.save_as_prefab(None);
+            ui.close();
+        }
     }
 
     /// The right-click menu on a group's row.
@@ -470,6 +488,14 @@ impl EditorApp {
             "Removes the group and everything in it. Ctrl+Z brings it back.",
         ) {
             self.delete_group(g);
+            ui.close();
+        }
+        if item(
+            ui,
+            "Save as prefab",
+            "Saves the group and everything in it to the Prefabs tab, down to its Logic. This group becomes its first copy.",
+        ) {
+            self.save_as_prefab(Some(g));
             ui.close();
         }
         if item(
