@@ -549,10 +549,13 @@ impl EditorApp {
     fn save_state_button(&mut self, ui: &mut egui::Ui) {
         use crate::project::{SaveState, ago};
         let p = &self.project;
-        let (text, colour) = match self.save_state() {
-            SaveState::Saved if p.path.is_some() => ("Saved", ui.visuals().weak_text_color()),
-            SaveState::Saved => ("Not saved yet", ui.visuals().weak_text_color()),
-            SaveState::Changed => ("Not saved", ui.visuals().warn_fg_color),
+        use crate::ui_kit::Tone;
+        let (text, colour, tone) = match self.save_state() {
+            SaveState::Saved if p.path.is_some() => {
+                ("Saved", ui.visuals().weak_text_color(), Tone::Good)
+            }
+            SaveState::Saved => ("Not saved yet", ui.visuals().weak_text_color(), Tone::Off),
+            SaveState::Changed => ("Not saved", ui.visuals().warn_fg_color, Tone::Busy),
         };
         let changed = self.save_state() == SaveState::Changed;
         let mut hover = match (&p.path, p.last_save) {
@@ -576,7 +579,8 @@ impl EditorApp {
                 if m == 1 { "" } else { "s" }
             )),
         }
-        let button = egui::Button::new(RichText::new(text).color(colour)).frame(false);
+        let dot = crate::ui_kit::dot(tone, ui.visuals().dark_mode);
+        let button = egui::Button::new((dot, RichText::new(text).color(colour)));
         if ui.add(button).note(hover).clicked() {
             self.save_scene();
         }
@@ -1316,6 +1320,9 @@ impl EditorApp {
     fn tool_options(&mut self, ui: &mut egui::Ui) {
         ui.spacing_mut().slider_width = 100.0;
         ui.horizontal_centered(|ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+            let text = ui.visuals().strong_text_color();
+            crate::ui_kit::Glyph::of_tool(self.tool).paint(ui.painter(), rect, text);
             ui.label(RichText::new(self.tool.label()).strong());
             ui.separator();
             match self.tool {
@@ -1676,6 +1683,9 @@ impl EditorApp {
 
     fn status_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_centered(|ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
+            let text = ui.visuals().strong_text_color();
+            crate::ui_kit::Glyph::of_tool(self.tool).paint(ui.painter(), rect, text);
             ui.label(RichText::new(self.status_tool_name()).strong());
             if let Some(focus) = self.help.focus_status() {
                 ui.separator();
@@ -1698,8 +1708,14 @@ impl EditorApp {
             ui.label(preview.as_deref().unwrap_or(&self.message));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let label = format!("Notices: {}", self.notices.len());
+                let tone = if self.notices.is_empty() {
+                    crate::ui_kit::Tone::Off
+                } else {
+                    crate::ui_kit::Tone::Busy
+                };
+                let dot = crate::ui_kit::dot(tone, ui.visuals().dark_mode);
                 if ui
-                    .button(label)
+                    .add(egui::Button::new((dot, label)))
                     .note("Messages that did not need to interrupt you.")
                     .clicked()
                 {
