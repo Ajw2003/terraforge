@@ -13,6 +13,9 @@
 //! Use the same [`Kind`] for the same sort of setting in every mode, so a
 //! colour and an icon always mean the same thing.
 
+mod glyph;
+pub use glyph::Glyph;
+
 use crate::help::Note;
 use eframe::egui::{
     self, Color32, CornerRadius, Pos2, Rect, Sense, Shape, Stroke, Vec2, pos2, vec2,
@@ -319,6 +322,169 @@ pub fn legend(ui: &mut egui::Ui) {
             ui.label(kind.word());
         });
     }
+}
+
+/// The title band over a list in the left column (Fields, Behaviours,
+/// Models): the section colour down its left edge, the icon, the title,
+/// how many there are, and the list's buttons (Add) at the right. A
+/// slimmer cousin of a section header, so lists and sections read as one
+/// family: the same colour means the same sort of thing.
+pub fn list_header(
+    ui: &mut egui::Ui,
+    kind: Kind,
+    title: &str,
+    count: Option<usize>,
+    buttons: impl FnOnce(&mut egui::Ui),
+) {
+    let colour = kind.colour(ui.visuals().dark_mode);
+    let fill = ui.visuals().faint_bg_color;
+    let r = egui::Frame::new()
+        .fill(fill)
+        .corner_radius(CornerRadius::same(5))
+        .inner_margin(egui::Margin {
+            left: 10,
+            right: 4,
+            top: 3,
+            bottom: 3,
+        })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                kind.paint_icon(ui.painter(), rect, colour);
+                ui.label(egui::RichText::new(title).strong())
+                    .note(format!("{title}\n{}", kind.word()));
+                if let Some(n) = count {
+                    ui.label(egui::RichText::new(n.to_string()).weak());
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), buttons);
+            });
+        })
+        .response
+        .rect;
+    ui.painter().rect_filled(
+        Rect::from_min_size(r.min, vec2(3.0, r.height())),
+        CornerRadius {
+            nw: 5,
+            sw: 5,
+            ne: 0,
+            se: 0,
+        },
+        colour,
+    );
+    ui.add_space(2.0);
+}
+
+/// A small chip with a coloured dot and a word: a field's type (float,
+/// bool), a row's kind. The colour matches the graph's dots for that type.
+pub fn tag(colour: Color32, word: &str) -> egui::Atom<'static> {
+    let word = word.to_owned();
+    egui::Atom::paint(
+        vec2(8.0 + 7.5 * word.len() as f32, 14.0),
+        move |ui, args| {
+            let r = args.rect;
+            ui.painter()
+                .circle_filled(pos2(r.left() + 4.0, r.center().y), 3.5, colour);
+            ui.painter().text(
+                pos2(r.left() + 11.0, r.center().y),
+                egui::Align2::LEFT_CENTER,
+                &word,
+                egui::FontId::monospace(12.5),
+                args.fallback_text_color.gamma_multiply(0.8),
+            );
+        },
+    )
+}
+
+/// How something stands, for a [`status`] pill.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    /// Off or not started: grey.
+    Off,
+    /// Starting or waiting: amber.
+    Busy,
+    /// Running and fine: green.
+    Good,
+    /// Something to fix: red.
+    Problem,
+}
+
+impl Tone {
+    pub fn colour(self, dark: bool) -> Color32 {
+        let (d, l) = match self {
+            Self::Off => ([0x8C, 0x94, 0x9C], [0x6A, 0x70, 0x78]),
+            Self::Busy => ([0xE0, 0xB9, 0x6A], [0x9A, 0x6B, 0x10]),
+            Self::Good => ([0x9C, 0xCB, 0x7A], [0x3E, 0x7A, 0x22]),
+            Self::Problem => ([0xE0, 0x7A, 0x7A], [0xB0, 0x30, 0x30]),
+        };
+        let c = if dark { d } else { l };
+        Color32::from_rgb(c[0], c[1], c[2])
+    }
+}
+
+/// A pill with a coloured dot and a word ("On", "Starting", "Off"), so a
+/// state reads by colour at a glance and by its word for certain.
+pub fn status(ui: &mut egui::Ui, tone: Tone, word: &str) -> egui::Response {
+    let colour = tone.colour(ui.visuals().dark_mode);
+    egui::Frame::new()
+        .fill(colour.gamma_multiply(0.18))
+        .stroke(Stroke::new(1.0, colour.gamma_multiply(0.7)))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(egui::Margin::symmetric(8, 2))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                ui.spacing_mut().interact_size.y = 16.0;
+                let (rect, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                ui.painter().circle_filled(rect.center(), 4.0, colour);
+                ui.label(egui::RichText::new(word).color(colour).strong());
+            });
+        })
+        .response
+}
+
+/// A row of count tiles ("11 boxes", "1 field") in their section colours,
+/// so what something holds reads before any list is opened.
+pub fn counts(ui: &mut egui::Ui, tiles: &[(Kind, usize, &str)]) {
+    let dark = ui.visuals().dark_mode;
+    ui.horizontal(|ui| {
+        let gap = ui.spacing().item_spacing.x;
+        let w = ((ui.available_width() - gap * (tiles.len() as f32 - 1.0)) / tiles.len() as f32)
+            .max(60.0);
+        for (kind, n, word) in tiles {
+            let colour = kind.colour(dark);
+            egui::Frame::new()
+                .fill(colour.gamma_multiply(0.12))
+                .stroke(Stroke::new(1.0, colour.gamma_multiply(0.5)))
+                .corner_radius(CornerRadius::same(6))
+                .inner_margin(egui::Margin::symmetric(8, 6))
+                .show(ui, |ui| {
+                    ui.set_width(w - 18.0);
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            let (rect, _) =
+                                ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                            kind.paint_icon(ui.painter(), rect, colour);
+                            ui.label(
+                                egui::RichText::new(n.to_string())
+                                    .size(19.0)
+                                    .strong()
+                                    .color(colour),
+                            );
+                        });
+                        ui.label(egui::RichText::new(*word).weak());
+                    });
+                })
+                .response
+                .note(format!("{n} {word}\n{}", kind.word()));
+        }
+    });
+}
+
+/// The italic line under a tool's name that says what it does, as the
+/// Terrain brush has ("Paints Grass under the circle.").
+pub fn does(ui: &mut egui::Ui, text: &str) {
+    ui.label(egui::RichText::new(text).italics().weak());
 }
 
 /// A group of sections in one panel, of which one at a time is open.

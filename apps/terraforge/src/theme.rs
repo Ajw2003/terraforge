@@ -257,6 +257,37 @@ pub fn apply(ctx: &egui::Context, s: &Settings, file: &ThemeFile) {
     ]
     .into();
     ctx.set_global_style(style);
+    ctx.add_widget_theme::<egui::widget_style::ButtonStyle>(Boxes);
+}
+
+/// Buttons that egui draws with no box until you hover them (tabs, chips,
+/// choices such as Soft, Linear, Hard) get a filled box with an edge, so
+/// every choice reads as something to press and the picked one stands out
+/// by its colour, not by being the only one with a box (docs/UI-RULES.md).
+struct Boxes;
+
+impl egui::theme::StyleProvider<egui::widget_style::ButtonStyle> for Boxes {
+    fn style(
+        &mut self,
+        args: &egui::widget_style::StyleArgs<'_>,
+    ) -> egui::widget_style::ButtonStyle {
+        let mut s: egui::widget_style::ButtonStyle = egui::theme::DefaultStyle.style(args);
+        let hidden = args.has_class(&egui::Button::CLASS_HIDE_FRAME_WHEN_INACTIVE);
+        let frame = &mut s.atom_layout.frame;
+        let inactive = args.state == egui::widget_style::WidgetState::Inactive;
+        // A button with no frame at all (frame(false)) has no margin: left alone.
+        let w = &args.style.visuals.widgets;
+        if hidden && inactive && frame.inner_margin != egui::Margin::ZERO {
+            *frame = frame
+                .fill(w.inactive.weak_bg_fill)
+                .apply_stroke_and_expansion_without_layout_shift(w.noninteractive.bg_stroke, 0.0);
+        } else if inactive && frame.fill != Color32::TRANSPARENT && frame.stroke.width == 0.0 {
+            // Plain buttons get the same edge, so they don't melt into the panel.
+            *frame = frame
+                .apply_stroke_and_expansion_without_layout_shift(w.noninteractive.bg_stroke, 0.0);
+        }
+        s
+    }
 }
 
 /// The theme file, read again whenever it is saved.

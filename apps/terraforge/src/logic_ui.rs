@@ -940,22 +940,34 @@ impl EditorApp {
             );
             self.behaviour_name_row(ui);
             if let Some(b) = self.logic.current() {
-                ui.label(
-                    RichText::new(format!(
-                        "{} boxes, {} fields, {} methods. Click a box on the canvas, or something in the Logic list, to change it here.",
-                        b.graph.nodes().len(),
-                        b.fields.len(),
-                        b.methods.len()
-                    ))
-                    .weak(),
+                ui.add_space(6.0);
+                ui_kit::counts(
+                    ui,
+                    &[
+                        (Kind::Links, b.graph.nodes().len(), "boxes"),
+                        (Kind::Amount, b.fields.len(), "fields"),
+                        (Kind::Play, b.methods.len(), "methods"),
+                    ],
+                );
+                ui_kit::does(
+                    ui,
+                    "Click a box on the canvas, or something in the Logic list, to change it here.",
                 );
             }
         }
 
-        ui.add_space(6.0);
-        egui::CollapsingHeader::new("Show as C#")
-            .id_salt("logic_csharp")
-            .show(ui, |ui| {
+        ui.add_space(8.0);
+        let c_lines = self
+            .logic
+            .current()
+            .map_or(0, |b| tf_logic::csharp::lines(b).len());
+        ui_kit::Sections::new("logic_inspector").show(
+            ui,
+            "csharp",
+            Kind::Files,
+            "Show as C#",
+            format!("{c_lines} lines, to read, copy or turn into a script"),
+            |ui| {
                 ui.label(
                     RichText::new("The same rules written in C#, with the same words. Lines from the picked box are bold.")
                         .weak(),
@@ -992,7 +1004,8 @@ impl EditorApp {
                             ui.label(t);
                         }
                     });
-            });
+            },
+        );
     }
 
     /// The behaviour's name, which changes on Enter or clicking away.

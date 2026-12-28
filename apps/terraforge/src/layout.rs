@@ -92,7 +92,7 @@ impl Mode {
 
     /// The tab's name as the top bar shows it now: short in a narrow window.
     pub fn shown_label(self, ctx: &egui::Context) -> &'static str {
-        if ctx.content_rect().width() < NARROW_TOP_BAR {
+        if ctx.content_rect().width() < NARROW_MODE_ROW {
             self.short_label()
         } else {
             self.label()
@@ -299,8 +299,11 @@ pub enum RightTab {
 }
 
 const TOP_BAR_HEIGHT: f32 = 40.0;
+const MODE_ROW_HEIGHT: f32 = 40.0;
+/// Under this window width the mode tabs use their short names.
+const NARROW_MODE_ROW: f32 = 1500.0;
 const STATUS_HEIGHT: f32 = 34.0;
-const SHELF_WIDTH: f32 = 132.0;
+const SHELF_WIDTH: f32 = 150.0;
 const TIMELINE_ROW: f32 = 34.0;
 const GUIDE_IDLE: f32 = 64.0;
 const GUIDE_RUNNING: f32 = 330.0;
@@ -313,6 +316,10 @@ impl EditorApp {
         let r = egui::Panel::top("top_bar")
             .exact_size(TOP_BAR_HEIGHT)
             .show(ui, |ui| self.top_bar(ui));
+        self.help.drawn(None, r.response.rect);
+        let r = egui::Panel::top("mode_tabs")
+            .exact_size(MODE_ROW_HEIGHT)
+            .show(ui, |ui| self.mode_tabs(ui));
         self.help.drawn(None, r.response.rect);
         let r = egui::Panel::bottom("status_bar")
             .exact_size(STATUS_HEIGHT)
@@ -445,30 +452,6 @@ impl EditorApp {
             let editing = !self.playing();
             ui.add_enabled_ui(editing, |ui| self.menus(ui));
             ui.separator();
-            // Twelve tabs, Play and Undo don't fit a narrow window with the
-            // long names, so the longest names get short forms there.
-            let narrow = ui.ctx().content_rect().width() < NARROW_TOP_BAR;
-            for mode in Mode::ALL {
-                let label = if narrow {
-                    mode.short_label()
-                } else {
-                    mode.label()
-                };
-                let button = egui::Button::selectable(self.mode == mode, label);
-                let note = if label == mode.label() {
-                    mode.help().to_owned()
-                } else {
-                    format!("{}: {}", mode.label(), mode.help())
-                };
-                if ui
-                    .add_enabled(editing, button)
-                    .note(note)
-                    .spot(Spot::ModeTab(mode))
-                    .clicked()
-                {
-                    self.set_mode(mode);
-                }
-            }
             ui.separator();
             self.play_buttons(ui);
             // Phones sit with Play while playing: they test the game on a phone.
@@ -522,6 +505,43 @@ impl EditorApp {
                     self.undo();
                 }
             });
+        });
+    }
+
+    /// The row of twelve mode tabs under the top bar: a picture and the
+    /// full name on each, so a mode is found by its shape before its word.
+    /// A row of its own keeps the full names and pictures at every window
+    /// width, and leaves Play, Undo and Saved their room in the top bar.
+    fn mode_tabs(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_centered(|ui| {
+            let editing = !self.playing();
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.spacing_mut().icon_spacing = 5.0;
+            let narrow = ui.ctx().content_rect().width() < NARROW_MODE_ROW;
+            for mode in Mode::ALL {
+                let label = if narrow {
+                    mode.short_label()
+                } else {
+                    mode.label()
+                };
+                let button = egui::Button::selectable(
+                    self.mode == mode,
+                    (crate::ui_kit::Glyph::of_mode(mode).atom(16.0), label),
+                );
+                let note = if label == mode.label() {
+                    mode.help().to_owned()
+                } else {
+                    format!("{}: {}", mode.label(), mode.help())
+                };
+                if ui
+                    .add_enabled(editing, button)
+                    .note(note)
+                    .spot(Spot::ModeTab(mode))
+                    .clicked()
+                {
+                    self.set_mode(mode);
+                }
+            }
         });
     }
 
@@ -1123,8 +1143,12 @@ impl EditorApp {
         }
         ui.label(RichText::new("Tools").strong());
         for &tool in self.mode.tools() {
-            let button = egui::Button::selectable(self.tool == tool, tool.label())
-                .min_size(egui::vec2(ui.available_width(), 34.0));
+            let button = egui::Button::selectable(
+                self.tool == tool,
+                (crate::ui_kit::Glyph::of_tool(tool).atom(18.0), tool.label()),
+            )
+            .wrap_mode(egui::TextWrapMode::Wrap)
+            .min_size(egui::vec2(ui.available_width(), 38.0));
             // Sculpt ground in Model mode shares its key with Select (decision Q3).
             let key = if self.mode.tool_for_key(tool.key()) == Some(tool) {
                 format!("Key: {}", tool.key())
@@ -1382,8 +1406,13 @@ impl EditorApp {
                     if !open {
                         continue;
                     }
+                    let glyph = match t {
+                        RightTab::Inspector => crate::ui_kit::Glyph::Inspector,
+                        RightTab::History => crate::ui_kit::Glyph::History,
+                        RightTab::Phones => crate::ui_kit::Glyph::Phone,
+                    };
                     if ui
-                        .add(egui::Button::selectable(tab == t, word))
+                        .add(egui::Button::selectable(tab == t, (glyph.atom(15.0), word)))
                         .note(match t {
                             RightTab::Inspector => "Inspector\nThe settings of what you picked.",
                             RightTab::History => "History\nEvery change you can undo, newest first.",

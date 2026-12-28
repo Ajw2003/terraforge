@@ -62,6 +62,8 @@ mod theme;
 mod things;
 mod timeline;
 mod ui_kit;
+#[cfg(test)]
+mod ui_tour;
 mod updater;
 mod viewport;
 mod water_ui;

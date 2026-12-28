@@ -272,7 +272,7 @@ fn picture_eyes() {
     draw(&mut app, &path);
 }
 
-fn draw(app: &mut EditorApp, path: &std::path::Path) {
+pub(crate) fn draw(app: &mut EditorApp, path: &std::path::Path) {
     let ctx = egui::Context::default();
     let mut frame = eframe::Frame::_new_kittest();
     let screen = egui::vec2(1600.0, 900.0);
