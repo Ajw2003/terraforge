@@ -1,0 +1,3 @@
+- Better: Characters with no model yet shows a "No model yet" pill, a clear Open a model file button and the practice models as a list.
+- Better: The History tab lists every change as a box, with the newest one picked, under a Changes band that says how many.
+- Better: A Logic field, method, enum, struct, control or layer page now has the same colour as its list in the Logic list, and Settings has coloured headings.

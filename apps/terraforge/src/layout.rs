@@ -1556,14 +1556,26 @@ impl EditorApp {
             ui.label(RichText::new("No changes yet.").weak());
             return;
         }
-        ui.label(RichText::new("Click a change to go back to just after it. Undone changes are grey: click one to do it again.").weak());
+        crate::ui_kit::list_header(
+            ui,
+            crate::ui_kit::Kind::Play,
+            "Changes",
+            Some(recent.len() + upcoming.len()),
+            |_| {},
+        );
+        crate::ui_kit::does(
+            ui,
+            "Click a change to go back to just after it. Undone changes are grey: click one to do it again.",
+        );
         let mut redo = 0;
         let mut undo = 0;
+        let wide = egui::vec2(ui.available_width(), 28.0);
         for (i, label) in upcoming.iter().enumerate().rev() {
             if ui
                 .add(
                     egui::Button::new(RichText::new(format!("{label} (undone)")).weak())
-                        .frame(false),
+                        .frame(false)
+                        .min_size(wide),
                 )
                 .note("Does the changes up to this one again.")
                 .clicked()
@@ -1577,8 +1589,9 @@ impl EditorApp {
             } else {
                 RichText::new(label)
             };
+            // The newest change is picked, like the open tab; the rest are boxes.
             if ui
-                .add(egui::Button::new(text).frame(false))
+                .add(egui::Button::selectable(i == 0, text).min_size(wide))
                 .note("Undoes every change after this one.")
                 .clicked()
             {
@@ -1723,7 +1736,7 @@ impl EditorApp {
             ui.separator();
             theme_file_section(ui, &mut self.theme_watch, &mut self.message);
             ui.separator();
-            ui.label(RichText::new("Sound").strong());
+            crate::ui_kit::heading(ui, crate::ui_kit::Kind::World, "Sound");
             self.sound_settings(ui);
             ui.separator();
             if crate::updater::settings_section(
@@ -1835,7 +1848,7 @@ fn theme_file_section(
     watch: &mut crate::theme::ThemeWatch,
     message: &mut String,
 ) {
-    ui.label(RichText::new("Theme file").strong());
+    crate::ui_kit::heading(ui, crate::ui_kit::Kind::Files, "Theme file");
     if watch.exists() {
         ui.label("Your theme file changes the colours and sizes of every theme. Change it in any text editor and save: TerraForge shows the change within a second.");
         ui.label(RichText::new(watch.path.display().to_string()).weak().monospace());
@@ -1855,7 +1868,7 @@ fn theme_file_section(
 }
 
 fn settings_contents(ui: &mut egui::Ui, s: &mut Settings, fly_speed: &mut f32) {
-    ui.label(RichText::new("Comfort").strong());
+    crate::ui_kit::heading(ui, crate::ui_kit::Kind::Look, "Comfort");
     ui.label("Text and button size");
     ui.add(egui::Slider::new(&mut s.ui_scale, 0.8..=2.0));
     ui.horizontal_wrapped(|ui| {
@@ -1922,7 +1935,7 @@ fn settings_contents(ui: &mut egui::Ui, s: &mut Settings, fly_speed: &mut f32) {
     ui.checkbox(&mut s.show_grid, "Grid lines on the ground");
 
     ui.separator();
-    ui.label(RichText::new("Mouse").strong());
+    crate::ui_kit::heading(ui, crate::ui_kit::Kind::Motion, "Mouse");
     ui.label("Look speed");
     ui.add(egui::Slider::new(&mut s.look_speed, 0.2..=3.0));
     ui.checkbox(&mut s.invert_y, "Invert up and down");
