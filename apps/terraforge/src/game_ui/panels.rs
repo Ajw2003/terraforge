@@ -16,8 +16,8 @@ use crate::ui_kit::{self, Kind as Sec};
 impl EditorApp {
     pub fn game_ui_library(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| {
-            ui_kit::heading(ui, Sec::Parts, "Screens");
             let g = &mut self.game_ui;
+            ui_kit::list_header(ui, Sec::Parts, "Screens", Some(g.doc.screens.len()), |_| {});
             let mut open = None;
             for (i, s) in g.doc.screens.iter().enumerate() {
                 let mut text = s.name.clone();
@@ -65,7 +65,7 @@ impl EditorApp {
                 return;
             }
             ui.add_space(8.0);
-            ui_kit::heading(ui, Sec::Shape, "On this screen");
+            ui_kit::list_header(ui, Sec::Shape, "On this screen", None, |_| {});
             let mut pick = None;
             let mut act = None;
             let target = self
@@ -116,7 +116,7 @@ impl EditorApp {
             }
 
             ui.add_space(8.0);
-            ui_kit::heading(ui, Sec::Start, "Add");
+            ui_kit::list_header(ui, Sec::Start, "Add", None, |_| {});
             let g = &mut self.game_ui;
             egui::Grid::new("game_ui_add").spacing([6.0, 6.0]).show(ui, |ui| {
                 for (word, kinds) in ADD_GROUPS {

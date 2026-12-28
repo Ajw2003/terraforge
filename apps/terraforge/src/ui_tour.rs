@@ -50,4 +50,10 @@ fn tour() {
         a.open_right_tab(RightTab::Phones);
         draw(&mut a, &out.join("13-phones.png"));
     }
+    if only.is_empty() || "boxes".contains(&only) {
+        let mut a = coin_hunt(&dir);
+        a.set_mode(Mode::Logic);
+        a.logic.left_tab = crate::logic_ui::LeftTab::Boxes;
+        draw(&mut a, &out.join("14-logic-boxes.png"));
+    }
 }

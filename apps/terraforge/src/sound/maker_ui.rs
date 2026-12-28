@@ -364,7 +364,8 @@ impl EditorApp {
 
     /// The Library region in Sound mode: saved sounds.
     pub fn sound_library_panel(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Library sounds").strong());
+        let count = self.sound.library.len();
+        ui_kit::list_header(ui, Kind::World, "Library sounds", Some(count), |_| {});
         ui.label(
             RichText::new(self.sound.library_dir.display().to_string())
                 .small()
