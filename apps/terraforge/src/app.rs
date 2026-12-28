@@ -614,6 +614,7 @@ impl EditorApp {
             look: &mut self.look,
             budgets: &mut self.perf.budgets,
             build: &mut self.build.settings,
+            player: &mut self.play.player,
             plants: &mut self.foliage,
             plant_tiles: &mut self.foliage_cache,
             materials: &mut self.materials.library,

@@ -308,6 +308,7 @@ mod tests {
             terrain_graph: _,
             budgets: _,
             build: _,
+            player: _,
         } = Snapshot::default();
     }
 }

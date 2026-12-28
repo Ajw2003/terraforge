@@ -82,7 +82,7 @@ impl Screen {
         let mut input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                egui::vec2(1600.0, 900.0),
+                egui::vec2(1600.0, 1400.0),
             )),
             time: Some(self.time),
             predicted_dt: 1.0 / 60.0,
@@ -124,6 +124,19 @@ impl Screen {
             .filter(|(w, _)| w == words)
             .map(|(_, r)| *r)
             .min_by(|a, b| a.top().total_cmp(&b.top()))
+    }
+
+    /// Click the widget whose words are `words` furthest right: the one in
+    /// the Inspector when the same words are also in the top bar.
+    pub fn click_right(&mut self, words: &str) {
+        let r = self
+            .nodes
+            .iter()
+            .filter(|(w, _)| w == words)
+            .map(|(_, r)| *r)
+            .max_by(|a, b| a.left().total_cmp(&b.left()))
+            .unwrap_or_else(|| panic!("no {words:?} in {:?}", self.words()));
+        self.click_at(r.center(), egui::Modifiers::NONE);
     }
 
     /// Words of every widget, for a failing test to print.
@@ -211,4 +224,110 @@ fn the_eye_on_a_row_hides_and_shows_without_picking() {
     assert!(s.picked_models().is_empty(), "the eye doesn't pick the row");
     s.click("Show Rock", egui::Modifiers::NONE);
     assert!(s.app.thing_shown(Thing::Model(rock)));
+}
+
+#[test]
+fn the_player_row_is_first_and_its_inspector_sets_how_it_plays() {
+    let mut s = Screen::with_models(&["Rock"]);
+    s.app.tool = crate::app::Tool::Move;
+    let player = s.find("Player · First-person").expect("a Player row");
+    let rock = s.find("Rock").unwrap();
+    assert!(player.top() < rock.top(), "the player is listed first");
+    s.click("Player · First-person", egui::Modifiers::NONE);
+    assert_eq!(s.app.active_thing(), Some(Thing::Character));
+    assert!(s.find("Movement").is_some(), "{:?}", s.words());
+    s.click("Third-person", egui::Modifiers::NONE);
+    assert_eq!(s.app.play.player.kind, tf_play::PlayerKind::ThirdPerson);
+    assert!(s.find("Player · Third-person").is_some());
+    s.app.undo();
+    assert_eq!(s.app.play.player.kind, tf_play::PlayerKind::FirstPerson);
+}
+
+/// Type `text` into the number box on the row labelled `label` in the
+/// Inspector, as a person does: click it, type, press Enter.
+fn type_into(s: &mut Screen, label: &str, text: &str) {
+    let row = s
+        .nodes
+        .iter()
+        .filter(|(w, _)| w == label)
+        .map(|(_, r)| *r)
+        .max_by(|a, b| a.left().total_cmp(&b.left()))
+        .unwrap_or_else(|| panic!("no {label:?} in {:?}", s.words()));
+    // The number box sits at the right end of the row.
+    s.click_at(
+        egui::pos2(1600.0 - 40.0, row.center().y),
+        egui::Modifiers::NONE,
+    );
+    let key = |k, pressed, modifiers| egui::Event::Key {
+        key: k,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers,
+    };
+    let cmd = egui::Modifiers::COMMAND;
+    s.step(
+        vec![key(egui::Key::A, true, cmd), key(egui::Key::A, false, cmd)],
+        cmd,
+    );
+    s.step(vec![egui::Event::Text(text.into())], egui::Modifiers::NONE);
+    let none = egui::Modifiers::NONE;
+    s.step(
+        vec![
+            key(egui::Key::Enter, true, none),
+            key(egui::Key::Enter, false, none),
+        ],
+        none,
+    );
+    s.step(Vec::new(), none);
+    s.step(Vec::new(), none);
+}
+
+#[test]
+fn the_players_walk_speed_row_changes_its_logic_and_undoes_in_one_step() {
+    let mut s = Screen::with_models(&["Rock"]);
+    s.app.tool = crate::app::Tool::Move;
+    tf_logic::player_code::add_to(&mut s.app.logic.behaviours);
+    s.app.logic.committed = s.app.logic.behaviours.clone();
+    s.click("Player · First-person", egui::Modifiers::NONE);
+    let walk = |app: &EditorApp| {
+        app.logic.behaviours[tf_logic::PLAYER]
+            .iter()
+            .find(|b| b.name == tf_logic::player_code::MOVEMENT)
+            .and_then(|b| b.fields.iter().find(|f| f.name == "walkSpeed"))
+            .map(|f| f.start.clone())
+    };
+    assert_eq!(walk(&s.app), Some(tf_logic::Value::Number(4.0)));
+    type_into(&mut s, "Walk speed", "6.5");
+    assert_eq!(
+        walk(&s.app),
+        Some(tf_logic::Value::Number(6.5)),
+        "{:?}",
+        s.app.message
+    );
+    s.app.undo();
+    assert_eq!(walk(&s.app), Some(tf_logic::Value::Number(4.0)));
+}
+
+#[test]
+fn a_models_public_logic_value_changes_from_its_inspector() {
+    let mut s = Screen::with_models(&["Coin"]);
+    s.app.tool = crate::app::Tool::Move;
+    let id = s.model("Coin");
+    let mut rules = tf_logic::Behaviour::new("Coin rules".to_string());
+    let mut f = tf_logic::Field::new("points", tf_logic::PinKind::Number);
+    f.public = true;
+    f.start = tf_logic::Value::Number(1.0);
+    rules.fields.push(f);
+    s.app
+        .logic
+        .behaviours
+        .insert(crate::physics_ui::model_key(id), vec![rules]);
+    s.app.logic.committed = s.app.logic.behaviours.clone();
+    s.click("Coin", egui::Modifiers::NONE);
+    s.click_right("Logic");
+    assert!(s.find("Coin rules").is_some(), "{:?}", s.words());
+    type_into(&mut s, "points", "5");
+    let points = &s.app.logic.behaviours[&crate::physics_ui::model_key(id)][0].fields[0].start;
+    assert_eq!(*points, tf_logic::Value::Number(5.0), "{:?}", s.words());
 }

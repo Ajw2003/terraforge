@@ -728,7 +728,7 @@ pub const CHOOSE_PLAYER: GuideDef = GuideDef {
             name: "Pick Third-person",
             how: "Next to Play in the top bar, click the list and pick Third-person: you walk as your character, with the camera behind it. First-person and Free camera are the other ways to play.",
             sign: Sign::When("Third-person is picked", |a| {
-                a.play.kind == tf_play::PlayerKind::ThirdPerson
+                a.play.player.kind == tf_play::PlayerKind::ThirdPerson
             }),
             place: None,
         },
@@ -1167,7 +1167,7 @@ pub const PHONE_READY: GuideDef = GuideDef {
             name: "Pick Free camera",
             how: "Next to Play in the top bar, click the list and pick Free camera. When you press Play, the camera starts where your view is and stays there unless you press W A S D.",
             sign: Sign::When("Free camera is picked", |a| {
-                a.play.kind == tf_play::PlayerKind::FreeCamera
+                a.play.player.kind == tf_play::PlayerKind::FreeCamera
             }),
             place: None,
         },

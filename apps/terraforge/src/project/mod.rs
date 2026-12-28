@@ -404,6 +404,7 @@ impl EditorApp {
         }
         // A new scene's player moves by boxes, so the code can be read.
         tf_logic::player_code::add_to(&mut self.logic.behaviours);
+        self.play.player.from_camera = false;
         self.logic.after_load();
         self.after_scene_replaced();
         self.project.path = None;

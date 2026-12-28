@@ -118,7 +118,7 @@ pub fn one_coin_game(a: &mut EditorApp) {
     a.game_ui.add_ready("Main menu");
     a.game_ui.add_ready("HUD");
     a.game_ui.after_load();
-    a.play.kind = tf_play::PlayerKind::ThirdPerson;
+    a.play.player.kind = tf_play::PlayerKind::ThirdPerson;
     a.flush_logic_edits();
     a.flush_game_ui_edits();
     a.flush_model_edits();
@@ -214,7 +214,7 @@ pub fn coin_hunt(a: &mut EditorApp, sound: bool) {
         s.elements.iter_mut().for_each(title);
     }
     a.build.settings.name = "Coin hunt".into();
-    a.play.kind = tf_play::PlayerKind::ThirdPerson;
+    a.play.player.kind = tf_play::PlayerKind::ThirdPerson;
     a.mode = crate::layout::Mode::Scene;
     a.flush_logic_edits();
     a.flush_game_ui_edits();

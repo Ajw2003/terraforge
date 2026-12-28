@@ -5,6 +5,10 @@ using TerraForge read in Help > What's new is in release-notes/, and each
 pull request adds its line there in a file of its own in release-notes/next/
 (release-notes/README.md).
 
+## 2026-12-28
+
+- Added: the player as a thing in the scene (slices 1 and 2 of the player, hierarchy and prefab plan): a Player row first in In the scene, picked and moved like the character it shares its place with (`Thing::Character` now exists without a character, outside Animate mode, and a click on the drawn body picks it, `player_body_hit`); with no character the view draws its body, eyes and facing (`draw_player_overlay`); its Inspector has Plays as, Starts, Body, Movement (Player movement's public fields, else `PlayerSettings`), Camera and Logic; `PlayerDoc` (kind, `PlayerSettings`, `from_camera`) replaces `PlayState::kind` and `settings`, saved as the `player` section (older scenes open with `from_camera`), undone as `Snapshot::player` and `UndoPart::Player`; play starts at the player (`play_start`); `PlayerKind` and `PlayerSettings` are serde; with no character `character_offset` is the middle of the terrain; a Logic part in the Inspector of models, placed objects and the player shows each set of rules with its public values to change, Open and Add rules (`logic_part`); click tests drive the Player row, Plays as, Walk speed and a model's public value, apps/terraforge/src/player.rs, apps/terraforge/src/play.rs, apps/terraforge/src/things.rs, apps/terraforge/src/history.rs, apps/terraforge/src/project/, apps/terraforge/src/modeling/panels.rs, apps/terraforge/src/characters/mod.rs, apps/terraforge/src/viewport.rs, apps/terraforge/src/scene_groups/clicks.rs, apps/terraforge/src/scene_groups/picture.rs, apps/terraforge/src/promises/stage.rs, crates/tf_play/, docs/PLAY-MODE.md
+
 ## 2026-12-27
 
 - Changed: version 0.11.5, with the Phone mini games guide path (#149); release-notes/0.11.5.md gathers its line from release-notes/next/, Cargo.toml, Cargo.lock, release-notes/

@@ -127,6 +127,23 @@ pub const SECTIONS: &[Section] = &[
         },
     },
     Section {
+        key: "player",
+        what: "the player",
+        save: |app, out| out.json("player.json", &app.play.player),
+        load: |app, i| {
+            app.play.player = i.json("player.json")?;
+            Ok(())
+        },
+        // Scenes saved before the player had a start spot played from the
+        // camera; File > New scene starts at the spot (project/mod.rs).
+        reset: |app| {
+            app.play.player = crate::player::PlayerDoc {
+                from_camera: true,
+                ..Default::default()
+            }
+        },
+    },
+    Section {
         key: "water",
         what: "lakes and rivers",
         save: |app, out| out.json("water.json", &app.water.doc),

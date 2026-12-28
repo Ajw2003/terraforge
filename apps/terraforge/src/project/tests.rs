@@ -221,6 +221,11 @@ fn change_everything(a: &mut EditorApp, rock: &std::path::Path) {
     );
     a.terrain_graph.doc.picture_size = 513;
     a.flush_terrain_graph_edits();
+    // The player: third-person, a higher jump, starting from the camera.
+    a.play.player.kind = tf_play::PlayerKind::ThirdPerson;
+    a.play.player.settings.walker.jump_height = 2.5;
+    a.play.player.settings.camera_distance = 7.0;
+    a.play.player.from_camera = true;
     // The view.
     a.set_mode(Mode::SkyWeather);
     a.camera.position = Vec3::new(1.0, 2.0, 3.0);
@@ -325,6 +330,7 @@ fn check_everything(a: &EditorApp, b: &EditorApp) {
             .find(|x| x.file.file_stem() == Some(stem));
         assert_eq!(got.map(|x| &x.doc), Some(&e.doc), "texture {stem:?}");
     }
+    assert_eq!(b.play.player, a.play.player, "player");
     assert_eq!(b.mode, a.mode, "mode");
     assert_eq!(b.camera.position, a.camera.position, "camera");
     assert_eq!(b.camera.yaw, a.camera.yaw);
@@ -528,6 +534,22 @@ fn opening_another_scene_keeps_unsaved_changes_in_the_autosave() {
 }
 
 #[test]
+fn a_scene_saved_before_the_player_had_a_start_still_plays_from_the_camera() {
+    let (da, db) = (temp_dir("old_player_a"), temp_dir("old_player_b"));
+    let a = editor(&da);
+    let mut file = a.scene_file(None).unwrap();
+    assert!(file.get("player/player.json").is_some());
+    file.entries.retain(|k, _| !k.starts_with("player/"));
+    let mut b = editor(&db);
+    let problems = b.load_scene_file(&file);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert!(b.play.player.from_camera);
+    for d in [da, db] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+#[test]
 fn new_scene_starts_fresh() {
     let d = temp_dir("new");
     let mut a = editor(&d);
@@ -543,7 +565,14 @@ fn new_scene_starts_fresh() {
         .projects
         .insert(id, tf_paint::Project::new(64));
     a.project.path = Some(d.join("old.tfscene"));
+    a.play.player.from_camera = true;
+    a.play.player.settings.walker.height = 3.0;
     a.new_scene();
+    assert_eq!(
+        a.play.player,
+        crate::player::PlayerDoc::default(),
+        "a new scene's player starts at its spot with every value as new"
+    );
     assert!(a.texpaint.doc.projects.is_empty(), "painting");
     assert_eq!(a.weather, fresh.weather);
     assert_eq!(a.terrain, fresh.terrain);

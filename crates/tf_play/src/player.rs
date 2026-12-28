@@ -10,7 +10,7 @@ use tf_core::glam::{Vec2, Vec3};
 use tf_physics::{STEP, ThingId, Walker, WalkerSettings, World};
 
 /// How the person plays.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PlayerKind {
     /// Fly anywhere, through hills and walls, as when editing.
     FreeCamera,
@@ -58,7 +58,8 @@ pub struct Actions {
 }
 
 /// The player's values. These become Live values while playing.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct PlayerSettings {
     pub walker: WalkerSettings,
     /// Walking speed times this while running.

@@ -4083,6 +4083,7 @@ dependencies = [
 name = "tf_play"
 version = "0.11.5"
 dependencies = [
+ "serde",
  "tf_core",
  "tf_physics",
 ]

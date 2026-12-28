@@ -41,6 +41,7 @@ mod physics_ui;
 mod pick_list;
 mod plants_ui;
 mod play;
+mod player;
 mod project;
 #[cfg(test)]
 mod promises;

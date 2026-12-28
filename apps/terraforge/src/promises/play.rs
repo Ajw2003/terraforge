@@ -95,8 +95,12 @@ pub fn play_as(s: &mut Stage, k: PlayerKind) -> R {
             .ok_or("the top bar has no How you play list")?;
     s.click(&combo)?;
     s.click(k.word())?;
-    want(s.h.app.play.kind == k, || {
-        format!("picking {} left {}", k.word(), s.h.app.play.kind.word())
+    want(s.h.app.play.player.kind == k, || {
+        format!(
+            "picking {} left {}",
+            k.word(),
+            s.h.app.play.player.kind.word()
+        )
     })
 }
 
