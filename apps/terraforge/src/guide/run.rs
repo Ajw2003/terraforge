@@ -13,6 +13,10 @@ pub struct GuideState {
     pub picker_open: bool,
     /// Help > Guides: every guide, grouped.
     pub list_open: bool,
+    /// The Guide column folded to a strip at the right edge.
+    pub hidden: bool,
+    /// The step's picture open big over the 3D view.
+    pub big_picture: bool,
 }
 
 impl EditorApp {
@@ -24,8 +28,9 @@ impl EditorApp {
         self.help.tab = crate::help::HelpTab::Guide;
         self.guides.picker_open = false;
         self.guides.list_open = false;
+        self.guides.hidden = false;
         self.message = format!(
-            "Started the guide: {}. Its steps are in the Guide panel.",
+            "Started the guide: {}. Its steps are in the Guide column on the right.",
             def.title
         );
         self.begin_step();
@@ -41,7 +46,7 @@ impl EditorApp {
             g.path = Some(path.id.into());
         }
         self.message = format!(
-            "Started \"{}\": guide 1 of {}, {}. Its steps are in the Guide panel.",
+            "Started \"{}\": guide 1 of {}, {}. Its steps are in the Guide column on the right.",
             path.title,
             path.guides.len(),
             first.title

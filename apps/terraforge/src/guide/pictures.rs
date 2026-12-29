@@ -1,6 +1,6 @@
-//! A picture on every guide step, drawn under its words in the Guide panel:
-//! a small map of the window with the place to look lit in blue, and a
-//! close-up of what to do there, in gold, with the mouse.
+//! A picture on every guide step, drawn under its words in the Guide
+//! column: the whole Terra Forge window (guide/screen.rs) with a gold ring
+//! and number on each thing to do, and a close-up of it, with the mouse.
 //!
 //! Pictures are drawn from a short description on each step, never shipped
 //! as picture files, so a picture can't go out of date with the layout: a
@@ -10,7 +10,7 @@
 use super::{GuideDef, Sign, Step};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 
-/// A part of the Terra Forge window, for the "Where" map.
+/// A part of the Terra Forge window, where a picture puts its rings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Area {
     /// The modes, File and the other menus, and Play.
@@ -21,28 +21,13 @@ pub enum Area {
     Library,
     /// The 3D view, or a mode's canvas, in the middle.
     View,
-    /// The Inspector, the whole right column.
+    /// The Inspector, the right column beside the Guide column.
     Inspector,
-    /// The help slot at the foot of the left column: Guide, Build,
-    /// Performance, the Rigging steps. (Named for where it used to be.)
+    /// The help panel at the foot of the left column: Build, Performance,
+    /// the Rigging steps. (Named for where it used to be.)
     Right,
     /// The bottom: the bottom bar and the Timeline.
     Bottom,
-}
-
-impl Area {
-    /// Where it is, in words, beside the map.
-    pub fn words(self) -> &'static str {
-        match self {
-            TopBar => "Top bar",
-            Tools => "Tool shelf",
-            Library => "Left, top",
-            View => "Middle",
-            Inspector => "Inspector",
-            Right => "Left, bottom",
-            Bottom => "Bottom",
-        }
-    }
 }
 
 /// One thing to do, drawn in the close-up.
@@ -112,7 +97,7 @@ impl Do {
     }
 
     /// Ground, handles and boxes take two rows.
-    fn rows(self) -> f32 {
+    pub(super) fn rows(self) -> f32 {
         match self {
             Do::Stroke | Do::Click | Do::Points | Do::DragBox | Do::Gizmo | Do::Wire(..) => 2.0,
             Do::Menu(..) => 1.6,
@@ -1077,25 +1062,39 @@ fn picture_for(def: &GuideDef, i: usize, step: &Step) -> (Vec<Area>, Vec<Do>) {
     }
 }
 
-/// The colours: blue for where, gold for what to do.
-struct Ink {
-    blue: Color32,
-    gold: Color32,
-    text: Color32,
-    faint: Color32,
-    panel: Color32,
-    line: Color32,
+/// The colours: blue for where, gold for what to do, and the window's own
+/// greys from the theme, so the picture looks like the app in dark and light.
+pub(super) struct Ink {
+    pub blue: Color32,
+    pub gold: Color32,
+    pub text: Color32,
+    pub faint: Color32,
+    pub panel: Color32,
+    pub line: Color32,
+    /// Words on blue and on gold.
+    pub on_blue: Color32,
+    pub window: Color32,
+    pub bar_row: Color32,
+    pub button: Color32,
+    pub bar: Color32,
+    pub menu: Color32,
+    pub sky: Color32,
+    pub ground: Color32,
+    pub guide: Color32,
+    pub callout: Color32,
 }
 
 impl Ink {
-    fn new(v: &egui::Visuals) -> Self {
+    pub(super) fn new(v: &egui::Visuals) -> Self {
         let dark = v.dark_mode;
+        let blue = if dark {
+            Color32::from_rgb(98, 160, 225)
+        } else {
+            Color32::from_rgb(40, 110, 190)
+        };
+        let mix = |a: Color32, b: Color32, t: f32| a.lerp_to_gamma(b, t);
         Self {
-            blue: if dark {
-                Color32::from_rgb(98, 160, 225)
-            } else {
-                Color32::from_rgb(40, 110, 190)
-            },
+            blue,
             gold: if dark {
                 Color32::from_rgb(232, 180, 76)
             } else {
@@ -1103,138 +1102,120 @@ impl Ink {
             },
             text: v.text_color(),
             faint: v.weak_text_color(),
-            panel: v.extreme_bg_color,
+            panel: mix(v.panel_fill, v.text_color(), 0.03),
             line: v.widgets.noninteractive.bg_stroke.color,
+            on_blue: if dark {
+                Color32::from_rgb(24, 26, 30)
+            } else {
+                Color32::WHITE
+            },
+            window: v.extreme_bg_color,
+            bar_row: v.window_fill,
+            button: v.widgets.inactive.weak_bg_fill,
+            bar: mix(v.panel_fill, v.text_color(), 0.14),
+            menu: v.window_fill,
+            sky: mix(v.extreme_bg_color, Color32::from_rgb(90, 120, 160), 0.25),
+            ground: mix(v.extreme_bg_color, Color32::from_rgb(90, 130, 80), 0.3),
+            guide: mix(v.panel_fill, blue, 0.08),
+            callout: mix(v.panel_fill, v.extreme_bg_color, 0.3),
         }
     }
 }
 
-const ROW: f32 = 28.0;
-const MAP: Vec2 = Vec2::new(84.0, 56.0);
+pub(super) const ROW: f32 = 28.0;
 
-/// Draw step `i`'s picture across the width of `ui`, shortening long
-/// names as the top bar does with `shown`.
+/// The picture's height for a width: the window's shape.
+pub fn height_for(width: f32, window: Vec2) -> f32 {
+    width * window.y / window.x.max(1.0)
+}
+
+/// The mode a step happens in: its own, or the last one a step before it
+/// went to, or Scene.
+fn mode_at(def: &GuideDef, i: usize) -> crate::layout::Mode {
+    def.steps[..=i.min(def.steps.len().saturating_sub(1))]
+        .iter()
+        .rev()
+        .find_map(|s| match (s.place, s.sign) {
+            (Some(p), _) => Some(p.mode),
+            (None, Sign::Mode(m)) => Some(m),
+            _ => None,
+        })
+        .unwrap_or(crate::layout::Mode::Scene)
+}
+
+/// The tool picked at step `i`, if the step names one.
+fn tool_at(def: &GuideDef, i: usize) -> Option<crate::app::Tool> {
+    let s = def.steps.get(i)?;
+    match (s.place, s.sign) {
+        (Some(super::Place { tool: Some(t), .. }), _) => Some(t),
+        (_, Sign::Tool(t)) => Some(t),
+        _ => None,
+    }
+}
+
+/// The lines under step `i`'s picture: what to do, numbered as its rings.
+pub fn lines(def: &GuideDef, i: usize, step: &Step, shown: &dyn Fn(&str) -> String) -> Vec<String> {
+    let (areas, does) = picture_for(def, i, step);
+    does.iter()
+        .map(|d| super::screen::line(*d, &areas, shown))
+        .collect()
+}
+
+/// Draw step `i`'s picture `width` wide: the whole window, with rings on
+/// what to do. `window` is the real window's size, for its shape and for
+/// the mode tabs' short names. Returns the picture, to press for a big one.
+pub fn show_sized(
+    ui: &mut egui::Ui,
+    def: &GuideDef,
+    i: usize,
+    step: &Step,
+    width: f32,
+    window: Vec2,
+    shown: &dyn Fn(&str) -> String,
+) -> egui::Response {
+    let (areas, does) = picture_for(def, i, step);
+    let size = Vec2::new(width, height_for(width, window));
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let ink = Ink::new(ui.visuals());
+    let scene = super::screen::Scene {
+        mode: mode_at(def, i),
+        tool: tool_at(def, i),
+        areas: &areas,
+        does: &does,
+        short_modes: window.x < crate::layout::NARROW_MODE_ROW,
+    };
+    super::screen::draw(&ui.painter_at(rect), rect, &scene, &ink, shown);
+    // Screen readers hear the picture as the things to do.
+    let words: Vec<String> = does
+        .iter()
+        .map(|d| super::screen::line(*d, &areas, shown))
+        .collect();
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Image,
+            true,
+            format!("Picture of the window: {}", words.join(", ")),
+        )
+    });
+    response
+}
+
+/// Step `i`'s picture across the width of `ui`.
 pub fn show(
     ui: &mut egui::Ui,
     def: &GuideDef,
     i: usize,
     step: &Step,
     shown: &dyn Fn(&str) -> String,
-) {
-    let (areas, does) = picture_for(def, i, step);
-    let rows: f32 = does.iter().map(|d| d.rows()).sum();
-    let width = (ui.available_width() - 6.0).max(160.0);
-    // In a narrow column the map sits above what to do, so names keep the
-    // whole width; in a wide one, beside it.
-    let stacked = width < 380.0;
-    let height = if stacked {
-        MAP.y + 22.0 + rows * ROW + 8.0
+) -> egui::Response {
+    let width = ui.available_width().max(160.0);
+    let window = ui.ctx().content_rect().size();
+    let window = if window.x > 100.0 && window.y > 100.0 {
+        window
     } else {
-        (rows * ROW + 16.0).max(MAP.y + 26.0)
+        super::screen::WINDOW
     };
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
-    let ink = Ink::new(ui.visuals());
-    let painter = ui.painter_at(rect);
-    painter.rect(
-        rect,
-        6.0,
-        ink.panel,
-        Stroke::new(1.0, ink.line),
-        StrokeKind::Inside,
-    );
-    let map = Rect::from_min_size(rect.min + Vec2::new(8.0, 8.0), MAP);
-    where_map(&painter, map, &areas, &ink);
-    // The map in words, beside it: a small map alone is hard to read.
-    let mut wy = map.top() + 2.0;
-    painter.text(
-        Pos2::new(map.right() + 10.0, wy),
-        Align2::LEFT_TOP,
-        "Where",
-        FontId::proportional(11.0),
-        ink.faint,
-    );
-    wy += 15.0;
-    for a in &areas {
-        painter.text(
-            Pos2::new(map.right() + 10.0, wy),
-            Align2::LEFT_TOP,
-            a.words(),
-            FontId::proportional(12.0),
-            ink.blue,
-        );
-        wy += 15.0;
-    }
-    let (mut y, left) = if stacked {
-        (map.bottom() + 12.0, rect.left() + 8.0)
-    } else {
-        (rect.top() + 8.0, map.right() + 14.0 + 110.0)
-    };
-    let room = Rect::from_min_max(Pos2::new(left, rect.top()), rect.max - Vec2::new(8.0, 0.0));
-    for d in &does {
-        let h = d.rows() * ROW;
-        let r = Rect::from_min_size(Pos2::new(room.left(), y), Vec2::new(room.width(), h));
-        draw_do(&painter, r, *d, &ink, shown);
-        y += h;
-    }
-    // Screen readers hear the picture as the controls it shows.
-    let words: Vec<String> = does.iter().flat_map(|d| d.names()).map(shown).collect();
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::Image,
-            true,
-            format!("Picture: {}", words.join(", ")),
-        )
-    });
-}
-
-/// The window in small, with the place to look lit.
-fn where_map(p: &egui::Painter, r: Rect, lit: &[Area], ink: &Ink) {
-    p.rect(
-        r,
-        3.0,
-        ink.panel,
-        Stroke::new(1.0, ink.faint),
-        StrokeKind::Inside,
-    );
-    let top = 7.0;
-    let bottom = 6.0;
-    let tools = 7.0;
-    let library = 16.0;
-    let right = 22.0;
-    let part = |a: Area| -> Rect {
-        let (l, t, rr, b) = (r.left(), r.top(), r.right(), r.bottom());
-        match a {
-            TopBar => Rect::from_min_max(Pos2::new(l, t), Pos2::new(rr, t + top)),
-            Bottom => Rect::from_min_max(Pos2::new(l, b - bottom), Pos2::new(rr, b)),
-            Tools => Rect::from_min_max(Pos2::new(l, t + top), Pos2::new(l + tools, b - bottom)),
-            Library => Rect::from_min_max(
-                Pos2::new(l + tools, t + top),
-                Pos2::new(
-                    l + tools + library,
-                    t + top + (r.height() - top - bottom) * 0.6,
-                ),
-            ),
-            Right => Rect::from_min_max(
-                Pos2::new(l + tools, t + top + (r.height() - top - bottom) * 0.6),
-                Pos2::new(l + tools + library, b - bottom),
-            ),
-            Inspector => {
-                Rect::from_min_max(Pos2::new(rr - right, t + top), Pos2::new(rr, b - bottom))
-            }
-            View => Rect::from_min_max(
-                Pos2::new(l + tools + library, t + top),
-                Pos2::new(rr - right, b - bottom),
-            ),
-        }
-    };
-    for a in [TopBar, Bottom, Tools, Library, Right, Inspector, View] {
-        let pr = part(a).shrink(0.5);
-        if lit.contains(&a) {
-            p.rect_filled(pr, 1.0, ink.blue);
-        } else {
-            p.rect_stroke(pr, 0.0, Stroke::new(0.6, ink.line), StrokeKind::Inside);
-        }
-    }
+    show_sized(ui, def, i, step, width, window, shown)
 }
 
 /// The mouse pointer, its tip at `at`.
@@ -1389,7 +1370,13 @@ fn wire_box(
     r
 }
 
-fn draw_do(p: &egui::Painter, r: Rect, d: Do, ink: &Ink, shown: &dyn Fn(&str) -> String) {
+pub(super) fn draw_do(
+    p: &egui::Painter,
+    r: Rect,
+    d: Do,
+    ink: &Ink,
+    shown: &dyn Fn(&str) -> String,
+) {
     let at = r.left_top() + Vec2::new(0.0, 3.0);
     let max = r.width();
     match d {

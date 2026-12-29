@@ -301,7 +301,7 @@ pub enum RightTab {
 const TOP_BAR_HEIGHT: f32 = 40.0;
 const MODE_ROW_HEIGHT: f32 = 40.0;
 /// Under this window width the mode tabs use their short names.
-const NARROW_MODE_ROW: f32 = 1500.0;
+pub(crate) const NARROW_MODE_ROW: f32 = 1500.0;
 const STATUS_HEIGHT: f32 = 34.0;
 const SHELF_WIDTH: f32 = 150.0;
 const TIMELINE_ROW: f32 = 34.0;
@@ -325,6 +325,11 @@ impl EditorApp {
             .exact_size(STATUS_HEIGHT)
             .show(ui, |ui| self.status_bar(ui));
         self.help.drawn(None, r.response.rect);
+        // A running guide has the whole right edge, outside the Inspector,
+        // so there's one place to look (guide/panel.rs).
+        if let Some(rect) = self.guide_column(ui) {
+            self.help.drawn(None, rect);
+        }
 
         // Each mode shows only the regions it needs (mode_panels.rs), and
         // Focus mode only the one in use (help/mod.rs).
@@ -357,9 +362,9 @@ impl EditorApp {
                 });
             self.help.drawn(Some(Region::ToolShelf), r.response.rect);
         }
-        // The left column holds the lists and Library, and the Guide (with
-        // the Glossary and the other help tabs) at its foot, so the right
-        // column is only for changing what is picked.
+        // The left column holds the lists and Library, and the help panel
+        // (Glossary, the other help tabs and the Rigging steps) at its foot.
+        // A running guide has its own column at the right edge.
         if shown.left_column() || shown.guide {
             let r = egui::Panel::left(format!("left_column_{g}"))
                 .resizable(true)
@@ -1235,10 +1240,7 @@ impl EditorApp {
 
     /// Whether the help slot has steps or a list open, so it needs room.
     fn help_slot_running(&self) -> bool {
-        self.guide.is_some()
-            || self.guides.picker_open
-            || self.guides.list_open
-            || self.mode == Mode::Characters
+        self.mode == Mode::Characters
             || self.help.glossary_open
             || self.help.keys_open
             || self.help.whats_new_open
@@ -1463,28 +1465,11 @@ impl EditorApp {
     /// shortcuts and What's new, with tabs when more than one is open.
     fn help_slot(&mut self, ui: &mut egui::Ui) {
         let tab = self.help_tabs(ui);
-        // A running guide scrolls its own steps under its buttons.
-        if tab == HelpTab::Guide
-            && self.guide.is_some()
-            && !self.guides.picker_open
-            && !self.guides.list_open
-            && self.mode != Mode::Characters
-        {
-            self.guide_tab(ui);
-            return;
-        }
         egui::ScrollArea::vertical()
             .id_salt(("help_slot", tab))
             .auto_shrink(false)
             .show(ui, |ui| match tab {
-                HelpTab::Guide
-                    if self.mode == Mode::Characters
-                        && !self.guides.picker_open
-                        && !self.guides.list_open =>
-                {
-                    self.guide_line(ui);
-                    self.character_guide(ui)
-                }
+                HelpTab::Guide if self.mode == Mode::Characters => self.character_guide(ui),
                 HelpTab::Guide => self.guide_tab(ui),
                 HelpTab::Glossary => self.glossary_panel(ui),
                 HelpTab::Keys => self.keys_panel(ui),

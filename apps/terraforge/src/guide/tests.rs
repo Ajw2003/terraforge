@@ -397,3 +397,99 @@ fn why_lines_fit_their_guide() {
         );
     }
 }
+
+/// The Guide column in the real window, drawn with no graphics card, for
+/// docs and reviews: `target/guide-*.png`. Run by hand:
+/// `cargo test -p terraforge guide::tests::picture_guide -- --ignored`
+#[test]
+#[ignore = "writes pictures; run by hand"]
+fn picture_guide_column() {
+    use crate::app::EditorApp;
+    use crate::layout::LayoutState;
+    use crate::left_off::LeftOff;
+    use crate::settings::Settings;
+    let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+    for (name, id, step, big) in [
+        ("guide-phone-step-5", "phone_ready", 4, false),
+        ("guide-terrain-step-3", "new_terrain", 2, false),
+        ("guide-terrain-step-4", "new_terrain", 3, false),
+        ("guide-big-picture", "phone_ready", 4, true),
+    ] {
+        let dir =
+            std::env::temp_dir().join(format!("tf_guide_picture_{}_{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut app = EditorApp::start(
+            dir,
+            Settings::default(),
+            LeftOff::default(),
+            LayoutState::default(),
+            None,
+        );
+        app.guides.picker_open = false;
+        app.start_guide(super::find(id).unwrap());
+        for _ in 0..step {
+            app.guide_next();
+        }
+        app.guides.big_picture = big;
+        let path = out.join(format!("{name}.png"));
+        crate::scene_groups::picture::draw_sized(
+            &mut app,
+            &path,
+            eframe::egui::vec2(1920.0, 1080.0),
+        );
+    }
+}
+
+/// The Guide column: Hide guide folds it to a strip that keeps the step,
+/// Open guide brings it back, and pressing the picture opens it big until
+/// Esc.
+#[test]
+fn the_guide_column_folds_and_its_picture_opens_big() {
+    use crate::monkey::{Harness, Step as Press};
+    let dir = std::env::temp_dir().join(format!("tf_guide_column_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut h = Harness::<crate::app::EditorApp>::new(&dir);
+    h.app.guides.picker_open = false;
+    h.app.start_guide(super::find("new_terrain").unwrap());
+    h.step(&Press::Wait(3));
+    let shows = |h: &Harness<crate::app::EditorApp>, role: &str, start: &str| {
+        h.seen()
+            .iter()
+            .find(|s| s.widget.role == role && s.widget.label.starts_with(start))
+            .map(|s| s.widget.clone())
+    };
+    assert!(
+        shows(&h, "Button", "Next step").is_some(),
+        "the column shows its buttons"
+    );
+    assert!(h.step(&r#"click Button "Hide guide""#.parse().unwrap()));
+    h.step(&Press::Wait(2));
+    assert!(h.app.guides.hidden);
+    assert!(
+        shows(&h, "Button", "Next step").is_none(),
+        "folded, the steps are gone"
+    );
+    let open = shows(&h, "Button", "Open").expect("Open guide on the strip");
+    assert!(h.step(&Press::Click(open)));
+    h.step(&Press::Wait(2));
+    assert!(!h.app.guides.hidden);
+    let picture = shows(&h, "Image", "Picture of the window").expect("the step's picture");
+    assert!(
+        picture
+            .label
+            .contains("Press Apply at the top of the 3D view"),
+        "{}",
+        picture.label
+    );
+    assert!(h.step(&Press::Click(picture)));
+    h.step(&Press::Wait(2));
+    assert!(
+        h.app.guides.big_picture,
+        "pressing the picture opens it big"
+    );
+    h.step(&Press::Key("escape".into()));
+    h.step(&Press::Wait(2));
+    assert!(!h.app.guides.big_picture, "Esc closes it");
+}

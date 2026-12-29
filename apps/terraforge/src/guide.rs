@@ -25,6 +25,7 @@ mod practice;
 mod run;
 #[cfg(test)]
 mod runthrough;
+mod screen;
 pub mod spot;
 #[cfg(test)]
 mod tests;
