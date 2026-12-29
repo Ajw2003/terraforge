@@ -22,7 +22,7 @@ mod inspector;
 mod list;
 mod picking;
 #[cfg(test)]
-mod picture;
+pub(crate) mod picture;
 #[cfg(test)]
 mod tests;
 

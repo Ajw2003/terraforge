@@ -31,7 +31,7 @@ pub fn box_help(op: Op) -> String {
 impl EditorApp {
     /// The search box and the groups of boxes, under the behaviours list.
     pub(super) fn logic_box_list(&mut self, ui: &mut egui::Ui) {
-        ui_kit::heading(ui, Kind::Shape, "Add a box");
+        ui_kit::list_header(ui, Kind::Links, "Add a box", None, |_| {});
         let r = ui
             .add(
                 egui::TextEdit::singleline(&mut self.logic.search)
@@ -178,7 +178,14 @@ impl EditorApp {
             })
             .unwrap_or_default();
         let constants: Vec<bool> = b.fields.iter().map(|f| f.constant).collect();
-        ui.label(RichText::new("On these rules (fields)").small().strong());
+        ui.add_space(6.0);
+        ui_kit::list_header(
+            ui,
+            Kind::Amount,
+            "On these rules (fields)",
+            Some(fields.len()),
+            |_| {},
+        );
         if fields.is_empty() {
             ui.label(RichText::new("No fields yet.").weak());
         }

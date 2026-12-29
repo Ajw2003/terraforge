@@ -14,6 +14,7 @@ use tf_motion::{
 
 use crate::app::EditorApp;
 use crate::help::Note;
+use crate::ui_kit;
 
 /// The phones, shared with the running game, and the link to Drop Motion.
 pub struct PhonesState {
@@ -50,9 +51,7 @@ impl EditorApp {
     /// The Phones section. While not playing it also reads the phones each
     /// frame, so the bars move before Play is pressed.
     pub fn phones_section(&mut self, ui: &mut egui::Ui) {
-        egui::CollapsingHeader::new("Phones")
-            .default_open(true)
-            .show(ui, |ui| self.phones_body(ui));
+        self.phones_body(ui);
     }
 
     fn phones_body(&mut self, ui: &mut egui::Ui) {
@@ -65,11 +64,26 @@ impl EditorApp {
 
         // Drop Motion: start, stop, where it is.
         let state = self.play.phones.state();
+        let (tone, word) = match &state {
+            LinkState::Stopped => (ui_kit::Tone::Off, "Off"),
+            LinkState::Starting => (ui_kit::Tone::Busy, "Starting"),
+            LinkState::Connected => (ui_kit::Tone::Good, "On"),
+            LinkState::Problem(_) => (ui_kit::Tone::Problem, "Needs a look"),
+        };
+        ui.horizontal(|ui| {
+            ui_kit::heading(ui, ui_kit::Kind::Links, "Phones");
+            ui_kit::status(ui, tone, word);
+        });
+        ui_kit::does(
+            ui,
+            "Join phones with Drop Motion, then use their tilt and touch in your rules.",
+        );
         ui.label(state.words());
+        ui.add_space(4.0);
         ui.horizontal(|ui| {
             if self.play.phones.link.is_none() {
                 if ui
-                    .button("Start phones")
+                    .add(egui::Button::new(RichText::new("Start phones").strong()).fill(ui.visuals().selection.bg_fill.gamma_multiply(0.35)))
                     .note("Starts Drop Motion, which makes this computer's Wi-Fi hotspot and the page phones open, so up to 8 phones join by QR code. Windows only for now.")
                     .clicked()
                 {
@@ -120,27 +134,44 @@ impl EditorApp {
                 (0..SEATS).map(|s| p.is_pretend(s)).collect(),
             )
         };
-        let mut any = false;
+        let joined = (0..SEATS).filter(|s| step.readings[*s].joined).count();
+        let free = (0..SEATS).find(|s| !step.readings[*s].joined);
+        ui.add_space(10.0);
+        let mut pretend_now = false;
+        ui_kit::list_header(
+            ui,
+            ui_kit::Kind::Parts,
+            "Joined phones",
+            Some(joined),
+            |ui| {
+                if free.is_some() {
+                    pretend_now = ui
+                    .add(egui::Button::new((ui_kit::Glyph::Plus.atom(12.0), "Add a pretend phone")))
+                    .note("Add a pretend phone\nA phone moved with sliders, for making and checking rules with no phone in your hand. It works everywhere, also without Drop Motion.")
+                    .clicked();
+                }
+            },
+        );
         for seat in 0..SEATS {
             let r = step.readings[seat];
             if !r.joined {
                 continue;
             }
-            any = true;
-            ui.separator();
+            ui.add_space(4.0);
             self.phone_rows(ui, seat, &names[seat], pretend[seat], &r);
         }
-        if any {
+        if joined > 0 {
             ui.ctx().request_repaint();
         } else {
-            ui.label(RichText::new("No phones yet.").weak());
+            ui.label(
+                RichText::new(
+                    "No phones yet. Start phones, or add a pretend phone to try rules without one.",
+                )
+                .weak(),
+            );
         }
-        let free = (0..SEATS).find(|s| !step.readings[*s].joined);
         if let Some(seat) = free
-            && ui
-                .button("Add a pretend phone")
-                .note("A phone moved with sliders, for making and checking rules with no phone in your hand. It works everywhere, also without Drop Motion.")
-                .clicked()
+            && pretend_now
             && let Ok(mut p) = self.play.phones.hub.lock()
         {
             p.pretend_join(seat);

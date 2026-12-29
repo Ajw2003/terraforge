@@ -52,6 +52,8 @@ tf_budget.workspace = true
 # (libasound2-dev) and pkg-config to build.
 cpal = "0.18"
 eframe.workspace = true
+# Only to turn on egui's widget themes (theme.rs draws every choice as a box).
+egui = { version = "0.38", default-features = false, features = ["experimental"] }
 egui-wgpu.workspace = true
 serde.workspace = true
 rfd = "0.18.0"

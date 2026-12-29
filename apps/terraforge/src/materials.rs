@@ -455,12 +455,8 @@ impl EditorApp {
         egui::ScrollArea::vertical()
             .auto_shrink(false)
             .show(ui, |ui| {
-                ui.label(RichText::new("Add node").strong());
-                ui.label(
-                    RichText::new("Click to add it to the graph.")
-                        .small()
-                        .weak(),
-                );
+                ui_kit::list_header(ui, Kind::Parts, "Add node", None, |_| {});
+                ui_kit::does(ui, "Click to add it to the graph.");
                 let catalogue = Op::catalogue();
                 for group in [Group::Inputs, Group::Maths, Group::Surface, Group::Painted] {
                     let items: Vec<&Catalogue> = catalogue
@@ -505,7 +501,8 @@ impl EditorApp {
 
     pub fn material_library(&mut self, ui: &mut egui::Ui) {
         let m = &mut self.materials;
-        ui.label(RichText::new("Materials").strong());
+        let count = m.library.len();
+        ui_kit::list_header(ui, Kind::Look, "Materials", Some(count), |_| {});
         ui.horizontal_wrapped(|ui| {
             if ui
                 .button("New material")

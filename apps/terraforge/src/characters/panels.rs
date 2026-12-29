@@ -158,7 +158,7 @@ impl EditorApp {
                 ui.label(RichText::new(ch.summary()).weak());
             }
             None => {
-                ui.label(RichText::new("No model yet.").weak());
+                ui_kit::status(ui, ui_kit::Tone::Off, "No model yet");
             }
         }
         ui.separator();
@@ -209,8 +209,17 @@ impl EditorApp {
     }
 
     fn bring_section(&mut self, ui: &mut egui::Ui) {
+        ui_kit::heading(ui, Kind::Start, "Bring in a model");
+        ui_kit::does(
+            ui,
+            "Open your own model, or try the steps on a practice one.",
+        );
+        ui.add_space(4.0);
         if ui
-            .button("Open a model file...")
+            .add(
+                egui::Button::new(RichText::new("Open a model file...").strong())
+                    .fill(ui.visuals().selection.bg_fill.gamma_multiply(0.35)),
+            )
             .note(
                 "Pick a .glb, .gltf, .fbx or .obj file. You can also drop a file onto the window.",
             )
@@ -219,10 +228,18 @@ impl EditorApp {
             self.open_model_dialog();
         }
         ui.label(RichText::new("glTF (.glb, .gltf) is best: it keeps skeletons and clips. FBX and OBJ bring in the shape only.").weak());
-        ui.add_space(4.0);
-        ui.label(RichText::new("Practice models").strong());
+        ui.add_space(8.0);
+        ui_kit::list_header(
+            ui,
+            Kind::Parts,
+            "Practice models",
+            Some(Sample::ALL.len()),
+            |_| {},
+        );
         for sample in Sample::ALL {
-            if ui.button(sample.label()).note(sample.help()).clicked() {
+            let button =
+                egui::Button::new(sample.label()).min_size(egui::vec2(ui.available_width(), 30.0));
+            if ui.add(button).note(sample.help()).clicked() {
                 self.load_sample(sample);
             }
         }

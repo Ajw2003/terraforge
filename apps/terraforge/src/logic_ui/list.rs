@@ -73,7 +73,7 @@ impl EditorApp {
     }
 
     fn logic_list(&mut self, ui: &mut egui::Ui) {
-        ui_kit::heading(ui, Kind::Parts, "Game rules on");
+        ui_kit::list_header(ui, Kind::Links, "Game rules on", None, |_| {});
         let owners = self.logic_owners();
         let current = self.logic.owner.clone().unwrap_or_else(|| SCENE.into());
         let shown = owners
@@ -116,10 +116,10 @@ impl EditorApp {
                     .collect()
             })
             .unwrap_or_default();
-        ui.label(RichText::new("Behaviours").strong());
+        ui_kit::list_header(ui, Kind::Parts, "Behaviours", Some(names.len()), |_| {});
         ui.horizontal_wrapped(|ui| {
             if ui
-                .small_button("Add a behaviour")
+                .add(egui::Button::new((ui_kit::Glyph::Plus.atom(12.0), "Add a behaviour")))
                 .note("Add a behaviour\nAdds a new set of rules here, starting with When play starts.")
                 .spot(Spot::Named("logic.add_behaviour"))
                 .clicked()
@@ -127,7 +127,7 @@ impl EditorApp {
                 self.add_behaviour(&current);
             }
             if ui
-                .small_button("Add a C# script")
+                .add(egui::Button::new((ui_kit::Glyph::Plus.atom(12.0), "Add a C# script")))
                 .note("Add a C# script\nAdds rules written in C# instead of boxes. Running them needs the free .NET 10 SDK.")
                 .clicked()
             {
@@ -245,9 +245,9 @@ impl EditorApp {
         let controls: Vec<String> = self.logic.controls.iter().map(|c| c.name.clone()).collect();
 
         ui.add_space(8.0);
-        list_header(ui, "Fields", |ui| {
+        ui_kit::list_header(ui, Kind::Amount, "Fields", Some(fields.len()), |ui| {
             if ui
-                .small_button("Add")
+                .add(egui::Button::new((ui_kit::Glyph::Plus.atom(12.0), "Add")))
                 .note("Add a field\nA new float field, starting at 0. Drag a field onto the canvas for Get or Set.")
                 .clicked()
             {
@@ -258,12 +258,18 @@ impl EditorApp {
         });
         for (i, (name, ty, can_set)) in fields.iter().enumerate() {
             let pick = DefPick::Field(i);
+            let kind = self
+                .logic
+                .current()
+                .and_then(|b| b.fields.get(i))
+                .map(|f| f.kind);
+            let dot = kind.map_or(ui.visuals().weak_text_color(), |k| super::pin_colour(ui, k));
             let row = egui::Button::selectable(
                 self.logic.picked_def == Some(pick),
                 RichText::new(name).monospace(),
             )
-            .right_text(RichText::new(ty).monospace().weak())
-            .min_size(egui::vec2(ui.available_width(), 24.0))
+            .right_text(ui_kit::tag(dot, ty))
+            .min_size(egui::vec2(ui.available_width(), 26.0))
             .sense(egui::Sense::click_and_drag());
             let r = ui.add(row);
             let r = r.note(format!(
@@ -299,35 +305,42 @@ impl EditorApp {
         }
         let parts: [Part<'_>; 4] = [
             (
+                Kind::Play,
                 "Methods",
                 "Add a method\nA new void method with no parameters, and its Method box on the canvas.",
                 &methods,
                 DefPick::Method,
             ),
             (
+                Kind::Shape,
                 "Enums",
                 "Add an enum\nA new enum with three values to rename.",
                 &enums,
                 DefPick::Enum,
             ),
             (
+                Kind::Shape,
                 "Structs",
                 "Add a struct\nA new struct with a name and a number to start with.",
                 &structs,
                 DefPick::Struct,
             ),
             (
+                Kind::Motion,
                 "Controls",
                 "Add a control\nA new button on the F key, to rename and give its own keys. Controls are shared by every behaviour in the scene.",
                 &controls,
                 DefPick::Control,
             ),
         ];
-        for (title, add_note, names, make) in parts {
-            ui.add_space(6.0);
+        for (kind, title, add_note, names, make) in parts {
+            ui.add_space(8.0);
             let mut add = false;
-            list_header(ui, title, |ui| {
-                add = ui.small_button("Add").note(add_note).clicked();
+            ui_kit::list_header(ui, kind, title, Some(names.len()), |ui| {
+                add = ui
+                    .add(egui::Button::new((ui_kit::Glyph::Plus.atom(12.0), "Add")))
+                    .note(add_note)
+                    .clicked();
             });
             if add {
                 let n = names.len();
@@ -346,7 +359,7 @@ impl EditorApp {
                     self.logic.picked_def == Some(pick),
                     RichText::new(name).monospace(),
                 )
-                .min_size(egui::vec2(ui.available_width(), 24.0));
+                .min_size(egui::vec2(ui.available_width(), 26.0));
                 if ui
                     .add(row)
                     .note(format!("{name}\nClick to change it in the Inspector."))
@@ -365,11 +378,12 @@ impl EditorApp {
     /// The game's layers, as Unity's Tags and Layers: the named ones, and
     /// Add to name another.
     fn layer_list(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(6.0);
+        ui.add_space(8.0);
         let mut add = false;
-        list_header(ui, "Layers", |ui| {
+        let named = super::layers::named(&self.logic.layers).len();
+        ui_kit::list_header(ui, Kind::World, "Layers", Some(named), |ui| {
             add = ui
-                .small_button("Add")
+                .add(egui::Button::new((ui_kit::Glyph::Plus.atom(12.0), "Add")))
                 .note("Add a layer\nNames the next free layer, to rename. Things pick their layer in their Physics section. Layers are shared by every behaviour in the scene.")
                 .clicked();
         });
@@ -384,7 +398,7 @@ impl EditorApp {
                 RichText::new(&name).monospace(),
             )
             .right_text(RichText::new(l.to_string()).monospace().weak())
-            .min_size(egui::vec2(ui.available_width(), 24.0));
+            .min_size(egui::vec2(ui.available_width(), 26.0));
             if ui
                 .add(row)
                 .note(format!(
@@ -413,12 +427,10 @@ impl EditorApp {
 
 /// One list in the Logic list: title, hover note of its +, names, and
 /// what picking a row picks.
-type Part<'a> = (&'a str, &'a str, &'a Vec<String>, fn(usize) -> DefPick);
-
-/// A list's title with its buttons at the right end.
-fn list_header(ui: &mut egui::Ui, title: &str, buttons: impl FnOnce(&mut egui::Ui)) {
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(title).strong());
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), buttons);
-    });
-}
+type Part<'a> = (
+    Kind,
+    &'a str,
+    &'a str,
+    &'a Vec<String>,
+    fn(usize) -> DefPick,
+);

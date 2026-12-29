@@ -92,7 +92,7 @@ impl Mode {
 
     /// The tab's name as the top bar shows it now: short in a narrow window.
     pub fn shown_label(self, ctx: &egui::Context) -> &'static str {
-        if ctx.content_rect().width() < NARROW_TOP_BAR {
+        if ctx.content_rect().width() < NARROW_MODE_ROW {
             self.short_label()
         } else {
             self.label()
@@ -299,8 +299,11 @@ pub enum RightTab {
 }
 
 const TOP_BAR_HEIGHT: f32 = 40.0;
+const MODE_ROW_HEIGHT: f32 = 40.0;
+/// Under this window width the mode tabs use their short names.
+const NARROW_MODE_ROW: f32 = 1500.0;
 const STATUS_HEIGHT: f32 = 34.0;
-const SHELF_WIDTH: f32 = 132.0;
+const SHELF_WIDTH: f32 = 150.0;
 const TIMELINE_ROW: f32 = 34.0;
 const GUIDE_IDLE: f32 = 64.0;
 const GUIDE_RUNNING: f32 = 330.0;
@@ -313,6 +316,10 @@ impl EditorApp {
         let r = egui::Panel::top("top_bar")
             .exact_size(TOP_BAR_HEIGHT)
             .show(ui, |ui| self.top_bar(ui));
+        self.help.drawn(None, r.response.rect);
+        let r = egui::Panel::top("mode_tabs")
+            .exact_size(MODE_ROW_HEIGHT)
+            .show(ui, |ui| self.mode_tabs(ui));
         self.help.drawn(None, r.response.rect);
         let r = egui::Panel::bottom("status_bar")
             .exact_size(STATUS_HEIGHT)
@@ -445,30 +452,6 @@ impl EditorApp {
             let editing = !self.playing();
             ui.add_enabled_ui(editing, |ui| self.menus(ui));
             ui.separator();
-            // Twelve tabs, Play and Undo don't fit a narrow window with the
-            // long names, so the longest names get short forms there.
-            let narrow = ui.ctx().content_rect().width() < NARROW_TOP_BAR;
-            for mode in Mode::ALL {
-                let label = if narrow {
-                    mode.short_label()
-                } else {
-                    mode.label()
-                };
-                let button = egui::Button::selectable(self.mode == mode, label);
-                let note = if label == mode.label() {
-                    mode.help().to_owned()
-                } else {
-                    format!("{}: {}", mode.label(), mode.help())
-                };
-                if ui
-                    .add_enabled(editing, button)
-                    .note(note)
-                    .spot(Spot::ModeTab(mode))
-                    .clicked()
-                {
-                    self.set_mode(mode);
-                }
-            }
             ui.separator();
             self.play_buttons(ui);
             // Phones sit with Play while playing: they test the game on a phone.
@@ -525,14 +508,54 @@ impl EditorApp {
         });
     }
 
+    /// The row of twelve mode tabs under the top bar: a picture and the
+    /// full name on each, so a mode is found by its shape before its word.
+    /// A row of its own keeps the full names and pictures at every window
+    /// width, and leaves Play, Undo and Saved their room in the top bar.
+    fn mode_tabs(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_centered(|ui| {
+            let editing = !self.playing();
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.spacing_mut().icon_spacing = 5.0;
+            let narrow = ui.ctx().content_rect().width() < NARROW_MODE_ROW;
+            for mode in Mode::ALL {
+                let label = if narrow {
+                    mode.short_label()
+                } else {
+                    mode.label()
+                };
+                let button = egui::Button::selectable(
+                    self.mode == mode,
+                    (crate::ui_kit::Glyph::of_mode(mode).atom(16.0), label),
+                );
+                let note = if label == mode.label() {
+                    mode.help().to_owned()
+                } else {
+                    format!("{}: {}", mode.label(), mode.help())
+                };
+                if ui
+                    .add_enabled(editing, button)
+                    .note(note)
+                    .spot(Spot::ModeTab(mode))
+                    .clicked()
+                {
+                    self.set_mode(mode);
+                }
+            }
+        });
+    }
+
     /// "Saved" or "Not saved" beside Undo, in words and colour. Pressing it saves.
     fn save_state_button(&mut self, ui: &mut egui::Ui) {
         use crate::project::{SaveState, ago};
         let p = &self.project;
-        let (text, colour) = match self.save_state() {
-            SaveState::Saved if p.path.is_some() => ("Saved", ui.visuals().weak_text_color()),
-            SaveState::Saved => ("Not saved yet", ui.visuals().weak_text_color()),
-            SaveState::Changed => ("Not saved", ui.visuals().warn_fg_color),
+        use crate::ui_kit::Tone;
+        let (text, colour, tone) = match self.save_state() {
+            SaveState::Saved if p.path.is_some() => {
+                ("Saved", ui.visuals().weak_text_color(), Tone::Good)
+            }
+            SaveState::Saved => ("Not saved yet", ui.visuals().weak_text_color(), Tone::Off),
+            SaveState::Changed => ("Not saved", ui.visuals().warn_fg_color, Tone::Busy),
         };
         let changed = self.save_state() == SaveState::Changed;
         let mut hover = match (&p.path, p.last_save) {
@@ -556,7 +579,8 @@ impl EditorApp {
                 if m == 1 { "" } else { "s" }
             )),
         }
-        let button = egui::Button::new(RichText::new(text).color(colour)).frame(false);
+        let dot = crate::ui_kit::dot(tone, ui.visuals().dark_mode);
+        let button = egui::Button::new((dot, RichText::new(text).color(colour)));
         if ui.add(button).note(hover).clicked() {
             self.save_scene();
         }
@@ -1123,8 +1147,12 @@ impl EditorApp {
         }
         ui.label(RichText::new("Tools").strong());
         for &tool in self.mode.tools() {
-            let button = egui::Button::selectable(self.tool == tool, tool.label())
-                .min_size(egui::vec2(ui.available_width(), 34.0));
+            let button = egui::Button::selectable(
+                self.tool == tool,
+                (crate::ui_kit::Glyph::of_tool(tool).atom(18.0), tool.label()),
+            )
+            .wrap_mode(egui::TextWrapMode::Wrap)
+            .min_size(egui::vec2(ui.available_width(), 38.0));
             // Sculpt ground in Model mode shares its key with Select (decision Q3).
             let key = if self.mode.tool_for_key(tool.key()) == Some(tool) {
                 format!("Key: {}", tool.key())
@@ -1282,6 +1310,9 @@ impl EditorApp {
     fn tool_options(&mut self, ui: &mut egui::Ui) {
         ui.spacing_mut().slider_width = 100.0;
         ui.horizontal_centered(|ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+            let text = ui.visuals().strong_text_color();
+            crate::ui_kit::Glyph::of_tool(self.tool).paint(ui.painter(), rect, text);
             ui.label(RichText::new(self.tool.label()).strong());
             ui.separator();
             match self.tool {
@@ -1372,8 +1403,13 @@ impl EditorApp {
                     if !open {
                         continue;
                     }
+                    let glyph = match t {
+                        RightTab::Inspector => crate::ui_kit::Glyph::Inspector,
+                        RightTab::History => crate::ui_kit::Glyph::History,
+                        RightTab::Phones => crate::ui_kit::Glyph::Phone,
+                    };
                     if ui
-                        .add(egui::Button::selectable(tab == t, word))
+                        .add(egui::Button::selectable(tab == t, (glyph.atom(15.0), word)))
                         .note(match t {
                             RightTab::Inspector => "Inspector\nThe settings of what you picked.",
                             RightTab::History => "History\nEvery change you can undo, newest first.",
@@ -1517,14 +1553,26 @@ impl EditorApp {
             ui.label(RichText::new("No changes yet.").weak());
             return;
         }
-        ui.label(RichText::new("Click a change to go back to just after it. Undone changes are grey: click one to do it again.").weak());
+        crate::ui_kit::list_header(
+            ui,
+            crate::ui_kit::Kind::Play,
+            "Changes",
+            Some(recent.len() + upcoming.len()),
+            |_| {},
+        );
+        crate::ui_kit::does(
+            ui,
+            "Click a change to go back to just after it. Undone changes are grey: click one to do it again.",
+        );
         let mut redo = 0;
         let mut undo = 0;
+        let wide = egui::vec2(ui.available_width(), 28.0);
         for (i, label) in upcoming.iter().enumerate().rev() {
             if ui
                 .add(
                     egui::Button::new(RichText::new(format!("{label} (undone)")).weak())
-                        .frame(false),
+                        .frame(false)
+                        .min_size(wide),
                 )
                 .note("Does the changes up to this one again.")
                 .clicked()
@@ -1538,8 +1586,9 @@ impl EditorApp {
             } else {
                 RichText::new(label)
             };
+            // The newest change is picked, like the open tab; the rest are boxes.
             if ui
-                .add(egui::Button::new(text).frame(false))
+                .add(egui::Button::selectable(i == 0, text).min_size(wide))
                 .note("Undoes every change after this one.")
                 .clicked()
             {
@@ -1624,6 +1673,9 @@ impl EditorApp {
 
     fn status_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_centered(|ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
+            let text = ui.visuals().strong_text_color();
+            crate::ui_kit::Glyph::of_tool(self.tool).paint(ui.painter(), rect, text);
             ui.label(RichText::new(self.status_tool_name()).strong());
             if let Some(focus) = self.help.focus_status() {
                 ui.separator();
@@ -1646,8 +1698,14 @@ impl EditorApp {
             ui.label(preview.as_deref().unwrap_or(&self.message));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let label = format!("Notices: {}", self.notices.len());
+                let tone = if self.notices.is_empty() {
+                    crate::ui_kit::Tone::Off
+                } else {
+                    crate::ui_kit::Tone::Busy
+                };
+                let dot = crate::ui_kit::dot(tone, ui.visuals().dark_mode);
                 if ui
-                    .button(label)
+                    .add(egui::Button::new((dot, label)))
                     .note("Messages that did not need to interrupt you.")
                     .clicked()
                 {
@@ -1684,7 +1742,7 @@ impl EditorApp {
             ui.separator();
             theme_file_section(ui, &mut self.theme_watch, &mut self.message);
             ui.separator();
-            ui.label(RichText::new("Sound").strong());
+            crate::ui_kit::heading(ui, crate::ui_kit::Kind::World, "Sound");
             self.sound_settings(ui);
             ui.separator();
             if crate::updater::settings_section(
@@ -1796,7 +1854,7 @@ fn theme_file_section(
     watch: &mut crate::theme::ThemeWatch,
     message: &mut String,
 ) {
-    ui.label(RichText::new("Theme file").strong());
+    crate::ui_kit::heading(ui, crate::ui_kit::Kind::Files, "Theme file");
     if watch.exists() {
         ui.label("Your theme file changes the colours and sizes of every theme. Change it in any text editor and save: TerraForge shows the change within a second.");
         ui.label(RichText::new(watch.path.display().to_string()).weak().monospace());
@@ -1816,7 +1874,7 @@ fn theme_file_section(
 }
 
 fn settings_contents(ui: &mut egui::Ui, s: &mut Settings, fly_speed: &mut f32) {
-    ui.label(RichText::new("Comfort").strong());
+    crate::ui_kit::heading(ui, crate::ui_kit::Kind::Look, "Comfort");
     ui.label("Text and button size");
     ui.add(egui::Slider::new(&mut s.ui_scale, 0.8..=2.0));
     ui.horizontal_wrapped(|ui| {
@@ -1883,7 +1941,7 @@ fn settings_contents(ui: &mut egui::Ui, s: &mut Settings, fly_speed: &mut f32) {
     ui.checkbox(&mut s.show_grid, "Grid lines on the ground");
 
     ui.separator();
-    ui.label(RichText::new("Mouse").strong());
+    crate::ui_kit::heading(ui, crate::ui_kit::Kind::Motion, "Mouse");
     ui.label("Look speed");
     ui.add(egui::Slider::new(&mut s.look_speed, 0.2..=3.0));
     ui.checkbox(&mut s.invert_y, "Invert up and down");

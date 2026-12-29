@@ -940,22 +940,34 @@ impl EditorApp {
             );
             self.behaviour_name_row(ui);
             if let Some(b) = self.logic.current() {
-                ui.label(
-                    RichText::new(format!(
-                        "{} boxes, {} fields, {} methods. Click a box on the canvas, or something in the Logic list, to change it here.",
-                        b.graph.nodes().len(),
-                        b.fields.len(),
-                        b.methods.len()
-                    ))
-                    .weak(),
+                ui.add_space(6.0);
+                ui_kit::counts(
+                    ui,
+                    &[
+                        (Kind::Links, b.graph.nodes().len(), "boxes"),
+                        (Kind::Amount, b.fields.len(), "fields"),
+                        (Kind::Play, b.methods.len(), "methods"),
+                    ],
+                );
+                ui_kit::does(
+                    ui,
+                    "Click a box on the canvas, or something in the Logic list, to change it here.",
                 );
             }
         }
 
-        ui.add_space(6.0);
-        egui::CollapsingHeader::new("Show as C#")
-            .id_salt("logic_csharp")
-            .show(ui, |ui| {
+        ui.add_space(8.0);
+        let c_lines = self
+            .logic
+            .current()
+            .map_or(0, |b| tf_logic::csharp::lines(b).len());
+        ui_kit::Sections::new("logic_inspector").show(
+            ui,
+            "csharp",
+            Kind::Files,
+            "Show as C#",
+            format!("{c_lines} lines, to read, copy or turn into a script"),
+            |ui| {
                 ui.label(
                     RichText::new("The same rules written in C#, with the same words. Lines from the picked box are bold.")
                         .weak(),
@@ -992,7 +1004,8 @@ impl EditorApp {
                             ui.label(t);
                         }
                     });
-            });
+            },
+        );
     }
 
     /// The behaviour's name, which changes on Enter or clicking away.
@@ -1062,11 +1075,12 @@ impl EditorApp {
         };
         let (what, kind, name) = match def {
             DefPick::Field(i) => ("Field", Kind::Amount, b.fields[i].name.clone()),
-            DefPick::Method(i) => ("Method", Kind::Motion, b.methods[i].name.clone()),
-            DefPick::Enum(i) => ("Enum", Kind::Look, b.enums[i].name.clone()),
-            DefPick::Struct(i) => ("Struct", Kind::Parts, b.structs[i].name.clone()),
-            DefPick::Control(i) => ("Control", Kind::Play, self.logic.controls[i].name.clone()),
-            DefPick::Layer(l) => ("Layer", Kind::Motion, self.logic.layers.name(l).to_owned()),
+            // The same colours as their lists in the Logic list.
+            DefPick::Method(i) => ("Method", Kind::Play, b.methods[i].name.clone()),
+            DefPick::Enum(i) => ("Enum", Kind::Shape, b.enums[i].name.clone()),
+            DefPick::Struct(i) => ("Struct", Kind::Shape, b.structs[i].name.clone()),
+            DefPick::Control(i) => ("Control", Kind::Motion, self.logic.controls[i].name.clone()),
+            DefPick::Layer(l) => ("Layer", Kind::World, self.logic.layers.name(l).to_owned()),
         };
         let place = if matches!(def, DefPick::Control(_) | DefPick::Layer(_)) {
             "shared by every behaviour in the scene".to_owned()

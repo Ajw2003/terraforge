@@ -293,7 +293,7 @@ fn picture_player() {
     draw_sized(&mut app, &path, egui::vec2(1600.0, 1150.0));
 }
 
-fn draw(app: &mut EditorApp, path: &std::path::Path) {
+pub(crate) fn draw(app: &mut EditorApp, path: &std::path::Path) {
     draw_sized(app, path, egui::vec2(1600.0, 900.0));
 }
 

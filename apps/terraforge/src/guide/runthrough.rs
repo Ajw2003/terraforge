@@ -489,7 +489,7 @@ static RUNS: &[Run] = &[
         practice: true,
         steps: &[
             &[
-                P(r#"click Button "Paint""#),
+                P(r#"click Button "Paint and Scatter""#),
                 P(r#"click Button "Paint ground""#),
             ],
             &[P(r#"click Button "Dirt""#), Do(stroke)],
@@ -544,7 +544,7 @@ static RUNS: &[Run] = &[
         guide: &SKY_AND_WEATHER,
         practice: true,
         steps: &[
-            &[P(r#"click Button "Sky""#)],
+            &[P(r#"click Button "Sky and Weather""#)],
             &[P(r#"click Button "Light rain""#)],
             &[
                 P(r#"click DisclosureTriangle "Time presets""#),
@@ -561,7 +561,7 @@ static RUNS: &[Run] = &[
         practice: true,
         steps: &[
             &[
-                P(r#"click Button "Paint""#),
+                P(r#"click Button "Paint and Scatter""#),
                 P(r#"click Button "Paint plants""#),
             ],
             &[P(r#"click Button "Pine forest""#), Do(plant_stroke)],
@@ -580,7 +580,10 @@ static RUNS: &[Run] = &[
         guide: &BIOMES,
         practice: true,
         steps: &[
-            &[P(r#"click Button "Paint""#), P(r#"click Button "Biomes""#)],
+            &[
+                P(r#"click Button "Paint and Scatter""#),
+                P(r#"click Button "Biomes""#),
+            ],
             &[P(r#"click Button "Add Meadow valley""#)],
             &[NEXT],
             &[
@@ -667,7 +670,7 @@ static RUNS: &[Run] = &[
                 NEXT,
             ],
             &[
-                P(r#"click Button "Paint""#),
+                P(r#"click Button "Paint and Scatter""#),
                 P(r#"click Button "Scatter objects""#),
                 P(r#"click Button "Boulder""#),
                 Do(|a| scatter(a, false)),
@@ -724,7 +727,7 @@ static RUNS: &[Run] = &[
         guide: &RIG_A_CHARACTER,
         practice: false,
         steps: &[
-            &[P(r#"click Button "Characters""#)],
+            &[P(r#"click Button "Characters and Rigging""#)],
             &[P(r#"click Button "Practice person""#), NEXT],
             &[
                 P(r#"click Button "Place joint markers""#),
@@ -791,7 +794,7 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "Third-person""#),
             ],
             &[
-                P(r#"click Button "Characters""#),
+                P(r#"click Button "Characters and Rigging""#),
                 P(r#"click Button "Practice person""#),
             ],
             &[
@@ -1296,7 +1299,7 @@ static RUNS: &[Run] = &[
         practice: true,
         steps: &[
             &[
-                P(r#"click Button "Menus""#),
+                P(r#"click Button "Menus and HUD""#),
                 P(r#"click Button "Add a ready-made screen""#),
                 P(r#"click Button "Main menu""#),
                 P(r#"click Button "Add a ready-made screen""#),
@@ -1323,7 +1326,7 @@ static RUNS: &[Run] = &[
         practice: true,
         steps: &[
             &[
-                P(r#"click Button "Menus""#),
+                P(r#"click Button "Menus and HUD""#),
                 P(r#"click Button "Add a ready-made screen""#),
                 P(r#"click Button "Message""#),
                 Do(|a| name_screen(a, "You win")),
@@ -1412,7 +1415,7 @@ static RUNS: &[Run] = &[
             &[P(r#"click Button "Model""#), CantRunHere],
             &[NEXT],
             &[NEXT],
-            &[P(r#"click Button "Sky""#)],
+            &[P(r#"click Button "Sky and Weather""#)],
             &[P(r#"click Button "Animate""#), CantRunHere],
         ],
     },
@@ -1460,7 +1463,10 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "File""#),
                 P(r#"click Button "Save scene  (Ctrl+S)""#),
             ],
-            &[P(r#"click Button "Sky""#), P(r#"click Button "Storm""#)],
+            &[
+                P(r#"click Button "Sky and Weather""#),
+                P(r#"click Button "Storm""#),
+            ],
             &[
                 P("wait 2"),
                 P(r#"click Button "File""#),
@@ -1607,7 +1613,7 @@ static RUNS: &[Run] = &[
         practice: true,
         steps: &[
             &[
-                P(r#"click Button "Menus""#),
+                P(r#"click Button "Menus and HUD""#),
                 P(r#"click Button "Add a ready-made screen""#),
                 P(r#"click Button "Main menu""#),
             ],
