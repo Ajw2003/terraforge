@@ -29,6 +29,35 @@ Change this note with them.
 | Tab | free the mouse | free the mouse | free the mouse |
 | F5 or Esc | stop | stop | stop |
 
+## The player
+
+**Player** is the first row of **In the scene** (Model and Scene mode). Pick it, or click it in
+the 3D view, to place it with the same handles as any other thing and to change every value it
+plays with in the Inspector (`apps/terraforge/src/player.rs`):
+
+- **Plays as**: First-person, Third-person or Free camera, the same choice as next to **Play**.
+- **Starts** (First-person): **At the player** walks from where the player stands, facing its way;
+  **Where the camera is** walks from below the editing camera, as scenes did before the player had
+  a place. Scenes saved before keep Where the camera is. Third-person always starts at the
+  player; the free camera always starts at the camera.
+- **Body**: height, width, the highest step, the steepest slope, jump height, gravity and weight.
+  Third-person makes the body as tall as the character and sizes the rest to match.
+- **Movement**: walk speed, running, speeding up, control in the air, the two jump timings and
+  turning. In a scene whose player has its rules as boxes these are the public fields of
+  **Player movement**, so the Inspector and Logic show the same numbers; otherwise they are the
+  built-in walking's.
+- **Camera**: eye height, how far behind the third-person camera stays, what it looks at and the
+  free camera's speed.
+- **Logic**: the player's rules, each with **Open** to see its boxes.
+
+The player's place is the character's place: the character is the player's body, and moving one
+moves the other. With no character, the 3D view draws the body as an outline with its eyes and an
+arrow the way it faces. All of it is saved in the scene (`player/player.json`) and undoes like
+any other change.
+
+Every other thing's Inspector has the same **Logic** part: its rules, their public values to
+change right there, **Open** and **Add rules**.
+
 ## The walking controller
 
 First-person and Third-person share one controller. In a new scene it is game rules on **The

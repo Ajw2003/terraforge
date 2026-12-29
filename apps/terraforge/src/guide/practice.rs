@@ -119,7 +119,7 @@ pub static PHONE_READY: Practice = Practice {
         a.paint = PaintLayers::for_heightmap(&a.terrain);
         a.terrain_changed_shape();
         crate::app::frame_camera(&mut a.camera, &a.terrain);
-        a.play.kind = tf_play::PlayerKind::FreeCamera;
+        a.play.player.kind = tf_play::PlayerKind::FreeCamera;
         a.logic.behaviours.remove(tf_logic::PLAYER);
         if let Ok(mut p) = a.play.phones.hub.lock()
             && !(0..tf_motion::SEATS).any(|s| p.is_pretend(s))

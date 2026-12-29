@@ -133,7 +133,7 @@ pub fn check_game(path: &Path) -> i32 {
         .unwrap_or_default();
     println!(
         "{name}: played {steps} steps as {}, with {} rule set{}. Screens up: {}.",
-        app.play.kind.word(),
+        app.play.player.kind.word(),
         app.play.session.as_ref().map_or(0, |s| s.game.running()),
         if app.play.session.as_ref().map_or(0, |s| s.game.running()) == 1 {
             ""
@@ -202,7 +202,7 @@ impl EditorApp {
         let Some(g) = &self.game else {
             return Err("not a game".into());
         };
-        self.play.kind = g.info.player_kind();
+        self.play.player.kind = g.info.player_kind();
         let host = match &g.info.scripts {
             None => None,
             Some(program) => {
@@ -401,7 +401,7 @@ mod tests {
             None,
         );
         a.build.settings.name = "Coin hunt".into();
-        a.play.kind = tf_play::PlayerKind::ThirdPerson;
+        a.play.player.kind = tf_play::PlayerKind::ThirdPerson;
         a.game_ui.add_ready("Main menu");
         a.flush_game_ui_edits();
         let bytes = a.game_file_bytes(None).unwrap();
@@ -413,7 +413,7 @@ mod tests {
         assert_eq!(mode.ended, None, "{:?}", g.notices);
         assert_eq!(mode.info.name, "Coin hunt");
         assert!(mode.info.full_screen);
-        assert_eq!(g.play.kind, tf_play::PlayerKind::ThirdPerson);
+        assert_eq!(g.play.player.kind, tf_play::PlayerKind::ThirdPerson);
         assert!(g.playing(), "play starts by itself");
         let s = g.play.session.as_ref().unwrap();
         let shown: Vec<&str> =

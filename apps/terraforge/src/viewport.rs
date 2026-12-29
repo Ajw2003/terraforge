@@ -62,6 +62,7 @@ impl EditorApp {
             }
             self.scatter_input(ui, &response);
             self.library_drop_input(ui, &response, aspect);
+            self.prefab_drop_input(ui, &response, aspect);
             self.plants_input(ui, &response, dt);
             self.biomes_input();
             self.water_input(ui, &response, aspect);
@@ -203,6 +204,7 @@ impl EditorApp {
         self.draw_paint_overlay(ui, rect, aspect);
         self.draw_physics_overlay(ui, rect, aspect);
         self.draw_camera_markers(ui, rect, aspect);
+        self.draw_player_overlay(ui, rect, aspect);
         self.shot_strip(ui, rect);
 
         if self.tool != Tool::Look

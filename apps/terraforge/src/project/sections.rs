@@ -127,6 +127,60 @@ pub const SECTIONS: &[Section] = &[
         },
     },
     Section {
+        key: "player",
+        what: "the player",
+        save: |app, out| out.json("player.json", &app.play.player),
+        load: |app, i| {
+            app.play.player = i.json("player.json")?;
+            Ok(())
+        },
+        // Scenes saved before the player had a start spot played from the
+        // camera; File > New scene starts at the spot (project/mod.rs).
+        reset: |app| {
+            app.play.player = crate::player::PlayerDoc {
+                from_camera: true,
+                ..Default::default()
+            }
+        },
+    },
+    Section {
+        key: "prefabs",
+        what: "the prefabs its copies come from",
+        save: |app, out| {
+            for g in &app.models.doc.groups.groups {
+                let Some(p) = g.prefab.and_then(|id| app.prefabs.get(id)) else {
+                    continue;
+                };
+                for (name, bytes) in p.to_file()?.entries {
+                    out.put(&format!("{}/{name}", p.id), bytes);
+                }
+            }
+            Ok(())
+        },
+        // A prefab the drawer lacks joins it, so its copies can follow it.
+        load: |app, i| {
+            let ids: std::collections::BTreeSet<u64> = i
+                .starting_with("")
+                .filter_map(|(name, _)| name.split_once('/')?.0.parse().ok())
+                .collect();
+            for id in ids {
+                if app.prefabs.get(id).is_some() {
+                    continue;
+                }
+                let mut f = SceneFile::default();
+                let start = format!("{id}/");
+                for (name, bytes) in i.starting_with(&start) {
+                    f.put(name, bytes.to_vec());
+                }
+                let p = crate::prefabs::Prefab::from_file(&f)
+                    .map_err(|e| format!("prefab {id}: {e}"))?;
+                app.prefabs.keep(p)?;
+            }
+            Ok(())
+        },
+        reset: |_| {},
+    },
+    Section {
         key: "water",
         what: "lakes and rivers",
         save: |app, out| out.json("water.json", &app.water.doc),
@@ -855,8 +909,7 @@ mod models {
         };
         app.models.groups_view = GroupsView {
             shut: s.shut_groups.into_iter().collect(),
-            renaming: None,
-            anchor: None,
+            ..Default::default()
         };
         Ok(())
     }

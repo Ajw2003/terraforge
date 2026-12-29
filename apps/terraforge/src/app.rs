@@ -355,6 +355,8 @@ pub struct EditorApp {
     pub biomes: crate::biomes_ui::BiomeState,
     /// Placed sounds, weather sound, the sound maker and the sound card.
     pub sound: crate::sound::SoundState,
+    /// The prefab drawer and the prefabs folder (prefabs.rs).
+    pub prefabs: crate::prefabs::PrefabsState,
     /// The Terrain graph: its steps, their pictures and a running build.
     pub terrain_graph: crate::terrain_graph_ui::TerrainGraphState,
 }
@@ -507,6 +509,7 @@ impl EditorApp {
             art: Default::default(),
             biomes: crate::biomes_ui::BiomeState::new(work_dir.join("biomes")),
             sound: crate::sound::SoundState::new(&work_dir),
+            prefabs: crate::prefabs::PrefabsState::load(work_dir.join("prefabs")),
             project: crate::project::ProjectState::new(work_dir),
             help: Default::default(),
             physics: Default::default(),
@@ -614,6 +617,7 @@ impl EditorApp {
             look: &mut self.look,
             budgets: &mut self.perf.budgets,
             build: &mut self.build.settings,
+            player: &mut self.play.player,
             plants: &mut self.foliage,
             plant_tiles: &mut self.foliage_cache,
             materials: &mut self.materials.library,
@@ -1187,11 +1191,22 @@ impl EditorApp {
         if self.tool != Tool::Sculpt {
             self.cancel_ramp();
         }
+        if self.mode == Mode::Model
+            && ctx.input(|i| i.key_pressed(Key::F2))
+            && let Some(crate::things::Thing::Model(id)) = self.active_thing()
+            && let Some(m) = self.models.doc.list.get(id)
+        {
+            self.models.groups_view.renaming_model = Some((id, m.name.clone()));
+        }
         if ctx.input(|i| i.key_pressed(Key::F)) {
             if self.mode == Mode::Effects {
                 self.frame_effect();
             } else if self.mode == Mode::Model {
-                self.frame_models();
+                // The player, an object or a sound: frame it; models as before.
+                match self.active_thing() {
+                    Some(t) if !matches!(t, crate::things::Thing::Model(_)) => self.frame_thing(t),
+                    _ => self.frame_models(),
+                }
             } else if self.mode == Mode::Characters && self.chars.doc.character.is_some() {
                 self.frame_character();
             } else {
@@ -1317,6 +1332,7 @@ impl eframe::App for EditorApp {
             ));
         }
         self.handle_dropped_scene(ui.ctx());
+        self.handle_dropped_prefabs(ui.ctx());
         self.handle_dropped_models(ui.ctx());
 
         self.poll_scripts(ui.ctx());

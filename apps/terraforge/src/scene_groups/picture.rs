@@ -272,10 +272,34 @@ fn picture_eyes() {
     draw(&mut app, &path);
 }
 
+/// The player picked, its Inspector showing how it moves:
+/// `target/player-inspector.png` (or the path in `TF_PICTURE`).
+#[test]
+#[ignore = "writes a picture; run by hand"]
+fn picture_player() {
+    let dir = std::env::temp_dir().join(format!("tf_player_picture_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut app = scene(&dir);
+    tf_logic::player_code::add_to(&mut app.logic.behaviours);
+    app.pick_thing(Some(Thing::Character), false, false);
+    let path = std::env::var_os("TF_PICTURE").map_or_else(
+        || {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../target/player-inspector.png")
+        },
+        std::path::PathBuf::from,
+    );
+    draw_sized(&mut app, &path, egui::vec2(1600.0, 1150.0));
+}
+
 pub(crate) fn draw(app: &mut EditorApp, path: &std::path::Path) {
+    draw_sized(app, path, egui::vec2(1600.0, 900.0));
+}
+
+fn draw_sized(app: &mut EditorApp, path: &std::path::Path, screen: egui::Vec2) {
     let ctx = egui::Context::default();
     let mut frame = eframe::Frame::_new_kittest();
-    let screen = egui::vec2(1600.0, 900.0);
     let mut tex = Textures::default();
     let mut last = None;
     for i in 0..4 {

@@ -1255,22 +1255,12 @@ impl EditorApp {
         // In Scene mode the list holds everything in the scene, as Unity's
         // Hierarchy and Unreal's Outliner do, with a search box.
         let everything = self.mode == Mode::Scene;
-        let mut search = crate::scene_groups::scene_search(ui.ctx());
         if everything {
-            let r = ui
-                .add(
-                    egui::TextEdit::singleline(&mut search)
-                        .hint_text("Search the scene")
-                        .desired_width(ui.available_width()),
-                )
-                .note("Search the scene\nShows only rows whose name has what you type. Esc empties it.");
-            if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                search.clear();
-            }
-            crate::scene_groups::set_scene_search(ui.ctx(), &search);
+            self.hierarchy_filters(ui);
         }
+        let ctx = ui.ctx().clone();
         let shows = |name: &str| {
-            search.trim().is_empty() || name.to_lowercase().contains(&search.trim().to_lowercase())
+            !everything || crate::hierarchy::row_passes(&ctx, name, crate::hierarchy::Show::World)
         };
         let thing_picked =
             everything && (self.active_thing().is_some() || self.picked_group().is_some());

@@ -276,7 +276,7 @@ impl EditorApp {
         let info = GameInfo {
             name: self.game_name(),
             full_screen: self.build.settings.full_screen,
-            player: self.play.kind.word().into(),
+            player: self.play.player.kind.word().into(),
             made_with: crate::updater::CURRENT_VERSION.into(),
             scripts: scripts.map(str::to_owned),
             scene: self.project.name(),
@@ -470,7 +470,7 @@ impl EditorApp {
                 ui.end_row();
 
                 ui.label("The player");
-                ui.label(self.play.kind.word())
+                ui.label(self.play.player.kind.word())
                     .note("The player\nHow the game is played, from the choice next to Play in the top bar, so what you tested is what you build.");
                 ui.end_row();
             });

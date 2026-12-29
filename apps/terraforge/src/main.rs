@@ -21,6 +21,7 @@ mod graph_view;
 mod ground_looks;
 mod guide;
 mod help;
+mod hierarchy;
 mod history;
 mod layout;
 mod left_off;
@@ -41,6 +42,10 @@ mod physics_ui;
 mod pick_list;
 mod plants_ui;
 mod play;
+mod player;
+mod prefab_drawer;
+mod prefab_links;
+mod prefabs;
 mod project;
 #[cfg(test)]
 mod promises;

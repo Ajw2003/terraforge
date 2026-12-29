@@ -95,6 +95,8 @@ pub enum UndoPart {
     /// Animate mode keys changes on the Timeline instead.
     Timeline,
     Sound,
+    /// The player's settings (player.rs).
+    Player,
 }
 
 /// A gizmo or drag-anywhere drag on picked things: what was picked and the
@@ -374,7 +376,8 @@ impl EditorApp {
         match t {
             Thing::Model(id) => self.models.doc.list.get(id).is_some(),
             Thing::Object(id) => self.scatter.placements.get(id).is_some(),
-            Thing::Character => self.chars.doc.character.is_some(),
+            // The character is the player's body; the player is always there.
+            Thing::Character => self.mode != Mode::Animate || self.chars.doc.character.is_some(),
             Thing::Bone(b) => self.bone_valid(b),
             Thing::Sound(id) => self.sound.doc.source(id).is_some(),
         }
@@ -408,7 +411,6 @@ impl EditorApp {
                 })
             }
             Thing::Character => {
-                self.chars.doc.character.as_ref()?;
                 let home = self.character_home();
                 Some(ThingPlace {
                     position: home.position,
@@ -468,9 +470,6 @@ impl EditorApp {
                 }
             }
             Thing::Character => {
-                if self.chars.doc.character.is_none() {
-                    return;
-                }
                 let home = self.character_home();
                 self.chars.doc.place = Some(CharacterPlace {
                     position: p.position,
@@ -543,6 +542,7 @@ impl EditorApp {
                 .get(id)
                 .map_or_else(|| "a model".into(), |m| m.name.clone()),
             Thing::Object(id) => self.target_name(&Target::Object(id)),
+            Thing::Character if self.chars.doc.character.is_none() => "the player".into(),
             Thing::Character => self.character_name(),
             Thing::Bone(b) => self
                 .chars
@@ -594,7 +594,7 @@ impl EditorApp {
             .filter(|&t| self.thing_exists(t))
             .filter(|t| !(animate && matches!(t, Thing::Model(_))))
             .collect();
-        if doc.picked_character && self.chars.doc.character.is_some() {
+        if doc.picked_character && self.thing_exists(Thing::Character) {
             list.push(Thing::Character);
         }
         // Sounds don't move on the Timeline.
@@ -949,6 +949,10 @@ impl EditorApp {
             if let Some(dist) = ray_triangles(lo, ld, &positions, &ch.mesh.indices) {
                 take(Thing::Character, dist);
             }
+        } else if self.mode != Mode::Animate
+            && let Some(dist) = self.player_body_hit(o, d)
+        {
+            take(Thing::Character, dist);
         }
         best
     }
@@ -1459,6 +1463,7 @@ impl EditorApp {
             UndoPart::Characters => Snapshot::characters(app.chars.doc.clone()),
             UndoPart::Timeline => Snapshot::timeline(app.tl.seq.clone()),
             UndoPart::Sound => Snapshot::sound(app.sound.doc.clone()),
+            UndoPart::Player => Snapshot::player(app.play.player),
         };
         if r.drag_started() && self.models.row_edit.is_none() {
             self.models.row_edit = Some(RowEdit {

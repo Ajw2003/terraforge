@@ -13,14 +13,57 @@ Pick **Model** at the top. Help > Guides > **Make a game prop** walks through
 a whole prop step by step.
 
 - **In the scene list (left):** everything you can change here, under
-  **Groups** (your own folders, see "Groups" below), **Models**, **Objects**
-  (trees, rocks and buildings placed from the Library or by scattering),
-  **Character** (a rigged character's bones show under it while it or a bone
-  is picked), **Sounds** and **Ground**. Click a row to pick just it,
+  **Player** (always first; the character is its body, and a rigged
+  character's bones show under it while it or a bone is picked; see
+  docs/PLAY-MODE.md, "The player"), **Groups** (your own folders, see
+  "Groups" below), **Models**, **Objects** (trees, rocks and buildings placed
+  from the Library or by scattering), **Sounds**, **World** (Terrain, Sky and
+  weather, Look and each lake or river; a click opens Scene mode with it
+  picked) and **Ground**. Click a row to pick just it,
   **Ctrl+click** (Cmd on a Mac) to add it or take it out, and **Shift+click**
   to pick every row from the last one clicked down or up to it (a group's
   row in that run brings what it holds). A bone row and the Ground row are
   always picked on their own.
+- **Finding things** (`apps/terraforge/src/hierarchy.rs`): **Search the scene**
+  at the top shows only rows whose name has what you type (Esc empties it),
+  in Model and Scene mode alike, and **All, Player, Models, Objects, Sounds
+  and World** under it show only that kind. Each row has a small picture of
+  its kind. Picking a thing in the 3D view opens the groups it is in and
+  scrolls its row into view.
+- **Right-click a row** for what you can do with it: **Rename** (F2, models),
+  **Duplicate** (Shift+D, models), **Delete** (Del; models, objects and
+  sounds, one Ctrl+Z), **Frame in the view** (F), **Group** (Ctrl+G) and
+  **Open its Logic**. A group's row has Rename, Duplicate, Delete and Frame.
+  **Double-click** a thing's row to frame it; F frames the player, an
+  object or a sound when it is what the Inspector shows.
+  - ![A model row's right-click menu](scene-list-menu.png)
+- **Prefabs:** right-click a model, object, sound, group or the player and
+  pick **Save as prefab** (also in a group's Inspector and the player's).
+  The prefab keeps everything inside: each model's shape, modifiers,
+  materials, painting, physics and Logic rules with their values, each
+  object's place, turn, size, physics and rules, sounds with their files,
+  inner groups, and for the player its values and body. It is saved as
+  `prefabs/<name>.tfprefab` beside the program, so every scene can use it.
+  The **Prefabs** tab beside the Library lists them with a search box and
+  folder chips: drag a tile onto the ground for a copy, or double-click it
+  for a copy in the middle of the view (one Ctrl+Z). A copy is a group with
+  the prefab's mark and a blue name; its Inspector says which prefab it came
+  from. A scene keeps a copy of each prefab its copies use, so it opens on
+  another computer. Right-click a tile to place one, pick its copies or
+  delete it (it moves to `prefabs/deleted`).
+  - ![The Prefabs tab with a Cube prefab and its copy in the scene list](prefab-drawer.png)
+- **Linked copies:** a copy follows its prefab until something in it is
+  changed here; where the copy stands, and its name, are its own. A changed
+  copy gets an orange dot on its prefab mark. Right-click it, or look in its
+  Inspector, for **Apply to the prefab** (the prefab takes the change, and
+  so does every copy that still followed it; copies changed on their own
+  keep their change), **Revert to the prefab** (throw the change away, in
+  the same place) and **Unlink from the prefab** (a plain group). Ctrl+Z
+  undoes each in the scene; Apply's change to the prefab file stays.
+  A tile's right-click menu has **Export...** to save a `.tfprefab` file
+  for another computer; **Import...** in the drawer, or dropping the file
+  on the window, adds it there (the same prefab is updated, not doubled).
+  - ![A changed copy's right-click menu with Apply, Revert and Unlink](prefab-copy-changed.png)
 - **Hiding:** the eye at the start of every model, object, sound and group
   row hides it in the 3D view while you work, so it is out of the way and
   can't be clicked or box-picked. A hidden row is greyed out, and so is
