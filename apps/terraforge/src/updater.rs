@@ -238,7 +238,7 @@ pub fn settings_section(
     check_on_start: &mut bool,
 ) -> bool {
     let mut whats_new = false;
-    ui.label(RichText::new("Updates").strong());
+    crate::ui_kit::heading(ui, crate::ui_kit::Kind::Files, "Updates");
     ui.horizontal(|ui| {
         ui.label(format!("This is TerraForge {CURRENT_VERSION}."));
         if ui
