@@ -1075,11 +1075,12 @@ impl EditorApp {
         };
         let (what, kind, name) = match def {
             DefPick::Field(i) => ("Field", Kind::Amount, b.fields[i].name.clone()),
-            DefPick::Method(i) => ("Method", Kind::Motion, b.methods[i].name.clone()),
-            DefPick::Enum(i) => ("Enum", Kind::Look, b.enums[i].name.clone()),
-            DefPick::Struct(i) => ("Struct", Kind::Parts, b.structs[i].name.clone()),
-            DefPick::Control(i) => ("Control", Kind::Play, self.logic.controls[i].name.clone()),
-            DefPick::Layer(l) => ("Layer", Kind::Motion, self.logic.layers.name(l).to_owned()),
+            // The same colours as their lists in the Logic list.
+            DefPick::Method(i) => ("Method", Kind::Play, b.methods[i].name.clone()),
+            DefPick::Enum(i) => ("Enum", Kind::Shape, b.enums[i].name.clone()),
+            DefPick::Struct(i) => ("Struct", Kind::Shape, b.structs[i].name.clone()),
+            DefPick::Control(i) => ("Control", Kind::Motion, self.logic.controls[i].name.clone()),
+            DefPick::Layer(l) => ("Layer", Kind::World, self.logic.layers.name(l).to_owned()),
         };
         let place = if matches!(def, DefPick::Control(_) | DefPick::Layer(_)) {
             "shared by every behaviour in the scene".to_owned()

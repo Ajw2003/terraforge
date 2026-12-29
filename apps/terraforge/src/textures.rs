@@ -1161,12 +1161,8 @@ impl EditorApp {
         egui::ScrollArea::vertical()
             .auto_shrink(false)
             .show(ui, |ui| {
-                ui.label(RichText::new("Add node").strong());
-                ui.label(
-                    RichText::new("Click to add it to the graph.")
-                        .small()
-                        .weak(),
-                );
+                ui_kit::list_header(ui, Kind::Parts, "Add node", None, |_| {});
+                ui_kit::does(ui, "Click to add it to the graph.");
                 let catalogue = TexOp::catalogue();
                 for group in Group::ALL {
                     let items: Vec<&Catalogue> = catalogue
@@ -1211,7 +1207,7 @@ impl EditorApp {
 
     pub fn texture_library(&mut self, ui: &mut egui::Ui) {
         let t = &mut self.textures;
-        ui.label(RichText::new("Start from a preset").strong());
+        ui_kit::list_header(ui, Kind::Start, "Start from a preset", None, |_| {});
         ui.horizontal_wrapped(|ui| {
             for preset in Preset::ALL {
                 if ui
@@ -1228,7 +1224,8 @@ impl EditorApp {
             }
         });
         ui.separator();
-        ui.label(RichText::new("Textures").strong());
+        let count = t.library.len();
+        ui_kit::list_header(ui, Kind::Look, "Textures", Some(count), |_| {});
         ui.horizontal_wrapped(|ui| {
             if ui
                 .button("Duplicate")

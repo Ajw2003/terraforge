@@ -50,4 +50,22 @@ fn tour() {
         a.open_right_tab(RightTab::Phones);
         draw(&mut a, &out.join("13-phones.png"));
     }
+    if only.is_empty() || "boxes".contains(&only) {
+        let mut a = coin_hunt(&dir);
+        a.set_mode(Mode::Logic);
+        a.logic.left_tab = crate::logic_ui::LeftTab::Boxes;
+        draw(&mut a, &out.join("14-logic-boxes.png"));
+    }
+    if only.is_empty() || "history".contains(&only) {
+        let mut a = coin_hunt(&dir);
+        a.set_mode(Mode::Scene);
+        a.layout_state.history_tab = true;
+        a.open_right_tab(RightTab::History);
+        draw(&mut a, &out.join("15-history.png"));
+    }
+    if only.is_empty() || "settings".contains(&only) {
+        let mut a = coin_hunt(&dir);
+        a.settings_open = true;
+        draw(&mut a, &out.join("16-settings.png"));
+    }
 }

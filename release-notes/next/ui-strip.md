@@ -1,0 +1,2 @@
+- Better: Saved and Not saved carry a coloured dot (green saved, amber changes not saved, grey no file yet), and Notices has a dot that turns amber when something is waiting.
+- Better: The strip over the 3D view and the status bar start with the picked tool's picture.
