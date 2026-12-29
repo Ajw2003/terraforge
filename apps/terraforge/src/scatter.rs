@@ -502,6 +502,10 @@ impl EditorApp {
 
     /// The Library drawer: every placeable object as a picture with its name.
     pub fn library_drawer(&mut self, ui: &mut egui::Ui) {
+        self.drawer_tabs(ui);
+        if self.prefabs.open {
+            return self.prefab_drawer(ui);
+        }
         self.sync_library_meshes();
         ui.horizontal(|ui| {
             ui.label(RichText::new("Library").strong()).note(

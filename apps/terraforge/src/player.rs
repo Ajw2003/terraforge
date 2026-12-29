@@ -343,6 +343,13 @@ impl EditorApp {
             }
         }
         self.logic_part(ui, &sections, PLAYER, "the player", &movement_fields());
+        if ui
+            .button("Save as prefab")
+            .note("Save as prefab\nSaves the player, every value above, its rules and its body to the Prefabs tab, to use in another scene.")
+            .clicked()
+        {
+            self.save_as_prefab(None);
+        }
     }
 
     /// The Logic part of an Inspector: the rules on `owner`, each with its
