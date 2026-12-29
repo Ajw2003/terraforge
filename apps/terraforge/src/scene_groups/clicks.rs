@@ -488,3 +488,87 @@ fn a_world_row_in_model_mode_opens_it_in_scene_mode() {
     assert_eq!(s.app.mode, Mode::Scene);
     assert_eq!(s.app.selected, crate::app::SceneItem::SkyAndWeather);
 }
+
+#[test]
+fn save_as_prefab_from_the_menu_then_a_copy_from_the_drawer() {
+    let mut s = Screen::with_models(&["Lamp"]);
+    s.app.tool = crate::app::Tool::Move;
+    s.right_click("Lamp");
+    s.click("Save as prefab", egui::Modifiers::NONE);
+    assert_eq!(s.app.prefabs.list.len(), 1, "{}", s.app.message);
+    assert!(s.app.prefabs.open, "the drawer shows the Prefabs tab");
+    // Scene mode shows the drawer; the tile is there by its name.
+    s.app.set_mode(Mode::Scene);
+    s.step(Vec::new(), egui::Modifiers::NONE);
+    s.step(Vec::new(), egui::Modifiers::NONE);
+    // The drawer's tile is the lower Lamp; the list's row is above it.
+    let tile = s
+        .nodes
+        .iter()
+        .filter(|(w, r)| w == "Lamp" && r.left() < 400.0)
+        .map(|(_, r)| *r)
+        .max_by(|a, b| a.top().total_cmp(&b.top()))
+        .unwrap();
+    let button = |pressed| egui::Event::PointerButton {
+        pos: tile.center(),
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    s.step(
+        vec![egui::Event::PointerMoved(tile.center())],
+        egui::Modifiers::NONE,
+    );
+    // Half a second so the menu click before isn't counted as part of a triple click.
+    for _ in 0..30 {
+        s.step(Vec::new(), egui::Modifiers::NONE);
+    }
+    s.step(vec![button(true), button(false)], egui::Modifiers::NONE);
+    s.step(vec![button(true), button(false)], egui::Modifiers::NONE);
+    s.step(Vec::new(), egui::Modifiers::NONE);
+    let copies = s.app.copies_of(s.app.prefabs.list[0].id);
+    assert_eq!(copies.len(), 1, "{:?} {}", s.words(), s.app.message);
+    assert_eq!(s.app.models.doc.list.models.len(), 2);
+    let _ = std::fs::remove_dir_all(s.app.prefabs.dir.clone());
+}
+
+#[test]
+fn a_model_picked_in_scene_mode_shows_its_inspector() {
+    let mut s = Screen::with_models(&["Crate"]);
+    s.app.set_mode(Mode::Scene);
+    s.step(Vec::new(), egui::Modifiers::NONE);
+    s.click("Crate", egui::Modifiers::NONE);
+    assert_eq!(s.picked_models(), vec![s.model("Crate")]);
+    assert!(s.find("Modifiers").is_some(), "{:?}", s.words());
+}
+
+#[test]
+fn a_changed_copy_reverts_from_its_right_click_menu() {
+    let mut s = Screen::with_models(&["Lamp"]);
+    s.app.tool = crate::app::Tool::Move;
+    let lamp = s.model("Lamp");
+    let g = s
+        .app
+        .models
+        .doc
+        .groups
+        .make(&[crate::scene_groups::Member::Model(lamp)], "Lamp spot")
+        .unwrap();
+    s.app.save_as_prefab(Some(g));
+    s.app.models.doc.list.get_mut(lamp).unwrap().transform.scale = Vec3::splat(2.0);
+    s.app.models.touch();
+    s.step(Vec::new(), egui::Modifiers::NONE);
+    assert_eq!(s.app.copy_link(g), Some(crate::prefab_links::Link::Changed));
+    s.right_click("Lamp spot");
+    s.click("Revert to the prefab", egui::Modifiers::NONE);
+    let id = s.app.prefabs.list[0].id;
+    let copy = s.app.copies_of(id)[0];
+    assert_eq!(
+        s.app.copy_link(copy),
+        Some(crate::prefab_links::Link::Follows),
+        "{}",
+        s.app.message
+    );
+    assert_eq!(s.app.group_name(copy), "Lamp spot");
+    let _ = std::fs::remove_dir_all(s.app.prefabs.dir.clone());
+}

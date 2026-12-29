@@ -62,6 +62,7 @@ impl EditorApp {
             }
             self.scatter_input(ui, &response);
             self.library_drop_input(ui, &response, aspect);
+            self.prefab_drop_input(ui, &response, aspect);
             self.plants_input(ui, &response, dt);
             self.biomes_input();
             self.water_input(ui, &response, aspect);

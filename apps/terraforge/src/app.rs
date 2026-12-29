@@ -355,6 +355,8 @@ pub struct EditorApp {
     pub biomes: crate::biomes_ui::BiomeState,
     /// Placed sounds, weather sound, the sound maker and the sound card.
     pub sound: crate::sound::SoundState,
+    /// The prefab drawer and the prefabs folder (prefabs.rs).
+    pub prefabs: crate::prefabs::PrefabsState,
     /// The Terrain graph: its steps, their pictures and a running build.
     pub terrain_graph: crate::terrain_graph_ui::TerrainGraphState,
 }
@@ -507,6 +509,7 @@ impl EditorApp {
             art: Default::default(),
             biomes: crate::biomes_ui::BiomeState::new(work_dir.join("biomes")),
             sound: crate::sound::SoundState::new(&work_dir),
+            prefabs: crate::prefabs::PrefabsState::load(work_dir.join("prefabs")),
             project: crate::project::ProjectState::new(work_dir),
             help: Default::default(),
             physics: Default::default(),
@@ -1329,6 +1332,7 @@ impl eframe::App for EditorApp {
             ));
         }
         self.handle_dropped_scene(ui.ctx());
+        self.handle_dropped_prefabs(ui.ctx());
         self.handle_dropped_models(ui.ctx());
 
         self.poll_scripts(ui.ctx());

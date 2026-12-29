@@ -37,6 +37,33 @@ a whole prop step by step.
   **Double-click** a thing's row to frame it; F frames the player, an
   object or a sound when it is what the Inspector shows.
   - ![A model row's right-click menu](scene-list-menu.png)
+- **Prefabs:** right-click a model, object, sound, group or the player and
+  pick **Save as prefab** (also in a group's Inspector and the player's).
+  The prefab keeps everything inside: each model's shape, modifiers,
+  materials, painting, physics and Logic rules with their values, each
+  object's place, turn, size, physics and rules, sounds with their files,
+  inner groups, and for the player its values and body. It is saved as
+  `prefabs/<name>.tfprefab` beside the program, so every scene can use it.
+  The **Prefabs** tab beside the Library lists them with a search box and
+  folder chips: drag a tile onto the ground for a copy, or double-click it
+  for a copy in the middle of the view (one Ctrl+Z). A copy is a group with
+  the prefab's mark and a blue name; its Inspector says which prefab it came
+  from. A scene keeps a copy of each prefab its copies use, so it opens on
+  another computer. Right-click a tile to place one, pick its copies or
+  delete it (it moves to `prefabs/deleted`).
+  - ![The Prefabs tab with a Cube prefab and its copy in the scene list](prefab-drawer.png)
+- **Linked copies:** a copy follows its prefab until something in it is
+  changed here; where the copy stands, and its name, are its own. A changed
+  copy gets an orange dot on its prefab mark. Right-click it, or look in its
+  Inspector, for **Apply to the prefab** (the prefab takes the change, and
+  so does every copy that still followed it; copies changed on their own
+  keep their change), **Revert to the prefab** (throw the change away, in
+  the same place) and **Unlink from the prefab** (a plain group). Ctrl+Z
+  undoes each in the scene; Apply's change to the prefab file stays.
+  A tile's right-click menu has **Export...** to save a `.tfprefab` file
+  for another computer; **Import...** in the drawer, or dropping the file
+  on the window, adds it there (the same prefab is updated, not doubled).
+  - ![A changed copy's right-click menu with Apply, Revert and Unlink](prefab-copy-changed.png)
 - **Hiding:** the eye at the start of every model, object, sound and group
   row hides it in the 3D view while you work, so it is out of the way and
   can't be clicked or box-picked. A hidden row is greyed out, and so is

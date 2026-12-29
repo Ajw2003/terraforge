@@ -29,7 +29,7 @@ mod tests;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-pub use app::{GROUP_DEPTH_NOTE, member_of};
+pub use app::{GROUP_DEPTH_NOTE, member_of, thing_of};
 pub use list::RowSpot;
 
 /// How many groups deep groups can go, so the rows stay readable.
@@ -66,6 +66,8 @@ pub struct Group {
     pub shown: bool,
     /// What it holds, in list order.
     pub members: Vec<Member>,
+    /// A copy of a prefab: that prefab's id (prefabs.rs).
+    pub prefab: Option<u64>,
 }
 
 impl Default for Group {
@@ -75,6 +77,7 @@ impl Default for Group {
             name: String::new(),
             shown: true,
             members: Vec::new(),
+            prefab: None,
         }
     }
 }
@@ -463,6 +466,7 @@ impl Groups {
             name: name.to_string(),
             shown: true,
             members: list,
+            prefab: None,
         });
         self.insert(Member::Group(id), parent, place.unwrap_or(usize::MAX));
         Ok(id)
