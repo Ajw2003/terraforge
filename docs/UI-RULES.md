@@ -71,6 +71,8 @@ Code: `apps/terraforge/src/ui_kit.rs`.
 9. **Small helpers.** `ui_kit::does(ui, text)`: the italic "what this is for" line under a heading. `ui_kit::counts`: big count tiles in their Kind colours ("11 boxes, 1 field"). `ui_kit::tag(colour, word)`: a dot and a word on a row, such as a field's type in its canvas pin colour.
 10. **Mode tabs and tools carry pictures, not section colours**, so a colour keeps one meaning: the open one is the accent blue like every picked choice.
 
+11. **States on buttons** (Saved, Notices) carry `ui_kit::dot(Tone, dark)` beside their word.
+
 Check the look of every mode with the picture tour, which draws each mode with the real code and no window:
 `TF_TOUR=some/folder cargo test -p terraforge ui_tour -- --ignored`.
 

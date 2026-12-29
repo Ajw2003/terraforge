@@ -422,6 +422,15 @@ impl Tone {
     }
 }
 
+/// A coloured dot as a part of a button ("Not saved", "Notices: 2"), so
+/// its state reads by colour too; the button's word still says it.
+pub fn dot<'a>(tone: Tone, dark: bool) -> egui::Atom<'a> {
+    let colour = tone.colour(dark);
+    egui::Atom::paint(vec2(10.0, 10.0), move |ui, args| {
+        ui.painter().circle_filled(args.rect.center(), 4.0, colour);
+    })
+}
+
 /// A pill with a coloured dot and a word ("On", "Starting", "Off"), so a
 /// state reads by colour at a glance and by its word for certain.
 pub fn status(ui: &mut egui::Ui, tone: Tone, word: &str) -> egui::Response {
