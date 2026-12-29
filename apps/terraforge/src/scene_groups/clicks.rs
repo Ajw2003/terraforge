@@ -541,3 +541,34 @@ fn a_model_picked_in_scene_mode_shows_its_inspector() {
     assert_eq!(s.picked_models(), vec![s.model("Crate")]);
     assert!(s.find("Modifiers").is_some(), "{:?}", s.words());
 }
+
+#[test]
+fn a_changed_copy_reverts_from_its_right_click_menu() {
+    let mut s = Screen::with_models(&["Lamp"]);
+    s.app.tool = crate::app::Tool::Move;
+    let lamp = s.model("Lamp");
+    let g = s
+        .app
+        .models
+        .doc
+        .groups
+        .make(&[crate::scene_groups::Member::Model(lamp)], "Lamp spot")
+        .unwrap();
+    s.app.save_as_prefab(Some(g));
+    s.app.models.doc.list.get_mut(lamp).unwrap().transform.scale = Vec3::splat(2.0);
+    s.app.models.touch();
+    s.step(Vec::new(), egui::Modifiers::NONE);
+    assert_eq!(s.app.copy_link(g), Some(crate::prefab_links::Link::Changed));
+    s.right_click("Lamp spot");
+    s.click("Revert to the prefab", egui::Modifiers::NONE);
+    let id = s.app.prefabs.list[0].id;
+    let copy = s.app.copies_of(id)[0];
+    assert_eq!(
+        s.app.copy_link(copy),
+        Some(crate::prefab_links::Link::Follows),
+        "{}",
+        s.app.message
+    );
+    assert_eq!(s.app.group_name(copy), "Lamp spot");
+    let _ = std::fs::remove_dir_all(s.app.prefabs.dir.clone());
+}

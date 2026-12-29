@@ -257,13 +257,22 @@ impl EditorApp {
             self.set_group_shown(g, !grp.shown);
         }
         if grp.prefab.is_some() {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(16.0, 18.0), egui::Sense::hover());
+            let (rect, r) = ui.allocate_exact_size(egui::vec2(16.0, 18.0), egui::Sense::hover());
             crate::prefab_drawer::prefab_mark(
                 ui.painter(),
                 rect.center(),
                 6.0,
                 crate::prefab_drawer::PREFAB_BLUE,
             );
+            // An orange dot: changed here, so it no longer follows its prefab.
+            if self.copy_link(g) == Some(crate::prefab_links::Link::Changed) {
+                ui.painter().circle_filled(
+                    rect.right_top() + egui::vec2(-2.0, 4.0),
+                    3.0,
+                    ui.visuals().warn_fg_color,
+                );
+                let _ = r.note("Changed here: it keeps its change until you Apply, Revert or Unlink it (right-click or the Inspector).");
+            }
         } else {
             crate::hierarchy::kind_icon(ui, crate::hierarchy::Show::All, true, false);
         }
@@ -298,8 +307,8 @@ impl EditorApp {
             }
         } else {
             let mut name = RichText::new(&grp.name).strong();
-            // A prefab's copy reads blue, as in Unity.
-            if grp.prefab.is_some() {
+            // A prefab's copy reads blue, as in Unity (not on the blue of a pick).
+            if grp.prefab.is_some() && !picked {
                 name = name.color(crate::prefab_drawer::PREFAB_BLUE);
             }
             if !drawn {

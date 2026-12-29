@@ -106,6 +106,17 @@ impl EditorApp {
             })
             .map(|p| p.id)
             .collect();
+        if ui
+            .small_button("Import...")
+            .note("Import a prefab\nAdds a .tfprefab file to the drawer. You can also drop the file on the window.")
+            .clicked()
+            && let Some(path) = crate::file_dialog::FileDialog::new()
+                .set_title("Import a prefab")
+                .add_filter("Prefab", &["tfprefab"])
+                .pick_file()
+        {
+            self.import_prefab(&path);
+        }
         egui::ScrollArea::vertical()
             .id_salt("prefab_scroll")
             .auto_shrink(false)
@@ -201,6 +212,21 @@ impl EditorApp {
                     first = false;
                 }
                 ui.close();
+            }
+            if ui
+                .button("Export...")
+                .note("Saves it as a .tfprefab file to take to another computer. Drop the file on TerraForge there, or use Import, to add it.")
+                .clicked()
+            {
+                ui.close();
+                if let Some(path) = crate::file_dialog::FileDialog::new()
+                    .set_title("Export a prefab")
+                    .add_filter("Prefab", &["tfprefab"])
+                    .set_file_name(format!("{}.tfprefab", crate::prefabs::file_stem(&name)))
+                    .save_file()
+                {
+                    self.export_prefab(id, &path);
+                }
             }
             ui.separator();
             if ui

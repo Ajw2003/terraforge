@@ -44,6 +44,7 @@ mod plants_ui;
 mod play;
 mod player;
 mod prefab_drawer;
+mod prefab_links;
 mod prefabs;
 mod project;
 #[cfg(test)]
