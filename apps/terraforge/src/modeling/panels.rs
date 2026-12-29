@@ -29,9 +29,63 @@ impl EditorApp {
     /// character with its bones, and the ground. Click a row to pick it.
     pub fn model_list(&mut self, ui: &mut egui::Ui) {
         ui.label(RichText::new("In the scene").strong());
+        // Scene mode draws the same search and filters above its world rows.
+        if self.mode != crate::layout::Mode::Scene {
+            self.hierarchy_filters(ui);
+        }
+        self.follow_pick(ui);
+        use crate::hierarchy::Show;
+        let show = crate::hierarchy::shown_kind(ui.ctx());
         let how = Click::from_keys(ui.input(|i| i.modifiers));
         let row_size = |ui: &egui::Ui| egui::vec2(ui.available_width(), 24.0);
         let mut spots = Vec::new();
+        // The player first: the thing tuned most, never in a group. Its
+        // body is the scene's character, whose bones show while it is picked.
+        if crate::hierarchy::row_passes(ui.ctx(), "Player", Show::Player) {
+            ui.label(RichText::new("Player").small().strong());
+            let doc = &self.models.doc;
+            let picked = doc.picked_character && doc.picked_bone.is_none();
+            let body = match &self.chars.doc.character {
+                Some(c) => c.name.clone(),
+                None => self.play.player.kind.word().to_owned(),
+            };
+            let r = ui
+                .horizontal(|ui| {
+                    crate::hierarchy::kind_icon(ui, Show::Player, false, false);
+                    let row = egui::Button::selectable(picked, format!("Player · {body}"))
+                        .min_size(row_size(ui));
+                    ui.add(row)
+                        .note("Player\nWhere play starts and every value the player plays with. Click to pick. Ctrl+click adds it to what is picked, or takes it out. Double-click to show it in the view. Right-click for more. Its bones are listed below while it is picked.")
+                })
+                .inner;
+            self.scroll_if_followed(ui, Thing::Character, &r);
+            r.context_menu(|ui| self.thing_menu(ui, Thing::Character));
+            if r.double_clicked() {
+                self.frame_thing(Thing::Character);
+            } else if r.clicked() {
+                match how {
+                    Click::Toggle => self.toggle_thing(Thing::Character),
+                    Click::Range => self.pick_thing(Some(Thing::Character), true, false),
+                    Click::Only => self.pick_thing(Some(Thing::Character), false, false),
+                }
+            }
+            let bones: Vec<String> = match self.chars.doc.skeleton() {
+                Some(s) if self.models.doc.picked_character && self.chars.doc.is_rigged() => {
+                    s.bones.iter().map(|b| b.label.clone()).collect()
+                }
+                _ => Vec::new(),
+            };
+            ui.indent("bones", |ui| {
+                for (b, label) in bones.into_iter().enumerate() {
+                    let picked = self.models.doc.picked_bone == Some(b);
+                    let row = egui::Button::selectable(picked, label).min_size(row_size(ui));
+                    if ui.add(row).note("Click to pick this bone.").clicked() {
+                        self.pick_thing(Some(Thing::Bone(b)), false, false);
+                    }
+                }
+            });
+        }
+        ui.add_space(4.0);
         self.group_list(ui, how, &mut spots);
         let strip = self.group_drop_strip(ui);
 
@@ -55,9 +109,12 @@ impl EditorApp {
             .collect();
         let any_grouped = groups.has_groups();
 
-        ui.add_space(4.0);
-        ui.label(RichText::new("Models").small().strong());
-        if loose_models.is_empty() {
+        let models_shown = show.shows(Show::Models);
+        if models_shown {
+            ui.add_space(4.0);
+            ui.label(RichText::new("Models").small().strong());
+        }
+        if models_shown && loose_models.is_empty() {
             let empty = if self.models.doc.list.models.is_empty() {
                 "No models yet. Add a shape in the Inspector."
             } else {
@@ -74,9 +131,12 @@ impl EditorApp {
             });
         }
 
-        ui.add_space(4.0);
-        ui.label(RichText::new("Objects").small().strong());
-        if loose_objects.is_empty() {
+        let objects_shown = show.shows(Show::Objects);
+        if objects_shown {
+            ui.add_space(4.0);
+            ui.label(RichText::new("Objects").small().strong());
+        }
+        if objects_shown && loose_objects.is_empty() {
             let empty = if any_grouped && !self.scatter.placements.is_empty() {
                 "Every placed object is in a group."
             } else {
@@ -93,55 +153,25 @@ impl EditorApp {
             });
         }
 
-        ui.add_space(4.0);
-        ui.label(RichText::new("Character").small().strong());
-        if self.chars.doc.character.is_none() {
-            ui.label(RichText::new("No character yet. Open a model from the File menu.").weak());
-        } else {
-            let doc = &self.models.doc;
-            let picked = doc.picked_character && doc.picked_bone.is_none();
-            let row =
-                egui::Button::selectable(picked, self.character_name()).min_size(row_size(ui));
-            if ui
-                .add(row)
-                .note("Click to pick. Ctrl+click adds it to what is picked, or takes it out. Its bones are listed below while it is picked.")
-                .clicked()
-            {
-                match how {
-                    Click::Toggle => self.toggle_thing(Thing::Character),
-                    Click::Range => self.pick_thing(Some(Thing::Character), true, false),
-                    Click::Only => self.pick_thing(Some(Thing::Character), false, false),
-                }
-            }
-            let bones: Vec<String> = match self.chars.doc.skeleton() {
-                Some(s) if self.models.doc.picked_character && self.chars.doc.is_rigged() => {
-                    s.bones.iter().map(|b| b.label.clone()).collect()
-                }
-                _ => Vec::new(),
-            };
-            ui.indent("bones", |ui| {
-                for (b, label) in bones.into_iter().enumerate() {
-                    let picked = self.models.doc.picked_bone == Some(b);
-                    let row = egui::Button::selectable(picked, label).min_size(row_size(ui));
-                    if ui.add(row).note("Click to pick this bone.").clicked() {
-                        self.pick_thing(Some(Thing::Bone(b)), false, false);
-                    }
-                }
-            });
+        if show.shows(Show::Sounds) {
+            self.sound_list_rows(ui, how, &mut spots);
         }
 
-        self.sound_list_rows(ui, how, &mut spots);
-
-        ui.add_space(4.0);
-        ui.label(RichText::new("Ground").small().strong());
-        let row = egui::Button::selectable(self.models.doc.picked_ground, "Ground")
-            .min_size(row_size(ui));
-        if ui
-            .add(row)
-            .note("The terrain. Shape it with Sculpt ground.")
-            .clicked()
-        {
-            self.pick_ground();
+        if self.mode != crate::layout::Mode::Scene {
+            self.world_rows(ui);
+        }
+        if crate::hierarchy::row_passes(ui.ctx(), "Ground", Show::World) {
+            ui.add_space(4.0);
+            ui.label(RichText::new("Ground").small().strong());
+            let row = egui::Button::selectable(self.models.doc.picked_ground, "Ground")
+                .min_size(row_size(ui));
+            if ui
+                .add(row)
+                .note("The terrain. Shape it with Sculpt ground.")
+                .clicked()
+            {
+                self.pick_ground();
+            }
         }
         self.drop_group_rows(ui, &spots, strip);
     }
@@ -335,12 +365,25 @@ impl EditorApp {
             self.group_inspector(ui, g);
             return true;
         }
+        self.finish_thing_row_drag(
+            ui.input(|i| i.pointer.any_down()),
+            ui.memory(|m| m.focused()),
+        );
         match self.active_thing() {
             Some(Thing::Object(id)) => self.object_rows(ui, id),
             Some(Thing::Character) => self.character_rows(ui),
             Some(Thing::Bone(b)) => self.bone_rows(ui, b),
             Some(Thing::Sound(id)) => self.sound_rows(ui, id),
-            _ => return false,
+            // A model picked in Scene mode: its whole-model settings, as in
+            // Model mode (its shape is edited there).
+            Some(Thing::Model(_)) => {
+                let before = self.models.doc.active_model().cloned();
+                self.whole_model_sections(ui);
+                if self.models.doc.active_model() != before.as_ref() {
+                    self.models.touch();
+                }
+            }
+            None => return false,
         }
         true
     }
@@ -416,6 +459,8 @@ impl EditorApp {
                 Some(category),
                 &format!("every {object_name}"),
             );
+            // Rules on a Library object are on every copy of it, as its physics is.
+            self.logic_part(ui, &sections, &key, &format!("every {object_name}"), &[]);
         }
     }
 
@@ -424,11 +469,23 @@ impl EditorApp {
             return;
         };
         let home = self.character_home();
-        let name = self.character_name();
-        ui_kit::heading(ui, Kind::Start, &name);
-        if let Some(ch) = &self.chars.doc.character {
-            let key = crate::material_uses::character_key(&ch.name);
-            self.material_slot(ui, key, &name.clone());
+        let name = self.thing_name(Thing::Character);
+        ui_kit::heading(ui, Kind::Start, "Player");
+        match &self.chars.doc.character {
+            Some(ch) => {
+                ui.label(format!("Its body is the character {}.", ch.name))
+                    .note("The character is the player's body: third-person play walks as it.");
+                let key = crate::material_uses::character_key(&ch.name);
+                self.material_slot(ui, key, &name.clone());
+            }
+            None => {
+                ui.label(
+                    RichText::new(
+                        "No character yet, so a practice person walks in third-person. Bring one in from Characters mode.",
+                    )
+                    .weak(),
+                );
+            }
         }
         let mut position = place.position;
         let mut turn = home.turn;
@@ -478,6 +535,13 @@ impl EditorApp {
                 });
             }
             if ui
+                .button("Frame")
+                .note("Moves the camera to show the player from its front.")
+                .clicked()
+            {
+                self.frame_player();
+            }
+            if ui
                 .button("Go to Characters mode")
                 .note("Rigging and clips are there.")
                 .clicked()
@@ -485,6 +549,8 @@ impl EditorApp {
                 self.set_mode(crate::layout::Mode::Characters);
             }
         });
+        ui.separator();
+        self.player_sections(ui);
     }
 
     fn bone_rows(&mut self, ui: &mut egui::Ui, b: usize) {
@@ -821,6 +887,13 @@ impl EditorApp {
             &crate::physics_ui::model_key(id),
             None,
             &model_name,
+        );
+        self.logic_part(
+            ui,
+            &sections,
+            &crate::physics_ui::model_key(id),
+            &model_name,
+            &[],
         );
         sections.show(
             ui,

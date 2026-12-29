@@ -773,13 +773,14 @@ impl EditorApp {
     /// Bottom-centre of the model is placed on the ground at the middle of
     /// the terrain. Returns the offset from model space to world space.
     pub fn character_offset(&self) -> Vec3 {
-        let Some(ch) = &self.chars.doc.character else {
-            return Vec3::ZERO;
-        };
-        let (lo, hi) = ch.mesh.bounds();
         let size = self.terrain.size();
         let (x, z) = (size.x * 0.5, size.y * 0.5);
         let ground = Vec3::new(x, self.terrain.sample(x, z), z);
+        // With no character the player still stands there.
+        let Some(ch) = &self.chars.doc.character else {
+            return ground;
+        };
+        let (lo, hi) = ch.mesh.bounds();
         ground - Vec3::new((lo.x + hi.x) * 0.5, lo.y, (lo.z + hi.z) * 0.5)
     }
 

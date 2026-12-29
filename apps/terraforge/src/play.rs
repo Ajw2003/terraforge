@@ -7,8 +7,7 @@ use eframe::egui::{self, Key, PointerButton, RichText};
 use tf_core::FlyCamera;
 use tf_core::glam::{Vec2, Vec3};
 use tf_play::{
-    Actions, Ground, PlayScene, PlayWorld, PlayerKind, PlayerSettings, Pose, Problem, SPEEDS,
-    SceneThing,
+    Actions, Ground, PlayScene, PlayWorld, PlayerKind, Pose, Problem, SPEEDS, SceneThing,
 };
 
 use crate::app::EditorApp;
@@ -33,9 +32,8 @@ pub const STOP_HINT: &str = "F5 or Esc stops. Your scene is unchanged.";
 #[derive(Default)]
 pub struct PlayState {
     pub session: Option<Session>,
-    /// The player picked for the next Play.
-    pub kind: PlayerKind,
-    pub settings: PlayerSettings,
+    /// How the player plays and every value it plays with (player.rs).
+    pub player: crate::player::PlayerDoc,
     /// Phones through Drop Motion, kept between plays (phones_ui.rs).
     pub phones: crate::phones_ui::PhonesState,
     /// Where saved values (PlayerPrefs) go instead of the user's data
@@ -311,14 +309,37 @@ impl EditorApp {
                 scale: 1.0,
             });
         }
+        let (start, yaw, pitch) = self.play_start();
         PlayScene {
             ground,
             things,
-            start: self.camera.position,
-            yaw: self.camera.yaw,
-            pitch: self.camera.pitch,
+            start,
+            yaw,
+            pitch,
             character: self.play_character(),
         }
+    }
+
+    /// Where play starts and which way it looks (as `FlyCamera`): the free
+    /// camera, and first-person set to start where the camera is, start at
+    /// the editing camera; walking players otherwise start at the player.
+    pub fn play_start(&self) -> (Vec3, f32, f32) {
+        let p = &self.play.player;
+        let at_player = match p.kind {
+            PlayerKind::FreeCamera => false,
+            PlayerKind::FirstPerson => !p.from_camera,
+            PlayerKind::ThirdPerson => true,
+        };
+        if !at_player {
+            return (self.camera.position, self.camera.yaw, self.camera.pitch);
+        }
+        let home = self.character_home();
+        // The player faces +Z turned by its turn; the camera's yaw 0 faces -Z.
+        (
+            home.position,
+            home.turn.to_radians() + std::f32::consts::PI,
+            0.0,
+        )
     }
 
     /// The file this game's saved values (PlayerPrefs) are kept in: one for
@@ -391,7 +412,7 @@ impl EditorApp {
         let scene = self.play_scene();
         self.flush_logic_edits();
         self.flush_game_ui_edits();
-        let mut world = PlayWorld::new(&scene, self.play.kind, self.play.settings);
+        let mut world = PlayWorld::new(&scene, self.play.player.kind, self.play.player.settings);
         world.set_layers(&self.logic.layers);
         let note = world.problems.first().cloned();
         for p in &world.problems {
@@ -418,7 +439,8 @@ impl EditorApp {
         game.set_phones(self.play.phones.hub.clone());
         game.set_controls(&self.logic.controls);
         let scripts = game.running_scripts();
-        let walker = (self.play.kind == PlayerKind::ThirdPerson).then(|| self.walking_character());
+        let walker =
+            (self.play.player.kind == PlayerKind::ThirdPerson).then(|| self.walking_character());
         // Stride of boxes read how fast the feet move in each clip.
         if let Some(l) = walker.as_ref().and_then(|w| w.animator.as_ref()) {
             game.set_strides(
@@ -451,10 +473,10 @@ impl EditorApp {
         self.scatter.play_poses = Some(Default::default());
         self.scatter.objects_dirty = true;
         self.message = match scripts {
-            0 => format!("Playing as {}. {STOP_HINT}", self.play.kind.word()),
+            0 => format!("Playing as {}. {STOP_HINT}", self.play.player.kind.word()),
             n => format!(
                 "Playing as {}, with {n} C# script{} running. {STOP_HINT}",
-                self.play.kind.word(),
+                self.play.player.kind.word(),
                 if n == 1 { "" } else { "s" }
             ),
         };
@@ -1093,7 +1115,7 @@ impl EditorApp {
             egui::UiBuilder::new().max_rect(strip.shrink2(egui::vec2(10.0, 6.0))),
             |ui| {
                 ui.horizontal_centered(|ui| {
-                    ui.label(RichText::new(format!("Playing: {}", self.play.kind.word())).strong());
+                    ui.label(RichText::new(format!("Playing: {}", self.play.player.kind.word())).strong());
                     stop = ui
                         .button("Stop")
                         .note("Stops playing. Your scene is as it was before. Key: F5 or Esc.")
@@ -1248,10 +1270,16 @@ impl EditorApp {
             .add_enabled(self.can_play(), egui::Button::new("Play"))
             .note("Plays your scene: walk on it or fly through it while physics runs. Nothing in the scene changes. Key: F5 or Ctrl+P.");
         egui::ComboBox::from_id_salt("play_as")
-            .selected_text(self.play.kind.word())
+            .selected_text(self.play.player.kind.word())
             .show_ui(ui, |ui| {
                 for k in PlayerKind::ALL {
-                    ui.selectable_value(&mut self.play.kind, k, k.word());
+                    // Saved with the scene, so the change is a History line.
+                    if ui
+                        .selectable_label(self.play.player.kind == k, k.word())
+                        .clicked()
+                    {
+                        self.set_player_kind(k);
+                    }
                 }
             })
             .response
@@ -1413,7 +1441,11 @@ mod tests {
         );
         assert!(!scene.things.iter().any(|t| t.id == bush));
         assert_eq!(scene.ground.width, a.terrain.width());
-        assert_eq!(scene.start, a.camera.position);
+        assert_eq!(
+            scene.start,
+            a.character_home().position,
+            "first-person starts at the player"
+        );
     }
 
     #[test]
@@ -1689,7 +1721,7 @@ mod tests {
         wave.looping = false;
         hero.clips.push(wave);
         a.chars.doc.character = Some(std::sync::Arc::new(hero));
-        a.play.kind = PlayerKind::ThirdPerson;
+        a.play.player.kind = PlayerKind::ThirdPerson;
         // When play starts: PlayClip("Wave").
         let mut rules = Behaviour::new("Waver");
         let start = rules.graph.add(LogicNode::new(Op::PlayStarts), [0.0, 0.0]);
@@ -1748,7 +1780,7 @@ mod tests {
             turn: 90.0,
             size: 1.5,
         });
-        a.play.kind = PlayerKind::ThirdPerson;
+        a.play.player.kind = PlayerKind::ThirdPerson;
         let before = scene_bytes(&a);
         let home = a.character_placement();
         a.start_play();
@@ -1800,7 +1832,7 @@ mod tests {
             .collect();
         assert_eq!(names, ["Player movement", "Player animation"]);
         assert!(!a.has_unsaved_changes(), "a new scene isn't a change");
-        a.play.kind = PlayerKind::ThirdPerson;
+        a.play.player.kind = PlayerKind::ThirdPerson;
         a.start_play();
         let start = a.play.session.as_ref().unwrap().game.world.feet().unwrap();
         let mut seen = std::collections::BTreeSet::new();
@@ -1846,7 +1878,7 @@ mod tests {
     #[test]
     fn third_person_without_a_character_has_a_stand_in() {
         let mut a = editor();
-        a.play.kind = PlayerKind::ThirdPerson;
+        a.play.player.kind = PlayerKind::ThirdPerson;
         a.start_play();
         assert!(a.playing());
         walk_ahead(&mut a, 10);

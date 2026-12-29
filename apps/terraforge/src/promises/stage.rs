@@ -124,6 +124,7 @@ impl Stage {
         a.camera.position = p + Vec3::Y * up;
         a.camera.yaw = 0.0;
         a.camera.pitch = 0.0;
+        a.play.player.from_camera = true;
     }
 
     /// Add a thing of `owner` kind made from `shape`, with its base `lift`
