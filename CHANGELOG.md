@@ -5,6 +5,10 @@ using TerraForge read in Help > What's new is in release-notes/, and each
 pull request adds its line there in a file of its own in release-notes/next/
 (release-notes/README.md).
 
+## 2026-12-30
+
+- Fixed: guide steps say and show where they happen: a Where line and Take me there on every step card; run-throughs run a second time, starting each step from Scene mode and reaching it only with Show me where (`FROM_PLACE`), which found Change how the water looks (needs a water tool) and Make a new terrain (needs Look around); picture lines and rings follow the area the step's words name (`screen::said_area`, test `pictures_put_things_where_the_words_say`), apps/terraforge/src/guide/runthrough.rs, apps/terraforge/src/guide/screen.rs, apps/terraforge/src/guide/pictures.rs, apps/terraforge/src/guide/panel.rs, apps/terraforge/src/guide/list.rs, apps/terraforge/src/guide/tests.rs, apps/terraforge/src/library_ui.rs
+
 ## 2026-12-29
 
 - Changed: version 0.12.0, with the player in the scene, the scene hierarchy, prefabs and linked copies (#151 to #154) and panels that read at a glance (#155 to #158) and the guide column (#160); release-notes/0.12.0.md gathers their lines from release-notes/next/, Cargo.toml, Cargo.lock, release-notes/

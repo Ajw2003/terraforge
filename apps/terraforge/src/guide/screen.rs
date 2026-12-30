@@ -99,6 +99,8 @@ pub struct Scene<'a> {
     pub does: &'a [Do],
     /// Mode tabs use their short names, as a narrow window shows them.
     pub short_modes: bool,
+    /// The step's words, which say where each thing is (`said_area`).
+    pub words: &'a str,
 }
 
 /// Where each part of the window is drawn.
@@ -275,7 +277,7 @@ fn list_title(mode: Mode) -> &'static str {
 }
 
 /// The region of the window a thing to do is drawn at.
-fn region(d: Do, areas: &[Area], shown: &dyn Fn(&str) -> String) -> Area {
+fn region(d: Do, areas: &[Area], words: &str, shown: &dyn Fn(&str) -> String) -> Area {
     let is_mode = |n: &str| {
         Mode::ALL
             .iter()
@@ -300,6 +302,10 @@ fn region(d: Do, areas: &[Area], shown: &dyn Fn(&str) -> String) -> Area {
         | Do::Gizmo
         | Do::Wire(..)
         | Do::Menu(..) => Area::View,
+        // Where the step's words put it ("in the Inspector's Mode list").
+        _ if said_area(d, words).is_some_and(|a| areas.contains(&a)) => {
+            said_area(d, words).unwrap_or(Area::Inspector)
+        }
         _ => areas
             .iter()
             .copied()
@@ -308,6 +314,48 @@ fn region(d: Do, areas: &[Area], shown: &dyn Fn(&str) -> String) -> Area {
             .or_else(|| areas.first().copied())
             .unwrap_or(Area::Inspector),
     }
+}
+
+/// The part of the window the step's words name in the sentence that
+/// names this thing: the place word nearest to the thing's name.
+pub fn said_area(d: Do, words: &str) -> Option<Area> {
+    const PLACES: [(&str, Area); 14] = [
+        ("Inspector", Area::Inspector),
+        ("Tool shelf", Area::Tools),
+        ("on the left", Area::Library),
+        ("left column", Area::Library),
+        ("Logic list", Area::Library),
+        ("Scene list", Area::Library),
+        ("In the scene", Area::Library),
+        ("Screens", Area::Library),
+        ("Library", Area::Library),
+        ("top bar", Area::TopBar),
+        ("row of modes", Area::TopBar),
+        ("Timeline", Area::Bottom),
+        ("3D view", Area::View),
+        ("canvas", Area::View),
+    ];
+    let names = d.names();
+    // The value picked comes before the list's name: "Pick Gold in Material".
+    let name = match d {
+        Do::Choose(_, v) => v,
+        _ => *names.first()?,
+    };
+    let sentence = words.split(". ").find(|s| s.contains(name)).or_else(|| {
+        names
+            .iter()
+            .find_map(|n| words.split(". ").find(|s| s.contains(n)))
+    })?;
+    let at = sentence.find(name).unwrap_or(0);
+    let inside = at..at + name.len();
+    PLACES
+        .iter()
+        .flat_map(|(w, a)| sentence.match_indices(w).map(move |(i, _)| (i, *a)))
+        // "Save to Library" names a button, not the Library.
+        .filter(|(i, _)| !inside.contains(i))
+        .map(|(i, a)| ((i as i64 - at as i64).abs(), a))
+        .min_by_key(|(dist, _)| *dist)
+        .map(|(_, a)| a)
 }
 
 /// Things drawn straight into the 3D view, with no ring of their own.
@@ -319,8 +367,8 @@ fn in_view(d: Do) -> bool {
 }
 
 /// The line under the picture for thing `d`, in words.
-pub fn line(d: Do, areas: &[Area], shown: &dyn Fn(&str) -> String) -> String {
-    let at = match region(d, areas, shown) {
+pub fn line(d: Do, areas: &[Area], words: &str, shown: &dyn Fn(&str) -> String) -> String {
+    let at = match region(d, areas, words, shown) {
         // A name typed into the save window, which opens over everything.
         Area::TopBar if matches!(d, Do::Type(..)) => "",
         Area::TopBar if matches!(d, Do::Choose(..)) => "",
@@ -667,7 +715,7 @@ pub fn draw(p: &egui::Painter, r: Rect, scene: &Scene, ink: &Ink, shown: &dyn Fn
     // A ring with its number, or with none (a menu's name, opened first).
     let mut rings: Vec<(Option<usize>, Rect)> = Vec::new();
     for (n, d) in scene.does.iter().enumerate() {
-        let place = match (region(*d, scene.areas, shown), *d) {
+        let place = match (region(*d, scene.areas, scene.words, shown), *d) {
             (_, d) if in_view(d) => None,
             (_, Do::Keys(_)) => None,
             (Area::TopBar, Do::Menu(m, item)) => {
@@ -713,7 +761,10 @@ pub fn draw(p: &egui::Painter, r: Rect, scene: &Scene, ink: &Ink, shown: &dyn Fn
         };
         if let Some(r) = place {
             if !matches!(d, Do::Press(n) if TABS.contains(n))
-                && !matches!(region(*d, scene.areas, shown), Area::TopBar | Area::Tools)
+                && !matches!(
+                    region(*d, scene.areas, scene.words, shown),
+                    Area::TopBar | Area::Tools
+                )
             {
                 // A control drawn where none was, so the ring has something in it.
                 pen.button(
@@ -972,16 +1023,16 @@ mod tests {
     fn a_menu_step_rings_the_menu_and_its_item() {
         let areas = [Area::TopBar];
         assert_eq!(
-            region(Do::Menu("File", "Save scene"), &areas, &|t| t.into()),
+            region(Do::Menu("File", "Save scene"), &areas, "", &|t| t.into()),
             Area::TopBar
         );
         assert_eq!(
-            line(Do::Menu("File", "Save scene"), &areas, &|t| t.into()),
+            line(Do::Menu("File", "Save scene"), &areas, "", &|t| t.into()),
             "Press File, then Save scene"
         );
         // A menu that isn't Terra Forge's (Unity's) is a close-up only.
         assert_eq!(
-            region(Do::Menu("TerraForge", "Open"), &areas, &|t| t.into()),
+            region(Do::Menu("TerraForge", "Open"), &areas, "", &|t| t.into()),
             Area::View
         );
     }
@@ -990,17 +1041,20 @@ mod tests {
     fn tabs_and_modes_go_to_their_place() {
         let s = |t: &str| t.to_string();
         let areas = [Area::TopBar, Area::Inspector];
-        assert_eq!(region(Do::Press("Inspector"), &areas, &s), Area::Inspector);
-        assert_eq!(region(Do::Press("Terrain"), &areas, &s), Area::TopBar);
-        assert_eq!(region(Do::Press("Paint"), &areas, &s), Area::TopBar);
-        assert_eq!(region(Do::Press("Apply"), &areas, &s), Area::Inspector);
+        assert_eq!(
+            region(Do::Press("Inspector"), &areas, "", &s),
+            Area::Inspector
+        );
+        assert_eq!(region(Do::Press("Terrain"), &areas, "", &s), Area::TopBar);
+        assert_eq!(region(Do::Press("Paint"), &areas, "", &s), Area::TopBar);
+        assert_eq!(region(Do::Press("Apply"), &areas, "", &s), Area::Inspector);
         let both = [Area::Inspector, Area::View];
         assert_eq!(
-            line(Do::Press("Apply"), &both, &s),
+            line(Do::Press("Apply"), &both, "", &s),
             "Press Apply at the top of the 3D view"
         );
         assert_eq!(
-            line(Do::Press("Inspector"), &areas, &s),
+            line(Do::Press("Inspector"), &areas, "", &s),
             "Press the Inspector tab, at the top of the right column"
         );
     }

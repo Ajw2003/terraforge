@@ -16,10 +16,12 @@
 
 use super::paths;
 use super::{GuideDef, Sign, list::*};
-use crate::app::EditorApp;
+use crate::app::{EditorApp, Tool};
+use crate::layout::Mode;
 use crate::monkey::{Harness, Step as Press};
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::Ordering;
 use tf_core::glam::Vec2;
 
 /// One thing done during a step.
@@ -1701,10 +1703,24 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
         if gone_past(&h.app) {
             continue;
         }
+        // The Show me where pass: start each step from somewhere else and let
+        // the step's place bring you to it, so a place that misses the tool
+        // or mode a step needs fails here.
+        // A step in the same place as the one before starts where that one ended.
+        let moved = i == 0 || def.steps[i - 1].place != step.place;
+        let from_place = FROM_PLACE.load(Ordering::Relaxed) && step.place.is_some() && moved;
+        if from_place {
+            h.app.set_mode(Mode::Scene);
+            h.app.tool = Tool::Look;
+            h.step(&Press::Wait(1));
+            h.app.show_me_where();
+            h.step(&Press::Wait(2));
+        }
         let mut gpu = false;
         let mut menu: Option<Press> = None;
         for act in *acts {
             match act {
+                P(line) if from_place && goes_to_a_place(line) => {}
                 P(line) => {
                     let press: Press = line.parse().unwrap();
                     let mut done = h.step(&press);
@@ -2142,6 +2158,26 @@ fn play_phone_games(a: &mut EditorApp) -> Vec<String> {
 
 const CHILD: &str = "guide::runthrough::child";
 
+/// Set for the Show me where pass of the run-throughs.
+static FROM_PLACE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A press of a mode tab or a Tool shelf tool: what Show me where does.
+fn goes_to_a_place(line: &str) -> bool {
+    let Some(name) = line
+        .strip_prefix("click Button \"")
+        .and_then(|l| l.strip_suffix('"'))
+    else {
+        return false;
+    };
+    Mode::ALL
+        .iter()
+        .any(|m| m.label() == name || m.short_label() == name)
+        || Mode::ALL
+            .iter()
+            .flat_map(|m| m.tools())
+            .any(|t| t.label() == name)
+}
+
 /// Every guide, done end to end. Runs in a child test program in a fresh
 /// folder (see the module notes). `GUIDE=<id>` runs one guide only.
 #[test]
@@ -2189,6 +2225,25 @@ fn child() {
     if only.as_deref().is_none_or(|o| o == paths::PHONE_GAMES.id) {
         problems.extend(run_phone_games(&dir));
     }
+    // Again, each step started from Scene mode and brought to its place by
+    // Show me where: every step's place must hold what the step presses.
+    FROM_PLACE.store(true, Ordering::Relaxed);
+    // The Library's detail levels and tags are kept in the working folder:
+    // start them fresh, so the same presses change them again.
+    let _ = std::fs::remove_file(crate::library_ui::catalog_path());
+    let again = dir.join("from-place");
+    std::fs::create_dir_all(&again).unwrap();
+    for run in RUNS {
+        if only.as_deref().is_some_and(|o| o != run.guide.id) {
+            continue;
+        }
+        problems.extend(
+            run_one(run, &again)
+                .into_iter()
+                .map(|p| format!("From Show me where: {p}")),
+        );
+    }
+    FROM_PLACE.store(false, Ordering::Relaxed);
     for p in &problems {
         eprintln!("- {p}");
     }

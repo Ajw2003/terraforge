@@ -493,3 +493,47 @@ fn the_guide_column_folds_and_its_picture_opens_big() {
     h.step(&Press::Wait(2));
     assert!(!h.app.guides.big_picture, "Esc closes it");
 }
+
+/// A step's picture and numbered lines put each thing where the step's
+/// words say it is: "pick VelocityChange in the Inspector's Mode list" is
+/// drawn and listed in the Inspector, not in the left column.
+#[test]
+fn pictures_put_things_where_the_words_say() {
+    use super::pictures::{Area, Do};
+    let mut wrong = Vec::new();
+    for g in ALL {
+        for (i, step) in g.steps.iter().enumerate() {
+            let (areas, does) = super::pictures::picture_for(g, i, step);
+            for d in does.iter() {
+                if matches!(
+                    d,
+                    Do::Keys(_) | Do::Menu(..) | Do::Tool(_) | Do::Wire(..) | Do::Code(_)
+                ) {
+                    continue;
+                }
+                let Some(said) = super::screen::said_area(*d, step.how) else {
+                    continue;
+                };
+                // A mode tab or Play is in the top bar whatever the sentence says.
+                if said == Area::TopBar
+                    || matches!(d, Do::Press(n) if crate::layout::Mode::ALL.iter().any(|m| m.label() == *n) || *n == "Play" || *n == "Stop")
+                {
+                    continue;
+                }
+                let line = super::screen::line(*d, &areas, step.how, &|t| t.to_string());
+                if !areas.contains(&said) {
+                    wrong.push(format!(
+                        "{} / {}: the words put {:?} in {said:?}, but the picture has no {said:?} ({line})",
+                        g.title, step.name, d.names()
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} mismatches:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
