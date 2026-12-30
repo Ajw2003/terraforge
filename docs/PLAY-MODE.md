@@ -13,10 +13,11 @@ Change this note with them.
 1. Pick how you play in the top bar, next to **Play**: **First-person** walks on the ground at a
    person's height; **Third-person** walks as the scene's character with the camera behind it;
    **Free camera** flies through everything.
-2. Press **Play**, F5 or Ctrl+P. Play works in every mode that shows the world in the 3D view
-   (not Materials, Effects or Sound).
+2. Press **Play**, F5 or Ctrl+P. Play works in every mode. Materials, Effects and Sound have no
+   3D view of the scene, so Play shows Scene mode and Stop brings you back. A change waiting for
+   Apply (such as a new terrain) is kept first, as one step Ctrl+Z takes back.
 3. Click the view to look with the mouse, or hold the right button and drag. Tab frees the mouse.
-4. Press **Stop**, F5 or Esc to stop. Your scene is as it was, and nothing goes into History.
+4. Press **Stop**, F5 or Esc to stop. Your scene is as it was, and nothing that moved while playing goes into History.
 
 | Key | First-person | Third-person | Free camera |
 |---|---|---|---|

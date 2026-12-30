@@ -372,6 +372,7 @@ impl EditorApp {
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(!preparing, egui::Button::new("Check the script"))
+                .disabled_note("The scripts are being built now. Wait until it says it is done.")
                 .note("Builds the scene's C# scripts and lists any mistakes, without playing.")
                 .clicked()
             {

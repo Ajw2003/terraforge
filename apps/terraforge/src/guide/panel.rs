@@ -494,6 +494,7 @@ impl EditorApp {
                     running.step > 0,
                     egui::Button::new(RichText::new("Back").size(LINE)).min_size(tall),
                 )
+                .disabled_note("This is the first step.")
                 .note("Go to the step before. Nothing you made is changed.")
                 .clicked()
             {
@@ -528,6 +529,7 @@ impl EditorApp {
                     has_place,
                     egui::Button::new(RichText::new("Show me where").size(LINE)).min_size(tall),
                 )
+                .disabled_note("This step doesn't need a particular mode or tool.")
                 .note("Goes to the mode and tool this step uses. It doesn't do the step for you.")
                 .clicked()
             {

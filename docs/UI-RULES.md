@@ -24,7 +24,7 @@ The layout itself is built in `apps/terraforge/src/layout.rs`.
 1. Uses the fixed regions only: tools in the Tool shelf, settings in the Inspector, no new floating window.
 2. Switching to its mode moves no panel.
 3. Every tool and setting has a plain name that says what it does ("Raise ground", not "Sculpt: Draw").
-4. Every control has a hover card: name, one sentence, shortcut. Write it with `.note("...")` from `crate::help::Note`, never egui's `on_hover_text` (clippy warns).
+4. Every control has a hover card: name, one sentence, shortcut. Write it with `.note("...")` from `crate::help::Note`, never egui's `on_hover_text` (clippy warns). A control that can be grey (`add_enabled`) also gets `.disabled_note("why it is grey and what to do")`, because the hover card doesn't show on grey controls (test `every_grey_control_says_why`).
 5. Technical words are defined in the hover card and listed in the Glossary (`help/glossary.rs`); the hover card then gets its "In the Glossary" line by itself. New keyboard shortcuts go in `help/keys.rs`.
 6. Every icon has a text label.
 7. Every number shows its unit.

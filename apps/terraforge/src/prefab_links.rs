@@ -267,7 +267,7 @@ impl EditorApp {
         });
         let changed = link == Some(Link::Changed);
         if ui
-            .add_enabled(changed, egui::Button::new("Apply to the prefab"))
+            .add_enabled(changed, egui::Button::new("Apply to the prefab")).disabled_note("This copy matches its prefab, so there is nothing to apply.")
             .note("Apply to the prefab\nThe prefab takes this copy's changes, and so does every copy that still follows it. Copies changed on their own keep their change.")
             .clicked()
         {
@@ -275,7 +275,7 @@ impl EditorApp {
             ui.close();
         }
         if ui
-            .add_enabled(changed, egui::Button::new("Revert to the prefab"))
+            .add_enabled(changed, egui::Button::new("Revert to the prefab")).disabled_note("This copy matches its prefab, so there is nothing to revert.")
             .note("Revert to the prefab\nThrows away this copy's changes. It stays where it stands. Ctrl+Z undoes it.")
             .clicked()
         {

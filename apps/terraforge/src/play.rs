@@ -44,6 +44,9 @@ pub struct PlayState {
     pub home: Option<(crate::project::Home, FlyCamera)>,
     /// That scene's name.
     pub home_name: String,
+    /// The mode Play was pressed in when it had no 3D view (Sound,
+    /// Materials, Effects): Stop goes back to it.
+    pub back_to: Option<crate::layout::Mode>,
     /// The level playing in its place, by name.
     pub level: Option<String>,
 }
@@ -361,16 +364,17 @@ impl EditorApp {
         if self.playing() {
             return;
         }
-        if !self.can_play() {
-            self.message = format!(
-                "Play shows the world, so it starts from a mode with the 3D view, not {}.",
-                self.mode.label()
-            );
-            return;
+        // Sound, Materials and Effects have no 3D view: play from Scene, then come back.
+        let back_to = (!self.can_play()).then_some(self.mode);
+        if back_to.is_some() {
+            self.set_mode(crate::layout::Mode::Scene);
         }
-        // A half-done edit is finished first, as it would be on a mode change.
+        self.play.back_to = back_to;
+        // A waiting preview is kept, not lost: Play is "try what I made".
         if self.preview.is_some() {
-            self.cancel_preview();
+            self.apply_preview();
+            self.notices
+                .push("Kept the waiting change before playing. Ctrl+Z takes it back.".into());
         }
         self.flush_logic_edits();
         if crate::csharp_ui::has_scripts(&self.logic.behaviours) {
@@ -472,14 +476,21 @@ impl EditorApp {
         self.models.redraw();
         self.scatter.play_poses = Some(Default::default());
         self.scatter.objects_dirty = true;
-        self.message = match scripts {
-            0 => format!("Playing as {}. {STOP_HINT}", self.play.player.kind.word()),
-            n => format!(
-                "Playing as {}, with {n} C# script{} running. {STOP_HINT}",
-                self.play.player.kind.word(),
-                if n == 1 { "" } else { "s" }
-            ),
-        };
+        let from = self.play.back_to.map_or(String::new(), |m| {
+            format!(
+                "Showing the Scene view to play; Stop goes back to {}. ",
+                m.label()
+            )
+        });
+        self.message = from
+            + &match scripts {
+                0 => format!("Playing as {}. {STOP_HINT}", self.play.player.kind.word()),
+                n => format!(
+                    "Playing as {}, with {n} C# script{} running. {STOP_HINT}",
+                    self.play.player.kind.word(),
+                    if n == 1 { "" } else { "s" }
+                ),
+            };
     }
 
     pub fn stop_play(&mut self, ctx: Option<&egui::Context>) {
@@ -504,6 +515,9 @@ impl EditorApp {
             free_mouse(ctx);
         }
         self.message = "Stopped playing. Your scene is as it was.".into();
+        if let Some(m) = self.play.back_to.take() {
+            self.set_mode(m);
+        }
     }
 
     pub fn toggle_play_mode(&mut self, ctx: Option<&egui::Context>) {
@@ -1129,7 +1143,7 @@ impl EditorApp {
                         pause = Some(!paused);
                     }
                     step = ui
-                        .add_enabled(paused, egui::Button::new("Step"))
+                        .add_enabled(paused, egui::Button::new("Step")).disabled_note("Pause first. Then Step runs one sixtieth of a second at a time.")
                         .note("While paused, runs one sixtieth of a second.")
                         .clicked();
                     ui.label("Speed");
@@ -1267,7 +1281,7 @@ impl EditorApp {
             return;
         }
         let play = ui
-            .add_enabled(self.can_play(), egui::Button::new("Play"))
+            .button("Play")
             .note("Plays your scene: walk on it or fly through it while physics runs. Nothing in the scene changes. Key: F5 or Ctrl+P.");
         egui::ComboBox::from_id_salt("play_as")
             .selected_text(self.play.player.kind.word())
@@ -1449,17 +1463,43 @@ mod tests {
     }
 
     #[test]
-    fn play_starts_only_where_the_world_is_shown() {
+    fn play_from_a_mode_without_a_view_plays_from_scene_and_comes_back() {
         let mut a = editor();
-        a.mode = Mode::Materials;
+        a.mode = Mode::Sound;
         a.start_play();
-        assert!(!a.playing());
-        assert!(a.message.contains("3D view"), "{}", a.message);
-        a.mode = Mode::Scene;
-        a.toggle_play_mode(None);
         assert!(a.playing());
+        assert_eq!(a.mode, Mode::Scene);
+        assert!(a.message.contains("goes back to Sound"), "{}", a.message);
         a.toggle_play_mode(None);
         assert!(!a.playing());
+        assert_eq!(a.mode, Mode::Sound);
+        // From a mode with a view, Stop stays put.
+        a.mode = Mode::Terrain;
+        a.toggle_play_mode(None);
+        a.toggle_play_mode(None);
+        assert_eq!(a.mode, Mode::Terrain);
+    }
+
+    #[test]
+    fn play_keeps_a_waiting_terrain_change() {
+        let mut a = editor();
+        a.mode = Mode::Terrain;
+        let before = a.terrain.clone();
+        let mut hills = tf_terrain::Heightmap::flat(a.terrain.width(), a.terrain.depth(), 1.0);
+        tf_terrain::add_hills(&mut hills, 7, crate::app::HILL_HEIGHT);
+        a.preview_new_terrain("Made a new hilly terrain", "", hills, false);
+        assert!(a.preview.is_some());
+        a.start_play();
+        assert!(a.playing());
+        a.stop_play(None);
+        assert!(a.terrain != before, "the new terrain was kept");
+        assert!(
+            a.notices
+                .iter()
+                .any(|n| n.contains("Kept the waiting change"))
+        );
+        a.undo();
+        assert!(a.terrain == before, "Ctrl+Z takes it back");
     }
 
     #[test]

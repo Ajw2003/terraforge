@@ -102,7 +102,7 @@ impl EditorApp {
         let count = self.fx.sim.particles.len();
         let mut note = format!("{count} particles   {:.1} s", self.fx.sim.time);
         if self.settings.reduce_motion && !self.fx.playing {
-            note += "   Reduce motion is on: press Play to see it move";
+            note += "   Reduce motion is on: press Play the effect to see it move";
         } else if !self.fx.playing {
             note += "   Paused";
         }

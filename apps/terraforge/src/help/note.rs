@@ -86,3 +86,41 @@ fn with_glossary_line(response: &Response, text: WidgetText) -> WidgetText {
         .data_mut(|d| d.insert_temp(hovered_terms_id(), terms));
     WidgetText::from(job)
 }
+
+#[cfg(test)]
+mod tests {
+    /// A grey button with only a hover note says nothing: egui shows
+    /// `on_hover_text` only on buttons you can press. So every
+    /// `add_enabled` gets a `disabled_note` saying why it is grey.
+    #[test]
+    fn every_grey_control_says_why() {
+        fn walk(dir: &std::path::Path, out: &mut Vec<String>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    let text = std::fs::read_to_string(&p).unwrap();
+                    let lines: Vec<&str> = text.lines().collect();
+                    for (i, l) in lines.iter().enumerate() {
+                        let near = &lines[i..(i + 12).min(lines.len())];
+                        if l.contains(".add_enabled(")
+                            && !near.iter().any(|n| n.contains("disabled_note"))
+                        {
+                            out.push(format!("{}:{}", p.display(), i + 1));
+                        }
+                    }
+                }
+            }
+        }
+        let mut missing = Vec::new();
+        walk(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut missing,
+        );
+        assert!(
+            missing.is_empty(),
+            "add .disabled_note(why it is grey) at: {missing:#?}"
+        );
+    }
+}

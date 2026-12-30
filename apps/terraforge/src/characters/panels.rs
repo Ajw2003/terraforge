@@ -28,6 +28,7 @@ impl EditorApp {
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(doc.step != RigStep::Bring, egui::Button::new("Back"))
+                .disabled_note("This is the first step.")
                 .note("Go to the step before. Nothing you made is changed.")
                 .clicked()
             {
@@ -302,6 +303,7 @@ impl EditorApp {
                 self.chars.doc.character.is_some(),
                 egui::Button::new("Place joint markers"),
             )
+            .disabled_note("Bring in a model first, under Bring in a model.")
             .note(
                 "Shows a preview of where the joints would go. Nothing changes until you keep it.",
             )

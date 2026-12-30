@@ -785,7 +785,7 @@ impl EditorApp {
                         ui.add_enabled(
                             s.outline,
                             egui::Slider::new(&mut s.outline_percent, 0.2..=6.0).suffix(" %"),
-                        )
+                        ).disabled_note("Tick the outline box first.")
                         .note("Outline thickness, as a share of the picture's shorter side.");
                         ui.color_edit_button_srgb(&mut s.outline_colour)
                             .note("Outline colour.");
@@ -905,14 +905,14 @@ impl EditorApp {
         ui.horizontal(|ui| {
             let ok = plan.is_ok();
             if ui
-                .add_enabled(ok, egui::Button::new("Preview"))
+                .add_enabled(ok, egui::Button::new("Preview")).disabled_note("Fix what the line above says first.")
                 .note("Draws the first picture here so you can check it. Nothing is saved.")
                 .clicked()
             {
                 self.start_art_job(max_side, true);
             }
             if ui
-                .add_enabled(ok, egui::Button::new("Save pictures"))
+                .add_enabled(ok, egui::Button::new("Save pictures")).disabled_note("Fix what the line above says first.")
                 .note("Saves every picture listed above as a PNG file, and a list Unity reads to set them up.")
                 .clicked()
             {

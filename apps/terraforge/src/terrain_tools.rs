@@ -479,7 +479,7 @@ impl EditorApp {
                             .add_enabled(
                                 !baking,
                                 egui::Button::selectable(false, &entry.doc.name),
-                            )
+                            ).disabled_note("A texture is being baked now. Wait until it is done.")
                             .note(
                                 "A texture from the Textures page. Bakes its pictures and makes \
                                  a material from them, then paints this layer with it. It repeats \
@@ -568,21 +568,21 @@ impl EditorApp {
         let count = self.paint.layers().len();
         ui.horizontal_wrapped(|ui| {
             if ui
-                .add_enabled(i > 0, egui::Button::new("Move up"))
+                .add_enabled(i > 0, egui::Button::new("Move up")).disabled_note("This layer is already at the top.")
                 .note("Moves the layer up the list. Its paint stays where it is.")
                 .clicked()
             {
                 self.move_layer(i, i - 1);
             }
             if ui
-                .add_enabled(i + 1 < count, egui::Button::new("Move down"))
+                .add_enabled(i + 1 < count, egui::Button::new("Move down")).disabled_note("This layer is already at the bottom.")
                 .note("Moves the layer down the list. Its paint stays where it is.")
                 .clicked()
             {
                 self.move_layer(i, i + 1);
             }
             if ui
-                .add_enabled(count < MAX_LAYERS, egui::Button::new("Copy layer"))
+                .add_enabled(count < MAX_LAYERS, egui::Button::new("Copy layer")).disabled_note("There are as many layers as there can be.")
                 .note(format!(
                     "Adds a copy of {name} below it, with the same colour and material and half of its paint, so the ground looks the same. Up to {MAX_LAYERS} layers."
                 ))
@@ -675,6 +675,7 @@ impl EditorApp {
                             !new_name.is_empty() && !taken,
                             egui::Button::new("Add layer"),
                         )
+                        .disabled_note("Type a name that no other layer has.")
                         .note(hover)
                         .clicked()
                     {
@@ -1194,7 +1195,13 @@ impl EditorApp {
         }
     }
 
-    fn preview_new_terrain(&mut self, label: &str, summary: &str, hm: Heightmap, auto_paint: bool) {
+    pub(crate) fn preview_new_terrain(
+        &mut self,
+        label: &str,
+        summary: &str,
+        hm: Heightmap,
+        auto_paint: bool,
+    ) {
         let mut paint = PaintLayers::new(hm.width(), hm.depth(), self.paint.layers().to_vec());
         if auto_paint {
             paint.auto_paint(&hm);

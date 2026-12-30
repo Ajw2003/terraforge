@@ -185,10 +185,14 @@ impl EditorApp {
         let path = self.movie_path();
         let frames = self.render_range().1 - self.render_range().0 + 1;
         let can = !(self.tl.render.format == Format::Mp4 && self.tl.render.ffmpeg.is_none());
-        let b = ui.add_enabled(
-            can,
-            egui::Button::new(RichText::new("Render movie").strong()),
-        );
+        let b = ui
+            .add_enabled(
+                can,
+                egui::Button::new(RichText::new("Render movie").strong()),
+            )
+            .disabled_note(
+                "MP4 needs ffmpeg, which wasn't found. Pick another format, or install ffmpeg.",
+            );
         let b = b.note(format!(
             "Makes {frames} frames at {} frames per second, seen through the shot camera, into {}. The editor keeps working while it renders.",
             self.tl.seq.fps,

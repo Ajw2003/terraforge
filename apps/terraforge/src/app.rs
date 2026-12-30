@@ -395,6 +395,9 @@ impl EditorApp {
         // The new scene's player moves by boxes, so the code can be read.
         tf_logic::player_code::add_to(&mut app.logic.behaviours);
         app.logic.after_load();
+        // Open looking at the whole scene: no tool that changes the ground on the first click.
+        app.mode = Mode::Scene;
+        app.tool = Tool::Look;
         // A new install starts with "What do you want to make?".
         app.guides.picker_open = !had_settings;
         if let Some(from) = notes.updated_from {
@@ -551,6 +554,10 @@ impl EditorApp {
     /// Change mode. Only the Tool shelf and Inspector contents change.
     pub fn set_mode(&mut self, mode: Mode) {
         self.mode = mode;
+        // The opening "Ready. ... fly around" hint only fits modes with a 3D view.
+        if self.message.starts_with("Ready.") {
+            self.message = format!("{}: {}", mode.label(), mode.help());
+        }
         if !mode.tools().contains(&self.tool) {
             // Paint and Scatter opens ready to paint, since its Inspector
             // shows the paint brush; other modes start by looking around.
