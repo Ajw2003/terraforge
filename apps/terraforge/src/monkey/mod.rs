@@ -287,6 +287,27 @@ impl<A: Target> Harness<A> {
         self.run_frame(Vec::new(), none);
     }
 
+    /// Press the left button at `from`, move to `to` in small steps and let
+    /// go there, as a person drags from one dot to another.
+    pub fn mouse_drag(&mut self, from: egui::Pos2, to: egui::Pos2) {
+        let none = egui::Modifiers::NONE;
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: none,
+        };
+        self.run_frame(vec![egui::Event::PointerMoved(from)], none);
+        self.run_frame(vec![button(from, true)], none);
+        for i in 1..=8 {
+            let pos = from + (to - from) * (i as f32 / 8.0);
+            self.run_frame(vec![egui::Event::PointerMoved(pos)], none);
+        }
+        self.run_frame(vec![button(to, false)], none);
+        self.run_frame(Vec::new(), none);
+        self.run_frame(Vec::new(), none);
+    }
+
     /// Move the mouse to `pos`, press `key` with the mouse there, then let
     /// two frames pass.
     pub fn key_at(&mut self, pos: egui::Pos2, key: egui::Key) {

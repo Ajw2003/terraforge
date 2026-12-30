@@ -410,53 +410,110 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         ],
         "phone_marble" => &[
             p!(
-                &[TopBar, Tools, Inspector],
+                &[Inspector],
                 &[
                     Choose("Add a shape", "Ball (rings)"),
-                    Type("Name", "Marble"),
-                    Press("Pushed by physics")
+                    Press("Add"),
+                    Type("Name", "Marble")
                 ]
             ),
+            p!(&[Inspector], &[Open("Physics"), Press("Pushed by physics")]),
             p!(
-                &[TopBar, Library],
+                &[Library],
                 &[
-                    Press("Logic"),
+                    Press("Logic list"),
                     Choose("Game rules on", "Model: Marble"),
                     Press("Add a behaviour")
                 ]
             ),
+            p!(&[Library, View], &[Press("Boxes"), Press("Every step")]),
             p!(
-                &[Library, View, Inspector],
+                &[Library, View],
+                &[Type("Search boxes", "add force"), Press("Add force")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "phone tilt"), Press("Phone tilt")]
+            ),
+            p!(
+                &[View],
                 &[
                     Wire("Every step", "Then", "Add force", "Go"),
-                    Wire("Phone tilt", "Move", "Add force", "Force"),
-                    Choose("Mode", "VelocityChange")
+                    Wire("Phone tilt", "Move", "Add force", "Force")
                 ]
             ),
             p!(
-                &[Inspector, Tools, View],
-                &[
-                    Type("Name", "Wall"),
-                    Type("Size", "4, 1, 0.3"),
-                    Tool("Move")
-                ]
+                &[View, Inspector],
+                &[Press("Add force"), Choose("Mode", "VelocityChange")]
+            ),
+        ],
+        "phone_marble_goal" => &[
+            p!(
+                &[TopBar, Inspector],
+                &[Press("Play"), Press("Phones"), Slider("Lean right")]
             ),
             p!(
-                &[Inspector, View],
+                &[Inspector],
                 &[
                     Choose("Add a shape", "Cylinder"),
-                    Type("Name", "Goal"),
-                    Tick("Trigger zone")
+                    Press("Add"),
+                    Type("Name", "Goal")
+                ]
+            ),
+            p!(&[Tools, View], &[Tool("Move"), Gizmo]),
+            p!(&[Inspector], &[Open("Physics"), Tick("Trigger zone")]),
+            p!(
+                &[Library],
+                &[
+                    Press("Logic list"),
+                    Choose("Game rules on", "Model: Goal"),
+                    Press("Add a behaviour")
                 ]
             ),
             p!(
-                &[Library, View, Inspector],
+                &[Library, View],
                 &[
-                    Wire("When something enters", "Then", "Show text", "Go"),
-                    Wire("Show text", "Then", "Buzz phone", "Go"),
-                    Type("Text", "You win!")
+                    Press("When something enters"),
+                    Type("Search boxes", "show text"),
+                    Press("Show text")
                 ]
             ),
+            p!(
+                &[View],
+                &[Wire("When something enters", "Then", "Show text", "Go")]
+            ),
+            p!(
+                &[View, Inspector],
+                &[Press("Show text"), Type("Text", "You win!")]
+            ),
+        ],
+        "phone_marble_wall" => &[
+            p!(
+                &[Inspector],
+                &[
+                    Choose("Add a shape", "Cube"),
+                    Press("Add"),
+                    Type("Name", "Wall")
+                ]
+            ),
+            p!(
+                &[Inspector],
+                &[
+                    Open("Place, turn and size"),
+                    Type("Size", "4"),
+                    Type("z", "0.3")
+                ]
+            ),
+            p!(&[Tools, View], &[Tool("Move"), Gizmo]),
+            p!(
+                &[Library],
+                &[Press("Logic list"), Choose("Game rules on", "Model: Goal")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "buzz phone"), Press("Buzz phone")]
+            ),
+            p!(&[View], &[Wire("Show text", "Then", "Buzz phone", "Go")]),
             p!(
                 &[TopBar, Inspector],
                 &[Press("Play"), Press("Phones"), Slider("Lean right")]

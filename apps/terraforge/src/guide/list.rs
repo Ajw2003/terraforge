@@ -1192,17 +1192,59 @@ pub const PHONE_READY: GuideDef = GuideDef {
     ],
 };
 
+/// The open rules have a box titled `title`.
+fn has_box(a: &EditorApp, title: &str) -> bool {
+    a.logic.current().is_some_and(|b| {
+        b.graph
+            .nodes()
+            .iter()
+            .any(|n| n.kind.op.word().title == title)
+    })
+}
+
+/// The open rules have a box titled `title` with this text typed in it.
+fn said(a: &EditorApp, title: &str, text: &str) -> bool {
+    a.logic.current().is_some_and(|b| {
+        b.graph.nodes().iter().any(|n| {
+            n.kind.op.word().title == title
+                && n.kind
+                    .values
+                    .iter()
+                    .any(|v| matches!(v, Some(tf_logic::Value::Text(t)) if t == text))
+        })
+    })
+}
+
+/// The two models with these names stand at least `m` metres apart.
+fn apart(a: &EditorApp, one: &str, other: &str, m: f32) -> bool {
+    match (model(a, one), model(a, other)) {
+        (Some(x), Some(y)) => x.transform.translation.distance(y.transform.translation) >= m,
+        _ => false,
+    }
+}
+
+// Each Tilt step is done in one window with at most three things, so its
+// picture can ring every one of them, dots included.
+
 pub const PHONE_MARBLE: GuideDef = GuideDef {
     id: "phone_marble",
-    title: "Tilt: roll a marble to the goal",
-    result: "A marble that rolls the way the phone leans, a wall to steer around, and a goal that says You win.",
+    title: "Tilt 1: roll a marble by leaning",
+    result: "A marble that rolls the way the phone leans.",
     group: Group::Game,
     practice: Some(&practice::PHONE_READY),
     steps: &[
         Step {
             name: "Add the marble",
-            how: "Press Model, then Look around in the Tool shelf. Under Add a shape pick Ball (rings) and press Add, then F. Type Marble in Name. Open Physics and press Pushed by physics.",
-            sign: Sign::When("a ball called Marble is pushed by physics", |a| {
+            how: "In the Inspector on the right, under Add a shape, pick Ball (rings) in the list and press Add. Then type Marble in Name, at the top of the Inspector.",
+            sign: Sign::When("there is a model called Marble", |a| {
+                model(a, "Marble").is_some()
+            }),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Let it roll",
+            how: "Lower down in the Inspector, open Physics and press Pushed by physics.",
+            sign: Sign::When("the Marble is pushed by physics", |a| {
                 physics_of(a, "Marble")
                     .is_some_and(|s| s.moves == tf_physics::Moves::PushedByPhysics)
             }),
@@ -1210,45 +1252,179 @@ pub const PHONE_MARBLE: GuideDef = GuideDef {
         },
         Step {
             name: "Give the marble rules",
-            how: "Press Logic in the row of modes, then Logic list on the left. Pick Model: Marble under Game rules on, then press Add a behaviour.",
+            how: "Press Logic list at the top left. Pick Model: Marble in the Game rules on list under it, then press Add a behaviour.",
             sign: Sign::When("the Marble has rules open", |a| rules_on(a, "Marble")),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Roll it with tilt",
-            how: "Press Boxes. Add Every step, open Physics for Add force and Phones for Phone tilt. Link Then to Go, and Move to Force. Click Add force and pick VelocityChange in the Inspector's Mode list.",
-            sign: Sign::When("Phone tilt is linked to Add force", |a| {
-                linked(a, "Every step", "Add force", "")
-                    && linked(a, "Phone tilt", "Add force", "VelocityChange")
+            name: "Add an Every step box",
+            how: "Press Boxes, next to Logic list. Under When, click Every step. Its box appears on the canvas in the middle.",
+            sign: Sign::When("the rules have an Every step box", |a| {
+                has_box(a, "Every step")
             }),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Add a wall to steer around",
-            how: "Press Model. Pick Cube and press Add. Type Wall in Name. Under Place, turn and size, type 4, 1 and 0.3 in Size. Pick Move (W) and drag it beside the marble.",
-            sign: Sign::When("a resized cube called Wall", |a| resized(a, "Wall")),
-            place: with(Mode::Model, Tool::Look),
+            name: "Add an Add force box",
+            how: "Click Search boxes, under Add a box, and type add force. Then click Add force in the list under it.",
+            sign: Sign::When("the rules have an Add force box", |a| {
+                has_box(a, "Add force")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Phone tilt box",
+            how: "Type phone tilt in Search boxes, in place of add force. Then click Phone tilt in the list under it.",
+            sign: Sign::When("the rules have a Phone tilt box", |a| {
+                has_box(a, "Phone tilt")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link the boxes",
+            how: "On the canvas, drag from Then, the dot right of Every step, to Go, the top dot left of Add force. Then drag from Move, right of Phone tilt, to Force, left of Add force.",
+            sign: Sign::When("Every step and Phone tilt are linked to Add force", |a| {
+                linked(a, "Every step", "Add force", "") && linked(a, "Phone tilt", "Add force", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Push at once",
+            how: "Click the title of the Add force box on the canvas. In the Inspector on the right, pick VelocityChange in the Mode list.",
+            sign: Sign::When("Add force pushes with VelocityChange", |a| {
+                linked(a, "Phone tilt", "Add force", "VelocityChange")
+            }),
+            place: at(Mode::Logic),
+        },
+    ],
+};
+
+pub const PHONE_MARBLE_GOAL: GuideDef = GuideDef {
+    id: "phone_marble_goal",
+    title: "Tilt 2: a goal that says You win",
+    result: "A goal the marble rolls into, and words that say You win when it does.",
+    group: Group::Game,
+    practice: Some(&practice::PHONE_MARBLE_ROLLS),
+    steps: &[
+        Step {
+            name: "Try the roll",
+            how: "Press Play at the top. Press Phones, next to Stop, and drag Lean right: the marble rolls right. Press Stop, then Next step.",
+            sign: Sign::You,
+            place: None,
         },
         Step {
             name: "Add the goal",
-            how: "Under Add a shape pick Cylinder and press Add. Type Goal in Name, and 1.5, 0.1 and 1.5 in Size. Move it past the wall. Open Physics and tick Trigger zone, so the marble rolls in.",
-            sign: Sign::When("a Goal that is a trigger zone", |a| {
-                physics_of(a, "Goal").is_some_and(|s| s.trigger_zone)
+            how: "In the Inspector on the right, under Add a shape, pick Cylinder in the list and press Add. Then type Goal in Name, at the top of the Inspector.",
+            sign: Sign::When("there is a model called Goal", |a| {
+                model(a, "Goal").is_some()
             }),
             place: with(Mode::Model, Tool::Look),
         },
         Step {
-            name: "Say You win",
-            how: "Press Logic, then Logic list, pick Model: Goal and press Add a behaviour. From Boxes add When something enters, Show text and Buzz phone. Link Then to Go, and Then on Show text to Go on Buzz phone. Type You win! in Text.",
-            sign: Sign::When("Show text is linked to Buzz phone", |a| {
+            name: "Move the goal away",
+            how: "Press Move in the Tool shelf on the left (key W). In the 3D view, drag the goal's red arrow until it stands about 5 metres from the marble.",
+            sign: Sign::When("the Goal is 3 metres or more from the Marble", |a| {
+                apart(a, "Goal", "Marble", 3.0)
+            }),
+            place: with(Mode::Model, Tool::Move),
+        },
+        Step {
+            name: "Let the marble roll in",
+            how: "In the Inspector, open Physics and tick Trigger zone. Things roll into a trigger zone instead of bumping into it.",
+            sign: Sign::When("the Goal is a trigger zone", |a| {
+                physics_of(a, "Goal").is_some_and(|s| s.trigger_zone)
+            }),
+            place: with(Mode::Model, Tool::Move),
+        },
+        Step {
+            name: "Give the goal rules",
+            how: "Press Logic list at the top left. Pick Model: Goal in the Game rules on list under it, then press Add a behaviour.",
+            sign: Sign::When("the Goal has rules open", |a| rules_on(a, "Goal")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add the two boxes",
+            how: "Press Boxes and click When something enters, under When. Then type show text in Search boxes and click Show text.",
+            sign: Sign::When("the rules have When something enters and Show text", |a| {
+                has_box(a, "When something enters") && has_box(a, "Show text")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link them",
+            how: "On the canvas, drag from Then, the top dot right of When something enters, to Go, the top dot left of Show text.",
+            sign: Sign::When("When something enters is linked to Show text", |a| {
                 linked(a, "When something enters", "Show text", "")
-                    && linked(a, "Show text", "Buzz phone", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Say You win",
+            how: "Click the title of the Show text box on the canvas. In the Inspector on the right, type You win! in Text.",
+            sign: Sign::When("Show text says You win!", |a| {
+                said(a, "Show text", "You win!")
+            }),
+            place: at(Mode::Logic),
+        },
+    ],
+};
+
+pub const PHONE_MARBLE_WALL: GuideDef = GuideDef {
+    id: "phone_marble_wall",
+    title: "Tilt 3: a wall, a buzz, then play",
+    result: "A wall to steer round, a buzz you feel on a real phone when you win, and the whole game played.",
+    group: Group::Game,
+    practice: Some(&practice::PHONE_MARBLE_GOAL),
+    steps: &[
+        Step {
+            name: "Add the wall",
+            how: "In the Inspector on the right, under Add a shape, pick Cube in the list and press Add. Then type Wall in Name, at the top of the Inspector.",
+            sign: Sign::When("there is a model called Wall", |a| {
+                model(a, "Wall").is_some()
+            }),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Make it long and thin",
+            how: "In the Inspector, open Place, turn and size. Type 4 in the x box after Size, and 0.3 in the z box.",
+            sign: Sign::When("the Wall is resized", |a| resized(a, "Wall")),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Put it in the way",
+            how: "Press Move in the Tool shelf on the left (key W). In the 3D view, drag the wall's arrows until it stands between the marble and the goal.",
+            sign: Sign::When("the Wall has moved off the Marble", |a| {
+                apart(a, "Wall", "Marble", 1.0)
+            }),
+            place: with(Mode::Model, Tool::Move),
+        },
+        Step {
+            name: "Open the goal's rules",
+            how: "Press Logic list at the top left. Pick Model: Goal (1) in the Game rules on list under it: (1) is its one behaviour. Its rules open on the canvas.",
+            sign: Sign::When("the Goal's rules are open in Logic mode", |a| {
+                a.mode == Mode::Logic && rules_on(a, "Goal")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Buzz phone box",
+            how: "Press Boxes, next to Logic list. Type buzz phone in Search boxes and click Buzz phone in the list under it.",
+            sign: Sign::When("the rules have a Buzz phone box", |a| {
+                has_box(a, "Buzz phone")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Buzz after the words",
+            how: "On the canvas, drag from Then, the dot right of Show text, to Go, the top dot left of Buzz phone.",
+            sign: Sign::When("Show text is linked to Buzz phone", |a| {
+                linked(a, "Show text", "Buzz phone", "")
             }),
             place: at(Mode::Logic),
         },
         Step {
             name: "Play it",
-            how: "Press Model, click Marble in the scene list and press F. Press Play, then Phones beside Stop. Drag Lean right and Tip away: the marble rolls that way. Steer it round the wall into the goal.",
+            how: "Press Play at the top, then Phones next to Stop. Drag Lean right and Tip away to roll the marble round the wall into the goal.",
             sign: Sign::Playing,
             place: None,
         },
@@ -2212,7 +2388,7 @@ pub const SEND_SCREENS: GuideDef = GuideDef {
 };
 
 /// Every guide, in the order the Help > Guides list shows them within a group.
-pub const ALL: [&GuideDef; 48] = [
+pub const ALL: [&GuideDef; 50] = [
     &LOOK_INSIDE,
     &NEW_TERRAIN,
     &PAINT_GROUND,
@@ -2240,6 +2416,8 @@ pub const ALL: [&GuideDef; 48] = [
     &RULE_IN_CSHARP,
     &PHONE_READY,
     &PHONE_MARBLE,
+    &PHONE_MARBLE_GOAL,
+    &PHONE_MARBLE_WALL,
     &PHONE_SAFE,
     &PHONE_BELL,
     &PHONE_AIM,

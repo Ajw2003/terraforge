@@ -701,7 +701,8 @@ impl EditorApp {
             };
             ui_kit::heading(ui, Kind::Start, &m.name.clone());
             ui.label("Name");
-            ui.text_edit_singleline(&mut m.name);
+            let r = ui.text_edit_singleline(&mut m.name);
+            ui_kit::name_text(&r, "Name", &m.name);
             if let Some(s) = stats {
                 let with = if m.modifiers.iter().any(|slot| slot.enabled) {
                     " (with modifiers)"
@@ -786,7 +787,8 @@ impl EditorApp {
                 ui.horizontal(|ui| {
                     for (c, v) in ["x", "y", "z"].iter().zip(t.translation.as_mut()) {
                         ui.label(*c);
-                        ui.add(egui::DragValue::new(v).speed(0.05).max_decimals(3));
+                        let r = ui.add(egui::DragValue::new(v).speed(0.05).max_decimals(3));
+                        ui_kit::name_number(&r, &format!("Place {c}"), f64::from(*v));
                     }
                 });
                 ui.label("Turn (degrees)");
@@ -813,12 +815,13 @@ impl EditorApp {
                 ui.horizontal(|ui| {
                     for (c, v) in ["x", "y", "z"].iter().zip(t.scale.as_mut()) {
                         ui.label(*c);
-                        ui.add(
+                        let r = ui.add(
                             egui::DragValue::new(v)
                                 .speed(0.01)
                                 .range(0.001..=1000.0)
                                 .max_decimals(3),
                         );
+                        ui_kit::name_number(&r, &format!("Size {c}"), f64::from(*v));
                     }
                 });
             },

@@ -39,8 +39,23 @@ enum Act {
     /// Let frames pass until this is true, for work done in the
     /// background (a texture bake), for at most a minute.
     Until(fn(&EditorApp) -> bool),
+    /// Drag with the mouse from the dot named `.1` on the newest box titled
+    /// `.0` to the dot named `.3` on the newest box titled `.2`, as a person
+    /// links two boxes on the Logic canvas.
+    Link(&'static str, &'static str, &'static str, &'static str),
+    /// Click the newest box with this title on the Logic canvas with the
+    /// mouse, so the Inspector shows it.
+    PickBox(&'static str),
+    /// Type in Search boxes, above the boxes on the left in Logic mode.
+    Search(&'static str),
+    /// Open the list whose name starts with `.0` (its note follows on the
+    /// next line) and pick `.1` in it.
+    Pick(&'static str, &'static str),
 }
 use Act::*;
+
+/// What Search boxes is called on screen: its name and note.
+const SEARCH_BOXES: &str = "Search boxes\nShows only boxes whose name, C# words, note or group has every word you type, as the Library's search does. Try float, += or timer. Esc empties it.";
 
 struct Run {
     guide: &'static GuideDef,
@@ -151,6 +166,92 @@ fn wire(a: &mut EditorApp, from: &str, out: usize, to: &str, inp: usize) {
     {
         eprintln!("  ({from} doesn't link to {to}: {e:?})");
     }
+}
+
+/// The newest box titled `title` on the open rules, and its place on the
+/// canvas and size.
+fn box_at(a: &EditorApp, title: &str) -> Option<(tf_graph::NodeId, [f32; 2], [f32; 2])> {
+    let b = a.logic.current()?;
+    b.graph
+        .nodes()
+        .iter()
+        .rev()
+        .find(|n| n.kind.op.word().title == title)
+        .map(|n| (n.id, n.pos, crate::graph_view::node_size(&n.kind)))
+}
+
+/// Which of the box's dots has this name: its right (output) dots, or its
+/// left (input) ones.
+fn dot_named(a: &EditorApp, id: tf_graph::NodeId, output: bool, name: &str) -> Option<usize> {
+    let n = a.logic.current()?.graph.node(id)?;
+    (0..32).find(|&i| {
+        let p = if output {
+            n.kind.output(i)
+        } else {
+            n.kind.input(i)
+        };
+        p.is_some_and(|p| p.name == name)
+    })
+}
+
+/// Drag from one box's dot to another's with real mouse events. Says what
+/// went wrong when a box or dot isn't there, is off the canvas, or the drag
+/// made no link. Gives the two dots' places, to ring in a step picture.
+fn drag_link(
+    h: &mut Harness<EditorApp>,
+    from: &str,
+    out: &str,
+    to: &str,
+    inp: &str,
+) -> Result<(egui::Pos2, egui::Pos2), String> {
+    let (f, fpos, _) = box_at(&h.app, from).ok_or(format!("no {from} box"))?;
+    let (t, tpos, _) = box_at(&h.app, to).ok_or(format!("no {to} box"))?;
+    let fp =
+        dot_named(&h.app, f, true, out).ok_or(format!("{from} has no {out} dot on its right"))?;
+    let tp =
+        dot_named(&h.app, t, false, inp).ok_or(format!("{to} has no {inp} dot on its left"))?;
+    let view = &h.app.logic.view;
+    let (a, z) = (
+        view.pin_screen(fpos, true, fp),
+        view.pin_screen(tpos, false, tp),
+    );
+    let canvas = view.canvas_rect();
+    for (p, what) in [
+        (a, format!("{out} on {from}")),
+        (z, format!("{inp} on {to}")),
+    ] {
+        if !canvas.contains(p) {
+            return Err(format!(
+                "{what} is off the canvas, so a person can't drag it"
+            ));
+        }
+    }
+    h.mouse_drag(a, z);
+    let linked = h.app.logic.current().is_some_and(|b| {
+        b.graph
+            .links()
+            .iter()
+            .any(|l| l.from.node == f && l.from.pin == fp && l.to.node == t && l.to.pin == tp)
+    });
+    if linked {
+        Ok((a, z))
+    } else {
+        Err(format!(
+            "dragging {out} on {from} to {inp} on {to} made no link"
+        ))
+    }
+}
+
+/// Click a box's title on the canvas with the mouse. Gives where it clicked.
+fn click_box(h: &mut Harness<EditorApp>, title: &str) -> Result<egui::Rect, String> {
+    let (_, pos, size) = box_at(&h.app, title).ok_or(format!("no {title} box"))?;
+    let r = h.app.logic.view.screen_rect(pos, size);
+    let at = r.center_top() + egui::vec2(0.0, 10.0 * h.app.logic.view.zoom());
+    if !h.app.logic.view.canvas_rect().contains(at) {
+        return Err(format!("{title} is off the canvas"));
+    }
+    h.mouse_click(at, egui::PointerButton::Primary);
+    Ok(r)
 }
 
 /// Type a name into the picked box's name, as in the Inspector.
@@ -364,10 +465,22 @@ fn text_box(a: &mut EditorApp, title: &str, pin: usize, t: &str) {
     b.graph.node_mut(id).unwrap().kind.values[pin] = Some(tf_logic::Value::Text(t.into()));
 }
 
-fn link_tilt(a: &mut EditorApp) {
-    name_box(a, "Add force", "VelocityChange");
-    wire(a, "Every step", 0, "Add force", 0);
-    wire(a, "Phone tilt", 0, "Add force", 2);
+fn model<'a>(a: &'a EditorApp, name: &str) -> Option<&'a tf_model::Model> {
+    a.models.doc.list.models.iter().find(|m| m.name == name)
+}
+
+/// Drag the picked model with Move's arrows to `x` and `z` metres from the
+/// Marble, as a person does in the 3D view.
+fn beside_marble(a: &mut EditorApp, name: &str, x: f32, z: f32) {
+    let Some(at) = model(a, "Marble").map(|m| m.transform.translation) else {
+        eprintln!("  (no Marble to move {name} beside)");
+        return;
+    };
+    the_model(a, |m| {
+        m.transform.translation.x = at.x + x;
+        m.transform.translation.z = at.z + z;
+    });
+    a.flush_model_edits();
 }
 
 /// When something enters, Show text saying `says`, then Buzz phone.
@@ -938,7 +1051,9 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "Ball (rings)""#),
                 P(r#"click ComboBox """#),
                 P(r#"click Button "Add""#),
-                Do(|a| shape(a, "Marble", [1.0; 3], patch(0))),
+                P(r#"type TextInput "Name" "Marble""#),
+            ],
+            &[
                 P(r#"click DisclosureTriangle "Physics""#),
                 P(r#"click Button "Pushed by physics""#),
             ],
@@ -953,42 +1068,40 @@ static RUNS: &[Run] = &[
             &[
                 P(r#"click Button "Boxes""#),
                 P(r#"click Button "Every step""#),
-                P(r#"click DisclosureTriangle "Physics""#),
-                P(r#"click Button "Add force""#),
-                P(r#"click DisclosureTriangle "Phones""#),
-                P(r#"click Button "Phone tilt""#),
-                Do(link_tilt),
-                P("wait 3"),
+            ],
+            &[Search("add force"), P(r#"click Button "Add force""#)],
+            &[Search("phone tilt"), P(r#"click Button "Phone tilt""#)],
+            &[
+                Link("Every step", "Then", "Add force", "Go"),
+                Link("Phone tilt", "Move", "Add force", "Force"),
+            ],
+            &[PickBox("Add force"), Pick("Mode", "VelocityChange")],
+        ],
+    },
+    Run {
+        guide: &PHONE_MARBLE_GOAL,
+        practice: true,
+        steps: &[
+            &[
+                PLAY,
+                P(r#"click Button "Phones""#),
+                P(r#"click Button "Stop""#),
+                NEXT,
             ],
             &[
                 P(r#"click Button "Model""#),
-                P(r#"click ComboBox """#),
-                P(r#"click Button "Cube""#),
-                P(r#"click ComboBox """#),
-                P(r#"click Button "Add""#),
-                Do(|a| {
-                    shape(
-                        a,
-                        "Wall",
-                        [4.0, 1.0, 0.3],
-                        patch(0) + tf_core::glam::Vec3::new(2.5, 0.0, -2.5),
-                    )
-                }),
-                P("wait 3"),
-            ],
-            &[
+                P(r#"click Button "Look around""#),
                 P(r#"click ComboBox """#),
                 P(r#"click Button "Cylinder""#),
                 P(r#"click ComboBox """#),
                 P(r#"click Button "Add""#),
-                Do(|a| {
-                    shape(
-                        a,
-                        "Goal",
-                        [1.5, 0.1, 1.5],
-                        patch(0) + tf_core::glam::Vec3::new(5.0, 0.0, 0.0),
-                    )
-                }),
+                P(r#"type TextInput "Name" "Goal""#),
+            ],
+            &[
+                P(r#"click Button "Move""#),
+                Do(|a| beside_marble(a, "Goal", 5.0, 0.0)),
+            ],
+            &[
                 P(r#"click DisclosureTriangle "Physics""#),
                 P(r#"click CheckBox "Trigger zone""#),
             ],
@@ -999,15 +1112,58 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "Model: Goal""#),
                 P("key escape"),
                 P(r#"click Button "Add a behaviour""#),
+            ],
+            &[
                 P(r#"click Button "Boxes""#),
                 P(r#"click Button "When something enters""#),
-                P(r#"click DisclosureTriangle "Do""#),
+                Search("show text"),
                 P(r#"click Button "Show text""#),
-                P(r#"click DisclosureTriangle "Phones""#),
-                P(r#"click Button "Buzz phone""#),
-                Do(|a| link_says(a, "You win!")),
-                P("wait 3"),
             ],
+            &[Link("When something enters", "Then", "Show text", "Go")],
+            &[
+                PickBox("Show text"),
+                P(r#"type TextInput "Text" "You win!""#),
+            ],
+        ],
+    },
+    Run {
+        guide: &PHONE_MARBLE_WALL,
+        practice: true,
+        steps: &[
+            &[
+                P(r#"click Button "Model""#),
+                P(r#"click Button "Look around""#),
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Cube""#),
+                P(r#"click ComboBox """#),
+                P(r#"click Button "Add""#),
+                P(r#"type TextInput "Name" "Wall""#),
+            ],
+            &[
+                P(r#"click DisclosureTriangle "Place, turn and size""#),
+                P(r#"set SpinButton "Size x" 4"#),
+                P(r#"set SpinButton "Size z" 0.3"#),
+            ],
+            &[
+                P(r#"click Button "Move""#),
+                Do(|a| beside_marble(a, "Wall", 2.5, -2.5)),
+            ],
+            &[
+                P(r#"click Button "Logic""#),
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Any(&[
+                    r#"click Button "Model: Goal (1)""#,
+                    r#"click Button "Model: Goal""#,
+                ]),
+                P("key escape"),
+            ],
+            &[
+                P(r#"click Button "Boxes""#),
+                Search("buzz phone"),
+                P(r#"click Button "Buzz phone""#),
+            ],
+            &[Link("Show text", "Then", "Buzz phone", "Go")],
             &[PLAY],
         ],
     },
@@ -1752,11 +1908,23 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
         }
         let mut gpu = false;
         let mut menu: Option<Press> = None;
+        let pictures =
+            std::env::var_os("TF_STEP_PICTURES").filter(|_| !FROM_PLACE.load(Ordering::Relaxed));
+        let mut rings: Vec<String> = Vec::new();
         for act in *acts {
             match act {
                 P(line) if from_place && goes_to_a_place(line) => {}
                 P(line) => {
                     let press: Press = line.parse().unwrap();
+                    if pictures.is_some()
+                        && let Press::Click(w) = &press
+                        && let Some(r) = h.seen().iter().find(|s| s.widget == *w).and_then(|s| s.rect)
+                    {
+                        rings.push(format!(
+                            "{{\"kind\":\"box\",\"x0\":{},\"y0\":{},\"x1\":{},\"y1\":{},\"what\":{:?}}}",
+                            r.min.x, r.min.y, r.max.x, r.max.y, w.label
+                        ));
+                    }
                     let mut done = h.step(&press);
                     // The guide says "open" a section or menu, which may
                     // already be open (so the press closed it), or a menu
@@ -1804,6 +1972,84 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
                     f(&mut h.app);
                     h.step(&Press::Wait(2));
                 }
+                Link(from, out, to, inp) => match drag_link(h, from, out, to, inp) {
+                    Ok((a, z)) => rings.push(format!(
+                        "{{\"kind\":\"link\",\"ax\":{},\"ay\":{},\"zx\":{},\"zy\":{},\"what\":{:?}}}",
+                        a.x, a.y, z.x, z.y, format!("{out} on {from} to {inp} on {to}")
+                    )),
+                    Err(e) => {
+                        problems.push(format!("{} / step {} \"{}\": {e}", def.title, i + 1, step.name));
+                        break;
+                    }
+                },
+                Search(text) => {
+                    let w = crate::monkey::Widget {
+                        role: "TextInput".into(),
+                        label: SEARCH_BOXES.into(),
+                        nth: 1,
+                    };
+                    if let Some(r) = h.rect_of(&w) {
+                        rings.push(format!(
+                            "{{\"kind\":\"box\",\"x0\":{},\"y0\":{},\"x1\":{},\"y1\":{},\"what\":{:?}}}",
+                            r.min.x, r.min.y, r.max.x, r.max.y, format!("Type {text}")
+                        ));
+                    }
+                    let ok = h.step(&Press::Type(w, (*text).into()));
+                    if !ok {
+                        problems.push(format!(
+                            "{} / step {} \"{}\": can't find Search boxes. On screen: {}",
+                            def.title,
+                            i + 1,
+                            step.name,
+                            on_screen(h)
+                        ));
+                        break;
+                    }
+                }
+                Pick(list, item) => {
+                    let w = h
+                        .seen()
+                        .iter()
+                        .find(|x| {
+                            x.widget.role == "ComboBox"
+                                && x.widget.label.lines().next() == Some(*list)
+                        })
+                        .map(|x| (x.widget.clone(), x.rect));
+                    let picked = w.is_some_and(|(w, r)| {
+                        if let Some(r) = r {
+                            rings.push(format!(
+                                "{{\"kind\":\"box\",\"x0\":{},\"y0\":{},\"x1\":{},\"y1\":{},\"what\":{:?}}}",
+                                r.min.x, r.min.y, r.max.x, r.max.y, format!("{item} in {list}")
+                            ));
+                        }
+                        h.step(&Press::Click(w))
+                            && h.step(&Press::Click(crate::monkey::Widget {
+                                role: "Button".into(),
+                                label: (*item).into(),
+                                nth: 1,
+                            }))
+                    });
+                    if !picked {
+                        problems.push(format!(
+                            "{} / step {} \"{}\": can't pick {item} in {list}. On screen: {}",
+                            def.title,
+                            i + 1,
+                            step.name,
+                            on_screen(h)
+                        ));
+                        break;
+                    }
+                }
+                PickBox(title) => match click_box(h, title) {
+                    Ok(r) => rings.push(format!(
+                        "{{\"kind\":\"box\",\"x0\":{},\"y0\":{},\"x1\":{},\"y1\":{},\"what\":{:?}}}",
+                        r.min.x, r.min.y, r.max.x, r.max.y, title
+                    )),
+                    Err(e) => {
+                        problems.push(format!("{} / step {} \"{}\": {e}", def.title, i + 1, step.name));
+                        break;
+                    }
+                },
                 CantRunHere => {
                     gpu = true;
                     h.app.guide_next();
@@ -1818,6 +2064,9 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
             }
         }
         h.step(&Press::Wait(3));
+        if let Some(out) = &pictures {
+            save_step_picture(h, std::path::Path::new(out), def.id, i, rings);
+        }
         let seen = h
             .app
             .guide
@@ -2188,6 +2437,27 @@ fn play_phone_games(a: &mut EditorApp) -> Vec<String> {
     }
     a.stop_play(None);
     problems
+}
+
+/// With `TF_STEP_PICTURES=<folder>`: the real window after each step, drawn
+/// by the app's own code, and beside it the places to ring: the controls the
+/// step pressed and the two dots of each link it dragged.
+fn save_step_picture(
+    h: &mut Harness<EditorApp>,
+    out: &Path,
+    guide: &str,
+    i: usize,
+    rings: Vec<String>,
+) {
+    let dir = out.join(guide);
+    std::fs::create_dir_all(&dir).unwrap();
+    let png = dir.join(format!("{:02}.png", i + 1));
+    crate::scene_groups::picture::draw(&mut h.app, &png);
+    std::fs::write(
+        dir.join(format!("{:02}.json", i + 1)),
+        format!("[{}]", rings.join(",")),
+    )
+    .unwrap();
 }
 
 const CHILD: &str = "guide::runthrough::child";

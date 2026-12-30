@@ -304,6 +304,30 @@ impl GraphView {
         .intersect(self.last_rect)
     }
 
+    /// Where a node's pin is on screen, as of the last frame: an output pin
+    /// on its right edge, an input pin on its left.
+    #[cfg(test)]
+    pub fn pin_screen(&self, pos: [f32; 2], output: bool, pin: usize) -> Pos2 {
+        let off = if output {
+            output_offset(pin)
+        } else {
+            input_offset(pin)
+        };
+        self.last_rect.min + self.pan + (vec2(pos[0], pos[1]) + off) * self.zoom
+    }
+
+    /// The canvas on screen, as of the last frame.
+    #[cfg(test)]
+    pub fn canvas_rect(&self) -> Rect {
+        self.last_rect
+    }
+
+    /// How far the canvas is zoomed in: 1 is the boxes' own size.
+    #[cfg(test)]
+    pub fn zoom(&self) -> f32 {
+        self.zoom
+    }
+
     /// Move the view the least amount so a node at `pos` of `size` shows.
     pub fn show_area(&mut self, pos: [f32; 2], size: [f32; 2]) {
         let view = self.last_rect.shrink(20.0);

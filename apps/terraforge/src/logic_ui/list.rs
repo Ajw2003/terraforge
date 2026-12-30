@@ -95,6 +95,8 @@ impl EditorApp {
                         self.logic.owner = Some(o.key.clone());
                         self.logic.open = 0;
                         self.logic.view = GraphView::default();
+                        // An old search would hide the boxes these rules start from.
+                        self.logic.search.clear();
                     }
                 }
             })

@@ -77,6 +77,8 @@ pub const PHONE_GAMES: PathDef = PathDef {
     guides: &[
         &PHONE_READY,
         &PHONE_MARBLE,
+        &PHONE_MARBLE_GOAL,
+        &PHONE_MARBLE_WALL,
         &PHONE_SAFE,
         &PHONE_BELL,
         &PHONE_AIM,

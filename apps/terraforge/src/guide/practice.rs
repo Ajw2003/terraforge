@@ -142,3 +142,120 @@ pub static PHONE_READY: Practice = Practice {
         a.history = Default::default();
     },
 };
+
+/// What Tilt part 1 leaves you with: a scene ready for phone games and a
+/// marble pushed by physics, with rules that roll it the way the phone leans.
+pub static PHONE_MARBLE_ROLLS: Practice = Practice {
+    what: "A scene ready for phone games, with a marble that rolls the way the pretend phone leans.",
+    build: |a| {
+        (PHONE_READY.build)(a);
+        a.set_mode(crate::layout::Mode::Model);
+        a.tool = crate::app::Tool::Look;
+        let ball = tf_model::Primitive::presets()
+            .into_iter()
+            .find(|(n, _)| *n == "Ball (rings)")
+            .map(|(_, p)| p)
+            .unwrap_or(tf_model::Primitive::Cube { size: 1.0 });
+        a.add_shape("Marble", ball);
+        let Some(id) = a.models.doc.active else {
+            return;
+        };
+        let key = crate::physics_ui::model_key(id);
+        a.physics.by_key.insert(
+            key.clone(),
+            tf_physics::Settings {
+                moves: tf_physics::Moves::PushedByPhysics,
+                ..Default::default()
+            },
+        );
+        use tf_graph::{InPin, OutPin};
+        use tf_logic::{LogicNode, Op};
+        let mut g = tf_graph::Graph::new();
+        let every = g.add(LogicNode::new(Op::EveryStep), [0.0, 0.0]);
+        let mut push = LogicNode::new(Op::AddForce);
+        push.name = "VelocityChange".into();
+        let push = g.add(push, [0.0, 0.0]);
+        let tilt = g.add(LogicNode::new(Op::PhoneTilt), [0.0, 0.0]);
+        let _ = g.connect(
+            OutPin {
+                node: every,
+                pin: 0,
+            },
+            InPin { node: push, pin: 0 },
+        );
+        let _ = g.connect(OutPin { node: tilt, pin: 0 }, InPin { node: push, pin: 2 });
+        tf_graph::auto_arrange(
+            &mut g,
+            crate::graph_view::node_size,
+            tf_graph::ArrangeSpacing::default(),
+            Some(every),
+        );
+        let mut b = tf_logic::Behaviour {
+            name: "Marble".into(),
+            graph: g,
+            ..Default::default()
+        };
+        b.declare_missing();
+        a.logic.behaviours.insert(key, vec![b]);
+        a.models.generation += 1;
+        a.history = Default::default();
+    },
+};
+
+/// What Tilt part 2 leaves you with: the rolling marble, and a goal 5 m
+/// away that is a trigger zone and says You win! when something enters.
+pub static PHONE_MARBLE_GOAL: Practice = Practice {
+    what: "The rolling marble, and a goal 5 metres away that says You win! when the marble rolls in.",
+    build: |a| {
+        (PHONE_MARBLE_ROLLS.build)(a);
+        let cylinder = tf_model::Primitive::presets()
+            .into_iter()
+            .find(|(n, _)| *n == "Cylinder")
+            .map(|(_, p)| p)
+            .unwrap_or(tf_model::Primitive::Cube { size: 1.0 });
+        a.add_shape("Goal", cylinder);
+        let Some(id) = a.models.doc.active else {
+            return;
+        };
+        if let Some(m) = a.models.doc.list.get_mut(id) {
+            m.transform.translation.x += 5.0;
+        }
+        let key = crate::physics_ui::model_key(id);
+        a.physics.by_key.insert(
+            key.clone(),
+            tf_physics::Settings {
+                trigger_zone: true,
+                ..Default::default()
+            },
+        );
+        use tf_graph::{InPin, OutPin};
+        use tf_logic::{LogicNode, Op};
+        let mut g = tf_graph::Graph::new();
+        let enters = g.add(LogicNode::new(Op::SomethingEnters), [0.0, 0.0]);
+        let mut show = LogicNode::new(Op::ShowText);
+        show.values[1] = Some(tf_logic::Value::Text("You win!".into()));
+        let show = g.add(show, [0.0, 0.0]);
+        let _ = g.connect(
+            OutPin {
+                node: enters,
+                pin: 0,
+            },
+            InPin { node: show, pin: 0 },
+        );
+        tf_graph::auto_arrange(
+            &mut g,
+            crate::graph_view::node_size,
+            tf_graph::ArrangeSpacing::default(),
+            Some(enters),
+        );
+        let mut b = tf_logic::Behaviour {
+            name: "Goal".into(),
+            graph: g,
+            ..Default::default()
+        };
+        b.declare_missing();
+        a.logic.behaviours.insert(key, vec![b]);
+        a.models.generation += 1;
+        a.history = Default::default();
+    },
+};
