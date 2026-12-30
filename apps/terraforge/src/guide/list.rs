@@ -720,7 +720,7 @@ pub const FALL_AND_ROLL: GuideDef = GuideDef {
 pub const CHOOSE_PLAYER: GuideDef = GuideDef {
     id: "choose_player",
     title: "Choose your player",
-    result: "A character with a skeleton that you walk as, standing where your game starts.",
+    result: "A ready-to-walk character that you walk as, standing where your game starts.",
     group: Group::Game,
     practice: Some(&practice::HILLS),
     steps: &[
@@ -733,20 +733,14 @@ pub const CHOOSE_PLAYER: GuideDef = GuideDef {
             place: None,
         },
         Step {
-            name: "Bring in a character",
-            how: "Press Characters and Rigging in the row of modes, then Practice person in the Inspector, or Open a model file... for your own. A scene has one character, and it is the player.",
+            name: "Bring in a ready-to-walk person",
+            how: "Press Characters and Rigging in the row of modes, then Ready-to-walk person at the top of the Inspector. It has a skeleton already, so it walks. A scene has one character, and it is the player.",
             sign: Sign::Change(Part::Characters, "Brought in"),
             place: at(Mode::Characters),
         },
         Step {
-            name: "Give it a skeleton",
-            how: "In the Rigging steps, press Next step until Pick the body type, then press Place joint markers in the Inspector. Press Next step, then Make skeleton and skin and Make this skeleton. Now its legs walk.",
-            sign: Sign::Change(Part::Characters, "skeleton"),
-            place: at(Mode::Characters),
-        },
-        Step {
             name: "Move it to the start",
-            how: "Press Model in the row of modes and click Practice person in the In the scene list on the left. Pick Move in the Tool shelf (W) and drag the arrows to where the game starts.",
+            how: "Press Model in the row of modes and click Ready-to-walk person in the In the scene list on the left. Pick Move in the Tool shelf (W) and drag the arrows to where the game starts.",
             sign: Sign::Change(Part::Characters, "Moved"),
             place: with(Mode::Model, Tool::Move),
         },

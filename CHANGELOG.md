@@ -5,6 +5,10 @@ using TerraForge read in Help > What's new is in release-notes/, and each
 pull request adds its line there in a file of its own in release-notes/next/
 (release-notes/README.md).
 
+## 2026-12-30
+
+- Added: Ready-to-walk person (`load_ready_person`, `characters::ready_person`, shared with Play's stand-in): the practice person rigged for Two legs with starter clips, first in Bring in a model, opens at Try a pose with markers kept; Choose your player drops Give it a skeleton (5 steps), runthrough and step picture updated; test `a_ready_to_walk_person_walks_with_no_rigging_and_undoes`, apps/terraforge/src/characters/mod.rs, apps/terraforge/src/characters/panels.rs, apps/terraforge/src/play.rs, apps/terraforge/src/guide/list.rs, apps/terraforge/src/guide/runthrough.rs, apps/terraforge/src/guide/pictures.rs, docs/CHARACTERS.md
+
 ## 2026-12-29
 
 - Changed: version 0.12.0, with the player in the scene, the scene hierarchy, prefabs and linked copies (#151 to #154) and panels that read at a glance (#155 to #158) and the guide column (#160); release-notes/0.12.0.md gathers their lines from release-notes/next/, Cargo.toml, Cargo.lock, release-notes/

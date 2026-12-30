@@ -161,12 +161,7 @@ struct WalkingCharacter {
 /// A practice person with a skeleton, for third-person play in a scene
 /// with no character.
 fn stand_in_person() -> tf_anim::Character {
-    let mut ch = tf_anim::samples::Sample::Person.build();
-    let markers =
-        tf_anim::rig::fit_markers(&ch.mesh, tf_anim::BodyType::TwoLegs, Default::default());
-    ch.rig(&markers, tf_anim::weights::WeightOptions::default());
-    ch.name = "Practice person".into();
-    ch
+    crate::characters::ready_person("Practice person").0
 }
 
 impl EditorApp {

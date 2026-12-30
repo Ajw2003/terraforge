@@ -795,15 +795,7 @@ static RUNS: &[Run] = &[
             ],
             &[
                 P(r#"click Button "Characters and Rigging""#),
-                P(r#"click Button "Practice person""#),
-            ],
-            &[
-                NEXT,
-                P(r#"click Button "Place joint markers""#),
-                P(r#"click Button "Place these markers""#),
-                NEXT,
-                P(r#"click Button "Make skeleton and skin""#),
-                P(r#"click Button "Make this skeleton""#),
+                P(r#"click Button "Ready-to-walk person""#),
             ],
             &[CantRunHere],
             &[PLAY],

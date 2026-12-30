@@ -658,15 +658,14 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             p!(&[TopBar], &[Choose("Next to Play", "Third-person")]),
             p!(
                 &[TopBar, Inspector],
-                &[Press("Characters and Rigging"), Press("Practice person")]
-            ),
-            p!(
-                &[Right, Inspector],
-                &[Press("Place joint markers"), Press("Make this skeleton")]
+                &[
+                    Press("Characters and Rigging"),
+                    Press("Ready-to-walk person")
+                ]
             ),
             p!(
                 &[TopBar, Library, Tools, View],
-                &[Press("Practice person"), Tool("Move"), Gizmo]
+                &[Press("Ready-to-walk person"), Tool("Move"), Gizmo]
             ),
             p!(&[TopBar], &[Press("Play"), Keys("W A S D")]),
             p!(&[TopBar], &[Press("Stop"), Keys("Esc")]),

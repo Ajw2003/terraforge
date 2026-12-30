@@ -32,6 +32,16 @@ use tf_anim::weights::WeightOptions;
 use tf_anim::{BodyType, Character, Markers, Pose, Skeleton};
 use tf_core::glam::{Mat4, Quat, Vec3};
 
+/// The practice person with joint markers fitted and a skeleton made from
+/// them, as the Rigging steps would make it.
+pub(crate) fn ready_person(name: &str) -> (Character, Markers) {
+    let mut ch = Sample::Person.build();
+    let markers = tf_anim::rig::fit_markers(&ch.mesh, BodyType::TwoLegs, FitOptions::default());
+    ch.rig(&markers, WeightOptions::default());
+    ch.name = name.into();
+    (ch, markers)
+}
+
 /// The steps of the rigging guide, in order.
 #[derive(
     Clone,
@@ -86,7 +96,7 @@ impl RigStep {
     pub fn how(self) -> &'static str {
         match self {
             Self::Bring => {
-                "Open a model file (.glb, .gltf, .fbx or .obj), drop one onto the window, or pick a practice model in the Inspector."
+                "Open a model file (.glb, .gltf, .fbx or .obj), drop one onto the window, or pick a practice model in the Inspector. Ready-to-walk person comes with its skeleton made."
             }
             Self::Face => {
                 "The model should stand upright with its face toward you. If it does not, use the turn buttons in the Inspector."
@@ -635,6 +645,22 @@ impl EditorApp {
         }
     }
 
+    /// A practice person that already has its skeleton, skin and walking
+    /// clips, so a first game needs no rigging.
+    pub fn load_ready_person(&mut self) {
+        let (ch, markers) = ready_person("Ready-to-walk person");
+        self.chars.body_choice = BodyType::TwoLegs;
+        let mut doc = Self::new_character_doc(ch);
+        doc.markers = Some(markers);
+        doc.skeleton_from_file = false;
+        doc.step = RigStep::Pose;
+        self.reset_character_view(Vec::new());
+        self.character_change("Brought in a ready-to-walk person", |d| *d = doc);
+        self.set_mode(Mode::Characters);
+        self.frame_character();
+        self.message = "Brought in a ready-to-walk person: it has a skeleton and walking clips, so it is the player and can walk straight away. You can undo this.".into();
+    }
+
     pub fn load_sample(&mut self, sample: Sample) {
         self.chars.body_choice = sample_body(sample);
         self.replace_character(
@@ -835,5 +861,45 @@ impl EditorApp {
         self.camera.pitch = -0.15;
         self.camera.frame(lo, hi);
         self.message = "Moved the camera to show the whole character.".into();
+    }
+}
+
+#[cfg(test)]
+mod ready_tests {
+    use crate::app::EditorApp;
+    use crate::layout::{LayoutState, Mode};
+
+    #[test]
+    fn a_ready_to_walk_person_walks_with_no_rigging_and_undoes() {
+        let dir = std::env::temp_dir().join(format!("tf_ready_person_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut a = EditorApp::start(
+            dir,
+            crate::settings::Settings::default(),
+            crate::left_off::LeftOff::default(),
+            LayoutState::default(),
+            None,
+        );
+        a.load_ready_person();
+        assert_eq!(a.mode, Mode::Characters);
+        assert!(a.chars.doc.is_rigged(), "it has a skeleton");
+        let ch = a.chars.doc.character.clone().unwrap();
+        assert!(!ch.clips.is_empty(), "it has walking clips");
+        assert!(
+            a.chars.doc.markers.is_some(),
+            "its markers can still be moved"
+        );
+        a.mode = Mode::Scene;
+        a.play.player.kind = tf_play::PlayerKind::ThirdPerson;
+        a.start_play();
+        assert!(a.playing());
+        assert!(
+            !a.notices.iter().any(|n| n.contains("no character")),
+            "it plays as the person, not a stand-in"
+        );
+        a.stop_play(None);
+        a.undo();
+        assert!(a.chars.doc.character.is_none());
     }
 }
