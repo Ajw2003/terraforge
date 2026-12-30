@@ -936,27 +936,41 @@ static RUNS: &[Run] = &[
         steps: &[
             &[
                 P(r#"click Button "File""#),
+                Shot,
                 P(r#"click Button "New scene  (Ctrl+N)""#),
             ],
-            &[MODE_TERRAIN, P(r#"click Button "New flat terrain""#), APPLY],
+            &[Shot, MODE_TERRAIN, Shot, P(r#"click Button "Look around""#)],
+            &[
+                Shot,
+                P(r#"click Button "New flat terrain""#),
+                Shot,
+                Any(&[r#"click Button "Apply""#, r#"click Button "Apply (Enter)""#]),
+            ],
             &[
                 P(
                     r#"click ComboBox "How you play: First-person walks on the ground at a person's height; Third-person walks as the scene's character with the camera behind it; Free camera flies through everything.""#,
                 ),
+                Shot,
                 P(r#"click Button "Free camera""#),
             ],
             &[
+                Shot,
                 P(r#"click Button "Logic""#),
                 P(RULES_ON),
+                Shot,
                 P(r#"click Button "The player (2)""#),
                 P("key escape"),
+                Shot,
                 P(r#"click Button "Delete""#),
                 P(r#"click Button "Delete""#),
             ],
             &[
                 P(r#"click Button "Window""#),
+                Shot,
                 P(r#"click Button "Phones""#),
+                Shot,
                 P(r#"click Button "Add a pretend phone""#),
+                Shot,
                 P(r#"click Button "Inspector""#),
             ],
         ],
@@ -2466,10 +2480,19 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
                         h.step(m);
                         done = h.step(&press);
                     }
-                    let opens = line.starts_with("click DisclosureTriangle")
-                        || ["File", "Edit", "View", "Help"]
-                            .iter()
-                            .any(|m| *line == format!("click Button \"{m}\""));
+                    let top_menu = ["File", "Edit", "View", "Window", "Layout", "Help"]
+                        .iter()
+                        .any(|m| *line == format!("click Button \"{m}\""));
+                    let opens = line.starts_with("click DisclosureTriangle") || top_menu;
+                    // A mouse click on a menu's item closes the menu; a
+                    // click by name doesn't, so close it as the mouse would
+                    // (it would cover the next step's pictures).
+                    let from_top_menu = menu
+                        .as_ref()
+                        .is_some_and(|m| matches!(m, Press::Click(w) if w.role == "Button"));
+                    if done && from_top_menu && !opens {
+                        h.step(&"key escape".parse().unwrap());
+                    }
                     if !line.starts_with("wait") {
                         menu = opens.then_some(press.clone());
                     }

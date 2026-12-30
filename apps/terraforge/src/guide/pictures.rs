@@ -386,9 +386,10 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         ],
         "phone_ready" => &[
             p!(&[TopBar], &[Menu("File", "New scene")]),
+            p!(&[TopBar, Tools], &[Press("Terrain"), Tool("Look around")]),
             p!(
-                &[TopBar, Inspector, View],
-                &[Press("Terrain"), Press("New flat terrain"), Press("Apply")]
+                &[Inspector, View],
+                &[Press("New flat terrain"), Press("Apply")]
             ),
             p!(&[TopBar], &[Choose("Next to Play", "Free camera")]),
             p!(

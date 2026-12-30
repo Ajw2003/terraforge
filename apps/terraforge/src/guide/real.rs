@@ -681,6 +681,60 @@ pub static REAL: &[(&str, usize, &[&[u8]])] = &[
         ],
     ),
     (
+        "phone_ready",
+        1,
+        &[
+            include_bytes!("../../assets/guide_steps/phone_ready/1-0.jpg"),
+            include_bytes!("../../assets/guide_steps/phone_ready/1-1.jpg"),
+        ],
+    ),
+    (
+        "phone_ready",
+        2,
+        &[
+            include_bytes!("../../assets/guide_steps/phone_ready/2-0.jpg"),
+            include_bytes!("../../assets/guide_steps/phone_ready/2-1.jpg"),
+            include_bytes!("../../assets/guide_steps/phone_ready/2-2.jpg"),
+        ],
+    ),
+    (
+        "phone_ready",
+        3,
+        &[
+            include_bytes!("../../assets/guide_steps/phone_ready/3-0.jpg"),
+            include_bytes!("../../assets/guide_steps/phone_ready/3-1.jpg"),
+            include_bytes!("../../assets/guide_steps/phone_ready/3-2.jpg"),
+        ],
+    ),
+    (
+        "phone_ready",
+        4,
+        &[
+            include_bytes!("../../assets/guide_steps/phone_ready/4-0.jpg"),
+            include_bytes!("../../assets/guide_steps/phone_ready/4-1.jpg"),
+        ],
+    ),
+    (
+        "phone_ready",
+        5,
+        &[
+            include_bytes!("../../assets/guide_steps/phone_ready/5-0.jpg"),
+            include_bytes!("../../assets/guide_steps/phone_ready/5-1.jpg"),
+            include_bytes!("../../assets/guide_steps/phone_ready/5-2.jpg"),
+            include_bytes!("../../assets/guide_steps/phone_ready/5-3.jpg"),
+        ],
+    ),
+    (
+        "phone_ready",
+        6,
+        &[
+            include_bytes!("../../assets/guide_steps/phone_ready/6-0.jpg"),
+            include_bytes!("../../assets/guide_steps/phone_ready/6-1.jpg"),
+            include_bytes!("../../assets/guide_steps/phone_ready/6-2.jpg"),
+            include_bytes!("../../assets/guide_steps/phone_ready/6-3.jpg"),
+        ],
+    ),
+    (
         "phone_safe",
         1,
         &[
