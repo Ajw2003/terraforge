@@ -11,6 +11,7 @@
 
 mod build;
 mod files;
+pub mod live;
 mod logic;
 mod look;
 mod play;
@@ -55,6 +56,12 @@ pub fn tools() -> Vec<Tool> {
         .collect()
 }
 
+/// The window's graphics card, kept the first time the 3D view draws, for
+/// the connector's pictures in a window (way A).
+pub fn remember_window_gpu(device: &tf_render::wgpu::Device, queue: &tf_render::wgpu::Queue) {
+    let _ = play::WINDOW_GPU.set((device.clone(), queue.clone()));
+}
+
 /// Run a changing tool so it is one History step, called "AI: {label}",
 /// however many steps the editor code it calls records.
 pub fn as_one_step(
@@ -64,7 +71,10 @@ pub fn as_one_step(
 ) -> Result<Json, String> {
     let since = app.history.newest_id();
     let out = f(app);
-    app.history.join_since(since, format!("AI: {label}"));
+    if app.history.join_since(since, format!("AI: {label}")) {
+        // The status line says what the agent did, as it does for a person.
+        app.message = format!("AI: {label}. Ctrl+Z undoes it.");
+    }
     out
 }
 
@@ -114,6 +124,15 @@ pub fn run(scene: Option<&Path>) -> i32 {
         std::env::set_current_dir(dir).ok();
     }
     let work_dir = std::env::current_dir().unwrap_or_default();
+    // An editor window with Settings > AI agents on: work in it (way A).
+    if let Some(editor) = live::join(&work_dir) {
+        if scene.is_some() {
+            eprintln!(
+                "A Terra Forge window is open, so the agent works in its scene, not the file given."
+            );
+        }
+        return live::pipe(editor);
+    }
     let mut app = match headless(work_dir, scene) {
         Ok(a) => a,
         Err(e) => {

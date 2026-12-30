@@ -35,6 +35,25 @@ Restart Claude Desktop, and Terra Forge shows in its list of connectors.
 claude mcp add terraforge -- /path/to/terraforge --mcp /path/to/my-game.tfscene
 ```
 
+## Watch it work in your open editor
+
+Turn on **Settings > Let AI agents work in this window**. While it is on and
+the window is open, `terraforge --mcp` joins that window instead of opening a
+file, so you watch each change in the real 3D view. A purple bar says an
+agent is working, with **Stop** to cut it off; what it already did stays.
+Its changes are in History with a purple **AI** mark, and the status line
+says each one, so Ctrl+Z undoes them as it undoes yours. A scene path given
+to `--mcp` is not opened then: the agent works in the window's scene.
+
+![The live window](mcp-live.png)
+
+The window listens only on 127.0.0.1, on a port the system picks, and writes
+the port and a new random key to `mcp-link.json` in its work folder; the
+connector must send that key. So only programs on this computer that can
+read the TerraForge folder can join. One agent at a time: a second one that
+can't join within a few seconds works on its own copy instead (way B).
+Turning the setting off, or closing the window, removes the file.
+
 On Windows the connector works in `Documents\TerraForge`, as the Start menu
 shortcut does, so it sees the same materials, models and prefabs as the
 editor. Elsewhere it works where it is started, as the editor does.
@@ -128,7 +147,7 @@ leave that copy alone. Only `.tfscene` files can be saved or opened.
   with `isError`, so the agent can read it and try again.
 - The editor runs with no window: `EditorApp::start`, then `open_scene`,
   the same steps as the editor at start.
-- Tools live in `apps/terraforge/src/mcp/`, one file per group (`look.rs`, `build.rs`, `world.rs`, `logic.rs`, `play.rs`, `files.rs`).
+- Tools live in `apps/terraforge/src/mcp/`, one file per group (`look.rs`, `build.rs`, `world.rs`, `logic.rs`, `play.rs`, `files.rs`), and `live.rs` for the link to an open window.
   A tool is a name, a note the agent reads (written like a hover note),
   a JSON Schema for its arguments and a function on `EditorApp`.
 - Tests in `mcp/tests.rs` are a pretend AI app: real MCP messages in,

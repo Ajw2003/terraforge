@@ -147,6 +147,8 @@ pub struct Settings {
     pub drop_motion_folder: Option<std::path::PathBuf>,
     /// The performance light in the bottom bar (performance_ui.rs).
     pub show_performance_light: bool,
+    /// An AI app (the MCP connector, docs/MCP.md) may join this window.
+    pub ai_agents: bool,
 }
 
 impl Settings {
@@ -180,6 +182,7 @@ impl Default for Settings {
             notes_seen: None,
             drop_motion_folder: None,
             show_performance_light: true,
+            ai_agents: false,
         }
     }
 }

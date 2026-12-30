@@ -734,3 +734,112 @@ fn a_picture_of_a_thing_is_drawn_when_there_is_a_graphics_card() {
     // The editor's own camera stays where it was.
     assert_eq!(app.camera.position, camera.position);
 }
+
+/// A pretend AI app on another thread, talking to `app` through the live
+/// link, while this thread runs the editor's frames. Gives back the replies.
+fn through_the_window(
+    app: &mut EditorApp,
+    dir: &std::path::Path,
+    msgs: Vec<Json>,
+    stop_after: bool,
+) -> Vec<Json> {
+    use std::io::{BufRead, BufReader, Write};
+    let ctx = eframe::egui::Context::default();
+    app.settings.ai_agents = true;
+    app.live_link_frame(&ctx);
+    assert!(dir.join(super::live::LINK_FILE).exists());
+    let dir2 = dir.to_path_buf();
+    let n = msgs.len();
+    let client = std::thread::spawn(move || {
+        let stream = super::live::join(&dir2).expect("joined the window");
+        let mut out = stream.try_clone().unwrap();
+        let mut lines = BufReader::new(stream).lines();
+        let mut replies = Vec::new();
+        for m in msgs {
+            writeln!(out, "{m}").unwrap();
+            replies.push(serde_json::from_str::<Json>(&lines.next().unwrap().unwrap()).unwrap());
+        }
+        replies
+    });
+    let started = std::time::Instant::now();
+    let mut seen_connected = false;
+    while !client.is_finished() {
+        app.live_link_frame(&ctx);
+        seen_connected |= app.live.connected();
+        assert!(started.elapsed().as_secs() < 20, "the window didn't answer");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(seen_connected || n == 0);
+    if stop_after {
+        app.live.stop_agent();
+    }
+    client.join().unwrap()
+}
+
+#[test]
+fn an_agent_joins_the_open_window_and_its_change_is_in_that_windows_history() {
+    let dir = temp_dir("live");
+    let mut app = headless(dir.clone(), None).unwrap();
+    let replies = through_the_window(
+        &mut app,
+        &dir,
+        vec![
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"add_object","arguments":{"what":"cube","name":"Watched"}}}),
+        ],
+        true,
+    );
+    assert_eq!(replies[0]["result"]["serverInfo"]["name"], "terraforge");
+    assert_eq!(replies[1]["result"]["isError"], false);
+    assert_eq!(app.models.doc.list.models[0].name, "Watched");
+    assert_eq!(steps(&app)[0], "AI: Added Watched");
+    assert!(!app.live.connected());
+    // Turning the setting off takes the link file away.
+    app.settings.ai_agents = false;
+    app.live_link_frame(&eframe::egui::Context::default());
+    assert!(!dir.join(super::live::LINK_FILE).exists());
+    assert!(super::live::join(&dir).is_none());
+}
+
+#[test]
+fn a_wrong_key_or_no_window_means_working_on_the_file_instead() {
+    let dir = temp_dir("live_key");
+    assert!(super::live::join(&dir).is_none());
+    let mut app = headless(dir.clone(), None).unwrap();
+    app.settings.ai_agents = true;
+    let ctx = eframe::egui::Context::default();
+    app.live_link_frame(&ctx);
+    let file = dir.join(super::live::LINK_FILE);
+    let mut link: Json = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    link["key"] = json!("0000");
+    std::fs::write(&file, link.to_string()).unwrap();
+    assert!(super::live::join(&dir).is_none());
+    assert!(!app.live.connected());
+}
+
+/// The live link drawn: the purple bar and AI marks in History. For the
+/// pull request: writes target/mcp-live.png (or the path in TF_PICTURE).
+#[test]
+#[ignore]
+fn picture_of_the_live_window() {
+    let dir = temp_dir("live_picture");
+    let mut app = headless(dir.clone(), None).unwrap();
+    app.set_mode(crate::layout::Mode::Scene);
+    let coin = |id| json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":"add_object","arguments":{"what":"cylinder","name":"Coin"}}});
+    through_the_window(&mut app, &dir, vec![coin(1)], false);
+    call_json(&mut app, "edit_logic", coin_rules("model:1"));
+    call_json(&mut app, "change_thing", json!({"id":"model:1","size":0.6}));
+    app.open_right_tab(crate::layout::RightTab::History);
+    let path = std::env::var("TF_PICTURE").unwrap_or_else(|_| "target/mcp-live.png".into());
+    // Keep the agent connected while drawing, so the bar shows.
+    let stream = super::live::join(&dir);
+    let ctx = eframe::egui::Context::default();
+    for _ in 0..20 {
+        app.live_link_frame(&ctx);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    crate::scene_groups::picture::render_rgb(&mut app, eframe::egui::vec2(1600.0, 900.0))
+        .save(&path)
+        .unwrap();
+    drop(stream);
+}

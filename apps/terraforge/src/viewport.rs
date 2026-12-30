@@ -91,6 +91,7 @@ impl EditorApp {
         let (w, h) = ((rect.width() * ppp) as u32, (rect.height() * ppp) as u32);
         let mut frame_settings = self.frame_settings(aspect);
         frame_settings.picture_height = h.max(1);
+        crate::mcp::remember_window_gpu(&rs.device, &rs.queue);
         self.upload_scene(&rs.device, &rs.queue, &frame_settings, character_placement);
         let renderer = self.renderer.as_mut().expect("made by upload_scene");
         if renderer.resize(&rs.device, w, h) {
