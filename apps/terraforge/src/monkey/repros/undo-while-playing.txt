@@ -1,0 +1,8 @@
+# Found by the app tester (MONKEY_SEED=1) on PR 162.
+# Failure: check "play was given the physics settings the Inspector shows": Undo while playing changed the Inspector, not the running game.
+setup "Play: a ball up in the air pushed by physics, a box moved by game rules"
+type TextInput "Search the scene\nShows only rows whose name has what you type. Esc empties it." "a/b"
+click DisclosureTriangle "Physics"
+click Button "Ball"
+key F5
+click Button "Undo"
