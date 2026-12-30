@@ -39,6 +39,8 @@ impl EditorApp {
     /// File > Open an example game: Coin hunt, finished, with the guide
     /// that walks through how it works.
     pub fn open_example_game(&mut self) {
+        // The File menu works while playing: stop first, or play keeps the old scene.
+        self.stop_play(None);
         self.start_guide(&super::LOOK_INSIDE);
         self.open_practice();
         self.message = "Opened Coin hunt, a finished game. Your own scenes are kept. Press Play to try it, then follow the guide on the right to see how it works.".into();
