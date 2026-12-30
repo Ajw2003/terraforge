@@ -91,82 +91,8 @@ impl EditorApp {
         let (w, h) = ((rect.width() * ppp) as u32, (rect.height() * ppp) as u32);
         let mut frame_settings = self.frame_settings(aspect);
         frame_settings.picture_height = h.max(1);
-        if self.renderer.is_none() {
-            self.renderer = Some(ViewportRenderer::new(&rs.device));
-        }
-        self.paint_frame(&rs.device, &rs.queue);
-        self.upload_models(&rs.device);
-        self.perf.lap_upload(UploadPart::Models);
-        let (terrain_moved, paint_moved) = self.terrain_view.take_changes();
-        if let Some(mut r) = self.renderer.take() {
-            self.upload_water(&mut r, &rs.device, &rs.queue, terrain_moved);
-            self.perf.lap_upload(UploadPart::Water);
-            self.sync_terrain(&mut r, &rs.device, &rs.queue, &frame_settings);
-            self.perf.lap_upload(UploadPart::Ground);
-            self.renderer = Some(r);
-        }
-        self.sync_group_hiding();
-        let renderer = self
-            .renderer
-            .get_or_insert_with(|| ViewportRenderer::new(&rs.device));
-        // Objects stand on the ground that is shown, so they follow a preview too.
-        let ground = match &self.preview {
-            Some(p) => p.heights.as_ref().unwrap_or(&self.terrain),
-            None => &self.terrain,
-        };
-        self.scatter
-            .upload(renderer, &rs.device, &rs.queue, ground, terrain_moved);
-        self.perf.lap_upload(UploadPart::Objects);
-        let problems = self.materials.upload_to_objects(
-            &self.scatter.library,
-            renderer,
-            &rs.device,
-            &rs.queue,
-        );
-        self.notices.extend(problems);
-        self.perf.lap_upload(UploadPart::Materials);
-        let mut problems = Vec::new();
-        let character_material = match &self.chars.doc.character {
-            Some(ch) => {
-                let what = ch.name.clone();
-                self.materials
-                    .scene_for(&character_key(&what), &what, &mut problems)
-            }
-            None => None,
-        };
-        if let Some(problem) = self.chars.upload(
-            renderer,
-            character_placement,
-            &rs.device,
-            &rs.queue,
-            character_material,
-        ) {
-            problems.push(problem);
-        }
-        self.perf.lap_upload(UploadPart::Character);
-        let paint = crate::terrain_tools::shown(&self.terrain, &self.paint, &self.preview).1;
-        problems.extend(self.materials.upload_ground(
-            paint,
-            renderer,
-            &rs.device,
-            &rs.queue,
-            paint_moved,
-        ));
-        self.notices.extend(problems);
-        self.perf.lap_upload(UploadPart::Materials);
-        // Plants stand on the shown ground too.
-        if self.foliage_cache.rebuild(&self.foliage, ground) {
-            let (plants, ranges) = self.foliage_cache.gather();
-            renderer.set_plants(&rs.device, &rs.queue, &plants, &ranges);
-        }
-        if std::mem::take(&mut self.plant_preview_dirty) {
-            let preview = self
-                .plant_preview
-                .as_ref()
-                .map(|p| (&p.plants[..], &p.ranges));
-            renderer.set_plant_preview(&rs.device, &rs.queue, preview);
-        }
-        self.perf.lap_upload(UploadPart::Plants);
+        self.upload_scene(&rs.device, &rs.queue, &frame_settings, character_placement);
+        let renderer = self.renderer.as_mut().expect("made by upload_scene");
         if renderer.resize(&rs.device, w, h) {
             let view = renderer.color_view().expect("just resized");
             let mut egui_renderer = rs.renderer.write();
@@ -584,6 +510,88 @@ impl EditorApp {
             self.foliage_cache.mark_rect(lo, hi);
         }
         ui.ctx().request_repaint();
+    }
+
+    /// Send the scene to the renderer as it changed: models, water, the
+    /// ground, objects, materials, the character and plants. The view does
+    /// this every frame; the MCP connector's pictures do it with no window.
+    pub(crate) fn upload_scene(
+        &mut self,
+        device: &tf_render::wgpu::Device,
+        queue: &tf_render::wgpu::Queue,
+        frame_settings: &FrameSettings,
+        character_placement: tf_core::glam::Mat4,
+    ) {
+        if self.renderer.is_none() {
+            self.renderer = Some(ViewportRenderer::new(device));
+        }
+        self.paint_frame(device, queue);
+        self.upload_models(device);
+        self.perf.lap_upload(UploadPart::Models);
+        let (terrain_moved, paint_moved) = self.terrain_view.take_changes();
+        if let Some(mut r) = self.renderer.take() {
+            self.upload_water(&mut r, device, queue, terrain_moved);
+            self.perf.lap_upload(UploadPart::Water);
+            self.sync_terrain(&mut r, device, queue, frame_settings);
+            self.perf.lap_upload(UploadPart::Ground);
+            self.renderer = Some(r);
+        }
+        self.sync_group_hiding();
+        let renderer = self
+            .renderer
+            .get_or_insert_with(|| ViewportRenderer::new(device));
+        // Objects stand on the ground that is shown, so they follow a preview too.
+        let ground = match &self.preview {
+            Some(p) => p.heights.as_ref().unwrap_or(&self.terrain),
+            None => &self.terrain,
+        };
+        self.scatter
+            .upload(renderer, device, queue, ground, terrain_moved);
+        self.perf.lap_upload(UploadPart::Objects);
+        let problems =
+            self.materials
+                .upload_to_objects(&self.scatter.library, renderer, device, queue);
+        self.notices.extend(problems);
+        self.perf.lap_upload(UploadPart::Materials);
+        let mut problems = Vec::new();
+        let character_material = match &self.chars.doc.character {
+            Some(ch) => {
+                let what = ch.name.clone();
+                self.materials
+                    .scene_for(&character_key(&what), &what, &mut problems)
+            }
+            None => None,
+        };
+        if let Some(problem) = self.chars.upload(
+            renderer,
+            character_placement,
+            device,
+            queue,
+            character_material,
+        ) {
+            problems.push(problem);
+        }
+        self.perf.lap_upload(UploadPart::Character);
+        let paint = crate::terrain_tools::shown(&self.terrain, &self.paint, &self.preview).1;
+        problems.extend(
+            self.materials
+                .upload_ground(paint, renderer, device, queue, paint_moved),
+        );
+        self.notices.extend(problems);
+        self.perf.lap_upload(UploadPart::Materials);
+        // Plants stand on the shown ground too.
+        if self.foliage_cache.rebuild(&self.foliage, ground) {
+            let (plants, ranges) = self.foliage_cache.gather();
+            renderer.set_plants(device, queue, &plants, &ranges);
+        }
+        if std::mem::take(&mut self.plant_preview_dirty) {
+            let preview = self
+                .plant_preview
+                .as_ref()
+                .map(|p| (&p.plants[..], &p.ranges));
+            renderer.set_plant_preview(device, queue, preview);
+        }
+        self.perf.lap_upload(UploadPart::Plants);
     }
 
     fn frame_settings(&self, aspect: f32) -> FrameSettings {

@@ -59,5 +59,7 @@ serde.workspace = true
 rfd = "0.18.0"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tga", "bmp"] }
 serde_json.workspace = true
+# Waits for the graphics card when the MCP connector makes a picture with no window.
+pollster = "1"
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
