@@ -386,9 +386,10 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         ],
         "phone_ready" => &[
             p!(&[TopBar], &[Menu("File", "New scene")]),
+            p!(&[TopBar, Tools], &[Press("Terrain"), Tool("Look around")]),
             p!(
-                &[TopBar, Inspector, View],
-                &[Press("Terrain"), Press("New flat terrain"), Press("Apply")]
+                &[Inspector, View],
+                &[Press("New flat terrain"), Press("Apply")]
             ),
             p!(&[TopBar], &[Choose("Next to Play", "Free camera")]),
             p!(
@@ -410,53 +411,118 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         ],
         "phone_marble" => &[
             p!(
-                &[TopBar, Tools, Inspector],
+                &[Inspector],
                 &[
                     Choose("Add a shape", "Ball (rings)"),
-                    Type("Name", "Marble"),
-                    Press("Pushed by physics")
+                    Press("Add"),
+                    Type("Name", "Marble")
                 ]
             ),
+            p!(&[Inspector], &[Open("Physics"), Press("Pushed by physics")]),
             p!(
-                &[TopBar, Library],
+                &[Library],
                 &[
-                    Press("Logic"),
+                    Press("Logic list"),
                     Choose("Game rules on", "Model: Marble"),
                     Press("Add a behaviour")
                 ]
             ),
+            p!(&[Library, View], &[Press("Boxes"), Press("Every step")]),
             p!(
-                &[Library, View, Inspector],
+                &[Library, View],
+                &[Type("Search boxes", "add force"), Press("Add force")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "phone tilt"), Press("Phone tilt")]
+            ),
+            p!(
+                &[View],
                 &[
                     Wire("Every step", "Then", "Add force", "Go"),
-                    Wire("Phone tilt", "Move", "Add force", "Force"),
-                    Choose("Mode", "VelocityChange")
+                    Wire("Phone tilt", "Move", "Add force", "Force")
                 ]
             ),
             p!(
-                &[Inspector, Tools, View],
-                &[
-                    Type("Name", "Wall"),
-                    Type("Size", "4, 1, 0.3"),
-                    Tool("Move")
-                ]
+                &[View, Inspector],
+                &[Press("Add force"), Choose("Mode", "VelocityChange")]
             ),
+        ],
+        "phone_marble_goal" => &[
             p!(
-                &[Inspector, View],
+                &[Inspector],
                 &[
                     Choose("Add a shape", "Cylinder"),
-                    Type("Name", "Goal"),
-                    Tick("Trigger zone")
+                    Press("Add"),
+                    Type("Name", "Goal")
                 ]
             ),
             p!(
-                &[Library, View, Inspector],
+                &[Inspector],
                 &[
-                    Wire("When something enters", "Then", "Show text", "Go"),
-                    Wire("Show text", "Then", "Buzz phone", "Go"),
-                    Type("Text", "You win!")
+                    Open("Place, turn and size"),
+                    Type("Size", "2"),
+                    Type("z", "2")
                 ]
             ),
+            p!(&[Tools, View], &[Tool("Move"), Gizmo]),
+            p!(&[Inspector], &[Open("Physics"), Tick("Trigger zone")]),
+            p!(
+                &[Library],
+                &[
+                    Press("Logic list"),
+                    Choose("Game rules on", "Model: Goal"),
+                    Press("Add a behaviour")
+                ]
+            ),
+            p!(
+                &[Library, View],
+                &[
+                    Press("When something enters"),
+                    Type("Search boxes", "show text"),
+                    Press("Show text")
+                ]
+            ),
+            p!(
+                &[View],
+                &[Wire("When something enters", "Then", "Show text", "Go")]
+            ),
+            p!(
+                &[View, Inspector],
+                &[Press("Show text"), Type("Text", "You win!")]
+            ),
+        ],
+        "phone_marble_wall" => &[
+            p!(
+                &[TopBar, Inspector],
+                &[Press("Play"), Press("Phones"), Slider("Lean right")]
+            ),
+            p!(
+                &[Inspector],
+                &[
+                    Choose("Add a shape", "Cube"),
+                    Press("Add"),
+                    Type("Name", "Wall")
+                ]
+            ),
+            p!(
+                &[Inspector],
+                &[
+                    Open("Place, turn and size"),
+                    Type("Size", "4"),
+                    Type("z", "0.3")
+                ]
+            ),
+            p!(&[Tools, View], &[Tool("Move"), Gizmo]),
+            p!(
+                &[Library],
+                &[Press("Logic list"), Choose("Game rules on", "Model: Goal")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "buzz phone"), Press("Buzz phone")]
+            ),
+            p!(&[View], &[Wire("Show text", "Then", "Buzz phone", "Go")]),
             p!(
                 &[TopBar, Inspector],
                 &[Press("Play"), Press("Phones"), Slider("Lean right")]
@@ -464,46 +530,138 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         ],
         "phone_safe" => &[
             p!(
-                &[View, Inspector],
+                &[Inspector],
                 &[
-                    Keys("W A S D"),
                     Choose("Add a shape", "Cube"),
-                    Type("Size", "3, 0.2, 0.2")
+                    Press("Add"),
+                    Type("Name", "Needle")
                 ]
             ),
             p!(
-                &[TopBar, Library],
+                &[Inspector],
                 &[
-                    Press("Logic"),
+                    Open("Place, turn and size"),
+                    Type("Size", "3"),
+                    Type("y", "0.2")
+                ]
+            ),
+            p!(&[Tools, View], &[Tool("Move"), Gizmo]),
+            p!(
+                &[Library],
+                &[
+                    Press("Logic list"),
                     Choose("Game rules on", "Model: Needle"),
+                    Press("Add a behaviour")
+                ]
+            ),
+            p!(&[Library, View], &[Press("Boxes"), Press("Every step")]),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "set rotation"), Press("Set rotation")]
+            ),
+            p!(
+                &[Library, View],
+                &[
+                    Type("Search boxes", "rotation from angles"),
+                    Press("Rotation from angles")
+                ]
+            ),
+            p!(
+                &[View],
+                &[
+                    Wire("Every step", "Then", "Set rotation", "Go"),
+                    Wire("Rotation from angles", "Rotation", "Set rotation", "To")
+                ]
+            ),
+        ],
+        "phone_safe_twist" => &[
+            p!(
+                &[Library],
+                &[
+                    Press("Logic list"),
+                    Choose("Game rules on", "Model: Needle")
+                ]
+            ),
+            p!(
+                &[Library, View],
+                &[
+                    Press("Boxes"),
+                    Type("Search boxes", "phone twist"),
+                    Press("Phone twist")
+                ]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "times"), Press("Times")]
+            ),
+            p!(
+                &[View],
+                &[
+                    Wire("Phone twist", "Twist", "Times", "A"),
+                    Wire("Times", "Result", "Rotation from angles", "Y")
+                ]
+            ),
+            p!(&[View, Inspector], &[Press("Times"), Type("B", "-90")]),
+            p!(
+                &[TopBar, Inspector],
+                &[Press("Play"), Press("Phones"), Slider("Lean right")]
+            ),
+        ],
+        "phone_safe_door" => &[
+            p!(
+                &[Inspector],
+                &[
+                    Choose("Add a shape", "Cube"),
+                    Press("Add"),
+                    Type("Name", "Door")
+                ]
+            ),
+            p!(
+                &[Inspector],
+                &[
+                    Open("Place, turn and size"),
+                    Type("Size", "2"),
+                    Type("y", "3")
+                ]
+            ),
+            p!(&[Tools, View], &[Tool("Move"), Gizmo]),
+            p!(
+                &[Library],
+                &[
+                    Press("Logic list"),
+                    Choose("Game rules on", "Model: Door"),
                     Press("Add a behaviour")
                 ]
             ),
             p!(
                 &[Library, View],
                 &[
-                    Wire("Every step", "Then", "Set rotation", "Go"),
-                    Wire("Rotation from angles", "Rotation", "Set rotation", "To")
+                    Press("Boxes"),
+                    Type("Search boxes", "phone button"),
+                    Press("When a phone button is pressed")
                 ]
             ),
+            p!(&[Library, View], &[Type("Search boxes", "if"), Press("If")]),
             p!(
-                &[Library, View, Inspector],
-                &[
-                    Wire("Phone twist", "Twist", "Times", "A"),
-                    Wire("Times", "Result", "Rotation from angles", "Y"),
-                    Type("B", "-90")
-                ]
-            ),
-            p!(
-                &[TopBar, Inspector, View],
-                &[
-                    Type("Name", "Door"),
-                    Type("Size", "2, 3, 0.3"),
-                    Tool("Move")
-                ]
+                &[Library, View],
+                &[Type("Search boxes", "hide"), Press("Hide")]
             ),
             p!(
                 &[Library, View],
+                &[Type("Search boxes", "buzz phone"), Press("Buzz phone")]
+            ),
+        ],
+        "phone_safe_open" => &[
+            p!(
+                &[Library, View],
+                &[
+                    Press("Logic list"),
+                    Choose("Game rules on", "Model: Door"),
+                    Press("Tidy up")
+                ]
+            ),
+            p!(
+                &[View],
                 &[
                     Wire("When a phone button is pressed", "Then", "If", "Go"),
                     Wire("If", "Yes", "Hide", "Go"),
@@ -513,52 +671,164 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             p!(
                 &[Library, View],
                 &[
-                    Wire("Take away", "Left", "Abs", "A"),
+                    Press("Boxes"),
+                    Type("Search boxes", "phone twist"),
+                    Press("Phone twist")
+                ]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "take away"), Press("Take away")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "abs"), Press("Abs")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "is less than"), Press("Is less than")]
+            ),
+            p!(
+                &[View],
+                &[
+                    Wire("Phone twist", "Twist", "Take away", "A"),
+                    Wire("Take away", "Left", "Abs", "A")
+                ]
+            ),
+            p!(
+                &[View],
+                &[
+                    Press("Tidy up"),
                     Wire("Abs", "Result", "Is less than", "A"),
                     Wire("Is less than", "Result", "If", "Is it so")
                 ]
             ),
+        ],
+        "phone_safe_spot" => &[
+            p!(
+                &[Library],
+                &[Press("Logic list"), Choose("Game rules on", "Model: Door")]
+            ),
+            p!(&[View, Inspector], &[Press("Take away"), Type("B", "0.5")]),
+            p!(
+                &[View, Inspector],
+                &[Press("Is less than"), Type("B", "0.15")]
+            ),
             p!(
                 &[TopBar, Inspector],
-                &[Press("Phones"), Slider("Lean right"), Press("Hold A")]
+                &[Press("Play"), Press("Phones"), Slider("Lean right")]
             ),
+            p!(&[Inspector], &[Press("Hold A")]),
         ],
         "phone_bell" => &[
             p!(
-                &[View, Inspector],
+                &[Inspector],
                 &[
                     Choose("Add a shape", "Ball (rings)"),
-                    Type("Name", "Puck"),
-                    Press("Pushed by physics")
+                    Press("Add"),
+                    Type("Name", "Puck")
                 ]
             ),
+            p!(&[Inspector], &[Open("Physics"), Press("Pushed by physics")]),
+            p!(&[Tools, View], &[Tool("Move"), Gizmo]),
             p!(
-                &[Inspector, Tools, View],
-                &[Type("Name", "Bell"), Gizmo, Tick("Trigger zone")]
-            ),
-            p!(
-                &[Library, View, Inspector],
+                &[Library],
                 &[
+                    Press("Logic list"),
                     Choose("Game rules on", "Model: Puck"),
-                    Wire("When a phone is swung", "Then", "Add force", "Go"),
-                    Choose("Mode", "VelocityChange")
+                    Press("Add a behaviour")
                 ]
             ),
             p!(
-                &[Library, View, Inspector],
+                &[Library, View],
                 &[
-                    Wire("Times", "Result", "Position", "Y"),
-                    Wire("Position", "Position", "Add force", "Force"),
-                    Type("B", "20")
+                    Press("Boxes"),
+                    Type("Search boxes", "swung"),
+                    Press("When a phone is swung")
                 ]
             ),
             p!(
-                &[Library, View, Inspector],
+                &[Library, View],
+                &[Type("Search boxes", "add force"), Press("Add force")]
+            ),
+            p!(
+                &[View],
+                &[Wire("When a phone is swung", "Then", "Add force", "Go")]
+            ),
+            p!(
+                &[View, Inspector],
+                &[Press("Add force"), Choose("Mode", "VelocityChange")]
+            ),
+        ],
+        "phone_bell_strength" => &[
+            p!(
+                &[Library],
+                &[Press("Logic list"), Choose("Game rules on", "Model: Puck")]
+            ),
+            p!(
+                &[Library, View],
                 &[
-                    Press("Add a behaviour"),
-                    Wire("Show text", "Then", "Buzz phone", "Go"),
-                    Type("Text", "Ding!")
+                    Press("Boxes"),
+                    Type("Search boxes", "times"),
+                    Press("Times")
                 ]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "position"), Press("Position")]
+            ),
+            p!(
+                &[View],
+                &[
+                    Press("Tidy up"),
+                    Wire("When a phone is swung", "Strength", "Times", "A"),
+                    Wire("Times", "Result", "Position", "Y")
+                ]
+            ),
+            p!(
+                &[View],
+                &[Wire("Position", "Position", "Add force", "Force")]
+            ),
+            p!(&[View, Inspector], &[Press("Times"), Type("B", "20")]),
+            p!(
+                &[TopBar, Inspector],
+                &[Press("Play"), Press("Phones"), Press("Swing")]
+            ),
+        ],
+        "phone_bell_ring" => &[
+            p!(
+                &[Inspector],
+                &[
+                    Choose("Add a shape", "Cylinder"),
+                    Press("Add"),
+                    Type("Name", "Bell")
+                ]
+            ),
+            p!(&[Tools, View], &[Tool("Move"), Gizmo]),
+            p!(&[Inspector], &[Open("Physics"), Tick("Trigger zone")]),
+            p!(
+                &[Library],
+                &[
+                    Press("Logic list"),
+                    Choose("Game rules on", "Model: Bell"),
+                    Press("Add a behaviour")
+                ]
+            ),
+            p!(
+                &[Library, View],
+                &[
+                    Press("When something enters"),
+                    Type("Search boxes", "show text"),
+                    Press("Show text")
+                ]
+            ),
+            p!(
+                &[View],
+                &[Wire("When something enters", "Then", "Show text", "Go")]
+            ),
+            p!(
+                &[View, Inspector],
+                &[Press("Show text"), Type("Text", "Ding!")]
             ),
             p!(
                 &[TopBar, Inspector],
@@ -567,53 +837,152 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         ],
         "phone_aim" => &[
             p!(
-                &[View, Inspector],
+                &[Inspector],
                 &[
-                    Keys("W A S D"),
-                    Type("Name", "Board"),
-                    Type("Size", "10, 6, 0.3")
+                    Choose("Add a shape", "Cube"),
+                    Press("Add"),
+                    Type("Name", "Board")
                 ]
             ),
             p!(
                 &[Inspector],
                 &[
+                    Open("Place, turn and size"),
+                    Type("Size", "10"),
+                    Type("y", "6")
+                ]
+            ),
+            p!(&[Inspector], &[Type("z", "0.3")]),
+            p!(&[Tools, View], &[Tool("Move"), Gizmo, Keys("F")]),
+            p!(
+                &[Inspector],
+                &[
                     Choose("Add a shape", "Ball (rings)"),
-                    Type("Name", "Aim"),
-                    Press("Moved by logic")
+                    Press("Add"),
+                    Type("Name", "Aim")
                 ]
             ),
             p!(
-                &[TopBar, Library],
+                &[Inspector],
+                &[Type("x", "0.4"), Type("y", "0.4"), Type("z", "0.4")]
+            ),
+            p!(&[Inspector], &[Open("Physics"), Press("Moved by logic")]),
+            p!(
+                &[Library],
                 &[
-                    Press("Logic"),
+                    Press("Logic list"),
                     Choose("Game rules on", "Model: Aim"),
                     Press("Add a behaviour")
                 ]
             ),
+        ],
+        "phone_aim_board" => &[
             p!(
-                &[Library, View, Inspector],
+                &[Library],
+                &[Press("Logic list"), Choose("Game rules on", "Model: Aim")]
+            ),
+            p!(&[Library, View], &[Press("Boxes"), Press("Every step")]),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "set position"), Press("Set position")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "find by name"), Press("Find by name")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "position of"), Press("Position of")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "add"), Press("Add")]
+            ),
+            p!(
+                &[View],
                 &[
-                    Wire("Position of", "Position", "Add", "A"),
-                    Wire("Add", "Sum", "Set position", "To"),
-                    Choose("Find by name", "Board")
+                    Press("Tidy up"),
+                    Wire("Every step", "Then", "Set position", "Go"),
+                    Wire("Find by name", "Thing", "Position of", "Thing")
                 ]
             ),
             p!(
-                &[Library, View, Inspector],
+                &[View],
                 &[
-                    Wire("Phone pointer", "X", "Lerp", "T"),
-                    Wire("Lerp", "Result", "Position", "X"),
-                    Type("A", "-4")
+                    Wire("Position of", "Position", "Add", "A"),
+                    Wire("Add", "Sum", "Set position", "To")
+                ]
+            ),
+        ],
+        "phone_aim_across" => &[
+            p!(
+                &[Library, View],
+                &[
+                    Press("Logic list"),
+                    Choose("Game rules on", "Model: Aim"),
+                    Press("Tidy up")
                 ]
             ),
             p!(
                 &[View, Inspector],
+                &[Press("Find by name"), Choose("Object", "Board")]
+            ),
+            p!(
+                &[Library, View],
                 &[
-                    Wire("Phone pointer", "Y", "Lerp", "T"),
-                    Wire("Lerp", "Result", "Position", "Y"),
-                    Type("Z", "0.4")
+                    Press("Boxes"),
+                    Type("Search boxes", "phone pointer"),
+                    Press("Phone pointer")
                 ]
             ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "lerp"), Press("Lerp")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "position"), Press("Position")]
+            ),
+            p!(
+                &[View],
+                &[
+                    Press("Tidy up"),
+                    Wire("Phone pointer", "X", "Lerp", "T"),
+                    Wire("Lerp", "Result", "Position", "X")
+                ]
+            ),
+            p!(&[View], &[Wire("Position", "Position", "Add", "B")]),
+            p!(
+                &[View, Inspector],
+                &[Press("Lerp"), Type("A", "-4"), Type("B", "4")]
+            ),
+        ],
+        "phone_aim_up" => &[
+            p!(
+                &[Library, View],
+                &[
+                    Press("Logic list"),
+                    Choose("Game rules on", "Model: Aim"),
+                    Press("Tidy up")
+                ]
+            ),
+            p!(
+                &[Library, View],
+                &[Press("Boxes"), Type("Search boxes", "lerp"), Press("Lerp")]
+            ),
+            p!(
+                &[View],
+                &[
+                    Press("Tidy up"),
+                    Wire("Phone pointer", "Y", "Lerp", "T"),
+                    Wire("Lerp", "Result", "Position", "Y")
+                ]
+            ),
+            p!(
+                &[View, Inspector],
+                &[Press("Lerp"), Type("A", "0"), Type("B", "5.5")]
+            ),
+            p!(&[View, Inspector], &[Press("Position"), Type("Z", "0.4")]),
             p!(
                 &[TopBar, Inspector],
                 &[Press("Play"), Press("Phones"), Slider("Turn right")]
@@ -621,21 +990,50 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         ],
         "phone_targets" => &[
             p!(
-                &[Inspector, Tools, View],
-                &[Type("Name", "Target"), Tool("Move"), Tick("Trigger zone")]
-            ),
-            p!(
-                &[Library, View],
+                &[Inspector],
                 &[
-                    Press("Add a behaviour"),
-                    Wire("When something enters", "Then", "Buzz phone", "Go"),
-                    Wire("Buzz phone", "Then", "Destroy", "Go")
+                    Choose("Add a shape", "Ball (rings)"),
+                    Press("Add"),
+                    Type("Name", "Target")
+                ]
+            ),
+            p!(&[Tools, View], &[Tool("Move"), Gizmo]),
+            p!(&[Inspector], &[Open("Physics"), Tick("Trigger zone")]),
+            p!(
+                &[Library],
+                &[
+                    Press("Logic list"),
+                    Choose("Game rules on", "Model: Target"),
+                    Press("Add a behaviour")
                 ]
             ),
             p!(
                 &[Library, View],
-                &[Press("Target"), Keys("Ctrl+D"), Tool("Move")]
+                &[
+                    Press("When something enters"),
+                    Type("Search boxes", "buzz phone"),
+                    Press("Buzz phone")
+                ]
             ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "destroy"), Press("Destroy")]
+            ),
+            p!(
+                &[View],
+                &[
+                    Wire("When something enters", "Then", "Buzz phone", "Go"),
+                    Wire("Buzz phone", "Then", "Destroy", "Go")
+                ]
+            ),
+        ],
+        "phone_targets_more" => &[
+            p!(
+                &[Library, Inspector],
+                &[Press("Target"), Press("Duplicate")]
+            ),
+            p!(&[View], &[Gizmo]),
+            p!(&[Inspector, View], &[Press("Duplicate"), Gizmo]),
             p!(
                 &[TopBar, Inspector],
                 &[Press("Play"), Press("Phones"), Slider("Turn right")]
@@ -658,15 +1056,14 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             p!(&[TopBar], &[Choose("Next to Play", "Third-person")]),
             p!(
                 &[TopBar, Inspector],
-                &[Press("Characters and Rigging"), Press("Practice person")]
-            ),
-            p!(
-                &[Right, Inspector],
-                &[Press("Place joint markers"), Press("Make this skeleton")]
+                &[
+                    Press("Characters and Rigging"),
+                    Press("Ready-to-walk person")
+                ]
             ),
             p!(
                 &[TopBar, Library, Tools, View],
-                &[Press("Practice person"), Tool("Move"), Gizmo]
+                &[Press("Ready-to-walk person"), Tool("Move"), Gizmo]
             ),
             p!(&[TopBar], &[Press("Play"), Keys("W A S D")]),
             p!(&[TopBar], &[Press("Stop"), Keys("Esc")]),
@@ -685,110 +1082,258 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             p!(&[Inspector], &[Type("Name", "Coin")]),
             p!(&[Inspector], &[Open("Physics"), Tick("Trigger zone")]),
         ],
-        "coin_and_score" => &[
+        "coin_notice" => &[
             p!(
                 &[TopBar, Library],
                 &[
                     Press("Logic"),
                     Choose("Game rules on", "Model: Coin"),
                     Press("Add a behaviour")
-                ],
+                ]
+            ),
+            p!(
+                &[Library, View],
+                &[Press("Boxes"), Press("When something enters")]
+            ),
+            p!(&[Library, View], &[Type("Search boxes", "if"), Press("If")]),
+            p!(
+                &[Library, View],
+                &[
+                    Type("Search boxes", "is the player"),
+                    Press("Is the player")
+                ]
+            ),
+            p!(
+                &[View],
+                &[
+                    Press("Tidy up"),
+                    Wire("When something enters", "Then", "If", "Go")
+                ]
+            ),
+            p!(
+                &[View],
+                &[
+                    Wire("When something enters", "Other", "Is the player", "Thing"),
+                    Wire("Is the player", "Yes or no", "If", "Is it so")
+                ]
+            ),
+        ],
+        "coin_goes" => &[
+            p!(
+                &[TopBar, Library],
+                &[
+                    Press("Logic"),
+                    Press("Logic list"),
+                    Choose("Game rules on", "Model: Coin (1)")
+                ]
             ),
             p!(
                 &[Library, View],
                 &[
-                    Wire("When something enters", "Then", "If", "Go"),
-                    Wire("When something enters", "Other", "Is the player", "Thing"),
-                    Wire("Is the player", "Yes or no", "If", "Is it so"),
+                    Press("Boxes"),
+                    Type("Search boxes", "play a sound"),
+                    Press("Play a sound")
                 ]
             ),
             p!(
-                &[Library, View, Inspector],
-                &[
-                    Press("Play a sound"),
-                    Wire("If", "Yes", "Play a sound", "Go"),
-                    Choose("Sound", "Coin")
-                ]
+                &[View],
+                &[Press("Tidy up"), Wire("If", "Yes", "Play a sound", "Go")]
             ),
             p!(
-                &[Library, View, Inspector],
+                &[View, Inspector],
+                &[Press("Play a sound"), Choose("Sound", "Coin")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "send message"), Press("Send message")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "destroy"), Press("Destroy")]
+            ),
+            p!(
+                &[View],
                 &[
+                    Press("Tidy up"),
                     Wire("Play a sound", "Then", "Send message", "Go"),
-                    Wire("Send message", "Then", "Destroy", "Go"),
-                    Choose("Message", "New message...")
+                    Wire("Send message", "Then", "Destroy", "Go")
                 ]
             ),
+            p!(
+                &[View, Inspector],
+                &[
+                    Press("Send message"),
+                    Choose("Message", "New message..."),
+                    Type("Message name", "Coin")
+                ]
+            ),
+        ],
+        "coin_count" => &[
             p!(
                 &[Library],
                 &[
                     Press("Logic list"),
                     Choose("Game rules on", "The whole scene"),
                     Press("Add a behaviour")
-                ],
-            ),
-            p!(
-                &[Library, View, Inspector],
-                &[
-                    Press("When a message arrives"),
-                    Wire("When a message arrives", "Then", "Change variable", "Go"),
-                    Choose("Message", "Coin")
-                ],
-            ),
-            p!(&[TopBar], &[Press("Play"), Keys("F5")]),
-        ],
-        "win_and_lose" => &[
-            p!(
-                &[TopBar, Library, Inspector],
-                &[
-                    Press("Add a ready-made screen"),
-                    Press("Message"),
-                    Type("name", "You win")
                 ]
             ),
             p!(
-                &[Library, View, Inspector],
-                &[Press("Message"), Type("What it says", "Time's up")]
+                &[Library, View],
+                &[Press("Boxes"), Press("When a message arrives")]
             ),
             p!(
-                &[TopBar, Library, View],
+                &[View, Inspector],
+                &[Press("When a message arrives"), Choose("Message", "Coin")]
+            ),
+            p!(
+                &[Library, View],
                 &[
-                    Choose("Game rules on", "The whole scene"),
-                    Press("If"),
+                    Type("Search boxes", "change variable"),
+                    Press("Change variable")
+                ]
+            ),
+            p!(
+                &[View],
+                &[
+                    Press("Tidy up"),
+                    Wire("When a message arrives", "Then", "Change variable", "Go")
+                ]
+            ),
+            p!(&[TopBar], &[Press("Play")]),
+        ],
+        "win_screens" => &[
+            p!(&[TopBar], &[Press("Menus and HUD")]),
+            p!(
+                &[Library],
+                &[Press("Add a ready-made screen"), Press("Message")]
+            ),
+            p!(&[Inspector], &[Type("the screen's name", "You win")]),
+            p!(
+                &[Library],
+                &[Press("Add a ready-made screen"), Press("Message")]
+            ),
+            p!(&[Inspector], &[Type("the screen's name", "Time's up")]),
+            p!(
+                &[Library, Inspector],
+                &[
+                    Press("Text: Title"),
+                    Open("What it says"),
+                    Type("What it says", "Time's up")
+                ]
+            ),
+        ],
+        "win_at_five" => &[
+            p!(
+                &[TopBar, Library],
+                &[
+                    Press("Logic"),
+                    Press("Logic list"),
+                    Choose("Game rules on", "The whole scene (1)")
+                ]
+            ),
+            p!(
+                &[Library, View],
+                &[Press("Boxes"), Type("Search boxes", "if"), Press("If")]
+            ),
+            p!(
+                &[View],
+                &[
+                    Press("Tidy up"),
                     Wire("Change variable", "Then", "If", "Go")
                 ]
             ),
             p!(
-                &[Library, View, Inspector],
+                &[Library, View],
+                &[Type("Search boxes", "variable"), Press("Variable")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "is at least"), Press("Is at least")]
+            ),
+            p!(
+                &[View],
                 &[
+                    Press("Tidy up"),
                     Wire("Variable", "Value", "Is at least", "A"),
-                    Wire("Is at least", "Result", "If", "Is it so"),
-                    Type("B", "5")
+                    Wire("Is at least", "Result", "If", "Is it so")
+                ]
+            ),
+            p!(&[View, Inspector], &[Press("Is at least"), Type("B", "5")]),
+        ],
+        "win_shown" => &[
+            p!(
+                &[TopBar, Library],
+                &[
+                    Press("Logic"),
+                    Press("Logic list"),
+                    Choose("Game rules on", "The whole scene (1)")
                 ]
             ),
             p!(
-                &[Library, View, Inspector],
+                &[Library, View],
                 &[
-                    Press("Show screen"),
-                    Wire("If", "Yes", "Show screen", "Go"),
-                    Choose("Screen", "You win")
+                    Press("Boxes"),
+                    Type("Search boxes", "show screen"),
+                    Press("Show screen")
                 ]
             ),
             p!(
-                &[Library, View, Inspector],
+                &[View],
+                &[Press("Tidy up"), Wire("If", "Yes", "Show screen", "Go")]
+            ),
+            p!(
+                &[View, Inspector],
+                &[Press("Show screen"), Choose("Screen", "You win")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "start timer"), Press("Start timer")]
+            ),
+            p!(
+                &[View],
                 &[
-                    Press("Start timer"),
-                    Wire("Set variable", "Then", "Start timer", "Go"),
-                    Type("Seconds", "60")
+                    Press("Tidy up"),
+                    Wire("Set variable", "Then", "Start timer", "Go")
                 ]
             ),
             p!(
-                &[Library, View, Inspector],
+                &[View, Inspector],
+                &[Press("Start timer"), Type("Seconds", "60")]
+            ),
+        ],
+        "win_lose" => &[
+            p!(
+                &[TopBar, Library],
                 &[
-                    Wire("When a timer ends", "Then", "Show screen", "Go"),
-                    Choose("Screen", "Time's up")
+                    Press("Logic"),
+                    Press("Logic list"),
+                    Choose("Game rules on", "The whole scene (1)")
                 ]
             ),
-            p!(&[TopBar], &[Press("Play"), Keys("Esc")]),
+            p!(
+                &[Library, View],
+                &[
+                    Press("Boxes"),
+                    Type("Search boxes", "timer ends"),
+                    Press("When a timer ends")
+                ]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "show screen"), Press("Show screen")]
+            ),
+            p!(
+                &[View],
+                &[
+                    Press("Tidy up"),
+                    Wire("When a timer ends", "Then", "Show screen", "Go")
+                ]
+            ),
+            p!(
+                &[View, Inspector],
+                &[Press("Show screen"), Choose("Screen", "Time's up")]
+            ),
+            p!(&[TopBar], &[Press("Play")]),
         ],
         "place_coins" => &[
             p!(
@@ -810,36 +1355,61 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             p!(&[TopBar], &[Press("Play"), Keys("F5")]),
         ],
         "game_ui" => &[
+            p!(&[TopBar], &[Press("Menus and HUD")]),
+            p!(
+                &[Library],
+                &[Press("Add a ready-made screen"), Press("Main menu")]
+            ),
+            p!(
+                &[Library],
+                &[Press("Add a ready-made screen"), Press("HUD")]
+            ),
+            p!(&[Library], &[Press("Main menu"), Press("Text: Title")]),
+            p!(
+                &[Inspector],
+                &[Open("What it says"), Type("What it says", "Coin hunt")]
+            ),
+            p!(&[Library], &[Press("HUD"), Press("Text: Score")]),
+            p!(&[Inspector], &[Type("What it says", "Coins: {Score}")]),
+        ],
+        "game_ui_start" => &[
+            p!(&[View], &[Choose("Look at it on", "Phone on its side")]),
             p!(
                 &[TopBar, Library],
                 &[
-                    Press("Menus and HUD"),
-                    Press("Add a ready-made screen"),
-                    Press("Main menu")
-                ],
-            ),
-            p!(
-                &[Library, View, Inspector],
-                &[Press("Main menu"), Click, Type("What it says", "Coin hunt")]
-            ),
-            p!(
-                &[Library, View, Inspector],
-                &[
-                    Press("HUD"),
-                    Press("Text: Score"),
-                    Type("What it says", "Coins: {Score}")
+                    Press("Logic"),
+                    Press("Logic list"),
+                    Choose("Game rules on", "The whole scene (1)")
                 ]
             ),
-            p!(&[View], &[Choose("Look at it on", "Phone on its side")]),
             p!(
-                &[Library, View, Inspector],
+                &[Library, View],
                 &[
-                    Wire("When a button is pressed", "Then", "Set variable", "Go"),
-                    Choose("Button", "Play"),
-                    Type("To", "0")
-                ],
+                    Press("Boxes"),
+                    Type("Search boxes", "button is pressed"),
+                    Press("When a button is pressed")
+                ]
             ),
-            p!(&[TopBar], &[Press("Play"), Keys("Enter")]),
+            p!(
+                &[View, Inspector],
+                &[Press("When a button is pressed"), Choose("Button", "Play")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "set variable"), Press("Set variable")]
+            ),
+            p!(
+                &[View],
+                &[
+                    Press("Tidy up"),
+                    Wire("When a button is pressed", "Then", "Set variable", "Go")
+                ]
+            ),
+            p!(
+                &[View, Inspector],
+                &[Press("Set variable"), Type("To", "0")]
+            ),
+            p!(&[TopBar], &[Press("Play")]),
         ],
         "painted_look" => &[
             p!(&[TopBar, Library], &[Press("Scene"), Press("Look")]),
@@ -926,6 +1496,13 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             p!(&[TopBar], &[Menu("File", "Open scene..."), Keys("Ctrl+O")]),
             p!(&[TopBar], &[Menu("View", "Where you left off")]),
         ],
+        "ai_agent" => &[
+            p!(&[TopBar], &[Press("Settings")]),
+            p!(&[TopBar], &[Tick("Let AI agents work in this window")]),
+            p!(&[TopBar], &[Look("--mcp")]),
+            p!(&[TopBar, Inspector], &[Look("purple bar"), Look("History")]),
+            p!(&[TopBar], &[Press("Undo"), Keys("Ctrl+Z"), Press("Stop")]),
+        ],
         "send_to_engine" => &[
             p!(&[TopBar], &[Press("Scene")]),
             p!(&[TopBar], &[Menu("File", "Export whole scene (.glb)")]),
@@ -964,6 +1541,20 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
                 &[Keys("Ctrl+Shift+P"), Look("Fine, Close or Over")]
             ),
             p!(&[TopBar], &[Menu("File", "Save scene"), Keys("Ctrl+S")]),
+        ],
+        "look_inside" => &[
+            p!(&[TopBar], &[Press("Play"), Keys("F5")]),
+            p!(&[TopBar], &[Press("Stop"), Keys("Esc")]),
+            p!(
+                &[TopBar, Library],
+                &[Press("Logic"), Choose("Game rules on", "Model: Coin")]
+            ),
+            p!(
+                &[Library, View],
+                &[Choose("Game rules on", "The whole scene")]
+            ),
+            p!(&[TopBar, Library, View], &[Press("Menus and HUD")]),
+            p!(&[View, Inspector], &[Look("Seconds"), Press("Play")]),
         ],
         "build_game" => &[
             p!(&[TopBar, Right], &[Menu("File", "Build your game...")]),
@@ -1046,7 +1637,7 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
 
 /// What to draw for step `i` of `def`: its picture, or for a Show me how
 /// walk (which has none of its own) one made from where the step happens.
-fn picture_for(def: &GuideDef, i: usize, step: &Step) -> (Vec<Area>, Vec<Do>) {
+pub(super) fn picture_for(def: &GuideDef, i: usize, step: &Step) -> (Vec<Area>, Vec<Do>) {
     if let Some(p) = pictures(def.id).and_then(|ps| ps.get(i)) {
         return (p.areas.to_vec(), p.does.to_vec());
     }
@@ -1157,7 +1748,7 @@ fn tool_at(def: &GuideDef, i: usize) -> Option<crate::app::Tool> {
 pub fn lines(def: &GuideDef, i: usize, step: &Step, shown: &dyn Fn(&str) -> String) -> Vec<String> {
     let (areas, does) = picture_for(def, i, step);
     does.iter()
-        .map(|d| super::screen::line(*d, &areas, shown))
+        .map(|d| super::screen::line(*d, &areas, step.how, shown))
         .collect()
 }
 
@@ -1174,6 +1765,10 @@ pub fn show_sized(
     shown: &dyn Fn(&str) -> String,
 ) -> egui::Response {
     let (areas, does) = picture_for(def, i, step);
+    // The overview, then one shot for each thing to do.
+    if let Some(shots) = real_shots(def.id, i).filter(|s| s.len() == does.len() + 1) {
+        return show_real(ui, def.id, i, shots, width, &does, &areas, step, shown);
+    }
     let size = Vec2::new(width, height_for(width, window));
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let ink = Ink::new(ui.visuals());
@@ -1183,12 +1778,13 @@ pub fn show_sized(
         areas: &areas,
         does: &does,
         short_modes: window.x < crate::layout::NARROW_MODE_ROW,
+        words: step.how,
     };
     super::screen::draw(&ui.painter_at(rect), rect, &scene, &ink, shown);
     // Screen readers hear the picture as the things to do.
     let words: Vec<String> = does
         .iter()
-        .map(|d| super::screen::line(*d, &areas, shown))
+        .map(|d| super::screen::line(*d, &areas, step.how, shown))
         .collect();
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
@@ -1198,6 +1794,97 @@ pub fn show_sized(
         )
     });
     response
+}
+
+/// Step `i`'s real pictures, if the run-through saved them: the whole window
+/// with the places outlined, then one for each thing to do, cut from the
+/// real window (guide/real.rs).
+pub fn real_shots(guide: &str, i: usize) -> Option<&'static [&'static [u8]]> {
+    super::real::REAL
+        .iter()
+        .find(|(g, step, _)| *g == guide && *step == i + 1)
+        .map(|(_, _, shots)| *shots)
+}
+
+/// The real pictures, one under the other, each at most twice its own size
+/// so its words stay sharp. Returns them as one picture, to press.
+#[allow(clippy::too_many_arguments)]
+fn show_real(
+    ui: &mut egui::Ui,
+    guide: &str,
+    i: usize,
+    shots: &[&[u8]],
+    width: f32,
+    does: &[Do],
+    areas: &[Area],
+    step: &Step,
+    shown: &dyn Fn(&str) -> String,
+) -> egui::Response {
+    let textures: Vec<egui::TextureHandle> = shots
+        .iter()
+        .enumerate()
+        .filter_map(|(k, bytes)| real_texture(ui.ctx(), guide, i, k, bytes))
+        .collect();
+    let sizes: Vec<Vec2> = textures
+        .iter()
+        .map(|t| {
+            let s = t.resolution_vec2();
+            s * (width / s.x).min(2.0)
+        })
+        .collect();
+    let gap = 6.0;
+    let total = Vec2::new(
+        width,
+        sizes.iter().map(|s| s.y).sum::<f32>() + gap * sizes.len().saturating_sub(1) as f32,
+    );
+    let (rect, response) = ui.allocate_exact_size(total, egui::Sense::click());
+    let mut y = rect.top();
+    for (t, s) in textures.iter().zip(&sizes) {
+        let r = Rect::from_min_size(Pos2::new(rect.left(), y), *s);
+        ui.painter().image(
+            t.id(),
+            r,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
+        );
+        y += s.y + gap;
+    }
+    let words: Vec<String> = does
+        .iter()
+        .map(|d| super::screen::line(*d, areas, step.how, shown))
+        .collect();
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Image,
+            true,
+            format!("Pictures of the window: {}", words.join(", ")),
+        )
+    });
+    response
+}
+
+/// A real picture as a texture, made once and kept in egui's memory.
+fn real_texture(
+    ctx: &egui::Context,
+    guide: &str,
+    i: usize,
+    k: usize,
+    bytes: &[u8],
+) -> Option<egui::TextureHandle> {
+    let id = egui::Id::unique(("guide_real_shot", guide, i, k));
+    if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return Some(t);
+    }
+    let img = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let size = [img.width() as usize, img.height() as usize];
+    let color = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+    let t = ctx.load_texture(
+        format!("guide {guide} {i} {k}"),
+        color,
+        egui::TextureOptions::LINEAR,
+    );
+    ctx.data_mut(|d| d.insert_temp(id, t.clone()));
+    Some(t)
 }
 
 /// Step `i`'s picture across the width of `ui`.

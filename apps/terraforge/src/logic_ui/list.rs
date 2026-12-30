@@ -95,6 +95,8 @@ impl EditorApp {
                         self.logic.owner = Some(o.key.clone());
                         self.logic.open = 0;
                         self.logic.view = GraphView::default();
+                        // An old search would hide the boxes these rules start from.
+                        self.logic.search.clear();
                     }
                 }
             })
@@ -149,7 +151,35 @@ impl EditorApp {
                 self.show_player_code();
             }
         } else if names.is_empty() {
-            ui.label(RichText::new("No behaviours here yet. Press Add a behaviour.").weak());
+            ui.label(RichText::new("No behaviours here yet. Pick what it should do, or press Add a behaviour for empty rules.").weak());
+        }
+        // Ready-made rules: whole linked behaviours, picked by what they do.
+        let ready: Vec<&super::ready::Ready> = Self::ready_rules_for(&current).collect();
+        let mut picked = None;
+        if !ready.is_empty() {
+            let open_list = names.is_empty();
+            egui::CollapsingHeader::new(RichText::new("Ready-made rules").strong())
+                .id_salt(("logic_ready", open_list))
+                .default_open(open_list)
+                .show(ui, |ui| {
+                    for r in &ready {
+                        let b = egui::Button::new(r.name)
+                            .min_size(egui::vec2(ui.available_width(), 26.0));
+                        if ui
+                            .add(b)
+                            .note(format!("{}\n{} Adds real linked boxes you can read and change. You can undo this.", r.name, r.does))
+                            .spot(Spot::Named("logic.ready_rules"))
+                            .clicked()
+                        {
+                            picked = Some(*r);
+                        }
+                        ui.label(RichText::new(r.does).weak().small());
+                    }
+                });
+        }
+        if let Some(r) = picked {
+            self.add_ready_rules(&current, r);
+            return;
         }
         let f2 =
             !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::F2));
@@ -303,76 +333,93 @@ impl EditorApp {
         if fields.is_empty() {
             ui.label(RichText::new("None yet.").weak());
         }
-        let parts: [Part<'_>; 4] = [
-            (
-                Kind::Play,
-                "Methods",
-                "Add a method\nA new void method with no parameters, and its Method box on the canvas.",
-                &methods,
-                DefPick::Method,
-            ),
-            (
-                Kind::Shape,
-                "Enums",
-                "Add an enum\nA new enum with three values to rename.",
-                &enums,
-                DefPick::Enum,
-            ),
-            (
-                Kind::Shape,
-                "Structs",
-                "Add a struct\nA new struct with a name and a number to start with.",
-                &structs,
-                DefPick::Struct,
-            ),
-            (
-                Kind::Motion,
-                "Controls",
-                "Add a control\nA new button on the F key, to rename and give its own keys. Controls are shared by every behaviour in the scene.",
-                &controls,
-                DefPick::Control,
-            ),
-        ];
-        for (kind, title, add_note, names, make) in parts {
-            ui.add_space(8.0);
-            let mut add = false;
-            ui_kit::list_header(ui, kind, title, Some(names.len()), |ui| {
-                add = ui
-                    .add(egui::Button::new((ui_kit::Glyph::Plus.atom(12.0), "Add")))
-                    .note(add_note)
-                    .clicked();
+        // Methods, enums, structs, controls and layers are C# ideas: kept in one
+        // folded group until one is used, so a first look isn't a programmer's.
+        let used =
+            !(methods.is_empty() && enums.is_empty() && structs.is_empty() && controls.is_empty())
+                || self.logic.layers != tf_physics::Layers::default();
+        ui.add_space(8.0);
+        // A short title: a long one would widen the left column and squeeze the canvas.
+        ui.label(
+            RichText::new("Methods, enums, structs, controls and layers:")
+                .weak()
+                .small(),
+        );
+        egui::CollapsingHeader::new(RichText::new("For coders").strong())
+            .id_salt("logic_for_coders")
+            .default_open(used)
+            .show(ui, |ui| {
+            let parts: [Part<'_>; 4] = [
+                (
+                    Kind::Play,
+                    "Methods",
+                    "Add a method\nA new void method with no parameters, and its Method box on the canvas.",
+                    &methods,
+                    DefPick::Method,
+                ),
+                (
+                    Kind::Shape,
+                    "Enums",
+                    "Add an enum\nA new enum with three values to rename.",
+                    &enums,
+                    DefPick::Enum,
+                ),
+                (
+                    Kind::Shape,
+                    "Structs",
+                    "Add a struct\nA new struct with a name and a number to start with.",
+                    &structs,
+                    DefPick::Struct,
+                ),
+                (
+                    Kind::Motion,
+                    "Controls",
+                    "Add a control\nA new button on the F key, to rename and give its own keys. Controls are shared by every behaviour in the scene.",
+                    &controls,
+                    DefPick::Control,
+                ),
+            ];
+            for (kind, title, add_note, names, make) in parts {
+                ui.add_space(8.0);
+                let mut add = false;
+                ui_kit::list_header(ui, kind, title, Some(names.len()), |ui| {
+                    add = ui
+                        .add(egui::Button::new((ui_kit::Glyph::Plus.atom(12.0), "Add")))
+                        .note(add_note)
+                        .clicked();
+                });
+                if add {
+                    let n = names.len();
+                    match make(0) {
+                        DefPick::Method(_) => self.add_method(),
+                        DefPick::Enum(_) => self.add_enum(),
+                        DefPick::Struct(_) => self.add_struct(),
+                        DefPick::Control(_) => self.add_control(),
+                        DefPick::Field(_) | DefPick::Layer(_) => {}
+                    }
+                    self.pick_def(make(n));
+                }
+                for (i, name) in names.iter().enumerate() {
+                    let pick = make(i);
+                    let row = egui::Button::selectable(
+                        self.logic.picked_def == Some(pick),
+                        RichText::new(name).monospace(),
+                    )
+                    .min_size(egui::vec2(ui.available_width(), 26.0));
+                    if ui
+                        .add(row)
+                        .note(format!("{name}\nClick to change it in the Inspector."))
+                        .clicked()
+                    {
+                        self.pick_def(pick);
+                    }
+                }
+                if names.is_empty() {
+                    ui.label(RichText::new("None yet.").weak());
+                }
+            }
+            self.layer_list(ui);
             });
-            if add {
-                let n = names.len();
-                match make(0) {
-                    DefPick::Method(_) => self.add_method(),
-                    DefPick::Enum(_) => self.add_enum(),
-                    DefPick::Struct(_) => self.add_struct(),
-                    DefPick::Control(_) => self.add_control(),
-                    DefPick::Field(_) | DefPick::Layer(_) => {}
-                }
-                self.pick_def(make(n));
-            }
-            for (i, name) in names.iter().enumerate() {
-                let pick = make(i);
-                let row = egui::Button::selectable(
-                    self.logic.picked_def == Some(pick),
-                    RichText::new(name).monospace(),
-                )
-                .min_size(egui::vec2(ui.available_width(), 26.0));
-                if ui
-                    .add(row)
-                    .note(format!("{name}\nClick to change it in the Inspector."))
-                    .clicked()
-                {
-                    self.pick_def(pick);
-                }
-            }
-            if names.is_empty() {
-                ui.label(RichText::new("None yet.").weak());
-            }
-        }
-        self.layer_list(ui);
     }
 
     /// The game's layers, as Unity's Tags and Layers: the named ones, and

@@ -2,6 +2,10 @@
 
 Choices made while building Terra Forge and while writing its specs, newest first. Each entry says who decided and why, so later work can follow or undo it on purpose. Entries marked "Documentation agent proposal - needs the user's approval" are not approved yet.
 
+## 2026-12-30 - An MCP connector for AI agents
+
+The owner asked for an MCP connector so an AI agent can work in Terra Forge, and picked from the plan (docs/design/2026-12-30-mcp-connector-design.md): both ways in (with no window first, then live in the open editor), the agent's save keeps a `.before-ai.tfscene` backup, and a press any button tool. Hand-written JSON-RPC over stdio with serde_json, no MCP library: the protocol needs four methods, and a library would add dependencies for a few dozen lines.
+
 ## 2026-12-20 - Your own methods, enums and structs in Logic
 
 - Mode: built by Claude

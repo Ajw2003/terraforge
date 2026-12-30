@@ -28,16 +28,30 @@ pub const WORLD: PathDef = PathDef {
 
 pub const SMALL_GAME: PathDef = PathDef {
     id: "small_game",
-    title: "A small game",
-    summary: "Coin hunt: ground, a player, coins with a sound and a score, a menu, winning and losing, then a game anyone can play.",
+    title: "A small game 1: a coin that counts",
+    summary: "Coin hunt: ground, a player, and a coin with a sound that adds to a score.",
     guides: &[
         &NEW_TERRAIN,
         &CHOOSE_PLAYER,
         &MAKE_A_COIN,
         &MAKE_A_SOUND,
-        &COIN_AND_SCORE,
+        &COIN_NOTICE,
+        &COIN_GOES,
+        &COIN_COUNT,
+    ],
+};
+
+pub const SMALL_GAME_2: PathDef = PathDef {
+    id: "small_game_2",
+    title: "A small game 2: a menu, winning, then share it",
+    summary: "Coin hunt goes on: a main menu and a score, winning and losing, more coins, then a game anyone can play.",
+    guides: &[
         &GAME_UI,
-        &WIN_AND_LOSE,
+        &GAME_UI_START,
+        &WIN_SCREENS,
+        &WIN_AT_FIVE,
+        &WIN_SHOWN,
+        &WIN_LOSE,
         &PLACE_COINS,
         &PLAYTEST,
         &BUILD_GAME,
@@ -72,23 +86,46 @@ pub const PICTURES: PathDef = PathDef {
 
 pub const PHONE_GAMES: PathDef = PathDef {
     id: "phone_games",
-    title: "Phone mini games",
-    summary: "Four games from an empty scene, all made with Logic boxes and a phone: tilt a marble, twist a safe open, swing to ring a bell, point to pop targets.",
+    title: "Phone mini games: tilt and twist",
+    summary: "Two games from an empty scene, made with Logic boxes and a phone: tilt to roll a marble into a goal, and twist like a key to open a safe.",
     guides: &[
         &PHONE_READY,
         &PHONE_MARBLE,
+        &PHONE_MARBLE_GOAL,
+        &PHONE_MARBLE_WALL,
         &PHONE_SAFE,
+        &PHONE_SAFE_TWIST,
+        &PHONE_SAFE_DOOR,
+        &PHONE_SAFE_OPEN,
+        &PHONE_SAFE_SPOT,
+    ],
+};
+
+pub const PHONE_GAMES_2: PathDef = PathDef {
+    id: "phone_games_2",
+    title: "Phone mini games: swing and point",
+    summary: "Two more games from an empty scene, made with Logic boxes and a phone: swing to ring a bell, and point to pop targets.",
+    guides: &[
+        &PHONE_READY,
         &PHONE_BELL,
+        &PHONE_BELL_STRENGTH,
+        &PHONE_BELL_RING,
         &PHONE_AIM,
+        &PHONE_AIM_BOARD,
+        &PHONE_AIM_ACROSS,
+        &PHONE_AIM_UP,
         &PHONE_TARGETS,
+        &PHONE_TARGETS_MORE,
     ],
 };
 
 /// Every path, in the order "What do you want to make?" lists them.
-pub const PATHS: [&PathDef; 6] = [
+pub const PATHS: [&PathDef; 8] = [
     &WORLD,
     &SMALL_GAME,
+    &SMALL_GAME_2,
     &PHONE_GAMES,
+    &PHONE_GAMES_2,
     &MODELS,
     &CHARACTER,
     &PICTURES,

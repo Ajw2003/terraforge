@@ -126,6 +126,18 @@ pub enum AnimDo {
     Speed(f32),
 }
 
+/// A Play effect or Stop effects box, for the app to show.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EffectDo {
+    /// The effect's name as typed; empty for Stop effects.
+    pub name: String,
+    /// The thing it plays on and follows; None for the player.
+    pub on: Option<u64>,
+    pub offset: Vec3,
+    /// Stop the effects on the thing instead.
+    pub stop: bool,
+}
+
 /// What a sound box does.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum SoundDo {
@@ -352,6 +364,8 @@ pub struct Game {
     playing_sounds: Vec<(String, Option<u64>)>,
     /// Animation boxes since the app last took them.
     animations: Vec<AnimDo>,
+    /// Effect boxes since the app last took them.
+    effects: Vec<EffectDo>,
     /// The character's clip playing now, and those that ended since the
     /// last step, as the app last said.
     clip_playing: Option<String>,
@@ -494,6 +508,7 @@ impl Game {
             sounds: Vec::new(),
             playing_sounds: Vec::new(),
             animations: Vec::new(),
+            effects: Vec::new(),
             clip_playing: None,
             clips_ended: Vec::new(),
             started: false,
@@ -861,6 +876,12 @@ impl Game {
     /// thing it plays from, for Is sound playing. Call it each frame.
     pub fn set_playing_sounds(&mut self, playing: Vec<(String, Option<u64>)>) {
         self.playing_sounds = playing;
+    }
+
+    /// The effects the Play effect and Stop effects boxes asked for since
+    /// the last call.
+    pub fn take_effects(&mut self) -> Vec<EffectDo> {
+        std::mem::take(&mut self.effects)
     }
 
     /// What the Animation boxes asked of the character since the last call.
@@ -1319,6 +1340,7 @@ impl Game {
                     });
                 }
                 ScriptCommand::Animation(a) => self.animations.push(a),
+                ScriptCommand::Effect(e) => self.effects.push(e),
                 ScriptCommand::Sound(name, from, what) => {
                     let at = from.and_then(|id| self.world.pose(id)).map(|p| p.position);
                     self.sounds.push(SoundPlay {
@@ -1692,7 +1714,7 @@ impl Game {
                     *runs += 1;
                     if *runs > MAX_RUNS_A_STEP {
                         return Err(self.error_at(graph, task, id, format!(
-                            "this While went round more than {MAX_RUNS_A_STEP} times in one step, so play paused. Something in Each time has to make its bool false, or use Break."
+                            "this While went round more than {MAX_RUNS_A_STEP} times in one step, so play paused. Something in Each time has to make its bool (yes or no) false, or use Break."
                         )));
                     }
                     if self.input(graph, task, id, 1, runs)?.yes() {
@@ -1840,6 +1862,27 @@ impl Game {
                                 .push(AnimDo::Play(node.kind.name.trim().to_owned(), fade));
                             go(&mut task.stack, graph.plan, id, 0);
                         }
+                        Op::PlayEffect | Op::StopEffects => {
+                            let on = match self.input(graph, task, id, 1, runs)?.thing() {
+                                ThingRef::Id(t) => Some(t),
+                                ThingRef::Player => None,
+                                _ => {
+                                    return Err(self.error_at(graph, task, id, "there is no thing here. Link one to Thing, or put this behaviour on a thing.".into()));
+                                }
+                            };
+                            let offset = if op == Op::PlayEffect {
+                                Vec3::from_array(self.input(graph, task, id, 2, runs)?.position())
+                            } else {
+                                Vec3::ZERO
+                            };
+                            self.effects.push(EffectDo {
+                                name: node.kind.name.trim().to_owned(),
+                                on,
+                                offset,
+                                stop: op == Op::StopEffects,
+                            });
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
                         Op::StopClip => {
                             self.animations.push(AnimDo::Stop);
                             go(&mut task.stack, graph.plan, id, 0);
@@ -1870,7 +1913,7 @@ impl Game {
                                     ));
                                 }
                                 _ => {
-                                    return Err(self.error_at(graph, task, id, "there is no thing to move to a layer: the Thing is null or gone. In C# this is a NullReferenceException.".into()));
+                                    return Err(self.error_at(graph, task, id, "there is no thing to move to a layer: the Thing is empty or was destroyed (null in C#, which stops with a NullReferenceException).".into()));
                                 }
                             }
                             go(&mut task.stack, graph.plan, id, 0);
@@ -1901,7 +1944,7 @@ impl Game {
                                             tf_physics::ForceMode::named(&node.kind.name)
                                         else {
                                             return Err(self.error_at(graph, task, id, format!(
-                                                "there is no force mode called {}. Pick Force, Acceleration, Impulse or VelocityChange, as Unity's ForceMode.",
+                                                "Add force has no way to push called {}. Pick Force (a steady push), Impulse (a quick kick), Acceleration or VelocityChange (the same two, ignoring weight), as Unity's ForceMode.",
                                                 node.kind.name.trim()
                                             )));
                                         };
@@ -1918,7 +1961,7 @@ impl Game {
                                     return Err(self.error_at(graph, task, id, "the player walks by its own rules, not by physics: set its velocity, or walk it with Walk the player. Use this on a thing whose Moves is Pushed by physics.".into()));
                                 }
                                 _ => {
-                                    return Err(self.error_at(graph, task, id, "there is no thing to move: the Thing is null. In C# this is a NullReferenceException.".into()));
+                                    return Err(self.error_at(graph, task, id, "there is no thing to move: the Thing is empty: nothing is linked to it (null in C#, which stops with a NullReferenceException).".into()));
                                 }
                             };
                             if !ok {
@@ -2019,7 +2062,7 @@ impl Game {
                                     return Err(self.error_at(graph, task, id, "the player has no rules to hear a message. Send it to a thing.".into()));
                                 }
                                 _ => {
-                                    return Err(self.error_at(graph, task, id, "there is no thing to send the message to: the Thing is null. In C# this is a NullReferenceException.".into()));
+                                    return Err(self.error_at(graph, task, id, "there is no thing to send the message to: the Thing is empty: nothing is linked to it (null in C#, which stops with a NullReferenceException).".into()));
                                 }
                             };
                             let value = self.input(graph, task, id, 2, runs)?.number();
@@ -2830,7 +2873,7 @@ impl Game {
                     Some(v) => v,
                     None => {
                         return Err(self.error_at(graph, task, node, format!(
-                            "there is no thing to read the {what} of: the Thing is null or gone. In C# this is a NullReferenceException."
+                            "there is no thing to read the {what} of: the Thing is empty or was destroyed (null in C#, which stops with a NullReferenceException)."
                         )));
                     }
                 }
@@ -2840,11 +2883,11 @@ impl Game {
                 ThingRef::Id(t) => match self.world.layer(t) {
                     Some(l) => Value::Int(i32::from(l)),
                     None => {
-                        return Err(self.error_at(graph, task, node, "there is no thing to read the layer of: it is gone. In C# this is a NullReferenceException.".into()));
+                        return Err(self.error_at(graph, task, node, "there is no thing to read the layer of: it was destroyed (C# stops with a NullReferenceException).".into()));
                     }
                 },
                 _ => {
-                    return Err(self.error_at(graph, task, node, "there is no thing to read the layer of: the Thing is null. In C# this is a NullReferenceException.".into()));
+                    return Err(self.error_at(graph, task, node, "there is no thing to read the layer of: the Thing is empty: nothing is linked to it (null in C#, which stops with a NullReferenceException).".into()));
                 }
             },
             Op::LayerNamed => Value::Int(self.world.layers().layer(&k.name).map_or(-1, i32::from)),
@@ -3598,7 +3641,7 @@ impl Game {
             ThingRef::Player => PlayWorld::player_id(),
             _ => {
                 return Err(format!(
-                    "there is no thing to reach {name} on: the Thing is null. In C# this is a NullReferenceException."
+                    "there is no thing to reach {name} on: the Thing is empty: nothing is linked to it (null in C#, which stops with a NullReferenceException)."
                 ));
             }
         };
@@ -3664,7 +3707,7 @@ impl Game {
                     format!("{who} has no {class} rules, so it has no {name} to call. In C# Get<{class}>() gives null there.")
                 }),
             _ => Err(format!(
-                "there is no thing to call {name} on: the Thing is null. In C# this is a NullReferenceException."
+                "there is no thing to call {name} on: the Thing is empty: nothing is linked to it (null in C#, which stops with a NullReferenceException)."
             )),
         };
         let target = match target {

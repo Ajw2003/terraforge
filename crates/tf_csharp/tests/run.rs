@@ -2501,6 +2501,81 @@ fn animations_run_the_same_in_csharp() {
     assert_eq!(run(game), want, "{cs}");
 }
 
+/// Effects started and stopped on a thing and on the player: the graph and
+/// C# ask for the same.
+#[test]
+fn effects_run_the_same_in_csharp() {
+    use tf_core::glam::Vec3;
+    use tf_logic::EffectDo;
+    let mut g: Graph<LogicNode> = Graph::new();
+    let add = |g: &mut Graph<LogicNode>, op: Op, name: &str| {
+        let mut n = LogicNode::new(op);
+        n.name = name.into();
+        g.add(n, [0.0, 0.0])
+    };
+    let link = |g: &mut Graph<LogicNode>, a, ap, b, bp| {
+        g.connect(OutPin { node: a, pin: ap }, InPin { node: b, pin: bp })
+            .unwrap();
+    };
+    // void WhenPlayStarts() { PlayEffect("Sparks", Me, new Position(0f, 1f, 0f)); StopEffects(Me);
+    //     PlayEffect("Smoke", Player, new Position(0f, 0f, 0f)); }
+    let start = add(&mut g, Op::PlayStarts, "");
+    let sparks = add(&mut g, Op::PlayEffect, "Sparks");
+    g.node_mut(sparks).unwrap().kind.values[2] = Some(Value::Position([0.0, 1.0, 0.0]));
+    let stop = add(&mut g, Op::StopEffects, "");
+    let smoke = add(&mut g, Op::PlayEffect, "Smoke");
+    let player = add(&mut g, Op::ThePlayer, "");
+    link(&mut g, start, 0, sparks, 0);
+    link(&mut g, sparks, 0, stop, 0);
+    link(&mut g, stop, 0, smoke, 0);
+    link(&mut g, player, 0, smoke, 1);
+    let b = Behaviour {
+        name: "Sparker".into(),
+        graph: g,
+        ..Behaviour::default()
+    };
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    let run = |mut game: Game| {
+        game.step_once(&Actions::default());
+        assert!(game.error().is_none(), "{:?}", game.error());
+        game.take_effects()
+    };
+    let got = run(Game::new(world(), &on_door(b.clone())));
+    let door = got[0].on;
+    assert!(door.is_some());
+    let want = vec![
+        EffectDo {
+            name: "Sparks".into(),
+            on: door,
+            offset: Vec3::Y,
+            stop: false,
+        },
+        EffectDo {
+            name: String::new(),
+            on: door,
+            offset: Vec3::ZERO,
+            stop: true,
+        },
+        EffectDo {
+            name: "Smoke".into(),
+            on: None,
+            offset: Vec3::ZERO,
+            stop: false,
+        },
+    ];
+    assert_eq!(got, want);
+    if !have_dotnet() {
+        return;
+    }
+    let cs = csharp::text(&b);
+    let scripts = on_door(Behaviour::script(&b.name, cs.clone()));
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game), want, "{cs}");
+}
+
 /// Coins that play a sound, tell the scene and destroy themselves: the
 /// graphs and the same rules in C# play alike.
 #[test]

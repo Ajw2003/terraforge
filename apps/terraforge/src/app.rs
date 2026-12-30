@@ -256,7 +256,7 @@ pub struct EditorApp {
     /// Sky, time of day, fog, rain, snow and wind.
     pub weather: WeatherSettings,
     /// Weather as last recorded in the history, to spot new changes.
-    weather_committed: WeatherSettings,
+    pub(crate) weather_committed: WeatherSettings,
     /// Seconds of weather animation. Stops while weather is held still.
     pub weather_clock: f32,
     /// The whole-scene style (Ink on paper, Soft toon...).
@@ -268,7 +268,7 @@ pub struct EditorApp {
     /// Set when this program runs a built game instead of the editor.
     pub game: Option<crate::game_mode::GameMode>,
     /// Look as last recorded in the history, to spot new changes.
-    look_committed: LookSettings,
+    pub(crate) look_committed: LookSettings,
     /// A ready-made look under the mouse, shown in the view before it is used.
     pub look_hover: Option<LookPreset>,
     /// Show the scene without the look, to compare. Changes only the view.
@@ -357,6 +357,8 @@ pub struct EditorApp {
     pub sound: crate::sound::SoundState,
     /// The prefab drawer and the prefabs folder (prefabs.rs).
     pub prefabs: crate::prefabs::PrefabsState,
+    /// The MCP connector's link to this window (Settings > AI agents).
+    pub live: crate::mcp::live::Live,
     /// The Terrain graph: its steps, their pictures and a running build.
     pub terrain_graph: crate::terrain_graph_ui::TerrainGraphState,
 }
@@ -393,6 +395,9 @@ impl EditorApp {
         // The new scene's player moves by boxes, so the code can be read.
         tf_logic::player_code::add_to(&mut app.logic.behaviours);
         app.logic.after_load();
+        // Open looking at the whole scene: no tool that changes the ground on the first click.
+        app.mode = Mode::Scene;
+        app.tool = Tool::Look;
         // A new install starts with "What do you want to make?".
         app.guides.picker_open = !had_settings;
         if let Some(from) = notes.updated_from {
@@ -511,6 +516,7 @@ impl EditorApp {
             sound: crate::sound::SoundState::new(&work_dir),
             prefabs: crate::prefabs::PrefabsState::load(work_dir.join("prefabs")),
             project: crate::project::ProjectState::new(work_dir),
+            live: Default::default(),
             help: Default::default(),
             physics: Default::default(),
             play: Default::default(),
@@ -548,6 +554,10 @@ impl EditorApp {
     /// Change mode. Only the Tool shelf and Inspector contents change.
     pub fn set_mode(&mut self, mode: Mode) {
         self.mode = mode;
+        // The opening "Ready. ... fly around" hint only fits modes with a 3D view.
+        if self.message.starts_with("Ready.") {
+            self.message = format!("{}: {}", mode.label(), mode.help());
+        }
         if !mode.tools().contains(&self.tool) {
             // Paint and Scatter opens ready to paint, since its Inspector
             // shows the paint brush; other modes start by looking around.
@@ -596,6 +606,15 @@ impl EditorApp {
 
     /// One undo (`back`) or redo step over every part of the project.
     fn history_step(&mut self, back: bool) {
+        // Play runs on a copy taken when it started; undoing under it would
+        // leave the Inspector and the running game disagreeing.
+        if self.playing() {
+            self.message = format!(
+                "Stop play first (F5 or Esc): {} changes the scene, and play runs on a copy of it.",
+                if back { "Undo" } else { "Redo" }
+            );
+            return;
+        }
         // Typing or a drag still under way becomes its own step first.
         self.flush_material_edits();
         self.flush_logic_edits();
@@ -1336,6 +1355,7 @@ impl eframe::App for EditorApp {
         self.handle_dropped_models(ui.ctx());
 
         self.poll_scripts(ui.ctx());
+        self.live_link_frame(ui.ctx());
         // Boxes and buttons follow renamed screens, buttons and objects.
         self.follow_links();
         self.spot_begin(ui.ctx());

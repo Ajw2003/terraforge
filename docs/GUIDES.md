@@ -18,7 +18,10 @@ the `guide/` folder next to it. The design is
   can run. Sending work to Unity, Godot, Unreal or USD has guides of its
   own in Take it to another engine, the last group, closed until you open
   it. A test checks that no other guide or path names another engine.
-- **Help > What do you want to make?** offers six paths. The first time
+- **Help > What do you want to make?** starts with Look inside a finished
+  game (Open Coin hunt, also File > Open an example game): Coin hunt, built
+  by `sample_game::coin_hunt` with its boxes tidied, opens as a new scene
+  with the guide Look inside a finished game. Then it offers six paths. The first time
   TerraForge opens on a computer (no saved settings yet), it shows by itself.
   A path runs short guides one after another; when one finishes, the next
   starts and the bottom bar says so. "Just look around for now" closes it.
@@ -73,27 +76,47 @@ the `guide/` folder next to it. The design is
 | | Make a material | |
 | Characters and animation | Rig and animate a character | |
 | | Make a short shot | Hills |
-| Make a game | Walk around your world | Hills |
+| Make a game | Look inside a finished game | Coin hunt, finished |
+| | Walk around your world | Hills |
 | | Make things fall and roll | Hills |
 | | Choose your player | Hills |
 | | Make a coin | Hills |
-| | Make the coin count | Hills, a coin and a Coin sound |
-| | Make a main menu and a HUD | Hills |
-| | Win and lose | Coin hunt so far |
+| | Coin 1: notice the player | Hills, a coin and a Coin sound |
+| | Coin 2: a sound, then the coin goes | A coin whose rules notice the player |
+| | Coin 3: count each coin | A coin that plays its sound, sends Coin and goes |
+| | Menu 1: a main menu and a score | A coin that counts |
+| | Menu 2: start the score at 0, then play | A coin that counts, a main menu and a HUD |
+| | Win 1: a You win and a Time's up screen | Coin hunt so far |
+| | Win 2: check the score is 5 | Coin hunt so far, with the two screens |
+| | Win 3: show You win, and start a clock | Rules that check the score is 5 |
+| | Win 4: lose when the clock ends, then play | You win at five coins, and a 60 second clock |
 | | Place more coins | Coin hunt so far |
 | | Write a rule in C# | Hills |
 | | Get a scene ready for phone games | |
-| | Tilt: roll a marble to the goal | Phone games, ready |
-| | Twist: crack the safe | Phone games, ready |
-| | Swing: ring the bell | Phone games, ready |
-| | Point: aim across a board | Phone games, ready |
-| | Point: pop the targets | Phone games, ready |
+| | Tilt 1: roll a marble by leaning | Phone games, ready |
+| | Tilt 2: a goal that says You win | A marble that rolls as you lean |
+| | Tilt 3: a wall, a buzz, then play | The marble and a goal that says You win |
+| | Twist 1: a needle that turns | Phone games, ready |
+| | Twist 2: turn the needle by twisting | A needle that turns every step |
+| | Twist 3: a door with four boxes | A needle that turns as you twist |
+| | Twist 4: link the door and the twist | The needle, and a door with four boxes |
+| | Twist 5: set the secret spot, then play | The needle, and a door with every box linked |
+| | Swing 1: a puck that a swing pushes | Phone games, ready |
+| | Swing 2: harder swing, higher puck | A puck that a swing pushes up |
+| | Swing 3: a bell that says Ding | A puck that flies higher the harder you swing |
+| | Point 1: a board and an aim | Phone games, ready |
+| | Point 2: keep the aim on the board | A board, and an aim with empty rules |
+| | Point 3: move the aim with the pointer | The aim's rules put it at a thing's position |
+| | Point 4: up and down too | The aim moves across the board |
+| | Point 5: a target that pops | The aim follows the pointer across and up |
+| | Point 6: more targets, then play | The aim and one target that pops |
 | Looks, effects, sound and pictures | Give the scene a painted look | Hills |
 | | Make an effect | |
 | | Add sound to a scene | Hills |
 | | Make a sound | |
 | | Render icons and store pictures | |
 | Save, check and build your game | Save, open and get work back | |
+| | Let an AI agent help you build | |
 | | Check your scene fits a phone | |
 | | Play-test and save your game | |
 | | Build your game | |
@@ -105,13 +128,14 @@ the `guide/` folder next to it. The design is
 | | Send a character and a shot to Unity | Hills |
 | | Send menus and HUD to Godot and Unity | Hills |
 
-The paths (`guide/paths.rs`): A world to walk around, A small game, Phone
-mini games, Models for a game, A character that moves, Pictures and video. A
+The paths (`guide/paths.rs`): A world to walk around, A small game 1 and 2, Phone
+mini games: tilt and twist, Phone mini games: swing and point, Models for a game, A character that moves, Pictures and video. A
 path has 2 to 10 guides.
 
-**A small game** makes Coin hunt, ten guides in one scene: Make a new
-terrain, Choose your player, Make a coin, Make a sound, Make the coin count,
-Make a main menu and a HUD, Win and lose, Place more coins, Play-test and
+**A small game 1** and **A small game 2** make Coin hunt, fifteen guides in
+one scene. Part 1: Make a new terrain, Choose your player, Make a coin, Make
+a sound, then Coin 1, 2 and 3 (one window a step, every dot named). Part 2:
+Menu 1 and 2, Win 1 to 4, Place more coins, Play-test and
 save your game, Build your game. Each coin's rules notice the player, play
 the Coin sound, send the message Coin and destroy the coin; the whole
 scene's one set of rules starts the score at 0 and a 60 second clock when
@@ -189,6 +213,32 @@ strip with the step number; Open guide brings it back. The help panel at
 the foot of the left column keeps the Glossary, Keyboard shortcuts, What's
 new, Performance, Build and the Rigging steps.
 
+### Real pictures from the editor
+
+Where a guide's run-through marks its acts with `Shot`, the step shows real
+pictures in place of the drawn one: first the whole window, small, with the
+part each shot comes from outlined and numbered, then one picture for each
+thing to do, cut from the real window at the moment the run-through did it,
+with the control (or both dots of a link) ringed in gold and numbered like
+the line under it. A step with no `Shot` acts is pictured by matching: each
+thing its picture lists is shot at the first act after the last match that
+works the control of the same name ("New scene" matches "New scene
+(Ctrl+N)"). If one can't be matched, such as keys or a drag in the 3D view,
+the step keeps its drawn picture. About 184 of the 318 steps have real
+pictures. They are made by the app's own drawing on the CPU, the
+same as `guide::tests::picture_guide`:
+
+    TF_STEP_PICTURES=1 GUIDE=phone_marble cargo test -p terraforge every_guide_runs_through
+
+writes `apps/terraforge/assets/guide_steps/<guide>/<step>-<n>.jpg` (0 is the
+whole window) and rewrites `guide/real.rs`, which builds them into the app.
+Run it again after changing a step, a control's name or the layout: the test
+`real_pictures_fit_their_steps` fails when a step's real pictures no longer
+match the things its picture lists, but it can't see a picture that went
+stale in other ways. A step keeps its drawn picture when any of its things
+can't be shot: the 3D view draws black on the CPU, so a drag in the 3D view
+(Move's arrows) still has a drawn picture. Each picture is about 25 KB.
+
 ### A picture on every step
 
 Under the current step's words, the Guide column draws the whole Terra
@@ -258,21 +308,38 @@ Phone mini games guides have them. Change it with the step.
   those and checks the step ticked. A renamed button or a sign that no
   longer fires fails with the step, what is on screen and what the bottom
   bar said. It also checks Help > Guides starts a guide and a path goes on
-  to its next guide, and does **all of A small game in one scene**, from
+  to its next guide, and does **all of A small game 1 and 2 in one scene**, from
   the first guide to the last with no practice scenes, then plays the game
   it made: five coins must win and standing still must run out of time
   (`GUIDE=small_game` runs only that). It does **all of Phone mini games**
   the same way and plays each game with the pretend phone: leaning right
   rolls the marble into the goal, A far from the secret spot leaves the
-  door and A at it opens it, a swing rings the bell, and pointing moves the
-  aim and pops a target (`GUIDE=phone_games`). Run one guide with
+  door and A at it opens it (`GUIDE=phone_games`), a swing rings the bell,
+  and pointing moves the aim and pops a target (`GUIDE=phone_games_2`). Run one guide with
   `GUIDE=lake_and_river cargo test -p terraforge every_guide_runs_through`.
   A new guide needs a run-through (tested).
 
 What the run-throughs do without a window: a click or drag in the 3D view
-or on a box canvas is done through the same functions the view calls
-(`stroke_frame`, `preview_lake`, `scatter_dab`, `place_paste`,
-`graph.connect`). A few steps need the graphics card, the .NET SDK or a
+is done through the same functions the view calls (`stroke_frame`,
+`preview_lake`, `scatter_dab`, `place_paste`). On a Logic canvas, the Tilt
+guides link boxes the way a person does: a real mouse drag from one dot to
+the other (`Link`), a real click on a box's title (`PickBox`), typing in
+Search boxes (`Search`) and picking from a list by its name (`Pick`). A dot
+off the canvas, or a drag that makes no link, fails the step. Other guides
+still link with `graph.connect` until they are rebuilt the same way.
+
+**One window, three things.** Each Tilt step happens in one place (the
+Inspector, the left column, the canvas) and asks for at most three things,
+each named where it sits: "drag from Then, the dot right of Every step, to
+Go, the top dot left of Add force". A game too long for 8 such steps is
+split into numbered guides (Tilt 1 to 3, Twist 1 to 5), each with a
+practice scene of where the one before left off (`practice::add_model` and
+`add_rules` build them). A step whose sign is already true is skipped, so a
+step like "open the door's rules" also asks for what the next step needs,
+such as Tidy up so every box shows on the canvas. With `TF_STEP_PICTURES=<folder>`, the
+run-through saves the real window after each step, drawn by the app's own
+code, and a list of what it pressed and the dots it dragged, to ring in a
+picture. A few steps need the graphics card, the .NET SDK or a
 file you pick, so the run-through presses Next step past them and doesn't
 check their sign: testing ripples (the water's outline is made by the 3D
 view), painting on a model, changing a texture box's setting, lifting a
@@ -280,7 +347,9 @@ model with Move, editing a C# script and playing it, changing a look's
 sliders, changing an emitter, adding a sound file (for a placed sound and
 for a Sound track), rendering a movie, moving the character with Move, and
 building and playing a built game (the Build your game tests and the release
-checks do those).
+checks do those), and adding Terra Forge to an AI app (Let an AI agent help
+you build; the next step's run-through calls the connector's add_object as an
+AI app would).
 
 ### Show me how walks
 

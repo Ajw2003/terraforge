@@ -608,6 +608,20 @@ impl<'a> Writer<'a> {
                 self.line(Some(id), s);
                 self.chain(event, then);
             }
+            Op::PlayEffect => {
+                let s = format!(
+                    "PlayEffect({}, {}, {});",
+                    string(k.name.trim()),
+                    arg(self, 1),
+                    arg(self, 2)
+                );
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::StopEffects => {
+                self.line(Some(id), format!("StopEffects({});", arg(self, 1)));
+                self.chain(event, then);
+            }
             Op::StopClip => {
                 self.line(Some(id), "StopClip();".into());
                 self.chain(event, then);

@@ -60,6 +60,13 @@ pub fn node_size<K: NodeKind>(kind: &K) -> [f32; 2] {
     [NODE_WIDTH, HEADER + PREVIEW + 8.0 + rows * ROW + 6.0]
 }
 
+/// How big a dot's grab area is: a little bigger than the dot, never so
+/// small it is hard to hit, and never taller than one row, so zoomed out a
+/// press on a dot takes that dot and not the one under it.
+fn pin_hit_size(zoom: f32) -> f32 {
+    ((PIN_RADIUS * 2.0 + 8.0) * zoom.max(0.8)).min(ROW * zoom)
+}
+
 fn input_offset(i: usize) -> Vec2 {
     vec2(0.0, HEADER + PREVIEW + 8.0 + ROW * (i as f32 + 0.5))
 }
@@ -302,6 +309,33 @@ impl GraphView {
             vec2(size[0], size[1]) * self.zoom,
         )
         .intersect(self.last_rect)
+    }
+
+    /// Where a node's pin is on screen, as of the last frame: an output pin
+    /// on its right edge, an input pin on its left.
+    #[cfg(test)]
+    pub fn pin_screen(&self, pos: [f32; 2], output: bool, pin: usize) -> Pos2 {
+        let off = if output {
+            output_offset(pin)
+        } else {
+            input_offset(pin)
+        };
+        self.last_rect.min + self.pan + (vec2(pos[0], pos[1]) + off) * self.zoom
+    }
+
+    /// The canvas on screen, as of the last frame.
+    pub fn canvas_rect(&self) -> Rect {
+        self.last_rect
+    }
+
+    /// How far the canvas is moved, in points.
+    pub fn pan(&self) -> Vec2 {
+        self.pan
+    }
+
+    /// How far the canvas is zoomed in: 1 is the boxes' own size.
+    pub fn zoom(&self) -> f32 {
+        self.zoom
     }
 
     /// Move the view the least amount so a node at `pos` of `size` shows.
@@ -794,10 +828,7 @@ impl GraphView {
                     small.clone(),
                     text_colour,
                 );
-                let hit = Rect::from_center_size(
-                    p,
-                    Vec2::splat((PIN_RADIUS * 2.0 + 8.0) * zoom.max(0.8)),
-                );
+                let hit = Rect::from_center_size(p, Vec2::splat(pin_hit_size(zoom)));
                 let resp = ui
                     .interact(hit, ui.scope_id().with(("in", id, i)), Sense::drag())
                     .note(format!(
@@ -833,10 +864,7 @@ impl GraphView {
                     small.clone(),
                     text_colour,
                 );
-                let hit = Rect::from_center_size(
-                    p,
-                    Vec2::splat((PIN_RADIUS * 2.0 + 8.0) * zoom.max(0.8)),
-                );
+                let hit = Rect::from_center_size(p, Vec2::splat(pin_hit_size(zoom)));
                 let resp = ui
                     .interact(hit, ui.scope_id().with(("out", id, i)), Sense::drag())
                     .note(format!(

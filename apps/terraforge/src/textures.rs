@@ -2352,6 +2352,7 @@ impl EditorApp {
         );
         if ui
             .add_enabled(!busy, egui::Button::new("Make a material from this"))
+            .disabled_note("The texture is being made now. Wait until it is done.")
             .note(help_material)
             .clicked()
         {
@@ -2359,7 +2360,7 @@ impl EditorApp {
             self.textures.start_job(JobKind::Material, root);
         }
         if ui
-            .add_enabled(!busy, egui::Button::new("Export for Unity"))
+            .add_enabled(!busy, egui::Button::new("Export for Unity")).disabled_note("The texture is being made now. Wait until it is done.")
             .note(
                 "Bakes the maps as PNG files for Unity URP's Lit material into exports/unity_textures. The README in that folder says how to set them up.",
             )

@@ -78,13 +78,13 @@ pub const NEW_TERRAIN: GuideDef = GuideDef {
         },
         Step {
             name: "Start flat or with hills",
-            how: "In the Inspector, press New flat terrain or New hilly terrain. Blue shows the new ground. Press Apply at the top of the 3D view to keep it. Terrain graph in the Tool shelf builds ground from linked steps instead.",
+            how: "Pick Look around in the Tool shelf (key 1). In the Inspector, press New flat terrain or New hilly terrain. Blue shows the new ground. Press Apply at the top of the 3D view to keep it.",
             sign: Sign::Change(Part::Ground, "Made a new"),
-            place: at(Mode::Terrain),
+            place: with(Mode::Terrain, Tool::Look),
         },
         Step {
             name: "Shape the ground",
-            how: "Pick Sculpt ground in the Tool shelf. Raise is picked in the Inspector: hold the left mouse button over the ground and drag to build hills. Lower digs, and Smooth softens.",
+            how: "Pick Sculpt ground in the Tool shelf. Raise is picked in the Inspector: hold the left mouse button over the ground and drag to build hills. Lower digs, and Smooth softens. Terrain graph in the Tool shelf builds ground from linked steps instead.",
             sign: Sign::Change(Part::Ground, ""),
             place: with(Mode::Terrain, Tool::Sculpt),
         },
@@ -152,9 +152,9 @@ pub const BRING_IN_HEIGHTMAP: GuideDef = GuideDef {
         },
         Step {
             name: "Say how high white is",
-            how: "In the Inspector, open Heightmap files. Set Height of white (m): how high the whitest part of the picture stands, such as 100. Black is 0 m. Then press Next step.",
+            how: "Pick Look around in the Tool shelf (key 1). In the Inspector, open Heightmap files. Set Height of white (m): how high the whitest part of the picture stands, such as 100. Black is 0 m. Then press Next step.",
             sign: Sign::You,
-            place: at(Mode::Terrain),
+            place: with(Mode::Terrain, Tool::Look),
         },
         Step {
             name: "Bring it in",
@@ -204,9 +204,9 @@ pub const LAKE_AND_RIVER: GuideDef = GuideDef {
         },
         Step {
             name: "Change how the water looks",
-            how: "Click Lake 1 in the Scene list on the left. In the Inspector under Presets, press a look such as Clear pond.",
+            how: "With Draw a river still picked in the Tool shelf, click Lake 1 in the Scene list on the left. In the Inspector under Presets, press a look such as Clear pond.",
             sign: Sign::Change(Part::Water, "Changed"),
-            place: at(Mode::Terrain),
+            place: with(Mode::Terrain, Tool::River),
         },
         Step {
             name: "Test the ripples",
@@ -720,7 +720,7 @@ pub const FALL_AND_ROLL: GuideDef = GuideDef {
 pub const CHOOSE_PLAYER: GuideDef = GuideDef {
     id: "choose_player",
     title: "Choose your player",
-    result: "A character with a skeleton that you walk as, standing where your game starts.",
+    result: "A ready-to-walk character that you walk as, standing where your game starts.",
     group: Group::Game,
     practice: Some(&practice::HILLS),
     steps: &[
@@ -733,20 +733,14 @@ pub const CHOOSE_PLAYER: GuideDef = GuideDef {
             place: None,
         },
         Step {
-            name: "Bring in a character",
-            how: "Press Characters and Rigging in the row of modes, then Practice person in the Inspector, or Open a model file... for your own. A scene has one character, and it is the player.",
+            name: "Bring in a ready-to-walk person",
+            how: "Press Characters and Rigging in the row of modes, then Ready-to-walk person at the top of the Inspector. It has a skeleton already, so it walks. A scene has one character, and it is the player.",
             sign: Sign::Change(Part::Characters, "Brought in"),
             place: at(Mode::Characters),
         },
         Step {
-            name: "Give it a skeleton",
-            how: "In the Rigging steps, press Next step until Pick the body type, then press Place joint markers in the Inspector. Press Next step, then Make skeleton and skin and Make this skeleton. Now its legs walk.",
-            sign: Sign::Change(Part::Characters, "skeleton"),
-            place: at(Mode::Characters),
-        },
-        Step {
             name: "Move it to the start",
-            how: "Press Model in the row of modes and click Practice person in the In the scene list on the left. Pick Move in the Tool shelf (W) and drag the arrows to where the game starts.",
+            how: "Press Model in the row of modes and click Ready-to-walk person in the In the scene list on the left. Pick Move in the Tool shelf (W) and drag the arrows to where the game starts.",
             sign: Sign::Change(Part::Characters, "Moved"),
             place: with(Mode::Model, Tool::Move),
         },
@@ -814,10 +808,10 @@ pub const MAKE_A_COIN: GuideDef = GuideDef {
     ],
 };
 
-pub const COIN_AND_SCORE: GuideDef = GuideDef {
-    id: "coin_and_score",
-    title: "Make the coin count",
-    result: "Game rules on the coin that notice the player, play a sound, tell the scene and destroy the coin, and scene rules that add 1 to the score.",
+pub const COIN_NOTICE: GuideDef = GuideDef {
+    id: "coin_notice",
+    title: "Coin 1: notice the player",
+    result: "Game rules on the coin that ask, when something touches it, whether it is the player.",
     group: Group::Game,
     practice: Some(&practice::COIN),
     steps: &[
@@ -828,32 +822,130 @@ pub const COIN_AND_SCORE: GuideDef = GuideDef {
             place: at(Mode::Logic),
         },
         Step {
-            name: "Notice the player",
-            how: "Press Boxes on the left. Add When something enters, then open Decide and wait for If and Values for Is the player. Link the dots: Then to Go, Other to Thing, and Yes or no to Is it so.",
-            sign: Sign::When("the three links are made", |a| {
+            name: "Add a When something enters box",
+            how: "Press Boxes on the left, then When something enters. A box with that title shows on the canvas.",
+            sign: Sign::When("there is a When something enters box", |a| {
+                has_box(a, "When something enters")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add an If box",
+            how: "Type if in Search boxes, at the top of Boxes on the left, then press If.",
+            sign: Sign::When("there is an If box", |a| has_box(a, "If")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add an Is the player box",
+            how: "Type is the player in Search boxes, then press Is the player.",
+            sign: Sign::When("there is an Is the player box", |a| {
+                has_box(a, "Is the player")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link Then to Go",
+            how: "Press Tidy up above the canvas. Drag from the Then dot on When something enters to the Go dot on If.",
+            sign: Sign::When("When something enters is linked to If", |a| {
                 linked(a, "When something enters", "If", "")
-                    && linked(a, "When something enters", "Is the player", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link who touched it",
+            how: "Drag from Other on When something enters to Thing on Is the player. Then drag from Yes or no on Is the player to Is it so on If.",
+            sign: Sign::When("Other goes to Is the player, and its answer to If", |a| {
+                linked(a, "When something enters", "Is the player", "")
                     && linked(a, "Is the player", "If", "")
             }),
             place: at(Mode::Logic),
         },
+    ],
+};
+
+pub const COIN_GOES: GuideDef = GuideDef {
+    id: "coin_goes",
+    title: "Coin 2: a sound, then the coin goes",
+    result: "When the player touches the coin, it plays the Coin sound, sends a Coin message and takes itself out of the game.",
+    group: Group::Game,
+    practice: Some(&practice::COIN_NOTICES),
+    steps: &[
         Step {
-            name: "Play the Coin sound",
-            how: "Open Do under Boxes and press Play a sound. Link Yes on If to Go on Play a sound. In the Inspector, pick Coin in the Sound list: the sound from Make a sound.",
-            sign: Sign::When("If is linked to Play a sound, playing Coin", |a| {
-                linked(a, "If", "Play a sound", "Coin")
+            name: "Open the coin's rules",
+            how: "Press Logic in the row of modes, then Logic list on the left. Pick Model: Coin (1) in the Game rules on list: (1) is its one behaviour. Its rules open on the canvas.",
+            sign: Sign::When("the coin's rules are open in Logic mode", |a| {
+                rules_shown(a, "Coin")
+            }),
+            place: None,
+        },
+        Step {
+            name: "Add a Play a sound box",
+            how: "Press Boxes on the left. Type play a sound in Search boxes, then press Play a sound.",
+            sign: Sign::When("there is a Play a sound box", |a| {
+                has_box(a, "Play a sound")
             }),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Tell the scene, then go",
-            how: "Press Send message, then Destroy. Link Then on Play a sound to Go on Send message, and Then on Send message to Go on Destroy. Click Send message, pick New message... in the Inspector's Message list and type Coin.",
-            sign: Sign::When("Send message sends Coin, linked between the others", |a| {
-                linked(a, "Play a sound", "Send message", "Coin")
-                    && linked(a, "Send message", "Destroy", "")
+            name: "Link Yes to Go",
+            how: "Press Tidy up above the canvas. Drag from the Yes dot on If to the Go dot on Play a sound.",
+            sign: Sign::When("If is linked to Play a sound", |a| {
+                linked(a, "If", "Play a sound", "")
             }),
             place: at(Mode::Logic),
         },
+        Step {
+            name: "Pick the Coin sound",
+            how: "Click the title of the Play a sound box. In the Inspector on the right, pick Coin in the Sound list: the sound from Make a sound.",
+            sign: Sign::When("Play a sound plays Coin", |a| {
+                named(a, "Play a sound", "Coin")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Send message box",
+            how: "Type send message in Search boxes, then press Send message.",
+            sign: Sign::When("there is a Send message box", |a| {
+                has_box(a, "Send message")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Destroy box",
+            how: "Type destroy in Search boxes, then press Destroy.",
+            sign: Sign::When("there is a Destroy box", |a| has_box(a, "Destroy")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link them in turn",
+            how: "Press Tidy up. Drag from Then on Play a sound to Go on Send message. Then drag from Then on Send message to Go on Destroy.",
+            sign: Sign::When(
+                "Play a sound, Send message and Destroy are linked in turn",
+                |a| {
+                    linked(a, "Play a sound", "Send message", "")
+                        && linked(a, "Send message", "Destroy", "")
+                },
+            ),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Name the message Coin",
+            how: "Click the title of the Send message box. In the Inspector, pick New message... in the Message list, and type Coin in Message name.",
+            sign: Sign::When("Send message sends Coin", |a| {
+                named(a, "Send message", "Coin")
+            }),
+            place: at(Mode::Logic),
+        },
+    ],
+};
+
+pub const COIN_COUNT: GuideDef = GuideDef {
+    id: "coin_count",
+    title: "Coin 3: count each coin",
+    result: "Rules on the whole scene that add 1 to Score each time a coin sends its Coin message.",
+    group: Group::Game,
+    practice: Some(&practice::COIN_GOES),
+    steps: &[
         Step {
             name: "Give the scene rules",
             how: "Press Logic list on the left, pick The whole scene under Game rules on, and press Add a behaviour. The scene's rules keep one score for every coin.",
@@ -861,91 +953,274 @@ pub const COIN_AND_SCORE: GuideDef = GuideDef {
             place: at(Mode::Logic),
         },
         Step {
-            name: "Add 1 for each coin",
-            how: "Press Boxes and add When a message arrives, then open Variables for Change variable. Link Then to Go. Click When a message arrives and pick Coin in the Inspector's Message list. Change variable adds 1 to Score.",
-            sign: Sign::When("a Coin message is linked to Change variable", |a| {
+            name: "Add a When a message arrives box",
+            how: "Press Boxes on the left, then When a message arrives.",
+            sign: Sign::When("there is a When a message arrives box", |a| {
+                has_box(a, "When a message arrives")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Pick the Coin message",
+            how: "Click the title of the When a message arrives box. In the Inspector on the right, pick Coin in the Message list: the message each coin sends.",
+            sign: Sign::When("When a message arrives listens for Coin", |a| {
                 named(a, "When a message arrives", "Coin")
-                    && linked(a, "When a message arrives", "Change variable", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Change variable box",
+            how: "Type change variable in Search boxes, then press Change variable. It adds 1 to Score, as its two settings in the Inspector say.",
+            sign: Sign::When("there is a Change variable box", |a| {
+                has_box(a, "Change variable")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link Then to Go",
+            how: "Press Tidy up above the canvas. Drag from the Then dot on When a message arrives to the Go dot on Change variable.",
+            sign: Sign::When("a Coin message is linked to Change variable", |a| {
+                linked(a, "When a message arrives", "Change variable", "")
             }),
             place: at(Mode::Logic),
         },
         Step {
             name: "Try it",
-            how: "Press Play in the top bar (F5) and walk into the coin. You hear it and it goes. Make a main menu and a HUD puts the score on screen. If nothing happens, Things to fix under the Logic canvas names the missing link.",
+            how: "Press Play in the top bar (F5) and walk into the coin with W A S D. You hear it and it goes. Make a main menu and a HUD puts the score on screen.",
             sign: Sign::Playing,
             place: None,
         },
     ],
 };
 
-pub const WIN_AND_LOSE: GuideDef = GuideDef {
-    id: "win_and_lose",
-    title: "Win and lose",
-    result: "A You win screen at five coins, and a Time's up screen when a 60 second clock runs out.",
+pub const WIN_SCREENS: GuideDef = GuideDef {
+    id: "win_screens",
+    title: "Win 1: a You win and a Time's up screen",
+    result: "Two message screens, You win and Time's up, for the game to show at the end.",
     group: Group::Game,
     practice: Some(&practice::COIN_GAME),
     steps: &[
         Step {
-            name: "Make a You win screen",
-            how: "Press Menus and HUD in the row of modes. Under Screens on the left, press Add a ready-made screen and pick Message. In the Inspector, type You win in the box at the top, the screen's name.",
+            name: "Open Menus and HUD",
+            how: "Press Menus and HUD in the row of modes at the top. Your main menu and HUD are in the Screens list on the left.",
+            sign: Sign::When("Menus and HUD is open", |a| a.mode == Mode::GameUi),
+            place: at(Mode::GameUi),
+        },
+        Step {
+            name: "Add a Message screen",
+            how: "Under Screens on the left, press Add a ready-made screen, then Message. A screen called Message joins the list.",
+            sign: Sign::When("there is a Message screen", |a| {
+                screen_named(a, "Message") || screen_named(a, "You win")
+            }),
+            place: at(Mode::GameUi),
+        },
+        Step {
+            name: "Name it You win",
+            how: "In the Inspector on the right, click the screen's name, the box at the top that says Message, and type You win.",
             sign: Sign::When("there is a screen called You win", |a| {
-                a.game_ui.doc.screens.iter().any(|s| s.name == "You win")
+                screen_named(a, "You win")
             }),
             place: at(Mode::GameUi),
         },
         Step {
-            name: "Make a Time's up screen",
-            how: "Press Add a ready-made screen and pick Message again, and name it Time's up in the Inspector. Click its text on the canvas and, under What it says, change it to Time's up.",
+            name: "Add one more Message screen",
+            how: "Press Add a ready-made screen, then Message, again.",
+            sign: Sign::When("there is a second Message screen", |a| {
+                screen_named(a, "Message") || screen_named(a, "Time's up")
+            }),
+            place: at(Mode::GameUi),
+        },
+        Step {
+            name: "Name it Time's up",
+            how: "In the Inspector, click the screen's name at the top and type Time's up.",
             sign: Sign::When("there are screens called You win and Time's up", |a| {
-                let has = |n: &str| a.game_ui.doc.screens.iter().any(|s| s.name == n);
-                has("You win") && has("Time's up")
+                screen_named(a, "You win") && screen_named(a, "Time's up")
             }),
             place: at(Mode::GameUi),
         },
         Step {
-            name: "Decide after each coin",
-            how: "Press Logic in the row of modes. In Logic list on the left, pick The whole scene under Game rules on. Press Boxes, open Decide and wait and press If. Link Then on Change variable to Go on If.",
+            name: "Change what it says",
+            how: "Under On this screen on the left, press Text: Title. In the Inspector, under What it says (open it if it's closed), change You win! to Time's up.",
+            sign: Sign::When("the Time's up screen says Time's up", |a| {
+                screen_says(a, "Time's up", "Time's up")
+            }),
+            place: at(Mode::GameUi),
+        },
+    ],
+};
+
+pub const WIN_AT_FIVE: GuideDef = GuideDef {
+    id: "win_at_five",
+    title: "Win 2: check the score is 5",
+    result: "Scene rules that ask, each time a coin adds to the score, whether Score is at least 5.",
+    group: Group::Game,
+    practice: Some(&practice::WIN_SCREENS),
+    steps: &[
+        Step {
+            name: "Open the scene's rules",
+            how: "Press Logic in the row of modes, then Logic list on the left. Pick The whole scene (1) in the Game rules on list: (1) is its one behaviour, the one that counts coins.",
+            sign: Sign::When("the whole scene's rules are open in Logic mode", |a| {
+                scene_rules_shown(a)
+            }),
+            place: None,
+        },
+        Step {
+            name: "Add an If box",
+            how: "Press Boxes on the left. Type if in Search boxes, then press If.",
+            sign: Sign::When("there is an If box", |a| has_box(a, "If")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link Then to Go",
+            how: "Press Tidy up above the canvas. Drag from the Then dot on Change variable to the Go dot on If.",
             sign: Sign::When("Change variable is linked to If", |a| {
                 linked(a, "Change variable", "If", "")
             }),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Check the score is 5",
-            how: "Open Variables and press Variable: it reads Score. Open Compare and logic and press Is at least. Link Value to A, and Result to Is it so on If. Click Is at least and type 5 in B in the Inspector.",
-            sign: Sign::When("Variable and Is at least are linked to If", |a| {
+            name: "Add a Variable box",
+            how: "Type variable in Search boxes, then press Variable. It reads Score, the number the coins add to.",
+            sign: Sign::When("there is a Variable box", |a| has_box(a, "Variable")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add an Is at least box",
+            how: "Type is at least in Search boxes, then press Is at least.",
+            sign: Sign::When("there is an Is at least box", |a| has_box(a, "Is at least")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link the score to If",
+            how: "Press Tidy up. Drag from Value on Variable to A on Is at least. Then drag from Result on Is at least to Is it so on If.",
+            sign: Sign::When("Variable goes to Is at least, and its answer to If", |a| {
                 linked(a, "Variable", "Is at least", "") && linked(a, "Is at least", "If", "")
             }),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Show You win",
-            how: "Open Do and press Show screen. Link Yes on If to Go on Show screen. In the Inspector, pick You win in the Screen list.",
-            sign: Sign::When("If is linked to Show screen You win", |a| {
+            name: "Ask for 5",
+            how: "Click the title of the Is at least box. In the Inspector on the right, type 5 in B.",
+            sign: Sign::When("Is at least asks for 5", |a| {
+                typed(a, "Is at least", 1, 5.0)
+            }),
+            place: at(Mode::Logic),
+        },
+    ],
+};
+
+pub const WIN_SHOWN: GuideDef = GuideDef {
+    id: "win_shown",
+    title: "Win 3: show You win, and start a clock",
+    result: "You win shows at five coins, and pressing Play on the menu starts a 60 second clock.",
+    group: Group::Game,
+    practice: Some(&practice::WIN_AT_FIVE),
+    steps: &[
+        Step {
+            name: "Open the scene's rules",
+            how: "Press Logic in the row of modes, then Logic list on the left. Pick The whole scene (1) in the Game rules on list: (1) is its one behaviour, the one that counts coins.",
+            sign: Sign::When("the whole scene's rules are open in Logic mode", |a| {
+                scene_rules_shown(a)
+            }),
+            place: None,
+        },
+        Step {
+            name: "Add a Show screen box",
+            how: "Press Boxes on the left. Type show screen in Search boxes, then press Show screen.",
+            sign: Sign::When("there is a Show screen box", |a| has_box(a, "Show screen")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link Yes to Go",
+            how: "Press Tidy up above the canvas. Drag from the Yes dot on If to the Go dot on Show screen.",
+            sign: Sign::When("If is linked to Show screen", |a| {
+                linked(a, "If", "Show screen", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Pick You win",
+            how: "Click the title of the Show screen box. In the Inspector, pick You win in the Screen list.",
+            sign: Sign::When("If shows You win", |a| {
                 linked(a, "If", "Show screen", "You win")
             }),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Start a 60 second clock",
-            how: "Press Start timer and link Then on Set variable, after When a button is pressed, to its Go. In the Inspector, type 60 in Seconds. The clock starts when the player presses Play on the main menu.",
+            name: "Add a Start timer box",
+            how: "Type start timer in Search boxes, then press Start timer.",
+            sign: Sign::When("there is a Start timer box", |a| has_box(a, "Start timer")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Start it with the score",
+            how: "Press Tidy up. Drag from Then on Set variable to Go on Start timer. Set variable sets Score to 0 when the player presses Play on the menu, so the clock starts then too.",
             sign: Sign::When("Set variable is linked to Start timer", |a| {
                 linked(a, "Set variable", "Start timer", "")
             }),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Lose when the clock ends",
-            how: "Press When a timer ends, then Show screen, and link Then to Go. In the Inspector, pick Time's up in the new Show screen's Screen list. Both timer boxes use the timer called Timer.",
-            sign: Sign::When(
-                "When a timer ends is linked to Show screen Time's up",
-                |a| linked(a, "When a timer ends", "Show screen", "Time's up"),
-            ),
+            name: "Make it 60 seconds",
+            how: "Click the title of the Start timer box. In the Inspector, type 60 in Seconds.",
+            sign: Sign::When("the clock runs 60 seconds", |a| {
+                typed(a, "Start timer", 1, 60.0)
+            }),
+            place: at(Mode::Logic),
+        },
+    ],
+};
+
+pub const WIN_LOSE: GuideDef = GuideDef {
+    id: "win_lose",
+    title: "Win 4: lose when the clock ends, then play",
+    result: "Time's up shows when the 60 second clock runs out.",
+    group: Group::Game,
+    practice: Some(&practice::WIN_SHOWN),
+    steps: &[
+        Step {
+            name: "Open the scene's rules",
+            how: "Press Logic in the row of modes, then Logic list on the left. Pick The whole scene (1) in the Game rules on list: (1) is its one behaviour, the one that counts coins.",
+            sign: Sign::When("the whole scene's rules are open in Logic mode", |a| {
+                scene_rules_shown(a)
+            }),
+            place: None,
+        },
+        Step {
+            name: "Add a When a timer ends box",
+            how: "Press Boxes on the left. Type timer ends in Search boxes, then press When a timer ends. It listens to the timer called Timer, the one Start timer starts.",
+            sign: Sign::When("there is a When a timer ends box", |a| {
+                has_box(a, "When a timer ends")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add another Show screen box",
+            how: "Type show screen in Search boxes, then press Show screen.",
+            sign: Sign::When("there are two Show screen boxes", |a| {
+                boxes_titled(a, "Show screen") >= 2
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link Then to Go",
+            how: "Press Tidy up. Drag from Then on When a timer ends to Go on the new Show screen.",
+            sign: Sign::When("When a timer ends is linked to Show screen", |a| {
+                linked(a, "When a timer ends", "Show screen", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Pick Time's up",
+            how: "Click the title of the new Show screen box. In the Inspector, pick Time's up in the Screen list.",
+            sign: Sign::When("When a timer ends shows Time's up", |a| {
+                linked(a, "When a timer ends", "Show screen", "Time's up")
+            }),
             place: at(Mode::Logic),
         },
         Step {
             name: "Try both",
-            how: "Press Play in the top bar (F5), then Play on the menu, and wait 60 seconds: Time's up shows. You win shows at five coins, so it waits until Place more coins adds them. Esc stops playing.",
+            how: "Press Play in the top bar (F5), then Play on the menu, and wait 60 seconds: Time's up shows. You win waits for five coins, which Place more coins adds. Esc stops playing.",
             sign: Sign::Playing,
             place: None,
         },
@@ -1043,47 +1318,126 @@ pub const RULE_IN_CSHARP: GuideDef = GuideDef {
 
 pub const GAME_UI: GuideDef = GuideDef {
     id: "game_ui",
-    title: "Make a main menu and a HUD",
-    result: "A main menu that waits for Play, and a score in the corner that starts at 0, on every screen size.",
+    title: "Menu 1: a main menu and a score",
+    result: "A main menu with your game's name, and a HUD that shows Coins: and the score.",
     group: Group::Game,
-    practice: Some(&practice::HILLS),
+    practice: Some(&practice::COIN_COUNTED),
     steps: &[
         Step {
-            name: "Add the ready-made screens",
-            how: "Press Menus and HUD in the row of modes. Under Screens on the left, press Add a ready-made screen and pick Main menu, then do the same for HUD. The HUD comes with a score at the top left. You can undo each one.",
-            sign: Sign::Change(Part::Screens, "Added the"),
+            name: "Open Menus and HUD",
+            how: "Press Menus and HUD in the row of modes at the top. Screens the player sees, like menus and the score, are made here.",
+            sign: Sign::When("Menus and HUD is open", |a| a.mode == Mode::GameUi),
+            place: at(Mode::GameUi),
+        },
+        Step {
+            name: "Add a main menu",
+            how: "Under Screens on the left, press Add a ready-made screen, then Main menu.",
+            sign: Sign::When("there is a Main menu screen", |a| {
+                screen_named(a, "Main menu")
+            }),
+            place: at(Mode::GameUi),
+        },
+        Step {
+            name: "Add a HUD",
+            how: "Press Add a ready-made screen again, then HUD. The HUD comes with a score at the top left.",
+            sign: Sign::When("there is a HUD screen", |a| screen_named(a, "HUD")),
+            place: at(Mode::GameUi),
+        },
+        Step {
+            name: "Pick the main menu's title",
+            how: "Under Screens on the left, press Main menu. Then under On this screen, press Text: Title, the big words at the top.",
+            sign: Sign::When("the main menu's title is picked", |a| {
+                picked_text_on(a, "Main menu", "Title")
+            }),
             place: at(Mode::GameUi),
         },
         Step {
             name: "Name your game",
-            how: "Click Main menu under Screens on the left, then click the title text on the canvas. In the Inspector under What it says, type your game's name.",
-            sign: Sign::Change(Part::Screens, ""),
+            how: "In the Inspector on the right, under What it says (open it if it's closed), change My game to Coin hunt, or your game's own name.",
+            sign: Sign::When("the main menu says your game's name", title_changed),
             place: at(Mode::GameUi),
         },
         Step {
-            name: "Make the score count coins",
-            how: "Click HUD under Screens on the left, then Text: Score under On this screen: the score at the top left. In the Inspector under What it says, type Coins: {Score}. {Score} shows the variable Score while playing. Where it sits says Sticks to top left.",
-            sign: Sign::When(
-                "the HUD's score has your words and {Score}",
-                hud_score_changed,
-            ),
+            name: "Pick the score",
+            how: "Under Screens on the left, press HUD. Then under On this screen, press Text: Score, the score at the top left.",
+            sign: Sign::When("the HUD's score is picked", |a| {
+                picked_text_on(a, "HUD", "Score")
+            }),
             place: at(Mode::GameUi),
         },
         Step {
-            name: "Look at it on other screens",
-            how: "Above the canvas, click the list beside Look at it on and pick Phone on its side, then Ultra-wide. Everything stays in its corner. Checks in the Inspector says if text gets too small. Then press Next step.",
+            name: "Show Coins: and the score",
+            how: "In the Inspector, under What it says (open it if it's closed), change the words to Coins: {Score}. {Score} shows the variable Score while playing.",
+            sign: Sign::When("the HUD shows the score in your words", |a| {
+                hud_score_changed(a)
+            }),
+            place: at(Mode::GameUi),
+        },
+    ],
+};
+
+pub const GAME_UI_START: GuideDef = GuideDef {
+    id: "game_ui_start",
+    title: "Menu 2: start the score at 0, then play",
+    result: "Scene rules that set Score to 0 when the player presses Play on the main menu, and a game that starts from the menu.",
+    group: Group::Game,
+    practice: Some(&practice::MENU_MADE),
+    steps: &[
+        Step {
+            name: "Look at it on a phone",
+            how: "Above the canvas, click the list that says Look at it on and pick Phone on its side. Everything stays in its corner. Then press Next step.",
             sign: Sign::You,
             place: at(Mode::GameUi),
         },
         Step {
-            name: "Start the score at 0",
-            how: "Press Logic and pick The whole scene under Game rules on. In Boxes, add When a button is pressed, then open Variables for Set variable. Link Then to Go. In the Inspector, pick Play as the Button, and set To to 0.",
-            sign: Sign::Change(Part::Logic, "Added Set variable"),
+            name: "Open the scene's rules",
+            how: "Press Logic in the row of modes, then Logic list on the left. Pick The whole scene (1) in the Game rules on list: the rules that count coins.",
+            sign: Sign::When("the whole scene's rules are open in Logic mode", |a| {
+                scene_rules_shown(a)
+            }),
+            place: None,
+        },
+        Step {
+            name: "Add When a button is pressed",
+            how: "Press Boxes on the left. Type button is pressed in Search boxes, then press When a button is pressed.",
+            sign: Sign::When("there is a When a button is pressed box", |a| {
+                has_box(a, "When a button is pressed")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Pick the Play button",
+            how: "Click the title of the When a button is pressed box. In the Inspector on the right, pick Play (on Main menu) in the Button list.",
+            sign: Sign::When("When a button is pressed listens to Play", |a| {
+                named(a, "When a button is pressed", "Play")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Set variable box",
+            how: "Type set variable in Search boxes, then press Set variable. It sets Score.",
+            sign: Sign::When("there is a Set variable box", |a| {
+                has_box(a, "Set variable")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link Then to Go",
+            how: "Press Tidy up above the canvas. Drag from Then on When a button is pressed to Go on Set variable.",
+            sign: Sign::When("When a button is pressed is linked to Set variable", |a| {
+                linked(a, "When a button is pressed", "Set variable", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Set it to 0",
+            how: "Click the title of the Set variable box. In the Inspector, type 0 in To.",
+            sign: Sign::When("Set variable sets 0", |a| typed(a, "Set variable", 1, 0.0)),
             place: at(Mode::Logic),
         },
         Step {
             name: "Play it from the menu",
-            how: "Press Play in the top bar (F5). The main menu shows over the waiting game: press Play on it, or use the arrow keys and Enter. Coins: 0 shows at the top left. Quit stops playing.",
+            how: "Press Play in the top bar (F5). The main menu shows: press Play on it. Coins: 0 shows at the top left. Quit stops playing.",
             sign: Sign::Playing,
             place: None,
         },
@@ -1091,6 +1445,66 @@ pub const GAME_UI: GuideDef = GuideDef {
 };
 
 /// A text on a screen shows {Score} and isn't the ready-made HUD's words.
+/// Whether the text named `element` on this screen is picked in Menus and
+/// HUD.
+fn picked_text_on(a: &EditorApp, screen: &str, element: &str) -> bool {
+    a.mode == Mode::GameUi
+        && a.game_ui
+            .doc
+            .screens
+            .get(a.game_ui.screen)
+            .is_some_and(|s| s.name == screen)
+        && a.game_ui
+            .picked_element()
+            .is_some_and(|e| e.name == element)
+}
+
+/// Whether the main menu's title says something other than My game.
+fn title_changed(a: &EditorApp) -> bool {
+    a.game_ui.doc.screens.iter().any(|s| {
+        s.name == "Main menu"
+            && tf_ui::model::walk(&s.elements).iter().any(|e| {
+                e.name == "Title"
+                    && e.kind
+                        .text()
+                        .is_some_and(|(t, _)| !t.trim().is_empty() && t.trim() != "My game")
+            })
+    })
+}
+
+/// Whether a screen has this name.
+fn screen_named(a: &EditorApp, name: &str) -> bool {
+    a.game_ui.doc.screens.iter().any(|s| s.name == name)
+}
+
+/// Whether the screen with this name has words that say this.
+fn screen_says(a: &EditorApp, screen: &str, words: &str) -> bool {
+    a.game_ui.doc.screens.iter().any(|s| {
+        s.name == screen
+            && tf_ui::model::walk(&s.elements)
+                .iter()
+                .any(|e| e.kind.text().is_some_and(|(t, _)| t.trim() == words))
+    })
+}
+
+/// Whether the whole scene's rules are open in Logic mode.
+fn scene_rules_shown(a: &EditorApp) -> bool {
+    a.mode == Mode::Logic
+        && a.logic.owner.as_deref() == Some(tf_logic::SCENE)
+        && a.logic.current().is_some()
+}
+
+/// How many boxes in the open rules have this title.
+fn boxes_titled(a: &EditorApp, title: &str) -> usize {
+    a.logic.current().map_or(0, |b| {
+        b.graph
+            .nodes()
+            .iter()
+            .filter(|n| n.kind.op.word().title == title)
+            .count()
+    })
+}
+
 fn hud_score_changed(a: &crate::app::EditorApp) -> bool {
     a.game_ui.doc.screens.iter().any(|s| {
         tf_ui::model::walk(&s.elements).iter().any(|e| {
@@ -1158,10 +1572,18 @@ pub const PHONE_READY: GuideDef = GuideDef {
             place: None,
         },
         Step {
+            name: "Open the ground tools",
+            how: "Press Terrain in the row of modes at the top, then Look around in the Tool shelf on the left (key 1).",
+            sign: Sign::When("Look around is picked in Terrain mode", |a| {
+                a.mode == Mode::Terrain && a.tool == Tool::Look
+            }),
+            place: None,
+        },
+        Step {
             name: "Make the ground flat",
-            how: "Press Terrain in the row of modes. In the Inspector, press New flat terrain, then Apply at the top of the 3D view.",
+            how: "In the Inspector on the right, press New flat terrain. Then press Apply at the top of the 3D view.",
             sign: Sign::Change(Part::Ground, "Made a new flat"),
-            place: at(Mode::Terrain),
+            place: with(Mode::Terrain, Tool::Look),
         },
         Step {
             name: "Pick Free camera",
@@ -1198,17 +1620,59 @@ pub const PHONE_READY: GuideDef = GuideDef {
     ],
 };
 
+/// The open rules have a box titled `title`.
+fn has_box(a: &EditorApp, title: &str) -> bool {
+    a.logic.current().is_some_and(|b| {
+        b.graph
+            .nodes()
+            .iter()
+            .any(|n| n.kind.op.word().title == title)
+    })
+}
+
+/// The open rules have a box titled `title` with this text typed in it.
+fn said(a: &EditorApp, title: &str, text: &str) -> bool {
+    a.logic.current().is_some_and(|b| {
+        b.graph.nodes().iter().any(|n| {
+            n.kind.op.word().title == title
+                && n.kind
+                    .values
+                    .iter()
+                    .any(|v| matches!(v, Some(tf_logic::Value::Text(t)) if t == text))
+        })
+    })
+}
+
+/// The two models with these names stand at least `m` metres apart.
+fn apart(a: &EditorApp, one: &str, other: &str, m: f32) -> bool {
+    match (model(a, one), model(a, other)) {
+        (Some(x), Some(y)) => x.transform.translation.distance(y.transform.translation) >= m,
+        _ => false,
+    }
+}
+
+// Each Tilt step is done in one window with at most three things, so its
+// picture can ring every one of them, dots included.
+
 pub const PHONE_MARBLE: GuideDef = GuideDef {
     id: "phone_marble",
-    title: "Tilt: roll a marble to the goal",
-    result: "A marble that rolls the way the phone leans, a wall to steer around, and a goal that says You win.",
+    title: "Tilt 1: roll a marble by leaning",
+    result: "A marble that rolls the way the phone leans.",
     group: Group::Game,
     practice: Some(&practice::PHONE_READY),
     steps: &[
         Step {
             name: "Add the marble",
-            how: "Press Model, then Look around in the Tool shelf. Under Add a shape pick Ball (rings) and press Add, then F. Type Marble in Name. Open Physics and press Pushed by physics.",
-            sign: Sign::When("a ball called Marble is pushed by physics", |a| {
+            how: "In the Inspector on the right, under Add a shape, pick Ball (rings) in the list and press Add. Then type Marble in Name, at the top of the Inspector.",
+            sign: Sign::When("there is a model called Marble", |a| {
+                model(a, "Marble").is_some()
+            }),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Let it roll",
+            how: "Lower down in the Inspector, open Physics and press Pushed by physics.",
+            sign: Sign::When("the Marble is pushed by physics", |a| {
                 physics_of(a, "Marble")
                     .is_some_and(|s| s.moves == tf_physics::Moves::PushedByPhysics)
             }),
@@ -1216,97 +1680,441 @@ pub const PHONE_MARBLE: GuideDef = GuideDef {
         },
         Step {
             name: "Give the marble rules",
-            how: "Press Logic in the row of modes, then Logic list on the left. Pick Model: Marble under Game rules on, then press Add a behaviour.",
+            how: "Press Logic list at the top left. Pick Model: Marble in the Game rules on list under it, then press Add a behaviour.",
             sign: Sign::When("the Marble has rules open", |a| rules_on(a, "Marble")),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Roll it with tilt",
-            how: "Press Boxes. Add Every step, open Physics for Add force and Phones for Phone tilt. Link Then to Go, and Move to Force. Click Add force and pick VelocityChange in the Inspector's Mode list.",
-            sign: Sign::When("Phone tilt is linked to Add force", |a| {
-                linked(a, "Every step", "Add force", "")
-                    && linked(a, "Phone tilt", "Add force", "VelocityChange")
+            name: "Add an Every step box",
+            how: "Press Boxes, next to Logic list. Under When, click Every step. Its box appears on the canvas in the middle.",
+            sign: Sign::When("the rules have an Every step box", |a| {
+                has_box(a, "Every step")
             }),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Add a wall to steer around",
-            how: "Press Model. Pick Cube and press Add. Type Wall in Name. Under Place, turn and size, type 4, 1 and 0.3 in Size. Pick Move (W) and drag it beside the marble.",
-            sign: Sign::When("a resized cube called Wall", |a| resized(a, "Wall")),
-            place: with(Mode::Model, Tool::Look),
+            name: "Add an Add force box",
+            how: "Click Search boxes, under Add a box, and type add force. Then click Add force in the list under it.",
+            sign: Sign::When("the rules have an Add force box", |a| {
+                has_box(a, "Add force")
+            }),
+            place: at(Mode::Logic),
         },
         Step {
+            name: "Add a Phone tilt box",
+            how: "Type phone tilt in Search boxes, in place of add force. Then click Phone tilt in the list under it.",
+            sign: Sign::When("the rules have a Phone tilt box", |a| {
+                has_box(a, "Phone tilt")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link the boxes",
+            how: "On the canvas, drag from Then, the dot right of Every step, to Go, the top dot left of Add force. Then drag from Move, right of Phone tilt, to Force, left of Add force.",
+            sign: Sign::When("Every step and Phone tilt are linked to Add force", |a| {
+                linked(a, "Every step", "Add force", "") && linked(a, "Phone tilt", "Add force", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Push at once",
+            how: "Click the title of the Add force box on the canvas. In the Inspector on the right, pick VelocityChange in the Mode list.",
+            sign: Sign::When("Add force pushes with VelocityChange", |a| {
+                linked(a, "Phone tilt", "Add force", "VelocityChange")
+            }),
+            place: at(Mode::Logic),
+        },
+    ],
+};
+
+pub const PHONE_MARBLE_GOAL: GuideDef = GuideDef {
+    id: "phone_marble_goal",
+    title: "Tilt 2: a goal that says You win",
+    result: "A goal the marble rolls into, and words that say You win when it does.",
+    group: Group::Game,
+    practice: Some(&practice::PHONE_MARBLE_ROLLS),
+    steps: &[
+        Step {
             name: "Add the goal",
-            how: "Under Add a shape pick Cylinder and press Add. Type Goal in Name, and 1.5, 0.1 and 1.5 in Size. Move it past the wall. Open Physics and tick Trigger zone, so the marble rolls in.",
-            sign: Sign::When("a Goal that is a trigger zone", |a| {
-                physics_of(a, "Goal").is_some_and(|s| s.trigger_zone)
+            how: "In the Inspector on the right, under Add a shape, pick Cylinder in the list and press Add. Then type Goal in Name, at the top of the Inspector.",
+            sign: Sign::When("there is a model called Goal", |a| {
+                model(a, "Goal").is_some()
             }),
             place: with(Mode::Model, Tool::Look),
         },
         Step {
-            name: "Say You win",
-            how: "Press Logic, then Logic list, pick Model: Goal and press Add a behaviour. From Boxes add When something enters, Show text and Buzz phone. Link Then to Go, and Then on Show text to Go on Buzz phone. Type You win! in Text.",
-            sign: Sign::When("Show text is linked to Buzz phone", |a| {
+            name: "Make it wide",
+            how: "In the Inspector, open Place, turn and size. Type 2 in the x box after Size, and 2 in the z box, so the goal is easy to roll into.",
+            sign: Sign::When("the Goal is resized", |a| resized(a, "Goal")),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Move the goal away",
+            how: "Press Move in the Tool shelf on the left (key W). In the 3D view, drag the goal's red arrow until it stands about 5 metres from the marble.",
+            sign: Sign::When("the Goal is 3 metres or more from the Marble", |a| {
+                apart(a, "Goal", "Marble", 3.0)
+            }),
+            place: with(Mode::Model, Tool::Move),
+        },
+        Step {
+            name: "Let the marble roll in",
+            how: "In the Inspector, open Physics and tick Trigger zone. Things roll into a trigger zone instead of bumping into it.",
+            sign: Sign::When("the Goal is a trigger zone", |a| {
+                physics_of(a, "Goal").is_some_and(|s| s.trigger_zone)
+            }),
+            place: with(Mode::Model, Tool::Move),
+        },
+        Step {
+            name: "Give the goal rules",
+            how: "Press Logic list at the top left. Pick Model: Goal in the Game rules on list under it, then press Add a behaviour.",
+            sign: Sign::When("the Goal has rules open", |a| rules_on(a, "Goal")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add the two boxes",
+            how: "Press Boxes and click When something enters, under When. Then type show text in Search boxes and click Show text.",
+            sign: Sign::When("the rules have When something enters and Show text", |a| {
+                has_box(a, "When something enters") && has_box(a, "Show text")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link them",
+            how: "On the canvas, drag from Then, the top dot right of When something enters, to Go, the top dot left of Show text.",
+            sign: Sign::When("When something enters is linked to Show text", |a| {
                 linked(a, "When something enters", "Show text", "")
-                    && linked(a, "Show text", "Buzz phone", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Say You win",
+            how: "Click the title of the Show text box on the canvas. In the Inspector on the right, type You win! in Text.",
+            sign: Sign::When("Show text says You win!", |a| {
+                said(a, "Show text", "You win!")
+            }),
+            place: at(Mode::Logic),
+        },
+    ],
+};
+
+pub const PHONE_MARBLE_WALL: GuideDef = GuideDef {
+    id: "phone_marble_wall",
+    title: "Tilt 3: a wall, a buzz, then play",
+    result: "A wall to steer round, a buzz you feel on a real phone when you win, and the whole game played.",
+    group: Group::Game,
+    practice: Some(&practice::PHONE_MARBLE_GOAL),
+    steps: &[
+        Step {
+            name: "Roll into the goal",
+            how: "Press Play at the top. Press Phones, next to Stop, and drag Lean right: the marble rolls into the goal and You win! shows. Press Stop, then Next step.",
+            sign: Sign::You,
+            place: None,
+        },
+        Step {
+            name: "Add the wall",
+            how: "In the Inspector on the right, under Add a shape, pick Cube in the list and press Add. Then type Wall in Name, at the top of the Inspector.",
+            sign: Sign::When("there is a model called Wall", |a| {
+                model(a, "Wall").is_some()
+            }),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Make it long and thin",
+            how: "In the Inspector, open Place, turn and size. Type 4 in the x box after Size, and 0.3 in the z box.",
+            sign: Sign::When("the Wall is resized", |a| resized(a, "Wall")),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Put it in the way",
+            how: "Press Move in the Tool shelf on the left (key W). In the 3D view, drag the wall's arrows until it stands between the marble and the goal.",
+            sign: Sign::When("the Wall has moved off the Marble", |a| {
+                apart(a, "Wall", "Marble", 1.0)
+            }),
+            place: with(Mode::Model, Tool::Move),
+        },
+        Step {
+            name: "Open the goal's rules",
+            how: "Press Logic list at the top left. Pick Model: Goal (1) in the Game rules on list under it: (1) is its one behaviour. Its rules open on the canvas.",
+            sign: Sign::When("the Goal's rules are open in Logic mode", |a| {
+                a.mode == Mode::Logic && rules_on(a, "Goal")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Buzz phone box",
+            how: "Press Boxes, next to Logic list. Type buzz phone in Search boxes and click Buzz phone in the list under it.",
+            sign: Sign::When("the rules have a Buzz phone box", |a| {
+                has_box(a, "Buzz phone")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Buzz after the words",
+            how: "On the canvas, drag from Then, the dot right of Show text, to Go, the top dot left of Buzz phone.",
+            sign: Sign::When("Show text is linked to Buzz phone", |a| {
+                linked(a, "Show text", "Buzz phone", "")
             }),
             place: at(Mode::Logic),
         },
         Step {
             name: "Play it",
-            how: "Press Model, click Marble in the scene list and press F. Press Play, then Phones beside Stop. Drag Lean right and Tip away: the marble rolls that way. Steer it round the wall into the goal.",
+            how: "Press Play at the top, then Phones next to Stop. Drag Lean right and Tip away to roll the marble round the wall into the goal.",
             sign: Sign::Playing,
             place: None,
         },
     ],
 };
 
+/// The model with this name stands at least `m` metres from every other model.
+fn clear_of_others(a: &EditorApp, name: &str, m: f32) -> bool {
+    model(a, name).is_some_and(|me| {
+        a.models.doc.list.models.iter().all(|o| {
+            o.id == me.id || o.transform.translation.distance(me.transform.translation) >= m
+        })
+    })
+}
+
+/// Every box of the open rules shows whole on the canvas, as Tidy up
+/// leaves them.
+fn all_boxes_show(a: &EditorApp) -> bool {
+    let view = &a.logic.view;
+    let canvas = view.canvas_rect();
+    a.logic.current().is_some_and(|b| {
+        b.graph.nodes().iter().all(|n| {
+            let size = crate::graph_view::node_size(&n.kind);
+            let r = eframe::egui::Rect::from_min_size(
+                canvas.min + view.pan() + eframe::egui::vec2(n.pos[0], n.pos[1]) * view.zoom(),
+                eframe::egui::vec2(size[0], size[1]) * view.zoom(),
+            );
+            canvas.contains_rect(r)
+        })
+    })
+}
+
+/// Ask the pretend phones something.
+fn pretend(a: &EditorApp, ask: impl FnOnce(&tf_motion::Phones) -> bool) -> bool {
+    a.play.phones.hub.lock().is_ok_and(|p| ask(&p))
+}
+
+/// The open rules are this model's, shown in Logic mode.
+fn rules_shown(a: &EditorApp, name: &str) -> bool {
+    a.mode == Mode::Logic && rules_on(a, name)
+}
+
 pub const PHONE_SAFE: GuideDef = GuideDef {
     id: "phone_safe",
-    title: "Twist: crack the safe",
-    result: "A needle that turns as you twist the phone like a key, and a door that opens when you press A at the secret spot.",
+    title: "Twist 1: a needle that turns",
+    result: "A long thin needle with rules that set which way it points, every step.",
     group: Group::Game,
     practice: Some(&practice::PHONE_READY),
     steps: &[
         Step {
             name: "Add the needle",
-            how: "Fly to an empty patch: hold the right mouse button and press W A S D. Press Model. Under Add a shape pick Cube and press Add, then F. Type Needle in Name, and 3, 0.2 and 0.2 in Size.",
-            sign: Sign::When("a long thin cube called Needle", |a| resized(a, "Needle")),
+            how: "In the Inspector on the right, under Add a shape, pick Cube in the list and press Add. Then type Needle in Name, at the top of the Inspector.",
+            sign: Sign::When("there is a model called Needle", |a| {
+                model(a, "Needle").is_some()
+            }),
             place: with(Mode::Model, Tool::Look),
         },
         Step {
+            name: "Make it long and thin",
+            how: "In the Inspector, open Place, turn and size. Type 3 in the x box after Size, and 0.2 in the y box.",
+            sign: Sign::When("the Needle is resized", |a| resized(a, "Needle")),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Give it room",
+            how: "If the needle sits on another game's things, press Move in the Tool shelf on the left (key W). In the 3D view, drag its blue arrow about 20 metres away.",
+            sign: Sign::When("the Needle is 3 metres or more from everything else", |a| {
+                clear_of_others(a, "Needle", 3.0)
+            }),
+            place: with(Mode::Model, Tool::Move),
+        },
+        Step {
             name: "Give the needle rules",
-            how: "Press Logic in the row of modes, then Logic list on the left. Pick Model: Needle under Game rules on, then press Add a behaviour.",
+            how: "Press Logic list at the top left. Pick Model: Needle in the Game rules on list under it, then press Add a behaviour.",
             sign: Sign::When("the Needle has rules open", |a| rules_on(a, "Needle")),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Turn it every step",
-            how: "Press Boxes. Add Every step, then open Things and turning for Set rotation and Rotation from angles. Link Then to Go, and Rotation to To.",
-            sign: Sign::When("Rotation from angles is linked to Set rotation", |a| {
-                linked(a, "Every step", "Set rotation", "")
-                    && linked(a, "Rotation from angles", "Set rotation", "")
+            name: "Add an Every step box",
+            how: "Press Boxes, next to Logic list. Under When, click Every step. Its box appears on the canvas in the middle.",
+            sign: Sign::When("the rules have an Every step box", |a| {
+                has_box(a, "Every step")
             }),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Follow the twist",
-            how: "Open Phones for Phone twist and Math for Times. Link Twist to A, and Result to Y on Rotation from angles. Click Times and type -90 in B: a full twist turns the needle a quarter.",
-            sign: Sign::When("Phone twist turns the needle through Times", |a| {
-                linked(a, "Phone twist", "Times", "")
-                    && linked(a, "Times", "Rotation from angles", "")
+            name: "Add a Set rotation box",
+            how: "Click Search boxes, under Add a box, and type set rotation. Then click Set rotation in the list under it.",
+            sign: Sign::When("the rules have a Set rotation box", |a| {
+                has_box(a, "Set rotation")
             }),
             place: at(Mode::Logic),
         },
+        Step {
+            name: "Add a Rotation from angles box",
+            how: "Type rotation from angles in Search boxes, in place of set rotation. Then click Rotation from angles in the list under it.",
+            sign: Sign::When("the rules have a Rotation from angles box", |a| {
+                has_box(a, "Rotation from angles")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link the boxes",
+            how: "On the canvas, drag from Then, the dot right of Every step, to Go, the top dot left of Set rotation. Then drag from Rotation, right of Rotation from angles, to To, left of Set rotation.",
+            sign: Sign::When(
+                "Every step and Rotation from angles are linked to Set rotation",
+                |a| {
+                    linked(a, "Every step", "Set rotation", "")
+                        && linked(a, "Rotation from angles", "Set rotation", "")
+                },
+            ),
+            place: at(Mode::Logic),
+        },
+    ],
+};
+
+pub const PHONE_SAFE_TWIST: GuideDef = GuideDef {
+    id: "phone_safe_twist",
+    title: "Twist 2: turn the needle by twisting",
+    result: "The needle turns as you twist the phone like a key.",
+    group: Group::Game,
+    practice: Some(&practice::NEEDLE_TURNS),
+    steps: &[
+        Step {
+            name: "Open the needle's rules",
+            how: "Press Logic list at the top left. Pick Model: Needle (1) in the Game rules on list under it: (1) is its one behaviour. Its rules open on the canvas.",
+            sign: Sign::When("the Needle's rules are open in Logic mode", |a| {
+                rules_shown(a, "Needle")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Phone twist box",
+            how: "Press Boxes, next to Logic list. Type phone twist in Search boxes and click Phone twist in the list under it.",
+            sign: Sign::When("the rules have a Phone twist box", |a| {
+                has_box(a, "Phone twist")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Times box",
+            how: "Type times in Search boxes, in place of phone twist. Then click Times in the list under it.",
+            sign: Sign::When("the rules have a Times box", |a| has_box(a, "Times")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link the twist to the angle",
+            how: "On the canvas, drag from Twist, the dot right of Phone twist, to A, the top dot left of Times. Then drag from Result, right of Times, to Y, left of Rotation from angles.",
+            sign: Sign::When(
+                "Phone twist goes through Times into Rotation from angles",
+                |a| {
+                    linked(a, "Phone twist", "Times", "")
+                        && linked(a, "Times", "Rotation from angles", "")
+                },
+            ),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Turn a quarter for a full twist",
+            how: "Click the title of the Times box on the canvas. In the Inspector on the right, type -90 in B.",
+            sign: Sign::When("Times has -90 in B", |a| typed(a, "Times", 1, -90.0)),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Try the twist",
+            how: "Press Play at the top. Press Phones, next to Stop, and drag Lean right: held upright, that twists the phone like a key, and the needle turns.",
+            sign: Sign::Playing,
+            place: None,
+        },
+    ],
+};
+
+pub const PHONE_SAFE_DOOR: GuideDef = GuideDef {
+    id: "phone_safe_door",
+    title: "Twist 3: a door with four boxes",
+    result: "A door beside the needle, with the four boxes that will open it on A.",
+    group: Group::Game,
+    practice: Some(&practice::NEEDLE_TWISTS),
+    steps: &[
         Step {
             name: "Add the door",
-            how: "Press Model, pick Cube and press Add. Type Door in Name, and 2, 3 and 0.3 in Size. Pick Move (W) and drag it beside the needle.",
-            sign: Sign::When("a resized cube called Door", |a| resized(a, "Door")),
+            how: "Press Stop at the top if the game is playing. In the Inspector, under Add a shape, pick Cube in the list and press Add. Then type Door in Name.",
+            sign: Sign::When("there is a model called Door", |a| {
+                model(a, "Door").is_some()
+            }),
             place: with(Mode::Model, Tool::Look),
         },
         Step {
-            name: "Open on A",
-            how: "Press Logic, then Logic list, pick Model: Door, press Add a behaviour. From Boxes add When a phone button is pressed, If, Hide and Buzz phone. Link Then to Go, Yes to Go on Hide, and No to Go on Buzz phone.",
+            name: "Make it door shaped",
+            how: "In the Inspector, open Place, turn and size. Type 2 in the x box after Size, and 3 in the y box.",
+            sign: Sign::When("the Door is resized", |a| resized(a, "Door")),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Put it beside the needle",
+            how: "Press Move in the Tool shelf on the left (key W). In the 3D view, drag the door's red arrow until it stands about 3 metres from the needle.",
+            sign: Sign::When("the Door stands 2 to 6 metres from the Needle", |a| {
+                apart(a, "Door", "Needle", 2.0) && !apart(a, "Door", "Needle", 6.0)
+            }),
+            place: with(Mode::Model, Tool::Move),
+        },
+        Step {
+            name: "Give the door rules",
+            how: "Press Logic list at the top left. Pick Model: Door in the Game rules on list under it, then press Add a behaviour.",
+            sign: Sign::When("the Door has rules open", |a| rules_on(a, "Door")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Wait for the A button",
+            how: "Press Boxes, next to Logic list. Type phone button in Search boxes and click When a phone button is pressed.",
+            sign: Sign::When("the rules have When a phone button is pressed", |a| {
+                has_box(a, "When a phone button is pressed")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add an If box",
+            how: "Type if in Search boxes, in place of phone button. Then click If in the list under it.",
+            sign: Sign::When("the rules have an If box", |a| has_box(a, "If")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Hide box",
+            how: "Type hide in Search boxes, in place of if. Then click Hide in the list under it.",
+            sign: Sign::When("the rules have a Hide box", |a| has_box(a, "Hide")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Buzz phone box",
+            how: "Type buzz phone in Search boxes, in place of hide. Then click Buzz phone in the list under it.",
+            sign: Sign::When("the rules have a Buzz phone box", |a| {
+                has_box(a, "Buzz phone")
+            }),
+            place: at(Mode::Logic),
+        },
+    ],
+};
+
+pub const PHONE_SAFE_OPEN: GuideDef = GuideDef {
+    id: "phone_safe_open",
+    title: "Twist 4: link the door and the twist",
+    result: "The door's boxes linked, and boxes that say how far the twist is from the secret spot.",
+    group: Group::Game,
+    practice: Some(&practice::SAFE_DOOR_BOXES),
+    steps: &[
+        Step {
+            name: "Open the door's rules",
+            how: "Press Logic list at the top left. Pick Model: Door (1) in the Game rules on list under it. Then press Tidy up, above the canvas, to set its boxes out in columns.",
+            sign: Sign::When("the Door's rules are open, every box showing", |a| {
+                rules_shown(a, "Door") && all_boxes_show(a)
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Open on yes, buzz on no",
+            how: "On the canvas, drag from Then, right of When a phone button is pressed, to Go, left of If. Drag from Yes, right of If, to Go on Hide, and from No to Go on Buzz phone.",
             sign: Sign::When("If is linked to Hide and Buzz phone", |a| {
                 linked(a, "When a phone button is pressed", "If", "")
                     && linked(a, "If", "Hide", "")
@@ -1315,20 +2123,100 @@ pub const PHONE_SAFE: GuideDef = GuideDef {
             place: at(Mode::Logic),
         },
         Step {
-            name: "Check the secret spot",
-            how: "Add Phone twist, Take away, Abs from Mathf, and Is less than. Link Twist to A, Left to A on Abs, Result to A on Is less than, then to Is it so on If. Type 0.5 and 0.15 in their B.",
-            sign: Sign::When("Is less than decides on If", |a| {
-                linked(a, "Phone twist", "Take away", "")
-                    && linked(a, "Take away", "Abs", "")
-                    && linked(a, "Abs", "Is less than", "")
-                    && linked(a, "Is less than", "If", "")
+            name: "Add a Phone twist box",
+            how: "Press Boxes, next to Logic list. Type phone twist in Search boxes and click Phone twist in the list under it.",
+            sign: Sign::When("the rules have a Phone twist box", |a| {
+                has_box(a, "Phone twist")
             }),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Play it",
-            how: "Press Model, click Needle and press F. Press Play, then Phones beside Stop. Drag Lean right to twist, and press Hold A to try. The door opens when the needle is a little right of straight.",
-            sign: Sign::Playing,
+            name: "Add a Take away box",
+            how: "Type take away in Search boxes, in place of phone twist. Then click Take away in the list under it.",
+            sign: Sign::When("the rules have a Take away box", |a| {
+                has_box(a, "Take away")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add an Abs box",
+            how: "Type abs in Search boxes, in place of take away. Then click Abs in the list under it.",
+            sign: Sign::When("the rules have an Abs box", |a| has_box(a, "Abs")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add an Is less than box",
+            how: "Type is less than in Search boxes, in place of abs. Then click Is less than in the list under it.",
+            sign: Sign::When("the rules have an Is less than box", |a| {
+                has_box(a, "Is less than")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link the twist through",
+            how: "On the canvas, drag from Twist, right of Phone twist, to A, left of Take away. Then drag from Left, right of Take away, to A, left of Abs.",
+            sign: Sign::When("Phone twist goes through Take away into Abs", |a| {
+                linked(a, "Phone twist", "Take away", "") && linked(a, "Take away", "Abs", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Let it decide",
+            how: "Press Tidy up, above the canvas, so every box shows in columns. Drag from Result, right of Abs, to A, left of Is less than. Then from Result, right of Is less than, to Is it so, left of If.",
+            sign: Sign::When("Is less than decides on If", |a| {
+                linked(a, "Abs", "Is less than", "") && linked(a, "Is less than", "If", "")
+            }),
+            place: at(Mode::Logic),
+        },
+    ],
+};
+
+pub const PHONE_SAFE_SPOT: GuideDef = GuideDef {
+    id: "phone_safe_spot",
+    title: "Twist 5: set the secret spot, then play",
+    result: "A safe that opens when you press A with the needle at the secret spot.",
+    group: Group::Game,
+    practice: Some(&practice::SAFE_LINKED),
+    steps: &[
+        Step {
+            name: "Open the door's rules",
+            how: "Press Logic list at the top left. Pick Model: Door (1) in the Game rules on list under it: (1) is its one behaviour. Its rules open on the canvas.",
+            sign: Sign::When("the Door's rules are open in Logic mode", |a| {
+                rules_shown(a, "Door")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Set the secret spot",
+            how: "Click the title of the Take away box on the canvas. In the Inspector on the right, type 0.5 in B.",
+            sign: Sign::When("Take away has 0.5 in B", |a| typed(a, "Take away", 1, 0.5)),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Say how close is close",
+            how: "Click the title of the Is less than box on the canvas. In the Inspector on the right, type 0.15 in B.",
+            sign: Sign::When("Is less than has 0.15 in B", |a| {
+                typed(a, "Is less than", 1, 0.15)
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Twist to the spot",
+            how: "Press Play at the top. Press Phones, next to Stop, and drag Lean right until the needle points a little right of straight.",
+            sign: Sign::When("the game is playing with the phone twisted", |a| {
+                a.playing()
+                    && pretend(a, |p| {
+                        p.pretend_pose(0).is_some_and(|q| q.lean_right.abs() > 5.0)
+                    })
+            }),
+            place: None,
+        },
+        Step {
+            name: "Press A",
+            how: "In the Phones tab on the right, press Hold A. At the secret spot the door opens. Anywhere else the phone buzzes: twist a little and try again.",
+            sign: Sign::When("A is held while playing", |a| {
+                a.playing() && pretend(a, |p| p.last_step().readings[0].held(1))
+            }),
             place: None,
         },
     ],
@@ -1336,129 +2224,526 @@ pub const PHONE_SAFE: GuideDef = GuideDef {
 
 pub const PHONE_BELL: GuideDef = GuideDef {
     id: "phone_bell",
-    title: "Swing: ring the bell",
-    result: "A puck that flies up as hard as you swing the phone, and a bell high above that says Ding.",
+    title: "Swing 1: a puck that a swing pushes",
+    result: "A puck pushed by physics, with rules that push it each time you swing the phone.",
     group: Group::Game,
     practice: Some(&practice::PHONE_READY),
     steps: &[
         Step {
             name: "Add the puck",
-            how: "Fly to an empty patch: hold the right mouse button and press W A S D. Press Model. Under Add a shape pick Ball (rings), press Add, then F. Type Puck in Name. Open Physics and press Pushed by physics.",
-            sign: Sign::When("a ball called Puck is pushed by physics", |a| {
+            how: "In the Inspector on the right, under Add a shape, pick Ball (rings) in the list and press Add. Then type Puck in Name, at the top of the Inspector.",
+            sign: Sign::When("there is a model called Puck", |a| {
+                model(a, "Puck").is_some()
+            }),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Let it fly",
+            how: "Lower down in the Inspector, open Physics and press Pushed by physics.",
+            sign: Sign::When("the Puck is pushed by physics", |a| {
                 physics_of(a, "Puck").is_some_and(|s| s.moves == tf_physics::Moves::PushedByPhysics)
             }),
             place: with(Mode::Model, Tool::Look),
         },
         Step {
-            name: "Hang the bell",
-            how: "Pick Cylinder and press Add. Type Bell in Name. Pick Move (W) and drag the green arrow up about 6 metres. Open Physics and tick Trigger zone, so the puck flies into it.",
-            sign: Sign::When("a Bell that is a trigger zone", |a| {
-                physics_of(a, "Bell").is_some_and(|s| s.trigger_zone)
+            name: "Give it room",
+            how: "If the puck sits on another game's things, press Move in the Tool shelf on the left (key W). In the 3D view, drag its blue arrow about 20 metres away.",
+            sign: Sign::When("the Puck is 3 metres or more from everything else", |a| {
+                clear_of_others(a, "Puck", 3.0)
             }),
-            place: with(Mode::Model, Tool::Look),
+            place: with(Mode::Model, Tool::Move),
         },
         Step {
-            name: "Throw it up on a swing",
-            how: "Press Logic, then Logic list, pick Model: Puck under Game rules on, then Add a behaviour. From Boxes add When a phone is swung, then Add force from Physics. Link Then to Go. Click Add force and pick VelocityChange in Mode.",
+            name: "Give the puck rules",
+            how: "Press Logic list at the top left. Pick Model: Puck in the Game rules on list under it, then press Add a behaviour.",
+            sign: Sign::When("the Puck has rules open", |a| rules_on(a, "Puck")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Wait for a swing",
+            how: "Press Boxes, next to Logic list. Type swung in Search boxes and click When a phone is swung in the list under it.",
+            sign: Sign::When("the rules have When a phone is swung", |a| {
+                has_box(a, "When a phone is swung")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add an Add force box",
+            how: "Type add force in Search boxes, in place of swung. Then click Add force in the list under it.",
+            sign: Sign::When("the rules have an Add force box", |a| {
+                has_box(a, "Add force")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Push on each swing",
+            how: "On the canvas, drag from Then, the top dot right of When a phone is swung, to Go, the top dot left of Add force.",
             sign: Sign::When("When a phone is swung is linked to Add force", |a| {
+                linked(a, "When a phone is swung", "Add force", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Push at once",
+            how: "Click the title of the Add force box on the canvas. In the Inspector on the right, pick VelocityChange in the Mode list.",
+            sign: Sign::When("Add force pushes with VelocityChange", |a| {
                 linked(a, "When a phone is swung", "Add force", "VelocityChange")
             }),
             place: at(Mode::Logic),
         },
+    ],
+};
+
+pub const PHONE_BELL_STRENGTH: GuideDef = GuideDef {
+    id: "phone_bell_strength",
+    title: "Swing 2: harder swing, higher puck",
+    result: "The puck flies straight up, higher the harder you swing.",
+    group: Group::Game,
+    practice: Some(&practice::PUCK_SWINGS),
+    steps: &[
         Step {
-            name: "Harder swing, higher puck",
-            how: "Open Math for Times and Values for Position. Link Strength to A on Times, Result to Y on Position, and Position to Force on Add force. Click Times and type 20 in B.",
-            sign: Sign::When(
-                "Strength goes through Times and Position into Add force",
-                |a| {
-                    linked(a, "When a phone is swung", "Times", "")
-                        && linked(a, "Times", "Position", "")
-                        && linked(a, "Position", "Add force", "")
-                },
-            ),
-            place: at(Mode::Logic),
-        },
-        Step {
-            name: "Ring the bell",
-            how: "Press Logic list, pick Model: Bell and press Add a behaviour. From Boxes add When something enters, Show text and Buzz phone. Link Then to Go, and Then on Show text to Go on Buzz phone. Type Ding! in Text.",
-            sign: Sign::When("Show text is linked to Buzz phone on the Bell", |a| {
-                rules_on(a, "Bell")
-                    && linked(a, "When something enters", "Show text", "")
-                    && linked(a, "Show text", "Buzz phone", "")
+            name: "Open the puck's rules",
+            how: "Press Logic list at the top left. Pick Model: Puck (1) in the Game rules on list under it: (1) is its one behaviour. Its rules open on the canvas.",
+            sign: Sign::When("the Puck's rules are open in Logic mode", |a| {
+                rules_shown(a, "Puck")
             }),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Play it",
-            how: "Press Model, click Puck and press F. Press Play, then Phones beside Stop. Press Swing: the puck flies up and rings the bell. A gentler swing on a real phone sends it lower.",
+            name: "Add a Times box",
+            how: "Press Boxes, next to Logic list. Type times in Search boxes and click Times in the list under it.",
+            sign: Sign::When("the rules have a Times box", |a| has_box(a, "Times")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Position box",
+            how: "Type position in Search boxes, in place of times. Then click Position, the first box in the list under it.",
+            sign: Sign::When("the rules have a Position box", |a| has_box(a, "Position")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Turn strength into speed up",
+            how: "Press Tidy up, above the canvas. Drag from Strength, right of When a phone is swung, to A, left of Times. Then from Result, right of Times, to Y, left of Position.",
+            sign: Sign::When("Strength goes through Times into Position", |a| {
+                linked(a, "When a phone is swung", "Times", "")
+                    && linked(a, "Times", "Position", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Push that way",
+            how: "On the canvas, drag from Position, the dot right of the Position box, to Force, left of Add force.",
+            sign: Sign::When("Position is linked to Add force", |a| {
+                linked(a, "Position", "Add force", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Say how strong",
+            how: "Click the title of the Times box on the canvas. In the Inspector on the right, type 20 in B.",
+            sign: Sign::When("Times has 20 in B", |a| typed(a, "Times", 1, 20.0)),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Try a swing",
+            how: "Press Play at the top. Press Phones, next to Stop, then press Swing under the sliders: the puck flies up and falls back.",
             sign: Sign::Playing,
             place: None,
         },
     ],
 };
 
+pub const PHONE_BELL_RING: GuideDef = GuideDef {
+    id: "phone_bell_ring",
+    title: "Swing 3: a bell that says Ding",
+    result: "A bell high above the puck that says Ding when the puck flies into it.",
+    group: Group::Game,
+    practice: Some(&practice::PUCK_FLIES),
+    steps: &[
+        Step {
+            name: "Add the bell",
+            how: "Press Stop at the top if the game is playing. In the Inspector, under Add a shape, pick Cylinder in the list and press Add. Then type Bell in Name.",
+            sign: Sign::When("there is a model called Bell", |a| {
+                model(a, "Bell").is_some()
+            }),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Hang it up high",
+            how: "Press Move in the Tool shelf on the left (key W). In the 3D view, drag the bell's green arrow up about 6 metres, so it hangs above the puck.",
+            sign: Sign::When(
+                "the Bell hangs 4 metres or more above the Puck",
+                |a| match (model(a, "Bell"), model(a, "Puck")) {
+                    (Some(b), Some(p)) => {
+                        let (b, p) = (b.transform.translation, p.transform.translation);
+                        b.y - p.y >= 4.0 && (b.x - p.x).hypot(b.z - p.z) < 3.0
+                    }
+                    _ => false,
+                },
+            ),
+            place: with(Mode::Model, Tool::Move),
+        },
+        Step {
+            name: "Let the puck in",
+            how: "In the Inspector, open Physics and tick Trigger zone. Things fly into a trigger zone instead of bumping into it.",
+            sign: Sign::When("the Bell is a trigger zone", |a| {
+                physics_of(a, "Bell").is_some_and(|s| s.trigger_zone)
+            }),
+            place: with(Mode::Model, Tool::Move),
+        },
+        Step {
+            name: "Give the bell rules",
+            how: "Press Logic list at the top left. Pick Model: Bell in the Game rules on list under it, then press Add a behaviour.",
+            sign: Sign::When("the Bell has rules open", |a| rules_on(a, "Bell")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add the two boxes",
+            how: "Press Boxes and click When something enters, under When. Then type show text in Search boxes and click Show text.",
+            sign: Sign::When("the rules have When something enters and Show text", |a| {
+                has_box(a, "When something enters") && has_box(a, "Show text")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link them",
+            how: "On the canvas, drag from Then, the top dot right of When something enters, to Go, the top dot left of Show text.",
+            sign: Sign::When("When something enters is linked to Show text", |a| {
+                linked(a, "When something enters", "Show text", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Say Ding",
+            how: "Click the title of the Show text box on the canvas. In the Inspector on the right, type Ding! in Text.",
+            sign: Sign::When("Show text says Ding!", |a| said(a, "Show text", "Ding!")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Play it",
+            how: "Press Play at the top. Press Phones, next to Stop, then press Swing: the puck flies up into the bell and Ding! shows. A gentler swing on a real phone sends it lower.",
+            sign: Sign::Playing,
+            place: None,
+        },
+    ],
+};
+
+/// The box titled `title` on the open rules finds or lists this name.
+fn finds(a: &EditorApp, title: &str, name: &str) -> bool {
+    a.logic.current().is_some_and(|b| {
+        b.graph.nodes().iter().any(|n| {
+            n.kind.op.word().title == title && (n.kind.name == name || n.kind.link.contains(name))
+        })
+    })
+}
+
+/// How many models have names starting with this.
+fn how_many(a: &EditorApp, name: &str) -> usize {
+    a.models
+        .doc
+        .list
+        .models
+        .iter()
+        .filter(|m| m.name.starts_with(name))
+        .count()
+}
+
+/// Models whose names start with `name` all stand at least `m` metres apart.
+fn spread_out(a: &EditorApp, name: &str, m: f32) -> bool {
+    let at: Vec<_> = a
+        .models
+        .doc
+        .list
+        .models
+        .iter()
+        .filter(|x| x.name.starts_with(name))
+        .map(|x| x.transform.translation)
+        .collect();
+    at.iter()
+        .enumerate()
+        .all(|(i, p)| at[i + 1..].iter().all(|q| p.distance(*q) >= m))
+}
+
 pub const PHONE_AIM: GuideDef = GuideDef {
     id: "phone_aim",
-    title: "Point: aim across a board",
-    result: "A board and a small Aim ball that follows where the phone points, like a laser pointer.",
+    title: "Point 1: a board and an aim",
+    result: "A board standing on the ground, and a small aim ball that rules will move.",
     group: Group::Game,
     practice: Some(&practice::PHONE_READY),
     steps: &[
         Step {
             name: "Add the board",
-            how: "Fly to an empty patch (right mouse button and W A S D). Press Model. Under Add a shape pick Cube, press Add, then F. Type Board in Name, and 10, 6 and 0.3 in Size. Move it up to stand on the ground.",
-            sign: Sign::When("a resized cube called Board", |a| resized(a, "Board")),
+            how: "In the Inspector on the right, under Add a shape, pick Cube in the list and press Add. Then type Board in Name, at the top of the Inspector.",
+            sign: Sign::When("there is a model called Board", |a| {
+                model(a, "Board").is_some()
+            }),
             place: with(Mode::Model, Tool::Look),
         },
         Step {
+            name: "Make it big",
+            how: "In the Inspector, open Place, turn and size. Type 10 in the x box after Size, and 6 in the y box.",
+            sign: Sign::When("the Board is resized", |a| resized(a, "Board")),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Make it thin",
+            how: "Type 0.3 in the z box after Size, in the Inspector.",
+            sign: Sign::When("the Board is thin", |a| {
+                model(a, "Board").is_some_and(|m| m.transform.scale.z < 0.5)
+            }),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Stand it on the ground",
+            how: "Press Move in the Tool shelf (key W). In the 3D view, drag the board's green arrow up 2.5 metres and its blue arrow away from other games. Then press F to look at it.",
+            sign: Sign::When(
+                "the Board stands on the ground, clear of everything else",
+                |a| {
+                    model(a, "Board").is_some_and(|m| m.transform.translation.y >= 2.5)
+                        && clear_of_others(a, "Board", 3.0)
+                },
+            ),
+            place: with(Mode::Model, Tool::Move),
+        },
+        Step {
             name: "Add the aim",
-            how: "Under Add a shape pick Ball (rings) and press Add. Type Aim in Name, and 0.4, 0.4 and 0.4 in Size. Open Physics and press Moved by logic: your boxes move it.",
-            sign: Sign::When("a ball called Aim is moved by logic", |a| {
+            how: "In the Inspector, under Add a shape, pick Ball (rings) in the list and press Add. Then type Aim in Name, at the top of the Inspector.",
+            sign: Sign::When("there is a model called Aim", |a| model(a, "Aim").is_some()),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Make it small",
+            how: "In the Inspector, under Place, turn and size, type 0.4 in the x, y and z boxes after Size.",
+            sign: Sign::When("the Aim is resized", |a| resized(a, "Aim")),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Let rules move it",
+            how: "Lower down in the Inspector, open Physics and press Moved by logic: your boxes move it, and it still touches things.",
+            sign: Sign::When("the Aim is moved by logic", |a| {
                 physics_of(a, "Aim").is_some_and(|s| s.moves == tf_physics::Moves::MovedByLogic)
             }),
             place: with(Mode::Model, Tool::Look),
         },
         Step {
             name: "Give the aim rules",
-            how: "Press Logic in the row of modes, then Logic list on the left. Pick Model: Aim under Game rules on, then press Add a behaviour.",
+            how: "Press Logic list at the top left. Pick Model: Aim in the Game rules on list under it, then press Add a behaviour.",
             sign: Sign::When("the Aim has rules open", |a| rules_on(a, "Aim")),
             place: at(Mode::Logic),
         },
+    ],
+};
+
+pub const PHONE_AIM_BOARD: GuideDef = GuideDef {
+    id: "phone_aim_board",
+    title: "Point 2: keep the aim on the board",
+    result: "Rules that put the aim at a thing's position every step.",
+    group: Group::Game,
+    practice: Some(&practice::AIM_READY),
+    steps: &[
         Step {
-            name: "Stay on the board",
-            how: "Press Boxes. Add Every step and Set position, then Find by name, Position of and Add. Link Then to Go, Thing to Thing, Position to A, and Sum to To. Click Find by name and pick Board.",
+            name: "Open the aim's rules",
+            how: "Press Logic list at the top left. Pick Model: Aim (1) in the Game rules on list under it: (1) is its one behaviour. Its rules open on the canvas.",
+            sign: Sign::When("the Aim's rules are open in Logic mode", |a| {
+                rules_shown(a, "Aim")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add an Every step box",
+            how: "Press Boxes, next to Logic list. Under When, click Every step. Its box appears on the canvas in the middle.",
+            sign: Sign::When("the rules have an Every step box", |a| {
+                has_box(a, "Every step")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Set position box",
+            how: "Click Search boxes, under Add a box, and type set position. Then click Set position in the list under it.",
+            sign: Sign::When("the rules have a Set position box", |a| {
+                has_box(a, "Set position")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Find by name box",
+            how: "Type find by name in Search boxes, in place of set position. Then click Find by name in the list under it.",
+            sign: Sign::When("the rules have a Find by name box", |a| {
+                has_box(a, "Find by name")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Position of box",
+            how: "Type position of in Search boxes, in place of find by name. Then click Position of in the list under it.",
+            sign: Sign::When("the rules have a Position of box", |a| {
+                has_box(a, "Position of")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add an Add box",
+            how: "Type add in Search boxes, in place of position of. Then click Add, the box that adds A and B, in the list under it.",
+            sign: Sign::When("the rules have an Add box", |a| has_box(a, "Add")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link when and what",
+            how: "Press Tidy up, above the canvas. Drag from Then, right of Every step, to Go, left of Set position. Then from Thing, right of Find by name, to Thing, left of Position of.",
             sign: Sign::When(
-                "the Board's position goes through Add to Set position",
+                "Every step is linked to Set position, and Find by name to Position of",
                 |a| {
-                    linked(a, "Find by name", "Position of", "")
-                        && linked(a, "Position of", "Add", "")
-                        && linked(a, "Add", "Set position", "")
+                    linked(a, "Every step", "Set position", "")
+                        && linked(a, "Find by name", "Position of", "")
                 },
             ),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Across with the pointer",
-            how: "Open Phones for Phone pointer, Mathf for Lerp, and Values for Position. Link X to T, Result to X on Position, and Position to B on Add. Click Lerp and type -4 in A and 4 in B.",
-            sign: Sign::When("Phone pointer goes through Lerp into Position", |a| {
-                linked(a, "Phone pointer", "Lerp", "")
-                    && linked(a, "Lerp", "Position", "")
-                    && linked(a, "Position", "Add", "")
-                    && typed(a, "Lerp", 0, -4.0)
+            name: "Link where",
+            how: "On the canvas, drag from Position, right of Position of, to A, left of Add. Then drag from Sum, right of Add, to To, left of Set position.",
+            sign: Sign::When("Position of goes through Add into Set position", |a| {
+                linked(a, "Position of", "Add", "") && linked(a, "Add", "Set position", "")
+            }),
+            place: at(Mode::Logic),
+        },
+    ],
+};
+
+pub const PHONE_AIM_ACROSS: GuideDef = GuideDef {
+    id: "phone_aim_across",
+    title: "Point 3: move the aim with the pointer",
+    result: "The aim moves across the board as you turn the phone.",
+    group: Group::Game,
+    practice: Some(&practice::AIM_ON_BOARD),
+    steps: &[
+        Step {
+            name: "Open the aim's rules",
+            how: "Press Logic list at the top left. Pick Model: Aim (1) in the Game rules on list under it, then press Tidy up, above the canvas.",
+            sign: Sign::When("the Aim's rules are open, every box showing", |a| {
+                rules_shown(a, "Aim") && all_boxes_show(a)
             }),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Up with the pointer",
-            how: "Add another Lerp. Link Y on Phone pointer to its T, and its Result to Y on Position. Type 0 in A and 5.5 in B. Click Position and type 0.4 in Z, so the aim sits in front.",
-            sign: Sign::When("both Lerps feed Position", |a| {
-                typed(a, "Lerp", 1, 5.5) && typed(a, "Position", 2, 0.4)
+            name: "Find the board",
+            how: "Click the title of the Find by name box on the canvas. In the Inspector on the right, pick Board in the Object list.",
+            sign: Sign::When("Find by name finds the Board", |a| {
+                finds(a, "Find by name", "Board")
             }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Phone pointer box",
+            how: "Press Boxes, next to Logic list. Type phone pointer in Search boxes and click Phone pointer in the list under it.",
+            sign: Sign::When("the rules have a Phone pointer box", |a| {
+                has_box(a, "Phone pointer")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Lerp box",
+            how: "Type lerp in Search boxes, in place of phone pointer. Then click Lerp in the list under it.",
+            sign: Sign::When("the rules have a Lerp box", |a| has_box(a, "Lerp")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Position box",
+            how: "Type position in Search boxes, in place of lerp. Then click Position, the first box in the list under it.",
+            sign: Sign::When("the rules have a Position box", |a| has_box(a, "Position")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Pointer across",
+            how: "Press Tidy up, above the canvas. Drag from X, right of Phone pointer, to T, left of Lerp. Then from Result, right of Lerp, to X, left of Position.",
+            sign: Sign::When("Phone pointer goes through Lerp into Position", |a| {
+                linked(a, "Phone pointer", "Lerp", "") && linked(a, "Lerp", "Position", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add it to the board's place",
+            how: "On the canvas, drag from Position, the dot right of the Position box, to B, left of Add.",
+            sign: Sign::When("Position is linked to Add", |a| {
+                linked(a, "Position", "Add", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "From left edge to right",
+            how: "Click the title of the Lerp box on the canvas. In the Inspector on the right, type -4 in A and 4 in B.",
+            sign: Sign::When("Lerp goes from -4 to 4", |a| {
+                typed(a, "Lerp", 0, -4.0) && typed(a, "Lerp", 1, 4.0)
+            }),
+            place: at(Mode::Logic),
+        },
+    ],
+};
+
+pub const PHONE_AIM_UP: GuideDef = GuideDef {
+    id: "phone_aim_up",
+    title: "Point 4: up and down too",
+    result: "The aim follows where the phone points, across and up the board.",
+    group: Group::Game,
+    practice: Some(&practice::AIM_ACROSS),
+    steps: &[
+        Step {
+            name: "Open the aim's rules",
+            how: "Press Logic list at the top left. Pick Model: Aim (1) in the Game rules on list under it, then press Tidy up, above the canvas.",
+            sign: Sign::When("the Aim's rules are open, every box showing", |a| {
+                rules_shown(a, "Aim") && all_boxes_show(a)
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add another Lerp box",
+            how: "Press Boxes, next to Logic list. Type lerp in Search boxes and click Lerp in the list under it.",
+            sign: Sign::When("the rules have two Lerp boxes", |a| {
+                a.logic.current().is_some_and(|b| {
+                    b.graph
+                        .nodes()
+                        .iter()
+                        .filter(|n| n.kind.op.word().title == "Lerp")
+                        .count()
+                        >= 2
+                })
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Pointer up",
+            how: "Press Tidy up. Drag from Y, right of Phone pointer, to T, left of the new Lerp. Then from Result, right of the new Lerp, to Y, left of Position.",
+            sign: Sign::When("Phone pointer's Y goes through a Lerp into Position", |a| {
+                a.logic.current().is_some_and(|b| {
+                    let g = &b.graph;
+                    g.links().iter().any(|l| {
+                        l.from.pin == 1
+                            && g.node(l.from.node)
+                                .is_some_and(|n| n.kind.op.word().title == "Phone pointer")
+                    }) && g.links().iter().any(|l| {
+                        l.to.pin == 1
+                            && g.node(l.to.node)
+                                .is_some_and(|n| n.kind.op.word().title == "Position")
+                    })
+                })
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "From bottom to top",
+            how: "Click the title of the new Lerp box on the canvas. In the Inspector on the right, type 0 in A and 5.5 in B.",
+            sign: Sign::When("a Lerp goes up to 5.5", |a| typed(a, "Lerp", 1, 5.5)),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "In front of the board",
+            how: "Click the title of the Position box on the canvas. In the Inspector on the right, type 0.4 in Z, so the aim sits in front.",
+            sign: Sign::When("Position has 0.4 in Z", |a| typed(a, "Position", 2, 0.4)),
             place: at(Mode::Logic),
         },
         Step {
             name: "Try it",
-            how: "Press Model, click Board and press F. Press Play, then Phones beside Stop. Drag Turn right and Tip away: the aim moves across and up the board.",
+            how: "Press Play at the top. Press Phones, next to Stop, and drag Turn right and Tip away: the aim moves across and up the board.",
             sign: Sign::Playing,
             place: None,
         },
@@ -1467,46 +2752,108 @@ pub const PHONE_AIM: GuideDef = GuideDef {
 
 pub const PHONE_TARGETS: GuideDef = GuideDef {
     id: "phone_targets",
-    title: "Point: pop the targets",
-    result: "Targets on the board that pop with a buzz when the aim touches them.",
+    title: "Point 5: a target that pops",
+    result: "A target on the board that buzzes and pops when the aim touches it.",
     group: Group::Game,
-    practice: Some(&practice::PHONE_READY),
+    practice: Some(&practice::AIM_DONE),
     steps: &[
         Step {
             name: "Add a target",
-            how: "Press Model, pick Ball (rings) and press Add. Type Target in Name. Pick Move (W) and drag it onto the board, a little in front. Open Physics and tick Trigger zone.",
-            sign: Sign::When("a Target that is a trigger zone", |a| {
-                physics_of(a, "Target").is_some_and(|s| s.trigger_zone)
+            how: "Press Stop at the top if the game is playing. In the Inspector, under Add a shape, pick Ball (rings) in the list and press Add. Then type Target in Name.",
+            sign: Sign::When("there is a model called Target", |a| {
+                model(a, "Target").is_some()
             }),
             place: with(Mode::Model, Tool::Look),
         },
         Step {
-            name: "Pop when the aim touches",
-            how: "Press Logic, then Logic list, pick Model: Target and press Add a behaviour. From Boxes add When something enters, Buzz phone and Destroy. Link Then to Go, and Then on Buzz phone to Go on Destroy.",
-            sign: Sign::When("Buzz phone is linked to Destroy", |a| {
-                linked(a, "When something enters", "Buzz phone", "")
-                    && linked(a, "Buzz phone", "Destroy", "")
+            name: "Put it on the board",
+            how: "Press Move in the Tool shelf (key W). In the 3D view, drag the target's arrows until it sits on the board, a little in front.",
+            sign: Sign::When("the Target is in front of the Board", |a| {
+                match (model(a, "Target"), model(a, "Board")) {
+                    (Some(t), Some(b)) => {
+                        let (t, b) = (t.transform.translation, b.transform.translation);
+                        (t.x - b.x).abs() < 5.0 && t.y < 6.0 && (t.z - b.z).abs() < 1.5
+                    }
+                    _ => false,
+                }
+            }),
+            place: with(Mode::Model, Tool::Move),
+        },
+        Step {
+            name: "Let the aim in",
+            how: "In the Inspector, open Physics and tick Trigger zone. The aim passes into a trigger zone instead of bumping it.",
+            sign: Sign::When("the Target is a trigger zone", |a| {
+                physics_of(a, "Target").is_some_and(|s| s.trigger_zone)
+            }),
+            place: with(Mode::Model, Tool::Move),
+        },
+        Step {
+            name: "Give the target rules",
+            how: "Press Logic list at the top left. Pick Model: Target in the Game rules on list under it, then press Add a behaviour.",
+            sign: Sign::When("the Target has rules open", |a| rules_on(a, "Target")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add the first two boxes",
+            how: "Press Boxes and click When something enters, under When. Then type buzz phone in Search boxes and click Buzz phone.",
+            sign: Sign::When("the rules have When something enters and Buzz phone", |a| {
+                has_box(a, "When something enters") && has_box(a, "Buzz phone")
             }),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Make more targets",
-            how: "Press Model and click Target in the scene list. Press Ctrl+D to copy it, then Move it somewhere else on the board. Make three or four. Each copy has the same rules.",
-            sign: Sign::When("there are three targets", |a| {
-                a.models
-                    .doc
-                    .list
-                    .models
-                    .iter()
-                    .filter(|m| m.name.starts_with("Target"))
-                    .count()
-                    >= 3
+            name: "Add a Destroy box",
+            how: "Type destroy in Search boxes, in place of buzz phone. Then click Destroy in the list under it.",
+            sign: Sign::When("the rules have a Destroy box", |a| has_box(a, "Destroy")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Buzz, then pop",
+            how: "On the canvas, drag from Then, right of When something enters, to Go, left of Buzz phone. Then from Then, right of Buzz phone, to Go, left of Destroy.",
+            sign: Sign::When(
+                "When something enters goes through Buzz phone to Destroy",
+                |a| {
+                    linked(a, "When something enters", "Buzz phone", "")
+                        && linked(a, "Buzz phone", "Destroy", "")
+                },
+            ),
+            place: at(Mode::Logic),
+        },
+    ],
+};
+
+pub const PHONE_TARGETS_MORE: GuideDef = GuideDef {
+    id: "phone_targets_more",
+    title: "Point 6: more targets, then play",
+    result: "Three targets on the board, each with the same rules, to pop by pointing.",
+    group: Group::Game,
+    practice: Some(&practice::TARGET_READY),
+    steps: &[
+        Step {
+            name: "Copy the target",
+            how: "Click Target in the In the scene list on the left. In the Inspector, press Duplicate (or Ctrl+D) to copy it. The copy keeps the target's rules.",
+            sign: Sign::When("there are two targets", |a| how_many(a, "Target") >= 2),
+            place: with(Mode::Model, Tool::Move),
+        },
+        Step {
+            name: "Move the copy along",
+            how: "In the 3D view, drag the copy's red arrow about 2.5 metres left, so the two targets sit apart on the board.",
+            sign: Sign::When("the targets stand apart", |a| {
+                how_many(a, "Target") >= 2 && spread_out(a, "Target", 1.5)
+            }),
+            place: with(Mode::Model, Tool::Move),
+        },
+        Step {
+            name: "Make one more",
+            how: "Press Duplicate in the Inspector again, then drag the new copy's red arrow another 2.5 metres left.",
+            sign: Sign::When("three targets stand apart", |a| {
+                how_many(a, "Target") >= 3 && spread_out(a, "Target", 1.5)
             }),
             place: with(Mode::Model, Tool::Move),
         },
         Step {
             name: "Play it",
-            how: "Click Board and press F, then Play, then Phones beside Stop. Drag Turn right and Tip away to point the aim at each target. Each one buzzes and pops.",
+            how: "Press Play at the top. Press Phones, next to Stop, and drag Turn right and Tip away to point the aim at each target. Each one buzzes and pops.",
             sign: Sign::Playing,
             place: None,
         },
@@ -1658,7 +3005,7 @@ pub const MAKE_A_SOUND: GuideDef = GuideDef {
         },
         Step {
             name: "Save it to the Library",
-            how: "In the Inspector under Save, type a name in Name, such as Coin, and press Save to Library (or Save over the Library sound, if you made one before). Play a sound boxes find it by this name.",
+            how: "In the Inspector under Save, type a name in Name, such as Coin, and press Save to Library. If you made it before, that button says Save over the Library sound. Play a sound boxes find it by this name.",
             sign: Sign::Said("Saved"),
             place: at(Mode::Sound),
         },
@@ -1754,6 +3101,50 @@ pub const SAVE_AND_OPEN: GuideDef = GuideDef {
             name: "Pick up next time",
             how: "Press View in the top bar, then Where you left off. It shows your scene, mode and guide, with a note for next time, and opens by itself when TerraForge starts.",
             sign: Sign::When("Where you left off is open", |a| a.left_off_open),
+            place: None,
+        },
+    ],
+};
+
+pub const AI_AGENT: GuideDef = GuideDef {
+    id: "ai_agent",
+    title: "Let an AI agent help you build",
+    result: "An AI app such as Claude working in your open window, with each of its changes in History, marked AI, for you to keep or undo.",
+    group: Group::Files,
+    practice: None,
+    steps: &[
+        Step {
+            name: "Open Settings",
+            how: "Press Settings at the right end of the top bar.",
+            sign: Sign::When("Settings is open", |a| a.settings_open),
+            place: None,
+        },
+        Step {
+            name: "Let AI agents in",
+            how: "Tick Let AI agents work in this window, under Comfort. Only programs on this computer can join, and you can untick it any time.",
+            sign: Sign::When("the setting is on", |a| a.settings.ai_agents),
+            place: None,
+        },
+        Step {
+            name: "Add Terra Forge to your AI app",
+            how: "In your AI app, add Terra Forge as a connector: the program with --mcp after it. docs/MCP.md has the lines for Claude Desktop and Claude Code. Then restart the AI app.",
+            sign: Sign::You,
+            place: None,
+        },
+        Step {
+            name: "Ask for something small",
+            how: "Ask the AI app something like \"add a cube in front of the player\". A purple bar says an agent is working, and the change shows in History with a purple AI mark.",
+            sign: Sign::When("an AI agent changed the scene", |a| {
+                a.history.recent().any(|l| l.starts_with("AI: "))
+            }),
+            place: None,
+        },
+        Step {
+            name: "Keep it or take it back",
+            how: "Press Undo in the top bar (Ctrl+Z) to take the agent's change back, as you would your own. Stop in the purple bar cuts the agent off.",
+            sign: Sign::When("an AI change is undone", |a| {
+                a.history.upcoming().any(|l| l.starts_with("AI: "))
+            }),
             place: None,
         },
     ],
@@ -1871,6 +3262,62 @@ pub const PLAYTEST: GuideDef = GuideDef {
     ],
 };
 
+/// A finished game to play, read and change: beginners learn fastest by
+/// changing something that already works.
+pub const LOOK_INSIDE: GuideDef = GuideDef {
+    id: "look_inside",
+    title: "Look inside a finished game",
+    result: "You have played Coin hunt and seen its coins' rules, its score and its screens.",
+    group: Group::Game,
+    practice: Some(&practice::COIN_HUNT),
+    steps: &[
+        Step {
+            name: "Play it first",
+            how: "Press Play in the top bar (F5), then Play on the menu. Walk into the gold coins: five coins win, and a 60 second clock loses.",
+            sign: Sign::Playing,
+            place: None,
+        },
+        Step {
+            name: "Stop playing",
+            how: "Press F5 or Esc, or Stop in the top bar. Everything is back as it was.",
+            sign: Sign::When("Play stops", |a| !a.playing()),
+            place: None,
+        },
+        Step {
+            name: "See a coin's rules",
+            how: "Press Logic in the row of modes and pick Model: Coin under Game rules on. Its boxes say: when the player walks in, play the Coin sound, tell the scene, then go.",
+            sign: Sign::When("a coin's rules are open in Logic", |a| {
+                a.mode == Mode::Logic
+                    && a.logic
+                        .owner
+                        .as_deref()
+                        .is_some_and(|o| o.starts_with("model:"))
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "See how the score counts",
+            how: "Pick The whole scene under Game rules on. When a Coin message arrives, Change variable adds 1 to Score. At 5, Show screen shows You win.",
+            sign: Sign::When("the scene's rules are open in Logic", |a| {
+                a.mode == Mode::Logic && a.logic.owner.as_deref() == Some(tf_logic::SCENE)
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "See the screens",
+            how: "Press Menus and HUD in the row of modes. The HUD shows Coins: {Score}, and You win and Time's up are the screens the rules show.",
+            sign: Sign::Mode(Mode::GameUi),
+            place: at(Mode::GameUi),
+        },
+        Step {
+            name: "Change something and try it",
+            how: "Change anything, such as 60 in Seconds on Start timer in Logic, then press Play to see what it does. This is a copy, so your own scenes are kept.",
+            sign: Sign::Playing,
+            place: None,
+        },
+    ],
+};
+
 pub const BUILD_GAME: GuideDef = GuideDef {
     id: "build_game",
     title: "Build your game",
@@ -1928,9 +3375,9 @@ pub const SEND_TERRAIN_UNITY: GuideDef = GuideDef {
         },
         Step {
             name: "Export for Unity",
-            how: "In the Inspector, open Heightmap files and press Export terrain for Unity, or use the File menu. The bottom bar says where the files went.",
+            how: "Pick Look around in the Tool shelf (key 1). In the Inspector, open Heightmap files and press Export terrain for Unity, or use the File menu. The bottom bar says where the files went.",
             sign: Sign::Said("Saved the terrain to"),
-            place: at(Mode::Terrain),
+            place: with(Mode::Terrain, Tool::Look),
         },
         Step {
             name: "Bring it into Unity",
@@ -2118,7 +3565,8 @@ pub const SEND_SCREENS: GuideDef = GuideDef {
 };
 
 /// Every guide, in the order the Help > Guides list shows them within a group.
-pub const ALL: [&GuideDef; 46] = [
+pub const ALL: [&GuideDef; 66] = [
+    &LOOK_INSIDE,
     &NEW_TERRAIN,
     &PAINT_GROUND,
     &BRING_IN_HEIGHTMAP,
@@ -2138,23 +3586,42 @@ pub const ALL: [&GuideDef; 46] = [
     &FALL_AND_ROLL,
     &CHOOSE_PLAYER,
     &MAKE_A_COIN,
-    &COIN_AND_SCORE,
+    &COIN_NOTICE,
+    &COIN_GOES,
+    &COIN_COUNT,
     &GAME_UI,
-    &WIN_AND_LOSE,
+    &GAME_UI_START,
+    &WIN_SCREENS,
+    &WIN_AT_FIVE,
+    &WIN_SHOWN,
+    &WIN_LOSE,
     &PLACE_COINS,
     &RULE_IN_CSHARP,
     &PHONE_READY,
     &PHONE_MARBLE,
+    &PHONE_MARBLE_GOAL,
+    &PHONE_MARBLE_WALL,
     &PHONE_SAFE,
+    &PHONE_SAFE_TWIST,
+    &PHONE_SAFE_DOOR,
+    &PHONE_SAFE_OPEN,
+    &PHONE_SAFE_SPOT,
     &PHONE_BELL,
+    &PHONE_BELL_STRENGTH,
+    &PHONE_BELL_RING,
     &PHONE_AIM,
+    &PHONE_AIM_BOARD,
+    &PHONE_AIM_ACROSS,
+    &PHONE_AIM_UP,
     &PHONE_TARGETS,
+    &PHONE_TARGETS_MORE,
     &PAINTED_LOOK,
     &MAKE_AN_EFFECT,
     &SCENE_SOUND,
     &MAKE_A_SOUND,
     &RENDER_PICTURES,
     &SAVE_AND_OPEN,
+    &AI_AGENT,
     &CHECK_PERFORMANCE,
     &PLAYTEST,
     &BUILD_GAME,

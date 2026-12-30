@@ -522,7 +522,7 @@ impl EditorApp {
                 self.biomes.doc.list.len()
             ));
             if ui
-                .add_enabled(on > 0, egui::Button::new("Preview the biomes"))
+                .add_enabled(on > 0, egui::Button::new("Preview the biomes")).disabled_note("Turn on at least one biome in the list first.")
                 .note(card(
                     "Preview the biomes",
                     "Shows in blue what the biomes would place and paint on the whole terrain. Nothing changes until Apply.",
@@ -736,14 +736,14 @@ impl EditorApp {
                     self.biomes.picked = i;
                 }
                 if ui
-                    .add_enabled(i > 0, egui::Button::new("Up"))
+                    .add_enabled(i > 0, egui::Button::new("Up")).disabled_note("This biome is already at the top.")
                     .note(card("Up", "Moves the biome up. Higher biomes win where two fit."))
                     .clicked()
                 {
                     action = Some((i, -1));
                 }
                 if ui
-                    .add_enabled(i + 1 < n, egui::Button::new("Down"))
+                    .add_enabled(i + 1 < n, egui::Button::new("Down")).disabled_note("This biome is already at the bottom.")
                     .note(card("Down", "Moves the biome down the list."))
                     .clicked()
                 {

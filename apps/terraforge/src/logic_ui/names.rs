@@ -35,6 +35,8 @@ pub(super) struct Names {
     pub scenes: Vec<String>,
     /// The character's clips, for the Animation boxes.
     pub clips: Vec<String>,
+    /// The scene's effect, for Play effect.
+    pub effects: Vec<String>,
 }
 
 /// What changed on the box.
@@ -197,6 +199,11 @@ impl EditorApp {
                 .into_iter()
                 .map(|l| self.logic.layers.name(l).to_owned())
                 .collect(),
+            effects: if self.fx.effect.emitters.is_empty() {
+                Vec::new()
+            } else {
+                vec![self.fx.effect.name.trim().to_owned()]
+            },
             clips: self
                 .chars
                 .doc
@@ -258,7 +265,8 @@ pub(super) fn name_picker(
             empty: kind.where_made(),
             spot: None,
         };
-        ui.horizontal(|ui| {
+        // Wrapped, so a new name's box goes under the list, not off the edge.
+        ui.horizontal_wrapped(|ui| {
             ui.label(if find { "Object" } else { what });
             match picker.show(ui, ("logic_box_link", id), &k.name, at, &choices) {
                 Some(Picked::At(i)) => {
@@ -347,6 +355,17 @@ pub(super) fn name_picker(
                 spot: None,
             },
         ),
+        "Effect" => (
+            plain(&names.effects),
+            Picker {
+                what: "effect",
+                note: "Effect\nThe scene's effect, made in Effects mode.",
+                new: None,
+                must_exist: false,
+                empty: "This scene has no effect yet. Make one in Effects mode.",
+                spot: None,
+            },
+        ),
         "Clip" => (
             plain(&names.clips),
             Picker {
@@ -414,7 +433,8 @@ pub(super) fn name_picker(
         ),
         _ => return out,
     };
-    ui.horizontal(|ui| {
+    // Wrapped, so a new name's box goes under the list, not off the edge.
+    ui.horizontal_wrapped(|ui| {
         ui.label(what);
         let at = crate::pick_list::find(&choices, &k.name);
         match picker.show(ui, ("logic_box_name", id), &k.name, at, &choices) {

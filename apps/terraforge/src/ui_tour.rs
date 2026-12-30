@@ -69,3 +69,51 @@ fn tour() {
         draw(&mut a, &out.join("16-settings.png"));
     }
 }
+
+/// Beginner walk: what a new install shows, mode by mode, from an empty scene:
+/// `TF_TOUR=/some/folder cargo test -p terraforge beginner_walk -- --ignored`.
+#[test]
+#[ignore = "writes pictures; run by hand"]
+fn beginner_walk() {
+    let out = std::path::PathBuf::from(
+        std::env::var_os("TF_TOUR").unwrap_or_else(|| "../../target/beginner".into()),
+    );
+    std::fs::create_dir_all(&out).unwrap();
+    let dir = std::env::temp_dir().join(format!("tf_beginner_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let fresh = || {
+        let mut a = EditorApp::start(
+            dir.to_path_buf(),
+            Settings::default(),
+            LeftOff::default(),
+            LayoutState::default(),
+            None,
+        );
+        tf_logic::player_code::add_to(&mut a.logic.behaviours);
+        a.logic.after_load();
+        // As EditorApp::new opens it.
+        a.mode = Mode::Scene;
+        a.tool = crate::app::Tool::Look;
+        a
+    };
+    let mut a = fresh();
+    a.guides.picker_open = true;
+    draw(&mut a, &out.join("00-first-open.png"));
+    for (i, mode) in Mode::ALL.into_iter().enumerate() {
+        let mut a = fresh();
+        a.set_mode(mode);
+        draw(
+            &mut a,
+            &out.join(format!(
+                "{:02}-{}.png",
+                i + 1,
+                mode.short_label().replace(' ', "-")
+            )),
+        );
+    }
+    let mut a = fresh();
+    a.set_mode(Mode::Logic);
+    a.add_behaviour(tf_logic::SCENE);
+    draw(&mut a, &out.join("20-logic-new-behaviour.png"));
+}

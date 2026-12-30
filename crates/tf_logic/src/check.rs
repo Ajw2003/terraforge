@@ -49,7 +49,7 @@ pub fn check_with(b: &Behaviour, t: &Typing) -> Vec<Issue> {
             out.push(Issue {
                 node: Some(l.to.node),
                 message: format!(
-                    "{} is a value pin and What happens next is a flow pin, so this link does nothing. Link Then to Go, and values to values.",
+                    "This link joins {} (a value) to an order dot, so it does nothing. White dots say what runs next and coloured dots carry values: link Then to Go, and colour to colour.",
                     if a.kind == PinKind::Flow { p.name } else { a.name }
                 ),
             });
@@ -73,18 +73,23 @@ pub fn check_with(b: &Behaviour, t: &Typing) -> Vec<Issue> {
         }
         let fix = match convert_box(want) {
             Some(b) if have.is_number() || want == PinKind::Text => {
-                format!(" Put a {b} box between them, as C# needs a cast here.")
+                format!(" Put a {b} box between them to turn one into the other.")
             }
-            _ => " C# can't turn one into the other.".into(),
+            _ => format!(
+                " One can't be turned into the other, so link something that gives {}.",
+                want.gist()
+            ),
         };
         out.push(Issue {
             node: Some(l.to.node),
             message: format!(
-                "{} gives a {} but {} wants a {}.{fix}",
+                "{} gives {} ({}) but {} wants {} ({}).{fix}",
                 a.name,
-                b.type_name(have),
+                a_or_an(&b.type_name(have)),
+                have.gist(),
                 p.name,
-                b.type_name(want)
+                a_or_an(&b.type_name(want)),
+                want.gist()
             ),
         });
     }
@@ -95,7 +100,11 @@ pub fn check_with(b: &Behaviour, t: &Typing) -> Vec<Issue> {
         {
             out.push(Issue {
                 node: Some(n.id),
-                message: format!("{} needs a {} name.", w.title, what.to_lowercase()),
+                message: format!(
+                    "{} needs a {} name. Click the box and type it in the Inspector.",
+                    w.title,
+                    what.to_lowercase()
+                ),
             });
         }
         if n.kind.op == Op::AddForce
@@ -105,7 +114,7 @@ pub fn check_with(b: &Behaviour, t: &Typing) -> Vec<Issue> {
             out.push(Issue {
                 node: Some(n.id),
                 message: format!(
-                    "There is no force mode called {}. Pick Force, Acceleration, Impulse or VelocityChange, as Unity's ForceMode.",
+                    "Add force has no way to push called {}. Pick Force (a steady push), Impulse (a quick kick), Acceleration or VelocityChange (the same two, ignoring weight), as Unity's ForceMode.",
                     n.kind.name.trim()
                 ),
             });
@@ -118,7 +127,7 @@ pub fn check_with(b: &Behaviour, t: &Typing) -> Vec<Issue> {
             out.push(Issue {
                 node: Some(n.id),
                 message: format!(
-                    "Nothing starts {}. Link the Then of a When box, or of another box, to its Go.",
+                    "Nothing tells {} when to run. Drag from the Then of a When box (like When play starts), or of another box, to its Go.",
                     w.title
                 ),
             });
@@ -126,4 +135,10 @@ pub fn check_with(b: &Behaviour, t: &Typing) -> Vec<Issue> {
     }
     out.extend(t.issues.iter().cloned());
     out
+}
+
+/// "a float", "an int".
+fn a_or_an(word: &str) -> String {
+    let an = word.starts_with(|c: char| "aeiouAEIOU".contains(c));
+    format!("{} {word}", if an { "an" } else { "a" })
 }

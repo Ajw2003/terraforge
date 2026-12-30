@@ -58,6 +58,23 @@ button or object picked, or one that's gone) and what C# would refuse: a link C#
 declares, changing a constant, maths on a type that has none. It also lists boxes with no name
 and boxes that nothing starts, each with **Show me**.
 
+## Ready-made rules
+
+Under Add a behaviour, **Ready-made rules** lists whole behaviours by what they do in the game
+(`logic_ui/ready.rs`, `READY`). It is open while the picked thing has no behaviours. Each one adds
+real, linked boxes, named for the rule, with nothing in Things to fix:
+
+- On a thing: Collect when touched (the coin's rules from Coin hunt), Spin around, Bob up and down.
+- On the whole scene: Count the score, Count the score and win at 5, Countdown clock.
+
+What a rule needs comes with it, as one undo step (`add_ready_rules`): Collect when touched adds Count
+the score to the scene when no scene rules keep a Score, ticks Trigger zone and adds the Pickup sound
+as Coin.wav when there is none. A rule that shows You win or Time's up adds that Message screen
+when it is missing.
+
+Methods, Enums, Structs, Controls and Layers sit in a folded group, "For coders", which opens by
+itself once one of them is used (or the layers are changed).
+
 ## Picked from a list
 
 Every box that names something picks it from a list in the Inspector, never from a typed
@@ -188,6 +205,12 @@ open; the rest start folded.
   animation and Set animation speed. Pick clips from the
   character's own, made in Characters and Rigging. Only the character animates so far: models
   and Library objects have no clips.
+- The **Effects** group is Unity's ParticleSystem (picture: docs/design/unity-csharp/app-effects.png):
+  **Play effect** (`PlayEffect("Sparks", thing, offset)`) plays the scene's effect, made in
+  Effects mode, at a thing (an empty Thing is the rules' own; link The player for the player),
+  moved by Offset and following it as it moves. A repeating effect plays until **Stop effects**
+  (`StopEffects(thing)`), which lets the particles already out fade. Effects are drawn over the
+  view, so for now a hill or a wall doesn't hide them.
 - See **Types and variables** below for fields, local variables and constants.
 
 ## The player's own code

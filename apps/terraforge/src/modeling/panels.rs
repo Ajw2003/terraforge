@@ -209,6 +209,7 @@ impl EditorApp {
                 ui.label("Click points on edges or corners, then press Enter to cut.");
                 if ui
                     .add_enabled(self.models.knife.len() >= 2, egui::Button::new("Cut"))
+                    .disabled_note("Click at least two points on edges or corners first.")
                     .clicked()
                 {
                     self.finish_knife();
@@ -667,6 +668,7 @@ impl EditorApp {
             };
             if ui
                 .add_enabled(self.models.doc.clip.is_some(), egui::Button::new("Paste"))
+                .disabled_note("Copy a model first (Ctrl+C).")
                 .note(paste_help)
                 .clicked()
             {
@@ -699,7 +701,8 @@ impl EditorApp {
             };
             ui_kit::heading(ui, Kind::Start, &m.name.clone());
             ui.label("Name");
-            ui.text_edit_singleline(&mut m.name);
+            let r = ui.text_edit_singleline(&mut m.name);
+            ui_kit::name_text(&r, "Name", &m.name);
             if let Some(s) = stats {
                 let with = if m.modifiers.iter().any(|slot| slot.enabled) {
                     " (with modifiers)"
@@ -722,7 +725,7 @@ impl EditorApp {
             if tool_button(
                 &mut cols[0],
                 "Duplicate",
-                "Copies the picked models in the same place, then Move. Shift+D",
+                "Copies the picked models in the same place, then Move. Ctrl+D or Shift+D",
             ) {
                 self.duplicate_models();
             }
@@ -784,7 +787,8 @@ impl EditorApp {
                 ui.horizontal(|ui| {
                     for (c, v) in ["x", "y", "z"].iter().zip(t.translation.as_mut()) {
                         ui.label(*c);
-                        ui.add(egui::DragValue::new(v).speed(0.05).max_decimals(3));
+                        let r = ui.add(egui::DragValue::new(v).speed(0.05).max_decimals(3));
+                        ui_kit::name_number(&r, &format!("Place {c}"), f64::from(*v));
                     }
                 });
                 ui.label("Turn (degrees)");
@@ -811,12 +815,13 @@ impl EditorApp {
                 ui.horizontal(|ui| {
                     for (c, v) in ["x", "y", "z"].iter().zip(t.scale.as_mut()) {
                         ui.label(*c);
-                        ui.add(
+                        let r = ui.add(
                             egui::DragValue::new(v)
                                 .speed(0.01)
                                 .range(0.001..=1000.0)
                                 .max_decimals(3),
                         );
+                        ui_kit::name_number(&r, &format!("Size {c}"), f64::from(*v));
                     }
                 });
             },
@@ -925,6 +930,7 @@ impl EditorApp {
                     );
                     if ui
                         .add_enabled(can, egui::Button::new("Paste settings"))
+                        .disabled_note("Press Copy settings on a model first.")
                         .note("Puts the copied settings onto every picked model.")
                         .clicked()
                     {
@@ -1014,14 +1020,14 @@ impl EditorApp {
                 }
                 modifier_settings(ui, &mut slot.modifier, others);
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(i > 0, egui::Button::new("Up")).clicked() {
+                    if ui.add_enabled(i > 0, egui::Button::new("Up")).disabled_note("This modifier is already at the top.").clicked() {
                         action = Some((i, "up"));
                     }
-                    if ui.add_enabled(i + 1 < n, egui::Button::new("Down")).clicked() {
+                    if ui.add_enabled(i + 1 < n, egui::Button::new("Down")).disabled_note("This modifier is already at the bottom.").clicked() {
                         action = Some((i, "down"));
                     }
                     if ui
-                        .add_enabled(i == 0, egui::Button::new("Apply"))
+                        .add_enabled(i == 0, egui::Button::new("Apply")).disabled_note("Only the top modifier can be applied, as in Blender. Move this one up first.")
                         .note("Bakes this modifier into the shape. Only the top one can be applied, as in Blender.")
                         .clicked()
                     {

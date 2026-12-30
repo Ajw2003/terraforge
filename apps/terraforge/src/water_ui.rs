@@ -634,6 +634,7 @@ impl EditorApp {
                         !self.water.ripples.is_empty(),
                         egui::Button::new("Clear ripples"),
                     )
+                    .disabled_note("There are no ripples to clear.")
                     .clicked()
                 {
                     self.water.ripples.clear();

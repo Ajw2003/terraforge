@@ -4,7 +4,7 @@
 //! and big words with a picture of the whole window on every step.
 
 use super::paths::{self, PATHS};
-use super::{ALL, Group, RunningGuide, Spotted, StepState};
+use super::{ALL, Group, RunningGuide, Sign, Spotted, StepState};
 use crate::app::EditorApp;
 use crate::help::Note;
 use crate::layout::Mode;
@@ -183,6 +183,24 @@ impl EditorApp {
         ui.label(RichText::new("What do you want to make?").heading());
         ui.label(RichText::new("Pick one. You can stop or switch any time.").weak());
         ui.add_space(4.0);
+        // First: a finished game, because changing something that works is the quickest way in.
+        let mut example = false;
+        ui.group(|ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new("Look inside a finished game").strong());
+            ui.label(
+                RichText::new("Coin hunt: play it, then see how each part was made. Change anything; your own scenes are kept.")
+                    .weak(),
+            );
+            example = ui
+                .button("Open Coin hunt")
+                .note("Opens Coin hunt as a new scene, with a short guide to how it works. Changes not saved yet go to the autosave first.")
+                .clicked();
+        });
+        if example {
+            self.open_example_game();
+            return;
+        }
         let mut start = None;
         for path in PATHS {
             ui.group(|ui| {
@@ -370,6 +388,31 @@ impl EditorApp {
                     ui.set_width(ui.available_width());
                     ui.label(RichText::new(format!("Step {} of {n}", i + 1)).size(14.0).strong().color(blue));
                     ui.label(RichText::new(shown(step.name)).size(STEP_NAME).strong());
+                    // Where the step happens, always said, with a way there.
+                    if let Some(place) = step.place.or(match step.sign {
+                        Sign::Mode(m) => super::at(m),
+                        _ => None,
+                    }) {
+                        let there = self.mode == place.mode
+                            && place.tool.is_none_or(|t| self.tool == t);
+                        let words = match place.tool {
+                            Some(t) => format!("Where: {} mode, with {} picked", place.mode.label(), t.label()),
+                            None => format!("Where: {} mode", place.mode.label()),
+                        };
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new(words).size(LINE).strong());
+                            if there {
+                                ui.label(RichText::new("You're there").size(LINE).weak());
+                            } else if ui
+                                .add_enabled(!self.playing(), egui::Button::new("Take me there").fill(blue.gamma_multiply(0.5)))
+                                .disabled_note("Stop playing first (F5 or Esc).")
+                                .note("Opens the mode and picks the tool this step needs. It doesn't do the step for you.")
+                                .clicked()
+                            {
+                                self.show_me_where();
+                            }
+                        });
+                    }
                     ui.add_space(2.0);
                     ui.label(RichText::new(shown(step.how)).size(STEP_WORDS));
                     ui.add_space(8.0);
@@ -494,6 +537,7 @@ impl EditorApp {
                     running.step > 0,
                     egui::Button::new(RichText::new("Back").size(LINE)).min_size(tall),
                 )
+                .disabled_note("This is the first step.")
                 .note("Go to the step before. Nothing you made is changed.")
                 .clicked()
             {
@@ -528,6 +572,7 @@ impl EditorApp {
                     has_place,
                     egui::Button::new(RichText::new("Show me where").size(LINE)).min_size(tall),
                 )
+                .disabled_note("This step doesn't need a particular mode or tool.")
                 .note("Goes to the mode and tool this step uses. It doesn't do the step for you.")
                 .clicked()
             {

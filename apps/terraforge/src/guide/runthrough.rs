@@ -16,10 +16,12 @@
 
 use super::paths;
 use super::{GuideDef, Sign, list::*};
-use crate::app::EditorApp;
+use crate::app::{EditorApp, Tool};
+use crate::layout::Mode;
 use crate::monkey::{Harness, Step as Press};
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::Ordering;
 use tf_core::glam::Vec2;
 
 /// One thing done during a step.
@@ -37,8 +39,35 @@ enum Act {
     /// Let frames pass until this is true, for work done in the
     /// background (a texture bake), for at most a minute.
     Until(fn(&EditorApp) -> bool),
+    /// Drag with the mouse from the dot named `.1` on the newest box titled
+    /// `.0` to the dot named `.3` on the newest box titled `.2`, as a person
+    /// links two boxes on the Logic canvas.
+    Link(&'static str, &'static str, &'static str, &'static str),
+    /// Click the newest box with this title on the Logic canvas with the
+    /// mouse, so the Inspector shows it.
+    PickBox(&'static str),
+    /// Type in Search boxes, above the boxes on the left in Logic mode.
+    Search(&'static str),
+    /// Type in the text box whose name (its note's first line) is the
+    /// first words, such as "Message name".
+    TypeIn(&'static str, &'static str),
+    /// Type in a picked text's What it says box in Menus and HUD, opening
+    /// What it says first when it is closed, as the step's words say.
+    Says(&'static str),
+    /// Set the slider whose name or note has these words to a value.
+    Slide(&'static str, f64),
+    /// Picture the act after this one for the step's real pictures, with
+    /// what it presses or drags ringed (TF_STEP_PICTURES=1). A step's
+    /// shots go with its picture's numbered lines, in order.
+    Shot,
+    /// Open the list whose name starts with `.0` (its note follows on the
+    /// next line) and pick `.1` in it.
+    Pick(&'static str, &'static str),
 }
 use Act::*;
+
+/// What Search boxes is called on screen: its name and note.
+const SEARCH_BOXES: &str = "Search boxes\nShows only boxes whose name, C# words, note or group has every word you type, as the Library's search does. Try float, += or timer. Esc empties it.";
 
 struct Run {
     guide: &'static GuideDef,
@@ -151,25 +180,103 @@ fn wire(a: &mut EditorApp, from: &str, out: usize, to: &str, inp: usize) {
     }
 }
 
-/// Type a name into the picked box's name, as in the Inspector.
-fn name_box(a: &mut EditorApp, title: &str, name: &str) {
-    let Some(id) = box_id(a, title) else {
-        eprintln!("  (no {title} box to name)");
-        return;
-    };
-    let b = a.logic.current_mut().unwrap();
-    b.graph.node_mut(id).unwrap().kind.name = name.into();
-    a.logic.declare_and_tidy();
+/// The newest box titled `title` on the open rules, and its place on the
+/// canvas and size.
+fn box_at(a: &EditorApp, title: &str) -> Option<(tf_graph::NodeId, [f32; 2], [f32; 2])> {
+    let b = a.logic.current()?;
+    b.graph
+        .nodes()
+        .iter()
+        .rev()
+        .find(|n| n.kind.op.word().title == title)
+        .map(|n| (n.id, n.pos, crate::graph_view::node_size(&n.kind)))
 }
 
-/// Type a number into a box's input `pin`, as in the Inspector.
-fn number_box(a: &mut EditorApp, title: &str, pin: usize, v: f32) {
-    let Some(id) = box_id(a, title) else {
-        eprintln!("  (no {title} box to type in)");
-        return;
-    };
-    let b = a.logic.current_mut().unwrap();
-    b.graph.node_mut(id).unwrap().kind.values[pin] = Some(tf_logic::Value::Number(v));
+/// Which of the box's dots has this name: its right (output) dots, or its
+/// left (input) ones.
+fn dot_named(a: &EditorApp, id: tf_graph::NodeId, output: bool, name: &str) -> Option<usize> {
+    let n = a.logic.current()?.graph.node(id)?;
+    (0..32).find(|&i| {
+        let p = if output {
+            n.kind.output(i)
+        } else {
+            n.kind.input(i)
+        };
+        p.is_some_and(|p| p.name == name)
+    })
+}
+
+/// Drag from one box's dot to another's with real mouse events. Says what
+/// went wrong when a box or dot isn't there, is off the canvas, or the drag
+/// made no link. Gives the two dots' places, to ring in a step picture.
+fn drag_link(
+    h: &mut Harness<EditorApp>,
+    from: &str,
+    out: &str,
+    to: &str,
+    inp: &str,
+) -> Result<(egui::Pos2, egui::Pos2), String> {
+    let (f, fpos, _) = box_at(&h.app, from).ok_or(format!("no {from} box"))?;
+    let (t, tpos, _) = box_at(&h.app, to).ok_or(format!("no {to} box"))?;
+    let fp =
+        dot_named(&h.app, f, true, out).ok_or(format!("{from} has no {out} dot on its right"))?;
+    let tp =
+        dot_named(&h.app, t, false, inp).ok_or(format!("{to} has no {inp} dot on its left"))?;
+    let view = &h.app.logic.view;
+    let (a, z) = (
+        view.pin_screen(fpos, true, fp),
+        view.pin_screen(tpos, false, tp),
+    );
+    let canvas = view.canvas_rect();
+    for (p, what) in [
+        (a, format!("{out} on {from}")),
+        (z, format!("{inp} on {to}")),
+    ] {
+        if !canvas.contains(p) {
+            return Err(format!(
+                "{what} is off the canvas, so a person can't drag it (dot at {p:?}, canvas {canvas:?})"
+            ));
+        }
+    }
+    h.mouse_drag(a, z);
+    let linked = h.app.logic.current().is_some_and(|b| {
+        b.graph
+            .links()
+            .iter()
+            .any(|l| l.from.node == f && l.from.pin == fp && l.to.node == t && l.to.pin == tp)
+    });
+    if linked {
+        Ok((a, z))
+    } else {
+        let made: Vec<String> = h.app.logic.current().map_or_else(Vec::new, |b| {
+            b.graph
+                .links()
+                .iter()
+                .filter(|l| l.from.node == f || l.to.node == t)
+                .map(|l| {
+                    format!(
+                        "{:?}:{} -> {:?}:{}",
+                        l.from.node, l.from.pin, l.to.node, l.to.pin
+                    )
+                })
+                .collect()
+        });
+        Err(format!(
+            "dragging {out} on {from} to {inp} on {to} made no link (wanted {f:?}:{fp} to {t:?}:{tp}, dots at {a:?} and {z:?}; links now {made:?})"
+        ))
+    }
+}
+
+/// Click a box's title on the canvas with the mouse. Gives where it clicked.
+fn click_box(h: &mut Harness<EditorApp>, title: &str) -> Result<egui::Rect, String> {
+    let (_, pos, size) = box_at(&h.app, title).ok_or(format!("no {title} box"))?;
+    let r = h.app.logic.view.screen_rect(pos, size);
+    let at = r.center_top() + egui::vec2(0.0, 10.0 * h.app.logic.view.zoom());
+    if !h.app.logic.view.canvas_rect().contains(at) {
+        return Err(format!("{title} is off the canvas"));
+    }
+    h.mouse_click(at, egui::PointerButton::Primary);
+    Ok(r)
 }
 
 /// Notice the player: enters -> If <- Is the player.
@@ -177,19 +284,6 @@ fn link_player(a: &mut EditorApp) {
     wire(a, "When something enters", 0, "If", 0);
     wire(a, "When something enters", 1, "Is the player", 0);
     wire(a, "Is the player", 0, "If", 1);
-}
-
-fn link_sound(a: &mut EditorApp) {
-    wire(a, "If", 0, "Play a sound", 0);
-    name_box(a, "Play a sound", "Coin");
-    // The sound picker's "From the Library" choice, when Make a sound
-    // saved Coin to the Library and the scene doesn't have it yet.
-    if a.sound.store.bytes("Coin.wav").is_none() {
-        // Make a sound saves its file name in small letters.
-        if let Err(e) = a.library_sound_to_scene("coin.wav") {
-            eprintln!("  (no Coin sound in the Library: {e})");
-        }
-    }
 }
 
 /// Pick The whole scene under Game rules on and open its rules, or add
@@ -203,64 +297,10 @@ fn open_scene_rules(a: &mut EditorApp) {
     {
         a.logic.owner = Some(scene);
         a.logic.open = 0;
+        // As picking it in the list does.
+        a.logic.search.clear();
     } else {
         a.add_behaviour(&scene);
-    }
-}
-
-fn link_send_and_destroy(a: &mut EditorApp) {
-    name_box(a, "Send message", "Coin");
-    wire(a, "Play a sound", 0, "Send message", 0);
-    wire(a, "Send message", 0, "Destroy", 0);
-}
-
-fn link_count(a: &mut EditorApp) {
-    name_box(a, "When a message arrives", "Coin");
-    name_box(a, "Change variable", "Score");
-    number_box(a, "Change variable", 1, 1.0);
-    wire(a, "When a message arrives", 0, "Change variable", 0);
-}
-
-fn link_start(a: &mut EditorApp) {
-    name_box(a, "When a button is pressed", "Play");
-    name_box(a, "Set variable", "Score");
-    number_box(a, "Set variable", 1, 0.0);
-    wire(a, "When a button is pressed", 0, "Set variable", 0);
-}
-
-fn link_at_least(a: &mut EditorApp) {
-    number_box(a, "Is at least", 1, 5.0);
-    wire(a, "Variable", 0, "Is at least", 0);
-    wire(a, "Is at least", 0, "If", 1);
-}
-
-fn link_win(a: &mut EditorApp) {
-    name_box(a, "Show screen", "You win");
-    wire(a, "If", 0, "Show screen", 0);
-}
-
-fn link_clock(a: &mut EditorApp) {
-    number_box(a, "Start timer", 1, 60.0);
-    wire(a, "Set variable", 0, "Start timer", 0);
-}
-
-fn link_lose(a: &mut EditorApp) {
-    name_box(a, "Show screen", "Time's up");
-    wire(a, "When a timer ends", 0, "Show screen", 0);
-}
-
-/// Rename the open screen, as in the Inspector.
-fn name_screen(a: &mut EditorApp, name: &str) {
-    let i = a.game_ui.screen;
-    a.game_ui.doc.screens[i].name = name.into();
-    a.game_ui.label(format!("Changed the {name} screen"));
-}
-
-/// Type Coins: {Score} under What it says for the picked text, as Make a
-/// main menu and a HUD says.
-fn type_coins(a: &mut EditorApp) {
-    if let Some((t, _)) = a.game_ui.picked_mut().and_then(|e| e.kind.text_mut()) {
-        *t = "Coins: {Score}".into();
     }
 }
 
@@ -272,7 +312,12 @@ fn the_model(a: &mut EditorApp, f: impl FnOnce(&mut tf_model::Model)) {
         .active
         .and_then(|id| a.models.doc.list.get_mut(id))
     {
-        Some(m) => f(m),
+        Some(m) => {
+            f(m);
+            // As the Inspector and a drag with Move do: the shapes play
+            // uses are made again.
+            a.models.touch();
+        }
         None => eprintln!("  (no model is picked)"),
     }
 }
@@ -341,131 +386,35 @@ fn patch(game: usize) -> tf_core::glam::Vec3 {
     tf_core::glam::Vec3::new(0.0, 0.0, -20.0 * game as f32)
 }
 
-/// Name, size and move the picked model, as typed under Name and Place,
-/// turn and size, and dragged with Move.
-fn shape(a: &mut EditorApp, name: &str, size: [f32; 3], by: tf_core::glam::Vec3) {
+fn model<'a>(a: &'a EditorApp, name: &str) -> Option<&'a tf_model::Model> {
+    a.models.doc.list.models.iter().find(|m| m.name == name)
+}
+
+/// Drag the picked model with Move's arrows to `x` and `z` metres from the
+/// Marble, as a person does in the 3D view.
+fn beside_marble(a: &mut EditorApp, name: &str, x: f32, z: f32) {
+    beside(a, name, "Marble", x, z);
+}
+
+/// Drag the picked model with Move's arrows to `x` and `z` metres from the
+/// model called `other`, as a person does in the 3D view.
+fn beside(a: &mut EditorApp, name: &str, other: &str, x: f32, z: f32) {
+    let Some(at) = model(a, other).map(|m| m.transform.translation) else {
+        eprintln!("  (no {other} to move {name} beside)");
+        return;
+    };
     the_model(a, |m| {
-        m.name = name.into();
-        m.transform.scale = size.into();
-        m.transform.translation += by;
+        m.transform.translation.x = at.x + x;
+        m.transform.translation.z = at.z + z;
     });
     a.flush_model_edits();
 }
 
-/// Type text into a box's input `pin`, as in the Inspector.
-fn text_box(a: &mut EditorApp, title: &str, pin: usize, t: &str) {
-    let Some(id) = box_id(a, title) else {
-        eprintln!("  (no {title} box to type in)");
-        return;
-    };
-    let b = a.logic.current_mut().unwrap();
-    b.graph.node_mut(id).unwrap().kind.values[pin] = Some(tf_logic::Value::Text(t.into()));
-}
-
-fn link_tilt(a: &mut EditorApp) {
-    name_box(a, "Add force", "VelocityChange");
-    wire(a, "Every step", 0, "Add force", 0);
-    wire(a, "Phone tilt", 0, "Add force", 2);
-}
-
-/// When something enters, Show text saying `says`, then Buzz phone.
-fn link_says(a: &mut EditorApp, says: &str) {
-    text_box(a, "Show text", 1, says);
-    wire(a, "When something enters", 0, "Show text", 0);
-    wire(a, "Show text", 0, "Buzz phone", 0);
-}
-
-fn link_turn(a: &mut EditorApp) {
-    wire(a, "Every step", 0, "Set rotation", 0);
-    wire(a, "Rotation from angles", 0, "Set rotation", 2);
-}
-
-fn link_twist(a: &mut EditorApp) {
-    number_box(a, "Times", 1, -90.0);
-    wire(a, "Phone twist", 0, "Times", 0);
-    wire(a, "Times", 0, "Rotation from angles", 1);
-}
-
-fn link_door(a: &mut EditorApp) {
-    wire(a, "When a phone button is pressed", 0, "If", 0);
-    wire(a, "If", 0, "Hide", 0);
-    wire(a, "If", 1, "Buzz phone", 0);
-}
-
-fn link_secret(a: &mut EditorApp) {
-    number_box(a, "Take away", 1, 0.5);
-    number_box(a, "Is less than", 1, 0.15);
-    wire(a, "Phone twist", 0, "Take away", 0);
-    wire(a, "Take away", 0, "Abs", 0);
-    wire(a, "Abs", 0, "Is less than", 0);
-    wire(a, "Is less than", 0, "If", 1);
-}
-
-fn link_throw(a: &mut EditorApp) {
-    name_box(a, "Add force", "VelocityChange");
-    wire(a, "When a phone is swung", 0, "Add force", 0);
-}
-
-fn link_strength(a: &mut EditorApp) {
-    number_box(a, "Times", 1, 20.0);
-    wire(a, "When a phone is swung", 2, "Times", 0);
-    wire(a, "Times", 0, "Position", 1);
-    wire(a, "Position", 0, "Add force", 2);
-}
-
-fn link_board(a: &mut EditorApp) {
-    name_box(a, "Find by name", "Board");
-    wire(a, "Every step", 0, "Set position", 0);
-    wire(a, "Find by name", 0, "Position of", 0);
-    wire(a, "Position of", 0, "Add", 0);
-    wire(a, "Add", 0, "Set position", 2);
-}
-
-fn link_across(a: &mut EditorApp) {
-    number_box(a, "Lerp", 0, -4.0);
-    number_box(a, "Lerp", 1, 4.0);
-    wire(a, "Phone pointer", 0, "Lerp", 2);
-    wire(a, "Lerp", 0, "Position", 0);
-    wire(a, "Position", 0, "Add", 1);
-}
-
-fn link_up(a: &mut EditorApp) {
-    number_box(a, "Lerp", 0, 0.0);
-    number_box(a, "Lerp", 1, 5.5);
-    number_box(a, "Position", 2, 0.4);
-    wire(a, "Phone pointer", 1, "Lerp", 2);
-    wire(a, "Lerp", 0, "Position", 1);
-}
-
-fn link_pop(a: &mut EditorApp) {
-    wire(a, "When something enters", 0, "Buzz phone", 0);
-    wire(a, "Buzz phone", 0, "Destroy", 0);
-}
-
-/// Pick the model with this name, as a click in the scene list does.
-fn pick_model(a: &mut EditorApp, name: &str) {
-    match a.models.doc.list.models.iter().find(|m| m.name == name) {
-        Some(m) => {
-            let id = m.id;
-            a.pick_thing(Some(crate::things::Thing::Model(id)), false, false);
-        }
-        None => eprintln!("  (no model called {name})"),
-    }
-}
-
-/// Copy the picked target twice with Ctrl+D, moving each copy along the
-/// board.
-fn copy_targets(a: &mut EditorApp) {
-    pick_model(a, "Target");
-    for _ in 0..2 {
-        a.duplicate_models();
-        the_model(a, |m| m.transform.translation.x -= 2.5);
-        a.flush_model_edits();
-    }
-}
-
 const MODE_TERRAIN: Act = P(r#"click Button "Terrain""#);
-const APPLY: Act = P("key enter");
+// The Apply button over the 3D view, or Enter where there is none.
+const APPLY: Act = Any(&[r#"click Button "Apply""#, "key enter"]);
+/// The What it says box of a picked text in Menus and HUD, by its note.
+const SAYS_BOX: &str = "Type {Score} to show the variable Score while playing. {{ shows a brace.";
 const NEXT: Act = P(r#"click Button "Next step""#);
 const FINISH: Act = P(r#"click Button "Finish""#);
 const PLAY: Act = P(r#"click Button "Play""#);
@@ -795,15 +744,7 @@ static RUNS: &[Run] = &[
             ],
             &[
                 P(r#"click Button "Characters and Rigging""#),
-                P(r#"click Button "Practice person""#),
-            ],
-            &[
-                NEXT,
-                P(r#"click Button "Place joint markers""#),
-                P(r#"click Button "Place these markers""#),
-                NEXT,
-                P(r#"click Button "Make skeleton and skin""#),
-                P(r#"click Button "Make this skeleton""#),
+                P(r#"click Button "Ready-to-walk person""#),
             ],
             &[CantRunHere],
             &[PLAY],
@@ -848,58 +789,151 @@ static RUNS: &[Run] = &[
         ],
     },
     Run {
-        guide: &COIN_AND_SCORE,
+        guide: &COIN_NOTICE,
         practice: true,
         steps: &[
             &[
+                Shot,
                 P(r#"click Button "Logic""#),
-                P(
-                    r#"click ComboBox "Rules on a Library object run on every copy of it. Rules on the whole scene run once.""#,
-                ),
+                P(RULES_ON),
+                Shot,
                 P(r#"click Button "Model: Coin""#),
-                // A click through the screen reader leaves the list open.
                 P("key escape"),
+                Shot,
                 P(r#"click Button "Add a behaviour""#),
             ],
             &[
+                Shot,
                 P(r#"click Button "Boxes""#),
+                Shot,
                 P(r#"click Button "When something enters""#),
-                P(r#"click DisclosureTriangle "Decide and wait""#),
-                P(r#"click Button "If""#),
-                P(r#"click DisclosureTriangle "Values""#),
+            ],
+            &[Shot, Search("if"), Shot, P(r#"click Button "If""#)],
+            &[
+                Shot,
+                Search("is the player"),
+                Shot,
                 P(r#"click Button "Is the player""#),
-                Do(link_player),
-                P("wait 3"),
             ],
             &[
-                P(r#"click DisclosureTriangle "Do""#),
-                P(r#"click Button "Play a sound""#),
-                Do(link_sound),
+                Shot,
+                P(r#"click Button "Tidy up""#),
                 P("wait 3"),
+                Shot,
+                Link("When something enters", "Then", "If", "Go"),
             ],
             &[
-                P(r#"click Button "Send message""#),
-                P(r#"click Button "Destroy""#),
-                Do(link_send_and_destroy),
-                P("wait 3"),
+                Shot,
+                Link("When something enters", "Other", "Is the player", "Thing"),
+                Shot,
+                Link("Is the player", "Yes or no", "If", "Is it so"),
             ],
+        ],
+    },
+    Run {
+        guide: &COIN_GOES,
+        practice: true,
+        steps: &[
             &[
+                Shot,
+                P(r#"click Button "Logic""#),
+                Shot,
                 P(r#"click Button "Logic list""#),
-                P(
-                    r#"click ComboBox "Rules on a Library object run on every copy of it. Rules on the whole scene run once.""#,
-                ),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "Model: Coin (1)""#,
+                    r#"click Button "Model: Coin""#,
+                ]),
+                P("key escape"),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Boxes""#),
+                Shot,
+                Search("play a sound"),
+                Shot,
+                P(r#"click Button "Play a sound""#),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("If", "Yes", "Play a sound", "Go"),
+            ],
+            &[Shot, PickBox("Play a sound"), Shot, Pick("Sound", "Coin")],
+            &[
+                Shot,
+                Search("send message"),
+                Shot,
+                P(r#"click Button "Send message""#),
+            ],
+            &[
+                Shot,
+                Search("destroy"),
+                Shot,
+                P(r#"click Button "Destroy""#),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("Play a sound", "Then", "Send message", "Go"),
+                Shot,
+                Link("Send message", "Then", "Destroy", "Go"),
+            ],
+            &[
+                Shot,
+                PickBox("Send message"),
+                Shot,
+                Pick("Message", "New message..."),
+                Shot,
+                TypeIn("Message name", "Coin"),
+            ],
+        ],
+    },
+    Run {
+        guide: &COIN_COUNT,
+        practice: true,
+        steps: &[
+            &[
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
                 P(r#"click Button "The whole scene""#),
+                P("key escape"),
+                Shot,
                 P(r#"click Button "Add a behaviour""#),
             ],
             &[
+                Shot,
                 P(r#"click Button "Boxes""#),
+                Shot,
                 P(r#"click Button "When a message arrives""#),
-                P(r#"click DisclosureTriangle "Variables""#),
-                P(r#"click Button "Change variable""#),
-                Do(link_count),
-                P("wait 3"),
             ],
-            &[PLAY],
+            &[
+                Shot,
+                PickBox("When a message arrives"),
+                Shot,
+                Pick("Message", "Coin"),
+            ],
+            &[
+                Shot,
+                Search("change variable"),
+                Shot,
+                P(r#"click Button "Change variable""#),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("When a message arrives", "Then", "Change variable", "Go"),
+            ],
+            &[Shot, PLAY],
         ],
     },
     Run {
@@ -908,27 +942,41 @@ static RUNS: &[Run] = &[
         steps: &[
             &[
                 P(r#"click Button "File""#),
+                Shot,
                 P(r#"click Button "New scene  (Ctrl+N)""#),
             ],
-            &[MODE_TERRAIN, P(r#"click Button "New flat terrain""#), APPLY],
+            &[Shot, MODE_TERRAIN, Shot, P(r#"click Button "Look around""#)],
+            &[
+                Shot,
+                P(r#"click Button "New flat terrain""#),
+                Shot,
+                Any(&[r#"click Button "Apply""#, r#"click Button "Apply (Enter)""#]),
+            ],
             &[
                 P(
                     r#"click ComboBox "How you play: First-person walks on the ground at a person's height; Third-person walks as the scene's character with the camera behind it; Free camera flies through everything.""#,
                 ),
+                Shot,
                 P(r#"click Button "Free camera""#),
             ],
             &[
+                Shot,
                 P(r#"click Button "Logic""#),
                 P(RULES_ON),
+                Shot,
                 P(r#"click Button "The player (2)""#),
                 P("key escape"),
+                Shot,
                 P(r#"click Button "Delete""#),
                 P(r#"click Button "Delete""#),
             ],
             &[
                 P(r#"click Button "Window""#),
+                Shot,
                 P(r#"click Button "Phones""#),
+                Shot,
                 P(r#"click Button "Add a pretend phone""#),
+                Shot,
                 P(r#"click Button "Inspector""#),
             ],
         ],
@@ -941,80 +989,196 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "Model""#),
                 P(r#"click Button "Look around""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Ball (rings)""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Add""#),
-                Do(|a| shape(a, "Marble", [1.0; 3], patch(0))),
+                Shot,
+                P(r#"type TextInput "Name" "Marble""#),
+            ],
+            &[
+                Shot,
                 P(r#"click DisclosureTriangle "Physics""#),
+                Shot,
                 P(r#"click Button "Pushed by physics""#),
             ],
             &[
                 P(r#"click Button "Logic""#),
+                Shot,
                 P(r#"click Button "Logic list""#),
                 P(RULES_ON),
+                Shot,
                 P(r#"click Button "Model: Marble""#),
                 P("key escape"),
+                Shot,
                 P(r#"click Button "Add a behaviour""#),
             ],
             &[
+                Shot,
                 P(r#"click Button "Boxes""#),
+                Shot,
                 P(r#"click Button "Every step""#),
-                P(r#"click DisclosureTriangle "Physics""#),
-                P(r#"click Button "Add force""#),
-                P(r#"click DisclosureTriangle "Phones""#),
-                P(r#"click Button "Phone tilt""#),
-                Do(link_tilt),
-                P("wait 3"),
             ],
+            &[
+                Shot,
+                Search("add force"),
+                Shot,
+                P(r#"click Button "Add force""#),
+            ],
+            &[
+                Shot,
+                Search("phone tilt"),
+                Shot,
+                P(r#"click Button "Phone tilt""#),
+            ],
+            &[
+                Shot,
+                Link("Every step", "Then", "Add force", "Go"),
+                Shot,
+                Link("Phone tilt", "Move", "Add force", "Force"),
+            ],
+            &[
+                Shot,
+                PickBox("Add force"),
+                Shot,
+                Pick("Mode", "VelocityChange"),
+            ],
+        ],
+    },
+    Run {
+        guide: &PHONE_MARBLE_GOAL,
+        practice: true,
+        steps: &[
             &[
                 P(r#"click Button "Model""#),
+                P(r#"click Button "Look around""#),
                 P(r#"click ComboBox """#),
-                P(r#"click Button "Cube""#),
-                P(r#"click ComboBox """#),
-                P(r#"click Button "Add""#),
-                Do(|a| {
-                    shape(
-                        a,
-                        "Wall",
-                        [4.0, 1.0, 0.3],
-                        patch(0) + tf_core::glam::Vec3::new(2.5, 0.0, -2.5),
-                    )
-                }),
-                P("wait 3"),
-            ],
-            &[
-                P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Cylinder""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Add""#),
-                Do(|a| {
-                    shape(
-                        a,
-                        "Goal",
-                        [1.5, 0.1, 1.5],
-                        patch(0) + tf_core::glam::Vec3::new(5.0, 0.0, 0.0),
-                    )
-                }),
+                Shot,
+                P(r#"type TextInput "Name" "Goal""#),
+            ],
+            &[
+                Shot,
+                P(r#"click DisclosureTriangle "Place, turn and size""#),
+                Shot,
+                P(r#"set SpinButton "Size x" 2"#),
+                Shot,
+                P(r#"set SpinButton "Size z" 2"#),
+            ],
+            &[
+                P(r#"click Button "Move""#),
+                Do(|a| beside_marble(a, "Goal", 5.0, 0.0)),
+            ],
+            &[
+                Shot,
                 P(r#"click DisclosureTriangle "Physics""#),
+                Shot,
                 P(r#"click CheckBox "Trigger zone""#),
             ],
             &[
                 P(r#"click Button "Logic""#),
+                Shot,
                 P(r#"click Button "Logic list""#),
                 P(RULES_ON),
+                Shot,
                 P(r#"click Button "Model: Goal""#),
                 P("key escape"),
+                Shot,
                 P(r#"click Button "Add a behaviour""#),
-                P(r#"click Button "Boxes""#),
-                P(r#"click Button "When something enters""#),
-                P(r#"click DisclosureTriangle "Do""#),
-                P(r#"click Button "Show text""#),
-                P(r#"click DisclosureTriangle "Phones""#),
-                P(r#"click Button "Buzz phone""#),
-                Do(|a| link_says(a, "You win!")),
-                P("wait 3"),
             ],
-            &[PLAY],
+            &[
+                P(r#"click Button "Boxes""#),
+                Shot,
+                P(r#"click Button "When something enters""#),
+                Shot,
+                Search("show text"),
+                Shot,
+                P(r#"click Button "Show text""#),
+            ],
+            &[
+                Shot,
+                Link("When something enters", "Then", "Show text", "Go"),
+            ],
+            &[
+                Shot,
+                PickBox("Show text"),
+                Shot,
+                P(r#"type TextInput "Text" "You win!""#),
+            ],
+        ],
+    },
+    Run {
+        guide: &PHONE_MARBLE_WALL,
+        practice: true,
+        steps: &[
+            &[
+                Shot,
+                PLAY,
+                Shot,
+                P(r#"click Button "Phones""#),
+                Shot,
+                Slide("Leans the pretend phone right", 30.0),
+                P("wait 30"),
+                P(r#"click Button "Stop""#),
+                NEXT,
+            ],
+            &[
+                P(r#"click Button "Model""#),
+                P(r#"click Button "Look around""#),
+                P(r#"click ComboBox """#),
+                Shot,
+                P(r#"click Button "Cube""#),
+                P(r#"click ComboBox """#),
+                Shot,
+                P(r#"click Button "Add""#),
+                Shot,
+                P(r#"type TextInput "Name" "Wall""#),
+            ],
+            &[
+                Shot,
+                P(r#"click DisclosureTriangle "Place, turn and size""#),
+                Shot,
+                P(r#"set SpinButton "Size x" 4"#),
+                Shot,
+                P(r#"set SpinButton "Size z" 0.3"#),
+            ],
+            &[
+                P(r#"click Button "Move""#),
+                Do(|a| beside_marble(a, "Wall", 2.5, -2.5)),
+            ],
+            &[
+                P(r#"click Button "Logic""#),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "Model: Goal (1)""#,
+                    r#"click Button "Model: Goal""#,
+                ]),
+                P("key escape"),
+            ],
+            &[
+                P(r#"click Button "Boxes""#),
+                Shot,
+                Search("buzz phone"),
+                Shot,
+                P(r#"click Button "Buzz phone""#),
+            ],
+            &[Shot, Link("Show text", "Then", "Buzz phone", "Go")],
+            &[
+                Shot,
+                PLAY,
+                Shot,
+                P(r#"click Button "Phones""#),
+                Shot,
+                Slide("Leans the pretend phone right", 30.0),
+            ],
         ],
     },
     Run {
@@ -1025,83 +1189,276 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "Model""#),
                 P(r#"click Button "Look around""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Cube""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Add""#),
-                Do(|a| shape(a, "Needle", [3.0, 0.2, 0.2], patch(1))),
-                P("wait 3"),
+                Shot,
+                P(r#"type TextInput "Name" "Needle""#),
+            ],
+            &[
+                Shot,
+                P(r#"click DisclosureTriangle "Place, turn and size""#),
+                Shot,
+                P(r#"set SpinButton "Size x" 3"#),
+                Shot,
+                P(r#"set SpinButton "Size y" 0.2"#),
+            ],
+            &[
+                P(r#"click Button "Move""#),
+                Do(|a| {
+                    the_model(a, |m| m.transform.translation += patch(1));
+                    a.flush_model_edits();
+                }),
             ],
             &[
                 P(r#"click Button "Logic""#),
+                Shot,
                 P(r#"click Button "Logic list""#),
                 P(RULES_ON),
+                Shot,
                 P(r#"click Button "Model: Needle""#),
                 P("key escape"),
+                Shot,
                 P(r#"click Button "Add a behaviour""#),
             ],
             &[
+                Shot,
                 P(r#"click Button "Boxes""#),
+                Shot,
                 P(r#"click Button "Every step""#),
-                P(r#"click DisclosureTriangle "Things and turning""#),
+            ],
+            &[
+                Shot,
+                Search("set rotation"),
+                Shot,
                 P(r#"click Button "Set rotation""#),
+            ],
+            &[
+                Shot,
+                Search("rotation from angles"),
+                Shot,
                 P(r#"click Button "Rotation from angles""#),
-                Do(link_turn),
-                P("wait 3"),
             ],
             &[
-                P(r#"click DisclosureTriangle "Phones""#),
+                Shot,
+                Link("Every step", "Then", "Set rotation", "Go"),
+                Shot,
+                Link("Rotation from angles", "Rotation", "Set rotation", "To"),
+            ],
+        ],
+    },
+    Run {
+        guide: &PHONE_SAFE_TWIST,
+        practice: true,
+        steps: &[
+            &[
+                P(r#"click Button "Logic""#),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "Model: Needle (1)""#,
+                    r#"click Button "Model: Needle""#,
+                ]),
+                P("key escape"),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Boxes""#),
+                Shot,
+                Search("phone twist"),
+                Shot,
                 P(r#"click Button "Phone twist""#),
-                P(r#"click DisclosureTriangle "Math""#),
-                P(r#"click Button "Times""#),
-                Do(link_twist),
-                P("wait 3"),
             ],
+            &[Shot, Search("times"), Shot, P(r#"click Button "Times""#)],
             &[
+                Shot,
+                Link("Phone twist", "Twist", "Times", "A"),
+                Shot,
+                Link("Times", "Result", "Rotation from angles", "Y"),
+            ],
+            &[Shot, PickBox("Times"), Shot, P(r#"set SpinButton "B" -90"#)],
+            &[
+                Shot,
+                PLAY,
+                Shot,
+                P(r#"click Button "Phones""#),
+                Shot,
+                Slide("Leans the pretend phone right", 30.0),
+                P("wait 20"),
+            ],
+        ],
+    },
+    Run {
+        guide: &PHONE_SAFE_DOOR,
+        practice: true,
+        steps: &[
+            &[
+                Any(&[r#"click Button "Stop""#, "wait 1"]),
                 P(r#"click Button "Model""#),
+                P(r#"click Button "Look around""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Cube""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Add""#),
-                Do(|a| {
-                    shape(
-                        a,
-                        "Door",
-                        [2.0, 3.0, 0.3],
-                        patch(1) + tf_core::glam::Vec3::new(3.0, 0.0, 0.0),
-                    )
-                }),
-                P("wait 3"),
+                Shot,
+                P(r#"type TextInput "Name" "Door""#),
+            ],
+            &[
+                Shot,
+                P(r#"click DisclosureTriangle "Place, turn and size""#),
+                Shot,
+                P(r#"set SpinButton "Size x" 2"#),
+                Shot,
+                P(r#"set SpinButton "Size y" 3"#),
+            ],
+            &[
+                P(r#"click Button "Move""#),
+                Do(|a| beside(a, "Door", "Needle", 3.0, 0.0)),
             ],
             &[
                 P(r#"click Button "Logic""#),
+                Shot,
                 P(r#"click Button "Logic list""#),
                 P(RULES_ON),
+                Shot,
                 P(r#"click Button "Model: Door""#),
                 P("key escape"),
+                Shot,
                 P(r#"click Button "Add a behaviour""#),
+            ],
+            &[
+                Shot,
                 P(r#"click Button "Boxes""#),
-                P(r#"click DisclosureTriangle "Phones""#),
+                Shot,
+                Search("phone button"),
+                Shot,
                 P(r#"click Button "When a phone button is pressed""#),
+            ],
+            &[Shot, Search("if"), Shot, P(r#"click Button "If""#)],
+            &[Shot, Search("hide"), Shot, P(r#"click Button "Hide""#)],
+            &[
+                Shot,
+                Search("buzz phone"),
+                Shot,
                 P(r#"click Button "Buzz phone""#),
-                P(r#"click DisclosureTriangle "Decide and wait""#),
-                P(r#"click Button "If""#),
-                P(r#"click DisclosureTriangle "Do""#),
-                P(r#"click Button "Hide""#),
-                Do(link_door),
+            ],
+        ],
+    },
+    Run {
+        guide: &PHONE_SAFE_OPEN,
+        practice: true,
+        steps: &[
+            &[
+                P(r#"click Button "Logic""#),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "Model: Door (1)""#,
+                    r#"click Button "Model: Door""#,
+                ]),
+                P("key escape"),
+                Shot,
+                P(r#"click Button "Tidy up""#),
                 P("wait 3"),
             ],
             &[
-                P(r#"click Button "Phone twist""#),
-                P(r#"click DisclosureTriangle "Math""#),
-                P(r#"click Button "Take away""#),
-                P(r#"click DisclosureTriangle "Mathf""#),
-                P(r#"click Button "Abs""#),
-                P(r#"click DisclosureTriangle "Compare and logic""#),
-                P(r#"click Button "Is less than""#),
-                Do(link_secret),
-                P("wait 3"),
+                Shot,
+                Link("When a phone button is pressed", "Then", "If", "Go"),
+                Shot,
+                Link("If", "Yes", "Hide", "Go"),
+                Shot,
+                Link("If", "No", "Buzz phone", "Go"),
             ],
-            &[PLAY],
+            &[
+                Shot,
+                P(r#"click Button "Boxes""#),
+                Shot,
+                Search("phone twist"),
+                Shot,
+                P(r#"click Button "Phone twist""#),
+            ],
+            &[
+                Shot,
+                Search("take away"),
+                Shot,
+                P(r#"click Button "Take away""#),
+            ],
+            &[Shot, Search("abs"), Shot, P(r#"click Button "Abs""#)],
+            &[
+                Shot,
+                Search("is less than"),
+                Shot,
+                P(r#"click Button "Is less than""#),
+            ],
+            &[
+                Shot,
+                Link("Phone twist", "Twist", "Take away", "A"),
+                Shot,
+                Link("Take away", "Left", "Abs", "A"),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("Abs", "Result", "Is less than", "A"),
+                Shot,
+                Link("Is less than", "Result", "If", "Is it so"),
+            ],
+        ],
+    },
+    Run {
+        guide: &PHONE_SAFE_SPOT,
+        practice: true,
+        steps: &[
+            &[
+                P(r#"click Button "Logic""#),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "Model: Door (1)""#,
+                    r#"click Button "Model: Door""#,
+                ]),
+                P("key escape"),
+            ],
+            &[
+                Shot,
+                PickBox("Take away"),
+                Shot,
+                P(r#"set SpinButton "B" 0.5"#),
+            ],
+            &[
+                Shot,
+                PickBox("Is less than"),
+                Shot,
+                P(r#"set SpinButton "B" 0.15"#),
+            ],
+            &[
+                Shot,
+                PLAY,
+                Shot,
+                P(r#"click Button "Phones""#),
+                Shot,
+                Slide("Leans the pretend phone right", 15.0),
+                P("wait 20"),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Hold A""#),
+                P("wait 10"),
+                // Let go of A again, once the step has seen it held.
+                Any(&[r#"click Button "Hold A""#, "wait 1"]),
+            ],
         ],
     },
     Run {
@@ -1112,68 +1469,190 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "Model""#),
                 P(r#"click Button "Look around""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Ball (rings)""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Add""#),
-                Do(|a| shape(a, "Puck", [1.0; 3], patch(2))),
+                Shot,
+                P(r#"type TextInput "Name" "Puck""#),
+            ],
+            &[
+                Shot,
                 P(r#"click DisclosureTriangle "Physics""#),
+                Shot,
                 P(r#"click Button "Pushed by physics""#),
             ],
             &[
+                P(r#"click Button "Move""#),
+                Do(|a| {
+                    the_model(a, |m| m.transform.translation += patch(2));
+                    a.flush_model_edits();
+                }),
+            ],
+            &[
+                P(r#"click Button "Logic""#),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                P(r#"click Button "Model: Puck""#),
+                P("key escape"),
+                Shot,
+                P(r#"click Button "Add a behaviour""#),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Boxes""#),
+                Shot,
+                Search("swung"),
+                Shot,
+                P(r#"click Button "When a phone is swung""#),
+            ],
+            &[
+                Shot,
+                Search("add force"),
+                Shot,
+                P(r#"click Button "Add force""#),
+            ],
+            &[
+                Shot,
+                Link("When a phone is swung", "Then", "Add force", "Go"),
+            ],
+            &[
+                Shot,
+                PickBox("Add force"),
+                Shot,
+                Pick("Mode", "VelocityChange"),
+            ],
+        ],
+    },
+    Run {
+        guide: &PHONE_BELL_STRENGTH,
+        practice: true,
+        steps: &[
+            &[
+                P(r#"click Button "Logic""#),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "Model: Puck (1)""#,
+                    r#"click Button "Model: Puck""#,
+                ]),
+                P("key escape"),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Boxes""#),
+                Shot,
+                Search("times"),
+                Shot,
+                P(r#"click Button "Times""#),
+            ],
+            &[
+                Shot,
+                Search("position"),
+                Shot,
+                P(r#"click Button "Position""#),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("When a phone is swung", "Strength", "Times", "A"),
+                Shot,
+                Link("Times", "Result", "Position", "Y"),
+            ],
+            &[Shot, Link("Position", "Position", "Add force", "Force")],
+            &[Shot, PickBox("Times"), Shot, P(r#"set SpinButton "B" 20"#)],
+            &[
+                Shot,
+                PLAY,
+                Shot,
+                P(r#"click Button "Phones""#),
+                Shot,
+                P(r#"click Button "Swing""#),
+                P("wait 20"),
+            ],
+        ],
+    },
+    Run {
+        guide: &PHONE_BELL_RING,
+        practice: true,
+        steps: &[
+            &[
+                Any(&[r#"click Button "Stop""#, "wait 1"]),
+                P(r#"click Button "Model""#),
+                P(r#"click Button "Look around""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Cylinder""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Add""#),
+                Shot,
+                P(r#"type TextInput "Name" "Bell""#),
+            ],
+            &[
+                P(r#"click Button "Move""#),
                 Do(|a| {
-                    shape(
-                        a,
-                        "Bell",
-                        [1.0; 3],
-                        patch(2) + tf_core::glam::Vec3::new(0.0, 6.0, 0.0),
-                    )
+                    let at = model(a, "Puck").map(|m| m.transform.translation);
+                    if let Some(at) = at {
+                        the_model(a, |m| {
+                            m.transform.translation = at + tf_core::glam::Vec3::Y * 6.0
+                        });
+                        a.flush_model_edits();
+                    }
                 }),
+            ],
+            &[
+                Shot,
                 P(r#"click DisclosureTriangle "Physics""#),
+                Shot,
                 P(r#"click CheckBox "Trigger zone""#),
             ],
             &[
                 P(r#"click Button "Logic""#),
+                Shot,
                 P(r#"click Button "Logic list""#),
                 P(RULES_ON),
-                P(r#"click Button "Model: Puck""#),
-                P("key escape"),
-                P(r#"click Button "Add a behaviour""#),
-                P(r#"click Button "Boxes""#),
-                P(r#"click DisclosureTriangle "Phones""#),
-                P(r#"click Button "When a phone is swung""#),
-                P(r#"click DisclosureTriangle "Physics""#),
-                P(r#"click Button "Add force""#),
-                Do(link_throw),
-                P("wait 3"),
-            ],
-            &[
-                P(r#"click DisclosureTriangle "Math""#),
-                P(r#"click Button "Times""#),
-                P(r#"click DisclosureTriangle "Values""#),
-                P(r#"click Button "Position""#),
-                Do(link_strength),
-                P("wait 3"),
-            ],
-            &[
-                P(r#"click Button "Logic list""#),
-                P(RULES_ON),
+                Shot,
                 P(r#"click Button "Model: Bell""#),
                 P("key escape"),
+                Shot,
                 P(r#"click Button "Add a behaviour""#),
-                P(r#"click Button "Boxes""#),
-                P(r#"click Button "When something enters""#),
-                P(r#"click DisclosureTriangle "Do""#),
-                P(r#"click Button "Show text""#),
-                P(r#"click DisclosureTriangle "Phones""#),
-                P(r#"click Button "Buzz phone""#),
-                Do(|a| link_says(a, "Ding!")),
-                P("wait 3"),
             ],
-            &[PLAY],
+            &[
+                P(r#"click Button "Boxes""#),
+                Shot,
+                P(r#"click Button "When something enters""#),
+                Shot,
+                Search("show text"),
+                Shot,
+                P(r#"click Button "Show text""#),
+            ],
+            &[
+                Shot,
+                Link("When something enters", "Then", "Show text", "Go"),
+            ],
+            &[
+                Shot,
+                PickBox("Show text"),
+                Shot,
+                P(r#"type TextInput "Text" "Ding!""#),
+            ],
+            &[
+                Shot,
+                PLAY,
+                Shot,
+                P(r#"click Button "Phones""#),
+                Shot,
+                P(r#"click Button "Swing""#),
+                P("wait 20"),
+            ],
         ],
     },
     Run {
@@ -1184,61 +1663,244 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "Model""#),
                 P(r#"click Button "Look around""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Cube""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Add""#),
-                Do(|a| {
-                    shape(
-                        a,
-                        "Board",
-                        [10.0, 6.0, 0.3],
-                        patch(3) + 2.5 * tf_core::glam::Vec3::Y,
-                    )
-                }),
-                P("wait 3"),
+                Shot,
+                P(r#"type TextInput "Name" "Board""#),
             ],
             &[
+                Shot,
+                P(r#"click DisclosureTriangle "Place, turn and size""#),
+                Shot,
+                P(r#"set SpinButton "Size x" 10"#),
+                Shot,
+                P(r#"set SpinButton "Size y" 6"#),
+            ],
+            &[Shot, P(r#"set SpinButton "Size z" 0.3"#)],
+            &[
+                P(r#"click Button "Move""#),
+                Do(|a| {
+                    the_model(a, |m| {
+                        m.transform.translation += patch(3) + 2.5 * tf_core::glam::Vec3::Y
+                    });
+                    a.flush_model_edits();
+                }),
+                P("key f"),
+            ],
+            &[
+                P(r#"click Button "Model""#),
+                P(r#"click Button "Look around""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Ball (rings)""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Add""#),
-                Do(|a| shape(a, "Aim", [0.4; 3], patch(3) + tf_core::glam::Vec3::Z)),
+                Shot,
+                P(r#"type TextInput "Name" "Aim""#),
+            ],
+            &[
+                Shot,
+                P(r#"set SpinButton "Size x" 0.4"#),
+                Shot,
+                P(r#"set SpinButton "Size y" 0.4"#),
+                Shot,
+                P(r#"set SpinButton "Size z" 0.4"#),
+            ],
+            &[
+                Shot,
                 P(r#"click DisclosureTriangle "Physics""#),
+                Shot,
                 P(r#"click Button "Moved by logic""#),
             ],
             &[
                 P(r#"click Button "Logic""#),
+                Shot,
                 P(r#"click Button "Logic list""#),
                 P(RULES_ON),
+                Shot,
                 P(r#"click Button "Model: Aim""#),
                 P("key escape"),
+                Shot,
                 P(r#"click Button "Add a behaviour""#),
             ],
+        ],
+    },
+    Run {
+        guide: &PHONE_AIM_BOARD,
+        practice: true,
+        steps: &[
             &[
+                P(r#"click Button "Logic""#),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "Model: Aim (1)""#,
+                    r#"click Button "Model: Aim""#,
+                ]),
+                P("key escape"),
+            ],
+            &[
+                Shot,
                 P(r#"click Button "Boxes""#),
+                Shot,
                 P(r#"click Button "Every step""#),
-                P(r#"click DisclosureTriangle "Do""#),
+            ],
+            &[
+                Shot,
+                Search("set position"),
+                Shot,
                 P(r#"click Button "Set position""#),
-                P(r#"click DisclosureTriangle "Things and turning""#),
+            ],
+            &[
+                Shot,
+                Search("find by name"),
+                Shot,
                 P(r#"click Button "Find by name""#),
-                P(r#"click DisclosureTriangle "Values""#),
+            ],
+            &[
+                Shot,
+                Search("position of"),
+                Shot,
                 P(r#"click Button "Position of""#),
-                P(r#"click DisclosureTriangle "Math""#),
-                P(r#"click Button "Add""#),
-                Do(link_board),
+            ],
+            &[Shot, Search("add"), Shot, P(r#"click Button "Add""#)],
+            &[
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("Every step", "Then", "Set position", "Go"),
+                Shot,
+                Link("Find by name", "Thing", "Position of", "Thing"),
+            ],
+            &[
+                Shot,
+                Link("Position of", "Position", "Add", "A"),
+                Shot,
+                Link("Add", "Sum", "Set position", "To"),
+            ],
+        ],
+    },
+    Run {
+        guide: &PHONE_AIM_ACROSS,
+        practice: true,
+        steps: &[
+            &[
+                P(r#"click Button "Logic""#),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "Model: Aim (1)""#,
+                    r#"click Button "Model: Aim""#,
+                ]),
+                P("key escape"),
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+            ],
+            &[Shot, PickBox("Find by name"), Shot, Pick("Object", "Board")],
+            &[
+                Shot,
+                P(r#"click Button "Boxes""#),
+                Shot,
+                Search("phone pointer"),
+                Shot,
+                P(r#"click Button "Phone pointer""#),
+            ],
+            &[Shot, Search("lerp"), Shot, P(r#"click Button "Lerp""#)],
+            &[
+                Shot,
+                Search("position"),
+                Shot,
+                P(r#"click Button "Position""#),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("Phone pointer", "X", "Lerp", "T"),
+                Shot,
+                Link("Lerp", "Result", "Position", "X"),
+            ],
+            &[Shot, Link("Position", "Position", "Add", "B")],
+            &[
+                Shot,
+                PickBox("Lerp"),
+                Shot,
+                P(r#"set SpinButton "A" -4"#),
+                Shot,
+                P(r#"set SpinButton "B" 4"#),
+            ],
+        ],
+    },
+    Run {
+        guide: &PHONE_AIM_UP,
+        practice: true,
+        steps: &[
+            &[
+                P(r#"click Button "Logic""#),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "Model: Aim (1)""#,
+                    r#"click Button "Model: Aim""#,
+                ]),
+                P("key escape"),
+                Shot,
+                P(r#"click Button "Tidy up""#),
                 P("wait 3"),
             ],
             &[
-                P(r#"click DisclosureTriangle "Phones""#),
-                P(r#"click Button "Phone pointer""#),
-                P(r#"click DisclosureTriangle "Mathf""#),
+                Shot,
+                P(r#"click Button "Boxes""#),
+                Shot,
+                Search("lerp"),
+                Shot,
                 P(r#"click Button "Lerp""#),
-                P(r#"click Button "Position""#),
-                Do(link_across),
-                P("wait 3"),
             ],
-            &[P(r#"click Button "Lerp""#), Do(link_up), P("wait 3")],
-            &[PLAY],
+            &[
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("Phone pointer", "Y", "Lerp", "T"),
+                Shot,
+                Link("Lerp", "Result", "Position", "Y"),
+            ],
+            &[
+                Shot,
+                PickBox("Lerp"),
+                Shot,
+                P(r#"set SpinButton "A" 0"#),
+                Shot,
+                P(r#"set SpinButton "B" 5.5"#),
+            ],
+            &[
+                Shot,
+                PickBox("Position"),
+                Shot,
+                P(r#"set SpinButton "Z" 0.4"#),
+            ],
+            &[
+                Shot,
+                PLAY,
+                Shot,
+                P(r#"click Button "Phones""#),
+                Shot,
+                Slide("Turns the pretend phone right", 20.0),
+                P("wait 20"),
+            ],
         ],
     },
     Run {
@@ -1246,41 +1908,103 @@ static RUNS: &[Run] = &[
         practice: true,
         steps: &[
             &[
+                Any(&[r#"click Button "Stop""#, "wait 1"]),
                 P(r#"click Button "Model""#),
                 P(r#"click Button "Look around""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Ball (rings)""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Add""#),
+                Shot,
+                P(r#"type TextInput "Name" "Target""#),
+            ],
+            &[
+                P(r#"click Button "Move""#),
                 Do(|a| {
-                    shape(
-                        a,
-                        "Target",
-                        [0.8; 3],
-                        patch(3) + tf_core::glam::Vec3::new(2.5, 1.0, 0.4),
-                    )
+                    let board = model(a, "Board").map(|m| m.transform.translation);
+                    if let Some(b) = board {
+                        the_model(a, |m| {
+                            m.transform.translation =
+                                tf_core::glam::Vec3::new(b.x + 2.5, 1.5, b.z + 0.4)
+                        });
+                        a.flush_model_edits();
+                    }
                 }),
+            ],
+            &[
+                Shot,
                 P(r#"click DisclosureTriangle "Physics""#),
+                Shot,
                 P(r#"click CheckBox "Trigger zone""#),
             ],
             &[
                 P(r#"click Button "Logic""#),
+                Shot,
                 P(r#"click Button "Logic list""#),
                 P(RULES_ON),
+                Shot,
                 P(r#"click Button "Model: Target""#),
                 P("key escape"),
+                Shot,
                 P(r#"click Button "Add a behaviour""#),
-                P(r#"click Button "Boxes""#),
-                P(r#"click Button "When something enters""#),
-                P(r#"click DisclosureTriangle "Phones""#),
-                P(r#"click Button "Buzz phone""#),
-                P(r#"click DisclosureTriangle "Do""#),
-                P(r#"click Button "Destroy""#),
-                Do(link_pop),
-                P("wait 3"),
             ],
-            &[P(r#"click Button "Model""#), Do(copy_targets), P("wait 3")],
-            &[PLAY],
+            &[
+                P(r#"click Button "Boxes""#),
+                Shot,
+                P(r#"click Button "When something enters""#),
+                Shot,
+                Search("buzz phone"),
+                Shot,
+                P(r#"click Button "Buzz phone""#),
+            ],
+            &[
+                Shot,
+                Search("destroy"),
+                Shot,
+                P(r#"click Button "Destroy""#),
+            ],
+            &[
+                Shot,
+                Link("When something enters", "Then", "Buzz phone", "Go"),
+                Shot,
+                Link("Buzz phone", "Then", "Destroy", "Go"),
+            ],
+        ],
+    },
+    Run {
+        guide: &PHONE_TARGETS_MORE,
+        practice: true,
+        steps: &[
+            &[
+                P(r#"click Button "Model""#),
+                P(r#"click Button "Move""#),
+                Shot,
+                P(r#"click Button "Target""#),
+                Shot,
+                P(r#"click Button "Duplicate""#),
+            ],
+            &[Do(|a| {
+                the_model(a, |m| m.transform.translation.x -= 2.5);
+                a.flush_model_edits();
+            })],
+            &[
+                P(r#"click Button "Duplicate""#),
+                Do(|a| {
+                    the_model(a, |m| m.transform.translation.x -= 2.5);
+                    a.flush_model_edits();
+                }),
+            ],
+            &[
+                Shot,
+                PLAY,
+                Shot,
+                P(r#"click Button "Phones""#),
+                Shot,
+                Slide("Turns the pretend phone right", 20.0),
+                P("wait 20"),
+            ],
         ],
     },
     Run {
@@ -1298,79 +2022,303 @@ static RUNS: &[Run] = &[
         guide: &GAME_UI,
         practice: true,
         steps: &[
+            &[Shot, P(r#"click Button "Menus and HUD""#)],
             &[
-                P(r#"click Button "Menus and HUD""#),
+                Shot,
                 P(r#"click Button "Add a ready-made screen""#),
+                Shot,
                 P(r#"click Button "Main menu""#),
+            ],
+            &[
+                Shot,
                 P(r#"click Button "Add a ready-made screen""#),
+                Shot,
                 P(r#"click Button "HUD""#),
             ],
-            &[CantRunHere],
-            &[P(r#"click Button "Text: Score""#), Do(type_coins)],
-            &[NEXT],
             &[
-                P(r#"click Button "Logic""#),
-                Do(open_scene_rules),
-                P(r#"click Button "Boxes""#),
-                P(r#"click Button "When a button is pressed""#),
-                P(r#"click DisclosureTriangle "Variables""#),
-                P(r#"click Button "Set variable""#),
-                Do(link_start),
-                P("wait 3"),
+                Shot,
+                Any(&[
+                    r#"click Button "Main menu  · at start  · pauses""#,
+                    r#"click Button "Main menu""#,
+                ]),
+                Shot,
+                P(r#"click Button "Text: Title""#),
             ],
-            &[PLAY],
+            &[Shot, Says("Coin hunt")],
+            &[
+                Shot,
+                Any(&[r#"click Button "HUD  · at start""#, r#"click Button "HUD""#]),
+                Shot,
+                P(r#"click Button "Text: Score""#),
+            ],
+            &[Shot, Says("Coins: {Score}")],
         ],
     },
     Run {
-        guide: &WIN_AND_LOSE,
+        guide: &GAME_UI_START,
         practice: true,
         steps: &[
             &[
-                P(r#"click Button "Menus and HUD""#),
-                P(r#"click Button "Add a ready-made screen""#),
-                P(r#"click Button "Message""#),
-                Do(|a| name_screen(a, "You win")),
+                Shot,
+                Pick(
+                    "Shows the screen as it looks on this kind of screen. Changes nothing in the game.",
+                    "Phone on its side (2340 × 1080)",
+                ),
+                NEXT,
             ],
             &[
-                P(r#"click Button "Add a ready-made screen""#),
-                P(r#"click Button "Message""#),
-                Do(|a| name_screen(a, "Time's up")),
-            ],
-            &[
+                Shot,
                 P(r#"click Button "Logic""#),
-                Do(open_scene_rules),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "The whole scene (1)""#,
+                    r#"click Button "The whole scene""#,
+                ]),
+                P("key escape"),
+            ],
+            &[
+                Shot,
                 P(r#"click Button "Boxes""#),
-                P(r#"click DisclosureTriangle "Decide and wait""#),
+                Shot,
+                Search("button is pressed"),
+                Shot,
+                P(r#"click Button "When a button is pressed""#),
+            ],
+            &[
+                Shot,
+                PickBox("When a button is pressed"),
+                Shot,
+                Pick("Button", "Play (on Main menu)"),
+            ],
+            &[
+                Shot,
+                Search("set variable"),
+                Shot,
+                P(r#"click Button "Set variable""#),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("When a button is pressed", "Then", "Set variable", "Go"),
+            ],
+            &[
+                Shot,
+                PickBox("Set variable"),
+                Shot,
+                P(r#"set SpinButton "To" 0"#),
+            ],
+            &[Shot, PLAY],
+        ],
+    },
+    Run {
+        guide: &WIN_SCREENS,
+        practice: true,
+        steps: &[
+            &[Shot, P(r#"click Button "Menus and HUD""#)],
+            &[
+                Shot,
+                P(r#"click Button "Add a ready-made screen""#),
+                Shot,
+                P(r#"click Button "Message""#),
+            ],
+            &[
+                Shot,
+                TypeIn(
+                    "The screen's name. Show screen boxes and buttons find it by this name.",
+                    "You win",
+                ),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Add a ready-made screen""#),
+                Shot,
+                P(r#"click Button "Message""#),
+            ],
+            &[
+                Shot,
+                TypeIn(
+                    "The screen's name. Show screen boxes and buttons find it by this name.",
+                    "Time's up",
+                ),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Text: Title""#),
+                Shot,
+                Says("Time's up"),
+            ],
+        ],
+    },
+    Run {
+        guide: &WIN_AT_FIVE,
+        practice: true,
+        steps: &[
+            &[
+                Shot,
+                P(r#"click Button "Logic""#),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "The whole scene (1)""#,
+                    r#"click Button "The whole scene""#,
+                ]),
+                P("key escape"),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Boxes""#),
+                Shot,
+                Search("if"),
+                Shot,
                 P(r#"click Button "If""#),
-                Do(|a| wire(a, "Change variable", 0, "If", 0)),
-                P("wait 3"),
             ],
             &[
-                P(r#"click DisclosureTriangle "Variables""#),
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("Change variable", "Then", "If", "Go"),
+            ],
+            &[
+                Shot,
+                Search("variable"),
+                Shot,
                 P(r#"click Button "Variable""#),
-                P(r#"click DisclosureTriangle "Compare and logic""#),
+            ],
+            &[
+                Shot,
+                Search("is at least"),
+                Shot,
                 P(r#"click Button "Is at least""#),
-                Do(link_at_least),
-                P("wait 3"),
             ],
             &[
-                P(r#"click DisclosureTriangle "Do""#),
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("Variable", "Value", "Is at least", "A"),
+                Shot,
+                Link("Is at least", "Result", "If", "Is it so"),
+            ],
+            &[
+                Shot,
+                PickBox("Is at least"),
+                Shot,
+                P(r#"set SpinButton "B" 5"#),
+            ],
+        ],
+    },
+    Run {
+        guide: &WIN_SHOWN,
+        practice: true,
+        steps: &[
+            &[
+                Shot,
+                P(r#"click Button "Logic""#),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "The whole scene (1)""#,
+                    r#"click Button "The whole scene""#,
+                ]),
+                P("key escape"),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Boxes""#),
+                Shot,
+                Search("show screen"),
+                Shot,
                 P(r#"click Button "Show screen""#),
-                Do(link_win),
-                P("wait 3"),
             ],
             &[
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("If", "Yes", "Show screen", "Go"),
+            ],
+            &[
+                Shot,
+                PickBox("Show screen"),
+                Shot,
+                Pick("Screen", "You win"),
+            ],
+            &[
+                Shot,
+                Search("start timer"),
+                Shot,
                 P(r#"click Button "Start timer""#),
-                Do(link_clock),
-                P("wait 3"),
             ],
             &[
-                P(r#"click Button "When a timer ends""#),
-                P(r#"click Button "Show screen""#),
-                Do(link_lose),
+                Shot,
+                P(r#"click Button "Tidy up""#),
                 P("wait 3"),
+                Shot,
+                Link("Set variable", "Then", "Start timer", "Go"),
             ],
-            &[PLAY],
+            &[
+                Shot,
+                PickBox("Start timer"),
+                Shot,
+                P(r#"set SpinButton "Seconds" 60"#),
+            ],
+        ],
+    },
+    Run {
+        guide: &WIN_LOSE,
+        practice: true,
+        steps: &[
+            &[
+                Shot,
+                P(r#"click Button "Logic""#),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "The whole scene (1)""#,
+                    r#"click Button "The whole scene""#,
+                ]),
+                P("key escape"),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Boxes""#),
+                Shot,
+                Search("timer ends"),
+                Shot,
+                P(r#"click Button "When a timer ends""#),
+            ],
+            &[
+                Shot,
+                Search("show screen"),
+                Shot,
+                P(r#"click Button "Show screen""#),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("When a timer ends", "Then", "Show screen", "Go"),
+            ],
+            &[
+                Shot,
+                PickBox("Show screen"),
+                Shot,
+                Pick("Screen", "Time's up"),
+            ],
+            &[Shot, PLAY],
         ],
     },
     Run {
@@ -1456,6 +2404,23 @@ static RUNS: &[Run] = &[
         ],
     },
     Run {
+        guide: &AI_AGENT,
+        practice: false,
+        steps: &[
+            &[P(r#"click Button "Settings""#)],
+            &[P(r#"click CheckBox "Let AI agents work in this window""#)],
+            // The AI app is outside Terra Forge.
+            &[CantRunHere],
+            // What an AI app does through the connector.
+            &[Do(|a| {
+                let tools = crate::mcp::tools();
+                let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"add_object","arguments":{"what":"cube"}}}"#;
+                crate::mcp::answer(a, &tools, call);
+            })],
+            &[P(r#"click Button "Undo""#)],
+        ],
+    },
+    Run {
         guide: &SAVE_AND_OPEN,
         practice: false,
         steps: &[
@@ -1523,6 +2488,31 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "File""#),
                 P(r#"click Button "Save scene  (Ctrl+S)""#),
             ],
+        ],
+    },
+    Run {
+        guide: &LOOK_INSIDE,
+        practice: true,
+        steps: &[
+            &[PLAY],
+            &[P("key escape")],
+            &[
+                P(r#"click Button "Logic""#),
+                P(
+                    r#"click ComboBox "Rules on a Library object run on every copy of it. Rules on the whole scene run once.""#,
+                ),
+                P(r#"click Button "Model: Coin (1)""#),
+                P("key escape"),
+            ],
+            &[
+                P(
+                    r#"click ComboBox "Rules on a Library object run on every copy of it. Rules on the whole scene run once.""#,
+                ),
+                P(r#"click Button "The whole scene (1)""#),
+                P("key escape"),
+            ],
+            &[P(r#"click Button "Menus and HUD""#)],
+            &[PLAY],
         ],
     },
     Run {
@@ -1645,7 +2635,62 @@ fn on_screen(h: &Harness<EditorApp>) -> String {
 }
 
 /// Do one guide end to end. Returns what went wrong, or nothing.
+/// What a thing in a step's picture is called on screen, to match it with
+/// a run-through act; None for one with no control (keys, the 3D view).
+fn want_of(d: &super::pictures::Do) -> Option<String> {
+    use super::pictures::Do as D;
+    Some(match d {
+        D::Press(x) | D::Tool(x) | D::Tick(x) | D::Open(x) | D::Slider(x) => (*x).into(),
+        D::Menu(_, x) | D::Choose(_, x) => (*x).into(),
+        D::Type(field, _) => (*field).into(),
+        D::Wire(a, b, c, d) => format!("{a}|{b}|{c}|{d}"),
+        _ => return None,
+    })
+}
+
+/// The control an act works on, in the words want_of uses.
+fn act_names(act: &Act) -> Option<String> {
+    let label = |line: &str| match line.parse::<Press>().ok()? {
+        Press::Click(w) | Press::Type(w, _) | Press::Set(w, _) => Some(w.label),
+        _ => None,
+    };
+    match act {
+        P(line) => label(line),
+        Any(lines) => lines.first().and_then(|l| label(l)),
+        Pick(_, item) => Some((*item).into()),
+        PickBox(title) => Some((*title).into()),
+        Search(_) => Some(SEARCH_BOXES.into()),
+        TypeIn(name, _) => Some((*name).into()),
+        Says(_) => Some("What it says".into()),
+        Slide(words, _) => Some((*words).into()),
+        Link(a, b, c, d) => Some(format!("{a}|{b}|{c}|{d}")),
+        _ => None,
+    }
+}
+
+/// A control's name on screen is the picture's words, perhaps with a key or
+/// a count after them ("New scene  (Ctrl+N)", "The player (2)").
+fn names_match(name: &str, want: &str) -> bool {
+    let first = name.lines().next().unwrap_or("").trim().to_lowercase();
+    let want = &want.to_lowercase();
+    first == *want
+        || first
+            .strip_prefix(want.as_str())
+            .is_some_and(|rest| rest.starts_with(' ') || rest.starts_with(':'))
+        || (want.contains("Search") && name == SEARCH_BOXES)
+}
+
 fn run_one(run: &Run, dir: &Path) -> Vec<String> {
+    CAPTURE.store(
+        std::env::var_os("TF_STEP_PICTURES").is_some_and(|v| v == "1"),
+        Ordering::Relaxed,
+    );
+    let problems = run_one_inner(run, dir);
+    CAPTURE.store(false, Ordering::Relaxed);
+    problems
+}
+
+fn run_one_inner(run: &Run, dir: &Path) -> Vec<String> {
     let def = run.guide;
     let mut problems = Vec::new();
     if run.steps.len() != def.steps.len() {
@@ -1701,12 +2746,69 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
         if gone_past(&h.app) {
             continue;
         }
+        // The Show me where pass: start each step from somewhere else and let
+        // the step's place bring you to it, so a place that misses the tool
+        // or mode a step needs fails here.
+        // A step in the same place as the one before starts where that one ended.
+        let moved = i == 0 || def.steps[i - 1].place != step.place;
+        let from_place = FROM_PLACE.load(Ordering::Relaxed) && step.place.is_some() && moved;
+        if from_place {
+            h.app.set_mode(Mode::Scene);
+            h.app.tool = Tool::Look;
+            h.step(&Press::Wait(1));
+            h.app.show_me_where();
+            h.step(&Press::Wait(2));
+        }
         let mut gpu = false;
         let mut menu: Option<Press> = None;
+        let capture = CAPTURE.load(Ordering::Relaxed) && !FROM_PLACE.load(Ordering::Relaxed);
+        let mut shots: Vec<image::RgbImage> = Vec::new();
+        let mut places: Vec<egui::Rect> = Vec::new();
+        let mut before: Option<Vec<egui::epaint::ClippedShape>> = None;
+        // A step with no Shot acts is pictured by matching: each thing its
+        // picture lists is shot at the first act after the last one that
+        // names the same control. If any can't be matched, the step keeps
+        // its drawn picture.
+        let wanted: Option<Vec<String>> = (capture && !acts.iter().any(|a| matches!(a, Shot)))
+            .then(|| {
+                super::pictures::picture_for(def, i, step)
+                    .1
+                    .iter()
+                    .map(want_of)
+                    .collect::<Option<Vec<_>>>()
+            })
+            .flatten();
+        let mut next_want = 0;
+        let mut shoot = false;
         for act in *acts {
+            // Shot pictures the act after it, numbered in order.
+            let mut take = std::mem::take(&mut shoot) && capture;
+            if let Some(w) = &wanted
+                && let Some(want) = w.get(next_want)
+                && act_names(act).is_some_and(|name| names_match(&name, want))
+            {
+                take = true;
+                next_want += 1;
+            }
+            if take && before.is_none() {
+                before = Some(h.frame_drawing());
+            }
+            let n = shots.len() + 1;
             match act {
+                Shot => shoot = true,
+                P(line) if from_place && goes_to_a_place(line) => {}
                 P(line) => {
                     let press: Press = line.parse().unwrap();
+                    if take
+                        && let Press::Click(w) | Press::Type(w, _) | Press::Set(w, _) = &press
+                        && let Some(r) = h.rect_of(w)
+                    {
+                        {
+                            let (img, at) = shot(h, n, Mark::Rect(r));
+                            shots.push(img);
+                            places.push(at);
+                        }
+                    }
                     let mut done = h.step(&press);
                     // The guide says "open" a section or menu, which may
                     // already be open (so the press closed it), or a menu
@@ -1716,10 +2818,19 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
                         h.step(m);
                         done = h.step(&press);
                     }
-                    let opens = line.starts_with("click DisclosureTriangle")
-                        || ["File", "Edit", "View", "Help"]
-                            .iter()
-                            .any(|m| *line == format!("click Button \"{m}\""));
+                    let top_menu = ["File", "Edit", "View", "Window", "Layout", "Help"]
+                        .iter()
+                        .any(|m| *line == format!("click Button \"{m}\""));
+                    let opens = line.starts_with("click DisclosureTriangle") || top_menu;
+                    // A mouse click on a menu's item closes the menu; a
+                    // click by name doesn't, so close it as the mouse would
+                    // (it would cover the next step's pictures).
+                    let from_top_menu = menu
+                        .as_ref()
+                        .is_some_and(|m| matches!(m, Press::Click(w) if w.role == "Button"));
+                    if done && from_top_menu && !opens {
+                        h.step(&"key escape".parse().unwrap());
+                    }
                     if !line.starts_with("wait") {
                         menu = opens.then_some(press.clone());
                     }
@@ -1737,6 +2848,16 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
                 Any(lines) => {
                     let pressed = lines.iter().any(|line| {
                         let press: Press = line.parse().unwrap();
+                        if take
+                            && let Press::Click(w) = &press
+                            && let Some(r) = h.rect_of(w)
+                        {
+                            {
+                                let (img, at) = shot(h, n, Mark::Rect(r));
+                                shots.push(img);
+                                places.push(at);
+                            }
+                        }
                         h.step(&press)
                     });
                     if !pressed {
@@ -1754,6 +2875,217 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
                     f(&mut h.app);
                     h.step(&Press::Wait(2));
                 }
+                Link(from, out, to, inp) => match drag_link(h, from, out, to, inp) {
+                    // Pictured after the drag, so it shows the new link too.
+                    Ok((a, z)) => {
+                        if take {
+                            {
+                                let (img, at) = shot(h, n, Mark::Link(a, z));
+                                shots.push(img);
+                                places.push(at);
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        problems.push(format!(
+                            "{} / step {} \"{}\": {e}",
+                            def.title,
+                            i + 1,
+                            step.name
+                        ));
+                        break;
+                    }
+                },
+                Says(text) => {
+                    let boxed = |h: &Harness<EditorApp>| {
+                        h.seen()
+                            .iter()
+                            .find(|x| {
+                                x.widget.role.ends_with("TextInput")
+                                    && x.widget.label.lines().next() == Some(SAYS_BOX)
+                            })
+                            .map(|x| (x.widget.clone(), x.rect))
+                    };
+                    let mut n = n;
+                    if boxed(h).is_none() {
+                        let open: Press =
+                            r#"click DisclosureTriangle "What it says""#.parse().unwrap();
+                        if take
+                            && let Press::Click(w) = &open
+                            && let Some(r) = h.rect_of(w)
+                        {
+                            let (img, at) = shot(h, n, Mark::Rect(r));
+                            shots.push(img);
+                            places.push(at);
+                            n += 1;
+                        }
+                        h.step(&open);
+                    }
+                    let w = boxed(h);
+                    if take && let Some((_, Some(r))) = &w {
+                        let (img, at) = shot(h, n, Mark::Rect(*r));
+                        shots.push(img);
+                        places.push(at);
+                    }
+                    if !w.is_some_and(|(w, _)| h.type_keys(&w, text, false)) {
+                        problems.push(format!(
+                            "{} / step {} \"{}\": no What it says box. On screen: {}",
+                            def.title,
+                            i + 1,
+                            step.name,
+                            on_screen(h)
+                        ));
+                        break;
+                    }
+                }
+                TypeIn(name, text) => {
+                    let w = h
+                        .seen()
+                        .iter()
+                        .find(|x| {
+                            x.widget.role.ends_with("TextInput")
+                                && x.widget.label.lines().next() == Some(*name)
+                        })
+                        .map(|x| (x.widget.clone(), x.rect));
+                    if take && let Some((_, Some(r))) = &w {
+                        let (img, at) = shot(h, n, Mark::Rect(*r));
+                        shots.push(img);
+                        places.push(at);
+                    }
+                    // Typed key by key, as people type: a box of many lines
+                    // takes no Enter.
+                    let typed = w.is_some_and(|(w, _)| {
+                        let many = w.role == "MultilineTextInput";
+                        h.type_keys(&w, text, !many)
+                    });
+                    if !typed {
+                        problems.push(format!(
+                            "{} / step {} \"{}\": no {name} box to type in. On screen: {}",
+                            def.title,
+                            i + 1,
+                            step.name,
+                            on_screen(h)
+                        ));
+                        break;
+                    }
+                }
+                Search(text) => {
+                    let w = crate::monkey::Widget {
+                        role: "TextInput".into(),
+                        label: SEARCH_BOXES.into(),
+                        nth: 1,
+                    };
+                    let ok = h.step(&Press::Type(w.clone(), (*text).into()));
+                    // Pictured after typing, so it shows the words typed.
+                    if take && let Some(r) = h.rect_of(&w) {
+                        {
+                            let (img, at) = shot(h, n, Mark::Rect(r));
+                            shots.push(img);
+                            places.push(at);
+                        }
+                    }
+                    if !ok {
+                        problems.push(format!(
+                            "{} / step {} \"{}\": can't find Search boxes. On screen: {}",
+                            def.title,
+                            i + 1,
+                            step.name,
+                            on_screen(h)
+                        ));
+                        break;
+                    }
+                }
+                Pick(list, item) => {
+                    let w = h
+                        .seen()
+                        .iter()
+                        .find(|x| {
+                            x.widget.role == "ComboBox"
+                                && x.widget.label.lines().next() == Some(*list)
+                        })
+                        .map(|x| x.widget.clone());
+                    let picked = w.is_some_and(|w| {
+                        if !h.step(&Press::Click(w)) {
+                            return false;
+                        }
+                        // The list is drawn last, so its line is the last
+                        // control of that name (the top bar has a Play too).
+                        let nth = h
+                            .seen()
+                            .iter()
+                            .filter(|x| x.widget.role == "Button" && x.widget.label == *item)
+                            .count()
+                            .max(1);
+                        let choice = crate::monkey::Widget {
+                            role: "Button".into(),
+                            label: (*item).into(),
+                            nth,
+                        };
+                        // Pictured with the list open, the choice ringed.
+                        if take && let Some(r) = h.rect_of(&choice) {
+                            {
+                                let (img, at) = shot(h, n, Mark::Rect(r));
+                                shots.push(img);
+                                places.push(at);
+                            }
+                        }
+                        let ok = h.step(&Press::Click(choice));
+                        // A mouse click on a choice closes the list; a click
+                        // by name leaves it open over the next control.
+                        h.close_popups();
+                        ok
+                    });
+                    if !picked {
+                        problems.push(format!(
+                            "{} / step {} \"{}\": can't pick {item} in {list}. On screen: {}",
+                            def.title,
+                            i + 1,
+                            step.name,
+                            on_screen(h)
+                        ));
+                        break;
+                    }
+                }
+                Slide(words, value) => {
+                    let w = h
+                        .seen()
+                        .iter()
+                        .find(|x| x.number.is_some() && x.widget.label.contains(*words))
+                        .map(|x| (x.widget.clone(), x.rect));
+                    if take && let Some((_, Some(r))) = &w {
+                        let (img, at) = shot(h, n, Mark::Rect(*r));
+                        shots.push(img);
+                        places.push(at);
+                    }
+                    if !w.is_some_and(|(w, _)| h.step(&Press::Set(w, *value))) {
+                        problems.push(format!(
+                            "{} / step {} \"{}\": no slider with {words}. On screen: {}",
+                            def.title,
+                            i + 1,
+                            step.name,
+                            on_screen(h)
+                        ));
+                        break;
+                    }
+                }
+                PickBox(title) => {
+                    if take && let Some(r) = box_on_screen(&h.app, title) {
+                        {
+                            let (img, at) = shot(h, n, Mark::Rect(r));
+                            shots.push(img);
+                            places.push(at);
+                        }
+                    }
+                    if let Err(e) = click_box(h, title) {
+                        problems.push(format!(
+                            "{} / step {} \"{}\": {e}",
+                            def.title,
+                            i + 1,
+                            step.name
+                        ));
+                        break;
+                    }
+                }
                 CantRunHere => {
                     gpu = true;
                     h.app.guide_next();
@@ -1768,6 +3100,22 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
             }
         }
         h.step(&Press::Wait(3));
+        // A list picked by name stays open, where a mouse click would have
+        // closed it; close it so it doesn't cover the next step's pictures.
+        if capture {
+            h.close_popups();
+        }
+        let matched = wanted
+            .as_ref()
+            .is_none_or(|w| next_want == w.len() && shots.len() == w.len());
+        if capture && !shots.is_empty() && matched {
+            let width = shots.iter().map(|s| s.width()).max().unwrap_or(440);
+            shots.insert(
+                0,
+                overview(h, before.take().unwrap_or_default(), &places, width),
+            );
+            save_shots(def.id, i, &shots);
+        }
         let seen = h
             .app
             .guide
@@ -1858,27 +3206,30 @@ fn run_small_game(dir: &Path) -> Vec<String> {
     std::fs::create_dir_all(&dialogs).unwrap();
     crate::file_dialog::answer_from(Some(dialogs));
     let mut h = Harness::<EditorApp>::new(&work);
-    h.app.start_path(&paths::SMALL_GAME);
-    h.step(&Press::Wait(2));
     let mut problems = Vec::new();
-    for def in paths::SMALL_GAME.guides {
-        let on = h.app.guide.as_ref().map(|g| g.id.clone());
-        if on.as_deref() != Some(def.id) {
-            problems.push(format!(
-                "A small game: expected {} next, but the guide running is {on:?}",
-                def.title
-            ));
-            break;
+    // Both parts in one scene, the second going on from the first.
+    'paths: for path in [&paths::SMALL_GAME, &paths::SMALL_GAME_2] {
+        h.app.start_path(path);
+        h.step(&Press::Wait(2));
+        for def in path.guides {
+            let on = h.app.guide.as_ref().map(|g| g.id.clone());
+            if on.as_deref() != Some(def.id) {
+                problems.push(format!(
+                    "{}: expected {} next, but the guide running is {on:?}",
+                    path.title, def.title
+                ));
+                break 'paths;
+            }
+            let run = RUNS.iter().find(|r| r.guide.id == def.id).unwrap();
+            problems.extend(
+                run_steps(&mut h, run)
+                    .into_iter()
+                    .map(|p| format!("{}: {p}", path.title)),
+            );
         }
-        let run = RUNS.iter().find(|r| r.guide.id == def.id).unwrap();
-        problems.extend(
-            run_steps(&mut h, run)
-                .into_iter()
-                .map(|p| format!("A small game: {p}")),
-        );
-    }
-    if h.app.guide.is_some() {
-        problems.push(format!("A small game: still running {:?}", h.app.guide));
+        if h.app.guide.is_some() {
+            problems.push(format!("{}: still running {:?}", path.title, h.app.guide));
+        }
     }
     let played = crate::sample_game::play_coin_hunt(&mut h.app);
     if !played.is_empty() {
@@ -1901,14 +3252,14 @@ fn run_small_game(dir: &Path) -> Vec<String> {
 /// Phone mini games, every guide in turn in one scene, from What do you
 /// want to make? with no practice scenes; then each game is played with
 /// the pretend phone, as a person with no phone would try it.
-fn run_phone_games(dir: &Path) -> Vec<String> {
-    let work = dir.join("phone_games");
+fn run_phone_games(dir: &Path, path: &'static paths::PathDef) -> Vec<String> {
+    let work = dir.join(path.id);
     std::fs::create_dir_all(&work).unwrap();
     let mut h = Harness::<EditorApp>::new(&work);
-    h.app.start_path(&paths::PHONE_GAMES);
+    h.app.start_path(path);
     h.step(&Press::Wait(2));
     let mut problems = Vec::new();
-    for def in paths::PHONE_GAMES.guides {
+    for def in path.guides {
         let on = h.app.guide.as_ref().map(|g| g.id.clone());
         if on.as_deref() != Some(def.id) {
             problems.push(format!(
@@ -1927,6 +3278,14 @@ fn run_phone_games(dir: &Path) -> Vec<String> {
     if h.app.guide.is_some() {
         problems.push(format!("Phone mini games: still running {:?}", h.app.guide));
     }
+    // The last guide may end while playing: press Stop, as a person would
+    // before trying each game.
+    h.step(&Press::Click(crate::monkey::Widget {
+        role: "Button".into(),
+        label: "Stop".into(),
+        nth: 1,
+    }));
+    h.step(&Press::Wait(5));
     let played = play_phone_games(&mut h.app);
     if !played.is_empty() {
         for (key, list) in &h.app.logic.behaviours {
@@ -2047,7 +3406,7 @@ fn play_phone_games(a: &mut EditorApp) -> Vec<String> {
     };
 
     // Marble run: lean right and the marble rolls into the goal.
-    if start_game(a, "Marble run", &mut problems) {
+    if model(a, "Marble").is_some() && start_game(a, "Marble run", &mut problems) {
         let from = where_is(a, "Marble");
         pose(a, 30.0, 0.0, 0.0);
         if !play_for(a, 5.0, |a| shown(a, "You win!")) {
@@ -2060,7 +3419,7 @@ fn play_phone_games(a: &mut EditorApp) -> Vec<String> {
     }
 
     // Crack the safe: A far from the secret spot buzzes, A at it opens.
-    if start_game(a, "Crack the safe", &mut problems) {
+    if model(a, "Needle").is_some() && start_game(a, "Crack the safe", &mut problems) {
         let press_a = |a: &mut EditorApp| {
             phone(a).pretend_button(0, 1, true);
             play_for(a, 0.2, |_| false);
@@ -2102,7 +3461,7 @@ fn play_phone_games(a: &mut EditorApp) -> Vec<String> {
     }
 
     // Ring the bell: one hard swing sends the puck up into the bell.
-    if start_game(a, "Ring the bell", &mut problems) {
+    if model(a, "Puck").is_some() && start_game(a, "Ring the bell", &mut problems) {
         phone(a).pretend_move(0, tf_motion::PretendMove::Swing);
         if !play_for(a, 3.0, |a| shown(a, "Ding!")) {
             problems.push(format!(
@@ -2116,7 +3475,7 @@ fn play_phone_games(a: &mut EditorApp) -> Vec<String> {
 
     // Aim and pop: pointing right moves the aim right on the board, and
     // pointing at a target pops it.
-    if start_game(a, "Pop the targets", &mut problems) {
+    if model(a, "Target").is_some() && start_game(a, "Pop the targets", &mut problems) {
         let board = where_is(a, "Board").unwrap_or_default();
         point_at(a, 0.9, 0.5);
         let aim = where_is(a, "Aim").unwrap_or_default() - board;
@@ -2141,6 +3500,226 @@ fn play_phone_games(a: &mut EditorApp) -> Vec<String> {
 }
 
 const CHILD: &str = "guide::runthrough::child";
+
+/// Set while a guide's own run-through saves its real step pictures:
+/// `TF_STEP_PICTURES=1` (not the Show me where pass, not a whole path).
+static CAPTURE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Where the real step pictures are kept, beside the app's code.
+fn shots_dir() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/guide_steps")
+}
+
+/// What a step picture rings: a control, or the two dots of a link.
+enum Mark {
+    Rect(egui::Rect),
+    Link(egui::Pos2, egui::Pos2),
+}
+
+/// The box with this title on the Logic canvas, where it is on screen.
+fn box_on_screen(a: &EditorApp, title: &str) -> Option<egui::Rect> {
+    let (_, pos, size) = box_at(a, title)?;
+    Some(a.logic.view.screen_rect(pos, size))
+}
+
+/// The window as it is now, cut to the part around `mark`, with `mark`
+/// ringed in gold and numbered `n`, as the step's numbered lines are.
+fn shot(h: &Harness<EditorApp>, n: usize, mark: Mark) -> (image::RgbImage, egui::Rect) {
+    use egui::{Color32, Shape, Stroke, StrokeKind};
+    let gold = Color32::from_rgb(240, 190, 70);
+    let ink = Stroke::new(3.0, gold);
+    let mut extra = Vec::new();
+    let (around, badge_at) = match mark {
+        Mark::Rect(r) => {
+            let r = r.expand(3.0);
+            extra.push(Shape::rect_stroke(r, 5.0, ink, StrokeKind::Outside));
+            (r, r.left_top())
+        }
+        Mark::Link(a, z) => {
+            extra.push(Shape::line_segment([a, z], Stroke::new(2.0, gold)));
+            for p in [a, z] {
+                extra.push(Shape::circle_stroke(p, 9.0, ink));
+            }
+            (
+                egui::Rect::from_two_pos(a, z).expand(9.0),
+                a + egui::vec2(-14.0, -14.0),
+            )
+        }
+    };
+    extra.push(Shape::circle_filled(badge_at, 12.0, gold));
+    extra.extend(digits(n, badge_at, 12.0, 2.0));
+    let img = h.window_picture(extra);
+    // At least 440 x 250, so a control shows with what is around it.
+    let want = (around.size() + egui::vec2(100.0, 80.0)).max(egui::vec2(440.0, 250.0));
+    let (w, hgt) = (img.width() as f32, img.height() as f32);
+    let size = want.min(egui::vec2(w, hgt));
+    let min = (around.center() - size / 2.0)
+        .clamp(egui::pos2(0.0, 0.0), egui::pos2(w - size.x, hgt - size.y));
+    let crop = image::imageops::crop_imm(
+        &img,
+        min.x as u32,
+        min.y as u32,
+        size.x as u32,
+        size.y as u32,
+    )
+    .to_image();
+    (crop, egui::Rect::from_min_size(min, size))
+}
+
+/// The whole window as it was before the step's first shot, made `width`
+/// wide, with the part each shot comes from outlined and numbered, so you
+/// can see where in the window each thing is.
+fn overview(
+    h: &Harness<EditorApp>,
+    before: Vec<egui::epaint::ClippedShape>,
+    places: &[egui::Rect],
+    width: u32,
+) -> image::RgbImage {
+    let gold = egui::Color32::from_rgb(240, 190, 70);
+    let mut extra = Vec::new();
+    for (k, r) in places.iter().enumerate() {
+        extra.push(egui::Shape::rect_stroke(
+            *r,
+            10.0,
+            egui::Stroke::new(8.0, gold),
+            egui::StrokeKind::Inside,
+        ));
+        let at = r.left_top() + egui::vec2(42.0, 42.0);
+        extra.push(egui::Shape::circle_filled(at, 36.0, gold));
+        extra.extend(digits(k + 1, at, 36.0, 7.0));
+    }
+    let img = h.picture_of(before, extra);
+    let height = (img.height() as f32 * width as f32 / img.width() as f32) as u32;
+    image::imageops::resize(&img, width, height, image::imageops::FilterType::Triangle)
+}
+
+/// A number drawn with straight lines, as on a clock, centred at `at` in a
+/// badge of radius `r`: no letters picture needed, so it shows at any size.
+fn digits(n: usize, at: egui::Pos2, r: f32, width: f32) -> Vec<egui::Shape> {
+    // Segments a to g: top, top right, bottom right, bottom, bottom left,
+    // top left, middle.
+    const ON: [u8; 10] = [
+        0b0111111, 0b0000110, 0b1011011, 0b1001111, 0b1100110, 0b1101101, 0b1111101, 0b0000111,
+        0b1111111, 0b1101111,
+    ];
+    let text = n.to_string();
+    let (h, w) = (r * 0.95, r * 0.5);
+    let gap = w * 0.5;
+    let total = text.len() as f32 * w + (text.len() as f32 - 1.0) * gap;
+    let stroke = egui::Stroke::new(width, egui::Color32::BLACK);
+    let mut out = Vec::new();
+    for (k, c) in text.bytes().enumerate() {
+        let on = ON[(c - b'0') as usize];
+        let x0 = at.x - total / 2.0 + k as f32 * (w + gap);
+        let (x1, y0, ym, y1) = (x0 + w, at.y - h / 2.0, at.y, at.y + h / 2.0);
+        let p = egui::pos2;
+        let seg = [
+            [p(x0, y0), p(x1, y0)],
+            [p(x1, y0), p(x1, ym)],
+            [p(x1, ym), p(x1, y1)],
+            [p(x0, y1), p(x1, y1)],
+            [p(x0, ym), p(x0, y1)],
+            [p(x0, y0), p(x0, ym)],
+            [p(x0, ym), p(x1, ym)],
+        ];
+        for (bit, line) in seg.iter().enumerate() {
+            if on & (1 << bit) != 0 {
+                out.push(egui::Shape::line_segment(*line, stroke));
+            }
+        }
+    }
+    out
+}
+
+/// Save a step's overview and shots as `<guide>/<step>-<n>.jpg` under
+/// shots_dir (0 is the overview), in place of the ones saved before.
+fn save_shots(guide: &str, i: usize, shots: &[image::RgbImage]) {
+    let dir = shots_dir().join(guide);
+    std::fs::create_dir_all(&dir).unwrap();
+    for old in std::fs::read_dir(&dir).unwrap().flatten() {
+        if old
+            .file_name()
+            .to_string_lossy()
+            .starts_with(&format!("{}-", i + 1))
+        {
+            let _ = std::fs::remove_file(old.path());
+        }
+    }
+    for (k, img) in shots.iter().enumerate() {
+        let file = std::fs::File::create(dir.join(format!("{}-{k}.jpg", i + 1))).unwrap();
+        let mut out = std::io::BufWriter::new(file);
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 88)
+            .encode_image(img)
+            .unwrap();
+    }
+}
+
+/// Write guide/real.rs: every saved shot, by guide and step, built into the
+/// app with include_bytes.
+fn write_real_list() {
+    let mut list: Vec<(String, usize, usize)> = Vec::new();
+    for g in std::fs::read_dir(shots_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let guide = g.file_name().to_string_lossy().into_owned();
+        for f in std::fs::read_dir(g.path()).into_iter().flatten().flatten() {
+            let name = f.file_name().to_string_lossy().into_owned();
+            let Some((step, k)) = name.strip_suffix(".jpg").and_then(|n| n.split_once('-')) else {
+                continue;
+            };
+            if let (Ok(step), Ok(k)) = (step.parse(), k.parse()) {
+                list.push((guide.clone(), step, k));
+            }
+        }
+    }
+    list.sort();
+    let mut code = String::from(
+        "//! Made by the run-throughs with TF_STEP_PICTURES=1 (guide/runthrough.rs): each\n//! step's real pictures, cut from the real window as the run-through did the\n//! step. Don't edit by hand.\n\n/// (guide id, step from 1, its shots in order).\npub static REAL: &[(&str, usize, &[&[u8]])] = &[\n",
+    );
+    let mut i = 0;
+    while i < list.len() {
+        let (g, step) = (list[i].0.clone(), list[i].1);
+        code.push_str(&format!(
+            "    (\n        \"{g}\",\n        {step},\n        &[\n"
+        ));
+        while i < list.len() && list[i].0 == g && list[i].1 == step {
+            code.push_str(&format!(
+                "            include_bytes!(\"../../assets/guide_steps/{g}/{step}-{}.jpg\"),\n",
+                list[i].2
+            ));
+            i += 1;
+        }
+        code.push_str("        ],\n    ),\n");
+    }
+    code.push_str("];\n");
+    std::fs::write(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/guide/real.rs"),
+        code,
+    )
+    .unwrap();
+}
+
+/// Set for the Show me where pass of the run-throughs.
+static FROM_PLACE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A press of a mode tab or a Tool shelf tool: what Show me where does.
+fn goes_to_a_place(line: &str) -> bool {
+    let Some(name) = line
+        .strip_prefix("click Button \"")
+        .and_then(|l| l.strip_suffix('"'))
+    else {
+        return false;
+    };
+    Mode::ALL
+        .iter()
+        .any(|m| m.label() == name || m.short_label() == name)
+        || Mode::ALL
+            .iter()
+            .flat_map(|m| m.tools())
+            .any(|t| t.label() == name)
+}
 
 /// Every guide, done end to end. Runs in a child test program in a fresh
 /// folder (see the module notes). `GUIDE=<id>` runs one guide only.
@@ -2180,15 +3759,39 @@ fn child() {
         }
         problems.extend(run_one(run, &dir));
     }
+    if std::env::var_os("TF_STEP_PICTURES").is_some_and(|v| v == "1") {
+        write_real_list();
+    }
     if only.is_none() {
         problems.extend(run_menus(&dir));
     }
     if only.as_deref().is_none_or(|o| o == paths::SMALL_GAME.id) {
         problems.extend(run_small_game(&dir));
     }
-    if only.as_deref().is_none_or(|o| o == paths::PHONE_GAMES.id) {
-        problems.extend(run_phone_games(&dir));
+    for path in [&paths::PHONE_GAMES, &paths::PHONE_GAMES_2] {
+        if only.as_deref().is_none_or(|o| o == path.id) {
+            problems.extend(run_phone_games(&dir, path));
+        }
     }
+    // Again, each step started from Scene mode and brought to its place by
+    // Show me where: every step's place must hold what the step presses.
+    FROM_PLACE.store(true, Ordering::Relaxed);
+    // The Library's detail levels and tags are kept in the working folder:
+    // start them fresh, so the same presses change them again.
+    let _ = std::fs::remove_file(crate::library_ui::catalog_path());
+    let again = dir.join("from-place");
+    std::fs::create_dir_all(&again).unwrap();
+    for run in RUNS {
+        if only.as_deref().is_some_and(|o| o != run.guide.id) {
+            continue;
+        }
+        problems.extend(
+            run_one(run, &again)
+                .into_iter()
+                .map(|p| format!("From Show me where: {p}")),
+        );
+    }
+    FROM_PLACE.store(false, Ordering::Relaxed);
     for p in &problems {
         eprintln!("- {p}");
     }
@@ -2241,8 +3844,8 @@ fn steps_wait_until_they_are_done() {
     press(&mut h, "key enter");
     assert_eq!(step(&h), Some(2), "Edit the shape didn't tick on Extrude");
 
-    // Make the coin count, Notice the player, on the scene's rules.
-    h.app.start_guide(&COIN_AND_SCORE);
+    // Coin 1, Link Then to Go and Link who touched it, on the scene's rules.
+    h.app.start_guide(&COIN_NOTICE);
     h.app.guide_next();
     press(&mut h, r#"click Button "Logic""#);
     open_scene_rules(&mut h.app);
@@ -2253,16 +3856,12 @@ fn steps_wait_until_they_are_done() {
     press(&mut h, r#"click Button "If""#);
     press(&mut h, r#"click DisclosureTriangle "Values""#);
     press(&mut h, r#"click Button "Is the player""#);
-    assert_eq!(
-        step(&h),
-        Some(1),
-        "Notice the player ticked before its links"
-    );
+    assert_eq!(step(&h), Some(4), "the links ticked before they were made");
     link_player(&mut h.app);
     h.step(&Press::Wait(3));
-    assert_eq!(
-        step(&h),
-        Some(2),
-        "Notice the player didn't tick on its links"
+    assert!(
+        step(&h).is_none(),
+        "Coin 1 didn't finish on its links: step {:?}",
+        step(&h)
     );
 }

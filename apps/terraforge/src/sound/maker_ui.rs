@@ -136,7 +136,14 @@ impl EditorApp {
         let r = ui
             .put(
                 play,
-                egui::Button::new(RichText::new(if playing { "Stop" } else { "Play" }).size(18.0)),
+                egui::Button::new(
+                    RichText::new(if playing {
+                        "Stop the sound"
+                    } else {
+                        "Play the sound"
+                    })
+                    .size(18.0),
+                ),
             )
             .note("Plays the sound once. Key: Space");
         if r.clicked() {
@@ -197,7 +204,7 @@ impl EditorApp {
         });
         ui.horizontal(|ui| {
             if ui
-                .button("Play")
+                .button("Play the sound")
                 .note("Plays the sound once. Key: Space")
                 .clicked()
             {

@@ -313,7 +313,7 @@ fn physics_boxes_say_what_is_wrong() {
     assert!(
         check(&b)
             .iter()
-            .any(|i| i.message.contains("no force mode called Shove")),
+            .any(|i| i.message.contains("way to push called Shove")),
         "{:?}",
         check(&b)
     );

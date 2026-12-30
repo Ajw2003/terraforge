@@ -51,7 +51,7 @@ impl Problem {
     pub fn message(&self) -> String {
         match self {
             Self::LeftOut { name, .. } => format!(
-                "{name} has no shape physics can use, so it is left out. Play goes on without it."
+                "{name} can't be bumped into while playing: it has no shape physics can use. Pick a Shape in its Inspector's Physics section."
             ),
             Self::FellOut { name, .. } => {
                 format!("{name} fell out of the world and was stopped.")

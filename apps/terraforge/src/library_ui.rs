@@ -271,7 +271,7 @@ impl LibraryState {
     }
 }
 
-fn catalog_path() -> PathBuf {
+pub(crate) fn catalog_path() -> PathBuf {
     Scatter::models_dir().join(CATALOG_FILE)
 }
 
@@ -426,6 +426,7 @@ impl EditorApp {
             let mut to = None;
             if ui
                 .add_enabled(!info.folder.is_empty(), egui::Button::new("No folder"))
+                .disabled_note("This model isn't in a folder.")
                 .clicked()
             {
                 to = Some(String::new());
@@ -433,6 +434,7 @@ impl EditorApp {
             for path in self.lib.catalog.all_folders() {
                 if ui
                     .add_enabled(path != info.folder, egui::Button::new(&path))
+                    .disabled_note("This model is in this folder already.")
                     .clicked()
                 {
                     to = Some(path);
@@ -701,7 +703,7 @@ impl EditorApp {
         row_right_to_left(ui, |ui| {
             let path = tf_assets::clean_folder(&self.lib.new_folder);
             let make = ui
-                .add_enabled(!path.is_empty(), egui::Button::new("Make and move"))
+                .add_enabled(!path.is_empty(), egui::Button::new("Make and move")).disabled_note("Type a folder name first.")
                 .note("Make and move\nMakes the folder and moves this model into it. You can undo this.")
                 .clicked();
             ui.add(
@@ -743,6 +745,7 @@ impl EditorApp {
             let ready = !self.lib.new_tag.trim().is_empty();
             let add = ui
                 .add_enabled(ready, egui::Button::new("Add tag"))
+                .disabled_note("Type a tag first.")
                 .note("Add tag\nYou can undo this.")
                 .clicked();
             let r = ui
@@ -894,7 +897,7 @@ impl EditorApp {
                 }
                 ui.horizontal(|ui| {
                     if ui
-                        .add_enabled(n < tf_assets::lod::MAX_LEVELS, egui::Button::new("Add a level"))
+                        .add_enabled(n < tf_assets::lod::MAX_LEVELS, egui::Button::new("Add a level")).disabled_note("This model has as many levels as it can have.")
                         .note("Add a level\nAdds a lower level after the last one. You can undo this.")
                         .clicked()
                     {
@@ -906,7 +909,7 @@ impl EditorApp {
                         edited = true;
                     }
                     if ui
-                        .add_enabled(n > 1, egui::Button::new("Remove the last level"))
+                        .add_enabled(n > 1, egui::Button::new("Remove the last level")).disabled_note("Every model keeps at least one level.")
                         .note("Remove the last level\nYou can undo this.")
                         .clicked()
                     {
@@ -1166,7 +1169,7 @@ impl EditorApp {
         }
         let shown = self.library_shown();
         if ui
-            .add_enabled(!shown.is_empty(), egui::Button::new(format!("Choose all {} shown in the Library", shown.len())))
+            .add_enabled(!shown.is_empty(), egui::Button::new(format!("Choose all {} shown in the Library", shown.len()))).disabled_note("The Library shows nothing right now. Clear the search or filters.")
             .note("Choose all shown\nChooses every model the Library shows now, with its search and filters.")
             .clicked()
         {

@@ -1741,6 +1741,16 @@ pub fn phone_joins() -> R {
         Value::YesNo(false),
         "Is a phone joined, phone 2",
     )?;
+    // The Phones tab fits its column: it once grew the column a little
+    // every frame, which squeezed the canvas beside it.
+    let wide = s.h.app.layout_state.drawn.right;
+    s.wait(1.0);
+    let now = s.h.app.layout_state.drawn.right;
+    if now > wide + 1.0 {
+        return Err(format!(
+            "the Phones tab widened its column from {wide} to {now} in a second"
+        ));
+    }
     s.click("Remove")?;
     s.wait(0.1);
     is(
@@ -2599,4 +2609,40 @@ pub fn clips() -> R {
         n(1.0),
         "a stopped clip doesn't end again",
     )
+}
+
+/// Play effect and Stop effects, on a thing's rules.
+pub fn effects() -> R {
+    let (mut s, p) = prop(8.0, 0.0, &[])?;
+    s.app().fx.effect = tf_fx::Preset::Sparks.effect();
+    let name = s.app().fx.effect.name.clone();
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let play_it = r.named(Op::PlayEffect, &name);
+    let me = r.add(Op::Me);
+    r.link(me, 0, play_it, 1);
+    r.set(play_it, 2, pos(0.0, 1.0, 0.0));
+    let wait = r.add(Op::Wait);
+    r.set(wait, 1, n(0.5));
+    let stop = r.add(Op::StopEffects);
+    let me2 = r.add(Op::Me);
+    r.link(me2, 0, stop, 1);
+    chain(&mut r, (start, 0), &[play_it, wait, stop]);
+    put(&mut s, &p.key.clone(), behaviour(r, vec![])?);
+    play(&mut s, 0.3)?;
+    let fx = s.h.app.playing_effects();
+    let at = s.pose(&p)?.position + Vec3::Y;
+    want(
+        fx.len() == 1 && fx[0].0.distance(at) < 0.2 && fx[0].1 > 0,
+        || {
+            format!(
+                "Play effect should start the scene's sparks 1 m above the thing, {at}, with sparks flying: {fx:?}"
+            )
+        },
+    )?;
+    s.wait(4.0);
+    let fx = s.h.app.playing_effects();
+    want(fx.is_empty(), || {
+        format!("Stop effects should end the repeating sparks once those out have faded: {fx:?}")
+    })
 }

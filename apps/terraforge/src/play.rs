@@ -44,6 +44,9 @@ pub struct PlayState {
     pub home: Option<(crate::project::Home, FlyCamera)>,
     /// That scene's name.
     pub home_name: String,
+    /// The mode Play was pressed in when it had no 3D view (Sound,
+    /// Materials, Effects): Stop goes back to it.
+    pub back_to: Option<crate::layout::Mode>,
     /// The level playing in its place, by name.
     pub level: Option<String>,
 }
@@ -54,6 +57,24 @@ impl Session {
     pub(crate) fn keep_saved(&mut self) -> Option<String> {
         self.saved.dirty |= self.game.take_saved_changed();
         self.saved.keep(self.game.saved(), true)
+    }
+}
+
+/// An effect a rule started: its own copy (so Stop effects can end it), the
+/// thing it follows (None for the player), and where it stands now.
+struct RuleEffect {
+    on: Option<u64>,
+    offset: Vec3,
+    effect: tf_fx::Effect,
+    sim: tf_fx::Sim,
+    at: Vec3,
+}
+
+/// The world around an effect while playing: no wind or water of its own.
+fn play_env() -> tf_fx::Env<'static> {
+    tf_fx::Env {
+        water_level: None,
+        ..tf_fx::Env::calm()
     }
 }
 
@@ -119,6 +140,9 @@ pub struct Session {
     pub logic_error: Option<tf_logic::LogicError>,
     /// The editor's view, put back on Stop.
     pub(crate) editor_camera: FlyCamera,
+    /// The tab beside the Inspector before Play, put back on Stop, so the
+    /// Phones tab opened to play doesn't hide the Inspector afterwards.
+    pub(crate) right_tab: crate::layout::RightTab,
     /// The mouse turns the view without a button held.
     pub mouse_held: bool,
     /// The last problem, shown in the bottom bar.
@@ -142,6 +166,8 @@ pub struct Session {
     voices: Vec<RuleVoice>,
     /// Problems already put in Notices this play, so each is told once.
     told: Vec<String>,
+    /// Effects the rules started, while they play.
+    effects: Vec<RuleEffect>,
     /// Shift, Control and Alt last frame.
     mods: egui::Modifiers,
     /// Gamepads, read each frame; None where the computer offers no way to.
@@ -161,12 +187,7 @@ struct WalkingCharacter {
 /// A practice person with a skeleton, for third-person play in a scene
 /// with no character.
 fn stand_in_person() -> tf_anim::Character {
-    let mut ch = tf_anim::samples::Sample::Person.build();
-    let markers =
-        tf_anim::rig::fit_markers(&ch.mesh, tf_anim::BodyType::TwoLegs, Default::default());
-    ch.rig(&markers, tf_anim::weights::WeightOptions::default());
-    ch.name = "Practice person".into();
-    ch
+    crate::characters::ready_person("Practice person").0
 }
 
 impl EditorApp {
@@ -361,16 +382,17 @@ impl EditorApp {
         if self.playing() {
             return;
         }
-        if !self.can_play() {
-            self.message = format!(
-                "Play shows the world, so it starts from a mode with the 3D view, not {}.",
-                self.mode.label()
-            );
-            return;
+        // Sound, Materials and Effects have no 3D view: play from Scene, then come back.
+        let back_to = (!self.can_play()).then_some(self.mode);
+        if back_to.is_some() {
+            self.set_mode(crate::layout::Mode::Scene);
         }
-        // A half-done edit is finished first, as it would be on a mode change.
+        self.play.back_to = back_to;
+        // A waiting preview is kept, not lost: Play is "try what I made".
         if self.preview.is_some() {
-            self.cancel_preview();
+            self.apply_preview();
+            self.notices
+                .push("Kept the waiting change before playing. Ctrl+Z takes it back.".into());
         }
         self.flush_logic_edits();
         if crate::csharp_ui::has_scripts(&self.logic.behaviours) {
@@ -453,11 +475,13 @@ impl EditorApp {
             game,
             logic_error: None,
             editor_camera: self.camera.clone(),
+            right_tab: self.layout_state.right_tab,
             mouse_held: false,
             buttons_down: [false; 3],
             saved,
             voices: Vec::new(),
             told: Vec::new(),
+            effects: Vec::new(),
             mods: egui::Modifiers::NONE,
             pads: gilrs::Gilrs::new().ok(),
             note,
@@ -472,14 +496,21 @@ impl EditorApp {
         self.models.redraw();
         self.scatter.play_poses = Some(Default::default());
         self.scatter.objects_dirty = true;
-        self.message = match scripts {
-            0 => format!("Playing as {}. {STOP_HINT}", self.play.player.kind.word()),
-            n => format!(
-                "Playing as {}, with {n} C# script{} running. {STOP_HINT}",
-                self.play.player.kind.word(),
-                if n == 1 { "" } else { "s" }
-            ),
-        };
+        let from = self.play.back_to.map_or(String::new(), |m| {
+            format!(
+                "Showing the Scene view to play; Stop goes back to {}. ",
+                m.label()
+            )
+        });
+        self.message = from
+            + &match scripts {
+                0 => format!("Playing as {}. {STOP_HINT}", self.play.player.kind.word()),
+                n => format!(
+                    "Playing as {}, with {n} C# script{} running. {STOP_HINT}",
+                    self.play.player.kind.word(),
+                    if n == 1 { "" } else { "s" }
+                ),
+            };
     }
 
     pub fn stop_play(&mut self, ctx: Option<&egui::Context>) {
@@ -491,6 +522,7 @@ impl EditorApp {
         }
         self.stop_rule_sounds(&s);
         self.camera = s.editor_camera.clone();
+        self.layout_state.right_tab = s.right_tab;
         self.put_levels_away();
         // Things hidden for editing were drawn while playing: draw again.
         self.models.play_poses = None;
@@ -504,6 +536,9 @@ impl EditorApp {
             free_mouse(ctx);
         }
         self.message = "Stopped playing. Your scene is as it was.".into();
+        if let Some(m) = self.play.back_to.take() {
+            self.set_mode(m);
+        }
     }
 
     pub fn toggle_play_mode(&mut self, ctx: Option<&egui::Context>) {
@@ -828,6 +863,7 @@ impl EditorApp {
         }
         self.play_rule_sounds(sounds);
         self.play_rule_animations();
+        self.play_rule_effects(if paused { 0.0 } else { dt * speed });
         ctx.request_repaint();
     }
 
@@ -946,6 +982,78 @@ impl EditorApp {
         Self::tell_once(&mut s.told, &mut self.notices, problems);
     }
 
+    /// Play effect and Stop effects: the scene's effect runs where its
+    /// thing is, `seconds` on.
+    fn play_rule_effects(&mut self, seconds: f32) {
+        let Some(s) = &mut self.play.session else {
+            return;
+        };
+        let env = play_env();
+        let mut problems = Vec::new();
+        for e in s.game.take_effects() {
+            if e.stop {
+                for r in s.effects.iter_mut().filter(|r| r.on == e.on) {
+                    // No new particles from now; those out fade as they would.
+                    r.effect.repeats = false;
+                    r.effect.duration = r.effect.duration.min(r.sim.time);
+                }
+                continue;
+            }
+            let scene = &self.fx.effect;
+            if scene.emitters.is_empty() {
+                problems.push(
+                    "A Play effect box ran, and this scene has no effect yet. Make one in Effects mode."
+                        .to_owned(),
+                );
+                continue;
+            }
+            if !e.name.trim().is_empty() && !e.name.trim().eq_ignore_ascii_case(scene.name.trim()) {
+                problems.push(format!(
+                    "A Play effect box asked for {}, and this scene's effect is called {}. Pick it in the box's settings.",
+                    e.name.trim(),
+                    scene.name.trim()
+                ));
+                continue;
+            }
+            s.effects.push(RuleEffect {
+                on: e.on,
+                offset: e.offset,
+                sim: tf_fx::Sim::new(scene, &env),
+                effect: scene.clone(),
+                at: Vec3::ZERO,
+            });
+        }
+        let world = &s.game.world;
+        for r in &mut s.effects {
+            let base = match r.on {
+                Some(id) => world.pose(id).map_or(r.at - r.offset, |p| p.position),
+                None => world.player_position(),
+            };
+            r.at = base + r.offset;
+            r.sim.advance(&r.effect, &env, seconds);
+        }
+        s.effects.retain(|r| !r.sim.finished(&r.effect));
+        Self::tell_once(&mut s.told, &mut self.notices, problems);
+    }
+
+    /// The rules' effects, over the 3D view through the play camera.
+    fn draw_play_effects(&mut self, ui: &egui::Ui, rect: egui::Rect) {
+        let Some(s) = &mut self.play.session else {
+            return;
+        };
+        let effects = std::mem::take(&mut s.effects);
+        let painter = ui.painter_at(rect);
+        let camera = self.camera.clone();
+        for r in &effects {
+            // shortcut: drawn over the view, not hidden behind hills or walls; draw them in the 3D pass if that shows.
+            let proj = crate::effects::Projector::for_play(&camera, rect, r.at);
+            self.draw_effect(ui.ctx(), &painter, &proj, &r.effect, &r.sim);
+        }
+        if let Some(s) = &mut self.play.session {
+            s.effects = effects;
+        }
+    }
+
     fn tell_once(told: &mut Vec<String>, notices: &mut Vec<String>, problems: Vec<String>) {
         for p in problems {
             if !told.contains(&p) {
@@ -976,6 +1084,18 @@ impl EditorApp {
         });
         let playing = s.voices.iter().map(|v| (v.name.clone(), v.from)).collect();
         s.game.set_playing_sounds(playing);
+    }
+
+    /// The effects game rules are playing: where each is and how many
+    /// particles it has.
+    #[cfg(test)]
+    pub(crate) fn playing_effects(&self) -> Vec<(Vec3, usize)> {
+        self.play.session.as_ref().map_or_else(Vec::new, |s| {
+            s.effects
+                .iter()
+                .map(|r| (r.at, r.sim.particles.len()))
+                .collect()
+        })
     }
 
     /// Play stopped or another level began: the rules' sounds fade out.
@@ -1092,6 +1212,7 @@ impl EditorApp {
 
     /// The strip on top of the 3D view while playing.
     pub fn play_strip(&mut self, ui: &mut egui::Ui, rect: egui::Rect) {
+        self.draw_play_effects(ui, rect);
         self.game_ui_play_draw(ui, rect);
         let Some(s) = &self.play.session else { return };
         let paused = s.game.world.clock.paused;
@@ -1129,7 +1250,7 @@ impl EditorApp {
                         pause = Some(!paused);
                     }
                     step = ui
-                        .add_enabled(paused, egui::Button::new("Step"))
+                        .add_enabled(paused, egui::Button::new("Step")).disabled_note("Pause first. Then Step runs one sixtieth of a second at a time.")
                         .note("While paused, runs one sixtieth of a second.")
                         .clicked();
                     ui.label("Speed");
@@ -1267,7 +1388,7 @@ impl EditorApp {
             return;
         }
         let play = ui
-            .add_enabled(self.can_play(), egui::Button::new("Play"))
+            .button("Play")
             .note("Plays your scene: walk on it or fly through it while physics runs. Nothing in the scene changes. Key: F5 or Ctrl+P.");
         egui::ComboBox::from_id_salt("play_as")
             .selected_text(self.play.player.kind.word())
@@ -1375,6 +1496,16 @@ mod tests {
     }
 
     #[test]
+    fn stop_shows_the_inspector_again_after_phones_opened_to_play() {
+        let mut a = editor();
+        a.start_play();
+        assert!(a.playing());
+        a.open_right_tab(crate::layout::RightTab::Phones);
+        a.stop_play(None);
+        assert_eq!(a.layout_state.right_tab, crate::layout::RightTab::Inspector);
+    }
+
+    #[test]
     fn stopping_leaves_the_scene_as_it_was() {
         let mut a = editor();
         place(&mut a, "builtin:pine_tree", 20.0, 20.0);
@@ -1449,17 +1580,43 @@ mod tests {
     }
 
     #[test]
-    fn play_starts_only_where_the_world_is_shown() {
+    fn play_from_a_mode_without_a_view_plays_from_scene_and_comes_back() {
         let mut a = editor();
-        a.mode = Mode::Materials;
+        a.mode = Mode::Sound;
         a.start_play();
-        assert!(!a.playing());
-        assert!(a.message.contains("3D view"), "{}", a.message);
-        a.mode = Mode::Scene;
-        a.toggle_play_mode(None);
         assert!(a.playing());
+        assert_eq!(a.mode, Mode::Scene);
+        assert!(a.message.contains("goes back to Sound"), "{}", a.message);
         a.toggle_play_mode(None);
         assert!(!a.playing());
+        assert_eq!(a.mode, Mode::Sound);
+        // From a mode with a view, Stop stays put.
+        a.mode = Mode::Terrain;
+        a.toggle_play_mode(None);
+        a.toggle_play_mode(None);
+        assert_eq!(a.mode, Mode::Terrain);
+    }
+
+    #[test]
+    fn play_keeps_a_waiting_terrain_change() {
+        let mut a = editor();
+        a.mode = Mode::Terrain;
+        let before = a.terrain.clone();
+        let mut hills = tf_terrain::Heightmap::flat(a.terrain.width(), a.terrain.depth(), 1.0);
+        tf_terrain::add_hills(&mut hills, 7, crate::app::HILL_HEIGHT);
+        a.preview_new_terrain("Made a new hilly terrain", "", hills, false);
+        assert!(a.preview.is_some());
+        a.start_play();
+        assert!(a.playing());
+        a.stop_play(None);
+        assert!(a.terrain != before, "the new terrain was kept");
+        assert!(
+            a.notices
+                .iter()
+                .any(|n| n.contains("Kept the waiting change"))
+        );
+        a.undo();
+        assert!(a.terrain == before, "Ctrl+Z takes it back");
     }
 
     #[test]
@@ -1765,6 +1922,56 @@ mod tests {
             "{:?}",
             a.notices
         );
+    }
+
+    #[test]
+    fn play_effect_runs_the_scenes_effect_where_its_thing_is() {
+        use tf_logic::{Behaviour, LogicNode, Op};
+        let mut a = editor();
+        a.fx.effect = tf_fx::Preset::Sparks.effect();
+        // One burst, not repeating: it ends by itself.
+        a.fx.effect.repeats = false;
+        let name = a.fx.effect.name.clone();
+        // When play starts: PlayEffect(<the scene's effect>, Player, offset).
+        let mut rules = Behaviour::new("Sparker");
+        let start = rules.graph.add(LogicNode::new(Op::PlayStarts), [0.0, 0.0]);
+        let mut play = LogicNode::new(Op::PlayEffect);
+        play.name = name;
+        play.values[2] = Some(tf_logic::Value::Position([0.0, 2.0, 0.0]));
+        let play = rules.graph.add(play, [0.0, 0.0]);
+        let player = rules.graph.add(LogicNode::new(Op::ThePlayer), [0.0, 0.0]);
+        let link = |b: &mut Behaviour, x, xp, y, yp| {
+            b.graph
+                .connect(
+                    tf_graph::OutPin { node: x, pin: xp },
+                    tf_graph::InPin { node: y, pin: yp },
+                )
+                .unwrap();
+        };
+        link(&mut rules, start, 0, play, 0);
+        link(&mut rules, player, 0, play, 1);
+        a.logic
+            .behaviours
+            .insert(tf_logic::SCENE.into(), vec![rules]);
+        a.start_play();
+        a.play
+            .session
+            .as_mut()
+            .unwrap()
+            .game
+            .step_once(&Actions::default());
+        a.play_rule_effects(0.3);
+        let s = a.play.session.as_ref().unwrap();
+        assert_eq!(s.effects.len(), 1, "{:?}", a.notices);
+        let r = &s.effects[0];
+        let at = s.game.world.player_position() + Vec3::Y * 2.0;
+        assert!(r.at.distance(at) < 1e-3);
+        assert!(!r.sim.particles.is_empty(), "sparks fly");
+        // It ends by itself once its particles are gone.
+        for _ in 0..600 {
+            a.play_rule_effects(0.05);
+        }
+        assert!(a.play.session.as_ref().unwrap().effects.is_empty());
     }
 
     #[test]

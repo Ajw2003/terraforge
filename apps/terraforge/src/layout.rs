@@ -21,7 +21,7 @@ use crate::app::{EditorApp, SceneItem, Tool};
 use crate::guide::{Spot, Spotted};
 use crate::help::{HelpTab, Note, Region};
 use crate::settings::{Detail, GuidePacing, HoverSpeed, Settings, Theme, WeatherView};
-use eframe::egui::{self, Align, Align2, Layout, RichText};
+use eframe::egui::{self, Align, Align2, IntoAtoms, Layout, RichText};
 use serde::{Deserialize, Serialize};
 
 /// The nine modes. A mode chooses which tools and settings are shown.
@@ -313,6 +313,16 @@ impl EditorApp {
     pub fn layout(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let g = self.layout_state.generation;
 
+        if self.live.connected() {
+            egui::Panel::top("ai_bar")
+                .exact_size(TOP_BAR_HEIGHT)
+                .frame(
+                    egui::Frame::new()
+                        .fill(egui::Color32::from_rgb(52, 40, 72))
+                        .inner_margin(egui::Margin::symmetric(8, 0)),
+                )
+                .show(ui, |ui| self.ai_bar(ui));
+        }
         let r = egui::Panel::top("top_bar")
             .exact_size(TOP_BAR_HEIGHT)
             .show(ui, |ui| self.top_bar(ui));
@@ -406,6 +416,13 @@ impl EditorApp {
                         self.material_tool_options(ui);
                     } else if self.mode == Mode::Logic {
                         self.logic_tool_options(ui);
+                    } else if self.mode == Mode::Sound {
+                        // No camera here, so no Look around strip.
+                        ui.horizontal_centered(|ui| {
+                            ui.label(RichText::new("Sound maker").strong());
+                            ui.separator();
+                            ui.label("Pick a preset in the Inspector, then drag the sliders. Space plays the sound.");
+                        });
                     } else {
                         self.tool_options(ui);
                     }
@@ -496,14 +513,14 @@ impl EditorApp {
                     return;
                 }
                 if ui
-                    .add_enabled(self.history.can_redo(), egui::Button::new("Redo"))
+                    .add_enabled(self.history.can_redo(), egui::Button::new("Redo")).disabled_note("Nothing to redo. Redo brings back a change you undid.")
                     .note("Do the last undone change again. Ctrl+Y")
                     .clicked()
                 {
                     self.redo();
                 }
                 if ui
-                    .add_enabled(self.history.can_undo(), egui::Button::new("Undo"))
+                    .add_enabled(self.history.can_undo(), egui::Button::new("Undo")).disabled_note("Nothing to undo yet.")
                     .note("Take back the last change. Ctrl+Z. Edit > Undo history lists the last changes.")
                     .clicked()
                 {
@@ -540,6 +557,7 @@ impl EditorApp {
                 };
                 if ui
                     .add_enabled(editing, button)
+                    .disabled_note("Stop playing first (F5 or Esc) to change mode.")
                     .note(note)
                     .spot(Spot::ModeTab(mode))
                     .clicked()
@@ -602,6 +620,13 @@ impl EditorApp {
                     .clicked()
                 {
                     self.new_scene();
+                }
+                if ui
+                    .button("Open an example game")
+                    .note("Opens Coin hunt, a finished small game, as a new scene to play, look inside and change. Changes not saved yet go to the autosave first.")
+                    .clicked()
+                {
+                    self.open_example_game();
                 }
                 if ui
                     .button("Open scene...  (Ctrl+O)")
@@ -789,7 +814,7 @@ impl EditorApp {
                         .add_enabled(
                             self.chars.doc.character.is_some(),
                             egui::Button::new("Export character for Unity (.glb)"),
-                        )
+                        ).disabled_note("Bring in a character first, in Characters and Rigging mode.")
                         .note("Saves the model, skeleton and clips as a .glb file.")
                         .clicked()
                     {
@@ -816,7 +841,7 @@ impl EditorApp {
                         .add_enabled(
                             !self.models.doc.list.models.is_empty(),
                             egui::Button::new("Export models for Unity (.fbx)"),
-                        )
+                        ).disabled_note("Make or bring in a model first, in Model mode.")
                         .note(
                             "Saves the picked models (or all) from Model mode, with modifiers applied.",
                         )
@@ -835,7 +860,7 @@ impl EditorApp {
                         self.export_timeline();
                     }
                     if ui
-                        .add_enabled(self.tl.job.is_none(), egui::Button::new("Render movie"))
+                        .add_enabled(self.tl.job.is_none(), egui::Button::new("Render movie")).disabled_note("A movie is being rendered now.")
                         .note("Renders the shot with the settings under Render out in Animate mode.")
                         .clicked()
                     {
@@ -894,12 +919,14 @@ impl EditorApp {
             ui.menu_button("Edit", |ui| {
                 if ui
                     .add_enabled(self.history.can_undo(), egui::Button::new("Undo   Ctrl+Z"))
+                    .disabled_note("Nothing to undo yet.")
                     .clicked()
                 {
                     self.undo();
                 }
                 if ui
                     .add_enabled(self.history.can_redo(), egui::Button::new("Redo   Ctrl+Y"))
+                    .disabled_note("Nothing to redo. Redo brings back a change you undid.")
                     .clicked()
                 {
                     self.redo();
@@ -1566,14 +1593,24 @@ impl EditorApp {
             }
         }
         for (i, label) in recent.iter().enumerate() {
+            // An AI agent's changes (the MCP connector) carry a purple AI mark.
+            let (ai, label) = match label.strip_prefix("AI: ") {
+                Some(rest) => (true, format!(" {rest}")),
+                None => (false, label.clone()),
+            };
             let text = if i == 0 {
                 RichText::new(format!("{label} (last change)")).strong()
             } else {
                 RichText::new(label)
             };
+            let atoms = if ai {
+                (crate::ui_kit::tag(crate::mcp::live::AI_COLOUR, "AI"), text).into_atoms()
+            } else {
+                text.into_atoms()
+            };
             // The newest change is picked, like the open tab; the rest are boxes.
             if ui
-                .add(egui::Button::selectable(i == 0, text).min_size(wide))
+                .add(egui::Button::selectable(i == 0, atoms).min_size(wide))
                 .note("Undoes every change after this one.")
                 .clicked()
             {
@@ -1923,6 +1960,9 @@ fn settings_contents(ui: &mut egui::Ui, s: &mut Settings, fly_speed: &mut f32) {
         "While a scene has changes not saved, TerraForge keeps a copy in the autosave folder this often. 0 turns it off. Ctrl+S always saves the scene itself.",
     );
     ui.add(egui::Slider::new(&mut s.autosave_minutes, 0..=30).suffix(" min"));
+    ui.checkbox(&mut s.ai_agents, "Let AI agents work in this window").note(
+        "An AI app started with terraforge --mcp works in the scene you have open, and you watch it. Its changes are in History, marked AI, and Ctrl+Z undoes them. Only programs on this computer can join. docs/MCP.md says how to set one up.",
+    );
     ui.checkbox(&mut s.show_grid, "Grid lines on the ground");
 
     ui.separator();

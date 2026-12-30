@@ -355,3 +355,25 @@ fn every_box_says_what_it_does_where_to_use_it_and_its_csharp() {
     assert_eq!(csharp::example(Op::CountUp), "score++;");
     assert_eq!(csharp::example(Op::Remainder), "(0f % 0f)");
 }
+
+/// Things to fix is where a beginner decides whether they broke it, so its
+/// messages keep the C# word and add what it means and what to press.
+#[test]
+fn things_to_fix_say_it_in_plain_words() {
+    let mut g = G::new();
+    let start = g.add(Op::PlayStarts);
+    let f = g.constant(Op::Number, Value::Number(2.7));
+    let set = g.named(Op::SetVariable, "lives");
+    g.link(start, 0, set, 0);
+    g.link(f, 0, set, 1);
+    // A box nothing starts.
+    g.named(Op::SetVariable, "lives");
+    let b = g.behaviour(vec![field("lives", PinKind::Int)]);
+    let m = messages(&b).join("\n");
+    assert!(m.contains("gives a float (a number) but"), "{m}");
+    assert!(m.contains("wants an int (a whole number)"), "{m}");
+    assert!(m.contains("Nothing tells Set variable when to run"), "{m}");
+    for jargon in ["cast", "flow pin", "value pin"] {
+        assert!(!m.contains(jargon), "{jargon}: {m}");
+    }
+}

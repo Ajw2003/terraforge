@@ -211,6 +211,11 @@ pub struct Harness<A: Target> {
     clipboard: String,
     modifiers: egui::Modifiers,
     pub frames: u64,
+    /// The last frame's drawing and the pictures it uses, for a picture of
+    /// the window as it is (guide step pictures).
+    shapes: Vec<egui::epaint::ClippedShape>,
+    pixels_per_point: f32,
+    textures: crate::scene_groups::picture::Textures,
 }
 
 impl<A: Target> Harness<A> {
@@ -228,6 +233,9 @@ impl<A: Target> Harness<A> {
             clipboard: String::new(),
             modifiers: egui::Modifiers::NONE,
             frames: 0,
+            shapes: Vec::new(),
+            pixels_per_point: 1.0,
+            textures: Default::default(),
         };
         // Two frames: egui lays out on the first and settles on the second.
         h.run_frame(Vec::new(), egui::Modifiers::NONE);
@@ -248,6 +256,12 @@ impl<A: Target> Harness<A> {
     /// here: the rest of the letters go nowhere, or somewhere else. False
     /// if the box isn't on screen.
     pub fn type_letters(&mut self, w: &Widget, text: &str) -> bool {
+        self.type_keys(w, text, true)
+    }
+
+    /// Type key by key as [`Self::type_letters`] does, with Enter at the end
+    /// only when `enter` (in a box of many lines Enter adds a line).
+    pub fn type_keys(&mut self, w: &Widget, text: &str, enter: bool) -> bool {
         let Some(s) = self.find(w).filter(|s| s.text) else {
             return false;
         };
@@ -265,8 +279,14 @@ impl<A: Target> Harness<A> {
             // Whatever has the keyboard now gets the letter.
             self.run_frame(vec![egui::Event::Text(c.to_string())], none);
         }
-        self.run_frame(vec![key_event(egui::Key::Enter, true, none)], none);
-        self.run_frame(vec![key_event(egui::Key::Enter, false, none)], none);
+        if enter {
+            self.run_frame(vec![key_event(egui::Key::Enter, true, none)], none);
+            self.run_frame(vec![key_event(egui::Key::Enter, false, none)], none);
+        } else {
+            // Click away, as people do, so the box lets go of the keyboard.
+            self.run_frame(vec![key_event(egui::Key::Escape, true, none)], none);
+            self.run_frame(vec![key_event(egui::Key::Escape, false, none)], none);
+        }
         !typed.is_empty()
     }
 
@@ -283,6 +303,27 @@ impl<A: Target> Harness<A> {
         self.run_frame(vec![egui::Event::PointerMoved(pos)], none);
         self.run_frame(vec![press(true)], none);
         self.run_frame(vec![press(false)], none);
+        self.run_frame(Vec::new(), none);
+        self.run_frame(Vec::new(), none);
+    }
+
+    /// Press the left button at `from`, move to `to` in small steps and let
+    /// go there, as a person drags from one dot to another.
+    pub fn mouse_drag(&mut self, from: egui::Pos2, to: egui::Pos2) {
+        let none = egui::Modifiers::NONE;
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: none,
+        };
+        self.run_frame(vec![egui::Event::PointerMoved(from)], none);
+        self.run_frame(vec![button(from, true)], none);
+        for i in 1..=8 {
+            let pos = from + (to - from) * (i as f32 / 8.0);
+            self.run_frame(vec![egui::Event::PointerMoved(pos)], none);
+        }
+        self.run_frame(vec![button(to, false)], none);
         self.run_frame(Vec::new(), none);
         self.run_frame(Vec::new(), none);
     }
@@ -319,6 +360,13 @@ impl<A: Target> Harness<A> {
     }
 
     /// The widget that has the keyboard, if any.
+    /// Close any menu or list open over the window, as a click elsewhere
+    /// would, without sending the app a key.
+    pub fn close_popups(&mut self) {
+        egui::Popup::close_all(&self.ctx);
+        self.frames(1);
+    }
+
     pub fn ctx_focused(&self) -> Option<egui::Id> {
         self.ctx.memory(|m| m.focused())
     }
@@ -345,6 +393,37 @@ impl<A: Target> Harness<A> {
         self.run_frame(vec![key_event(key, true, none)], none);
         self.run_frame(vec![key_event(key, false, none)], none);
         self.run_frame(Vec::new(), none);
+    }
+
+    /// The window as the last frame drew it, with `extra` drawn on top (such
+    /// as a guide's rings), as an RGB picture.
+    pub fn window_picture(&self, extra: Vec<egui::Shape>) -> image::RgbImage {
+        self.picture_of(self.shapes.clone(), extra)
+    }
+
+    /// The last frame's drawing, to make a picture of it later.
+    pub fn frame_drawing(&self) -> Vec<egui::epaint::ClippedShape> {
+        self.shapes.clone()
+    }
+
+    /// A picture of a frame's drawing from frame_drawing, with `extra` on top.
+    pub fn picture_of(
+        &self,
+        mut shapes: Vec<egui::epaint::ClippedShape>,
+        extra: Vec<egui::Shape>,
+    ) -> image::RgbImage {
+        shapes.extend(
+            extra
+                .into_iter()
+                .map(|shape| egui::epaint::ClippedShape::new(self.screen, shape)),
+        );
+        crate::scene_groups::picture::to_image(
+            &self.ctx,
+            shapes,
+            self.pixels_per_point,
+            &self.textures,
+            self.screen.size(),
+        )
     }
 
     /// Where a control is on screen, if it is.
@@ -377,8 +456,12 @@ impl<A: Target> Harness<A> {
         let app = &mut self.app;
         let frame = &mut self.frame;
         let mut out = self.ctx.run_ui(input, |ui| app.ui(ui, frame));
-        // No GPU here: drop the pictures egui would have uploaded.
+        // No GPU here: keep the pictures egui would have uploaded, for
+        // window_picture, and drop them.
+        self.textures.apply(&out.textures_delta);
         out.textures_delta.clear();
+        self.shapes = std::mem::take(&mut out.shapes);
+        self.pixels_per_point = out.pixels_per_point;
         for c in &out.platform_output.commands {
             if let egui::OutputCommand::CopyText(t) = c {
                 self.clipboard.clone_from(t);

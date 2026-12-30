@@ -62,6 +62,14 @@ let bones = pose.bone_segments(skel);          // (start, tip) per bone, model s
 4. Body types: `TwoLegs` (21 Humanoid bones), `FourLegs` (body, four legs, tail), `Chain` (snake,
    tail, plant), `OnePiece` (one bone), `Custom` (one bone up the middle to grow from).
 
+## Ready-to-walk person
+
+Bring in a model starts with **Ready-to-walk person** (`load_ready_person`): the practice person with
+markers fitted for Two legs and the skeleton, skin and starter clips made from them
+(`characters::ready_person`, the same person Play stands in with when a scene has no character). It
+opens at the Try a pose step with its markers kept, so they can still be moved. It is for a first game,
+where a player that walks matters and rigging can wait; "Choose your player" uses it.
+
 ## Custom joint layouts (`joint_edit`)
 
 Any layout can be changed by hand, for creatures no body type fits (three heads, wings, six

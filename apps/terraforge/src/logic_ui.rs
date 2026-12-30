@@ -31,6 +31,7 @@ mod layers;
 mod layout_tests;
 mod list;
 mod names;
+pub mod ready;
 /// The Set variable button in Add a box, for a guide's outline.
 const SET_VARIABLE_SPOT: Spot = Spot::Named("logic.add.set_variable");
 /// The Set variable box that a walk asks you to link.
@@ -551,6 +552,7 @@ impl EditorApp {
         self.logic.owner = Some(owner.to_owned());
         self.logic.open = list.len() - 1;
         self.logic.view = GraphView::default();
+        self.logic.search.clear();
         self.logic.label(format!("Added {name}"));
         self.message = format!(
             "Added {name}. Add boxes from Boxes on the left, or right-click the canvas. You can undo this."
@@ -716,7 +718,7 @@ impl EditorApp {
             ui.centered_and_justified(|ui| {
                 ui.label(
                     RichText::new(
-                        "Pick what the rules are on, on the left, then press Add a behaviour.",
+                        "Pick what the rules are on, on the left, then pick a ready-made rule or press Add a behaviour.",
                     )
                     .weak(),
                 );
@@ -1730,7 +1732,9 @@ fn value_editor(ui: &mut egui::Ui, label: &str, v: &mut Value, defs: &Behaviour)
         ui.label(label);
         match v {
             Value::Number(n) => {
-                changed |= ui.add(egui::DragValue::new(n).speed(0.1)).changed();
+                let r = ui.add(egui::DragValue::new(n).speed(0.1));
+                crate::ui_kit::name_number(&r, label, f64::from(*n));
+                changed |= r.changed();
                 ui.label(RichText::new("float").monospace().weak());
             }
             Value::Int(n) => {
@@ -1760,11 +1764,17 @@ fn value_editor(ui: &mut egui::Ui, label: &str, v: &mut Value, defs: &Behaviour)
             Value::YesNo(b) => {
                 changed |= ui.checkbox(b, if *b { "true" } else { "false" }).changed()
             }
-            Value::Text(t) => changed |= ui.text_edit_singleline(t).changed(),
+            Value::Text(t) => {
+                let r = ui.text_edit_singleline(t);
+                crate::ui_kit::name_text(&r, label, t);
+                changed |= r.changed();
+            }
             Value::Position(p) => {
                 for (axis, c) in ["X", "Y", "Z"].iter().zip(p.iter_mut()) {
                     ui.label(*axis);
-                    changed |= ui.add(egui::DragValue::new(c).speed(0.1)).changed();
+                    let r = ui.add(egui::DragValue::new(c).speed(0.1));
+                    crate::ui_kit::name_number(&r, &format!("{label} {axis}"), f64::from(*c));
+                    changed |= r.changed();
                 }
             }
             Value::List(_) | Value::Array(_) | Value::Struct { .. } => {}
