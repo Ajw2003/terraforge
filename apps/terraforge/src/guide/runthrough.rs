@@ -48,6 +48,9 @@ enum Act {
     PickBox(&'static str),
     /// Type in Search boxes, above the boxes on the left in Logic mode.
     Search(&'static str),
+    /// Type in the text box whose name (its note's first line) is the
+    /// first words, such as "Message name".
+    TypeIn(&'static str, &'static str),
     /// Set the slider whose name or note has these words to a value.
     Slide(&'static str, f64),
     /// Picture the act after this one for the step's real pictures, with
@@ -301,19 +304,6 @@ fn link_player(a: &mut EditorApp) {
     wire(a, "Is the player", 0, "If", 1);
 }
 
-fn link_sound(a: &mut EditorApp) {
-    wire(a, "If", 0, "Play a sound", 0);
-    name_box(a, "Play a sound", "Coin");
-    // The sound picker's "From the Library" choice, when Make a sound
-    // saved Coin to the Library and the scene doesn't have it yet.
-    if a.sound.store.bytes("Coin.wav").is_none() {
-        // Make a sound saves its file name in small letters.
-        if let Err(e) = a.library_sound_to_scene("coin.wav") {
-            eprintln!("  (no Coin sound in the Library: {e})");
-        }
-    }
-}
-
 /// Pick The whole scene under Game rules on and open its rules, or add
 /// them when it has none, as Make a main menu and a HUD says.
 fn open_scene_rules(a: &mut EditorApp) {
@@ -325,22 +315,11 @@ fn open_scene_rules(a: &mut EditorApp) {
     {
         a.logic.owner = Some(scene);
         a.logic.open = 0;
+        // As picking it in the list does.
+        a.logic.search.clear();
     } else {
         a.add_behaviour(&scene);
     }
-}
-
-fn link_send_and_destroy(a: &mut EditorApp) {
-    name_box(a, "Send message", "Coin");
-    wire(a, "Play a sound", 0, "Send message", 0);
-    wire(a, "Send message", 0, "Destroy", 0);
-}
-
-fn link_count(a: &mut EditorApp) {
-    name_box(a, "When a message arrives", "Coin");
-    name_box(a, "Change variable", "Score");
-    number_box(a, "Change variable", 1, 1.0);
-    wire(a, "When a message arrives", 0, "Change variable", 0);
 }
 
 fn link_start(a: &mut EditorApp) {
@@ -877,60 +856,151 @@ static RUNS: &[Run] = &[
         ],
     },
     Run {
-        guide: &COIN_AND_SCORE,
+        guide: &COIN_NOTICE,
         practice: true,
         steps: &[
             &[
+                Shot,
                 P(r#"click Button "Logic""#),
-                P(
-                    r#"click ComboBox "Rules on a Library object run on every copy of it. Rules on the whole scene run once.""#,
-                ),
+                P(RULES_ON),
+                Shot,
                 P(r#"click Button "Model: Coin""#),
-                // A click through the screen reader leaves the list open.
                 P("key escape"),
+                Shot,
                 P(r#"click Button "Add a behaviour""#),
             ],
             &[
+                Shot,
                 P(r#"click Button "Boxes""#),
+                Shot,
                 P(r#"click Button "When something enters""#),
-                P(r#"click DisclosureTriangle "Decide and wait""#),
-                P(r#"click Button "If""#),
-                P(r#"click DisclosureTriangle "Values""#),
+            ],
+            &[Shot, Search("if"), Shot, P(r#"click Button "If""#)],
+            &[
+                Shot,
+                Search("is the player"),
+                Shot,
                 P(r#"click Button "Is the player""#),
+            ],
+            &[
+                Shot,
                 P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
                 Link("When something enters", "Then", "If", "Go"),
+            ],
+            &[
+                Shot,
                 Link("When something enters", "Other", "Is the player", "Thing"),
+                Shot,
                 Link("Is the player", "Yes or no", "If", "Is it so"),
             ],
+        ],
+    },
+    Run {
+        guide: &COIN_GOES,
+        practice: true,
+        steps: &[
             &[
-                P(r#"click DisclosureTriangle "Do""#),
-                P(r#"click Button "Play a sound""#),
-                Do(link_sound),
-                P("wait 3"),
-            ],
-            &[
-                P(r#"click Button "Send message""#),
-                P(r#"click Button "Destroy""#),
-                Do(link_send_and_destroy),
-                P("wait 3"),
-            ],
-            &[
+                Shot,
+                P(r#"click Button "Logic""#),
+                Shot,
                 P(r#"click Button "Logic list""#),
-                P(
-                    r#"click ComboBox "Rules on a Library object run on every copy of it. Rules on the whole scene run once.""#,
-                ),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "Model: Coin (1)""#,
+                    r#"click Button "Model: Coin""#,
+                ]),
+                P("key escape"),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Boxes""#),
+                Shot,
+                Search("play a sound"),
+                Shot,
+                P(r#"click Button "Play a sound""#),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("If", "Yes", "Play a sound", "Go"),
+            ],
+            &[Shot, PickBox("Play a sound"), Shot, Pick("Sound", "Coin")],
+            &[
+                Shot,
+                Search("send message"),
+                Shot,
+                P(r#"click Button "Send message""#),
+            ],
+            &[
+                Shot,
+                Search("destroy"),
+                Shot,
+                P(r#"click Button "Destroy""#),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("Play a sound", "Then", "Send message", "Go"),
+                Shot,
+                Link("Send message", "Then", "Destroy", "Go"),
+            ],
+            &[
+                Shot,
+                PickBox("Send message"),
+                Shot,
+                Pick("Message", "New message..."),
+                Shot,
+                TypeIn("Message name", "Coin"),
+            ],
+        ],
+    },
+    Run {
+        guide: &COIN_COUNT,
+        practice: true,
+        steps: &[
+            &[
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
                 P(r#"click Button "The whole scene""#),
+                P("key escape"),
+                Shot,
                 P(r#"click Button "Add a behaviour""#),
             ],
             &[
+                Shot,
                 P(r#"click Button "Boxes""#),
+                Shot,
                 P(r#"click Button "When a message arrives""#),
-                P(r#"click DisclosureTriangle "Variables""#),
-                P(r#"click Button "Change variable""#),
-                Do(link_count),
-                P("wait 3"),
             ],
-            &[PLAY],
+            &[
+                Shot,
+                PickBox("When a message arrives"),
+                Shot,
+                Pick("Message", "Coin"),
+            ],
+            &[
+                Shot,
+                Search("change variable"),
+                Shot,
+                P(r#"click Button "Change variable""#),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("When a message arrives", "Then", "Change variable", "Go"),
+            ],
+            &[Shot, PLAY],
         ],
     },
     Run {
@@ -2391,6 +2461,7 @@ fn act_names(act: &Act) -> Option<String> {
         Pick(_, item) => Some((*item).into()),
         PickBox(title) => Some((*title).into()),
         Search(_) => Some(SEARCH_BOXES.into()),
+        TypeIn(name, _) => Some((*name).into()),
         Slide(words, _) => Some((*words).into()),
         Link(a, b, c, d) => Some(format!("{a}|{b}|{c}|{d}")),
         _ => None,
@@ -2625,6 +2696,31 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
                         break;
                     }
                 },
+                TypeIn(name, text) => {
+                    let w = h
+                        .seen()
+                        .iter()
+                        .find(|x| {
+                            x.widget.role == "TextInput"
+                                && x.widget.label.lines().next() == Some(*name)
+                        })
+                        .map(|x| (x.widget.clone(), x.rect));
+                    if take && let Some((_, Some(r))) = &w {
+                        let (img, at) = shot(h, n, Mark::Rect(*r));
+                        shots.push(img);
+                        places.push(at);
+                    }
+                    if !w.is_some_and(|(w, _)| h.step(&Press::Type(w, (*text).into()))) {
+                        problems.push(format!(
+                            "{} / step {} \"{}\": no {name} box to type in. On screen: {}",
+                            def.title,
+                            i + 1,
+                            step.name,
+                            on_screen(h)
+                        ));
+                        break;
+                    }
+                }
                 Search(text) => {
                     let w = crate::monkey::Widget {
                         role: "TextInput".into(),
@@ -2850,27 +2946,30 @@ fn run_small_game(dir: &Path) -> Vec<String> {
     std::fs::create_dir_all(&dialogs).unwrap();
     crate::file_dialog::answer_from(Some(dialogs));
     let mut h = Harness::<EditorApp>::new(&work);
-    h.app.start_path(&paths::SMALL_GAME);
-    h.step(&Press::Wait(2));
     let mut problems = Vec::new();
-    for def in paths::SMALL_GAME.guides {
-        let on = h.app.guide.as_ref().map(|g| g.id.clone());
-        if on.as_deref() != Some(def.id) {
-            problems.push(format!(
-                "A small game: expected {} next, but the guide running is {on:?}",
-                def.title
-            ));
-            break;
+    // Both parts in one scene, the second going on from the first.
+    'paths: for path in [&paths::SMALL_GAME, &paths::SMALL_GAME_2] {
+        h.app.start_path(path);
+        h.step(&Press::Wait(2));
+        for def in path.guides {
+            let on = h.app.guide.as_ref().map(|g| g.id.clone());
+            if on.as_deref() != Some(def.id) {
+                problems.push(format!(
+                    "{}: expected {} next, but the guide running is {on:?}",
+                    path.title, def.title
+                ));
+                break 'paths;
+            }
+            let run = RUNS.iter().find(|r| r.guide.id == def.id).unwrap();
+            problems.extend(
+                run_steps(&mut h, run)
+                    .into_iter()
+                    .map(|p| format!("{}: {p}", path.title)),
+            );
         }
-        let run = RUNS.iter().find(|r| r.guide.id == def.id).unwrap();
-        problems.extend(
-            run_steps(&mut h, run)
-                .into_iter()
-                .map(|p| format!("A small game: {p}")),
-        );
-    }
-    if h.app.guide.is_some() {
-        problems.push(format!("A small game: still running {:?}", h.app.guide));
+        if h.app.guide.is_some() {
+            problems.push(format!("{}: still running {:?}", path.title, h.app.guide));
+        }
     }
     let played = crate::sample_game::play_coin_hunt(&mut h.app);
     if !played.is_empty() {
@@ -3485,8 +3584,8 @@ fn steps_wait_until_they_are_done() {
     press(&mut h, "key enter");
     assert_eq!(step(&h), Some(2), "Edit the shape didn't tick on Extrude");
 
-    // Make the coin count, Notice the player, on the scene's rules.
-    h.app.start_guide(&COIN_AND_SCORE);
+    // Coin 1, Link Then to Go and Link who touched it, on the scene's rules.
+    h.app.start_guide(&COIN_NOTICE);
     h.app.guide_next();
     press(&mut h, r#"click Button "Logic""#);
     open_scene_rules(&mut h.app);
@@ -3497,16 +3596,12 @@ fn steps_wait_until_they_are_done() {
     press(&mut h, r#"click Button "If""#);
     press(&mut h, r#"click DisclosureTriangle "Values""#);
     press(&mut h, r#"click Button "Is the player""#);
-    assert_eq!(
-        step(&h),
-        Some(1),
-        "Notice the player ticked before its links"
-    );
+    assert_eq!(step(&h), Some(4), "the links ticked before they were made");
     link_player(&mut h.app);
     h.step(&Press::Wait(3));
-    assert_eq!(
-        step(&h),
-        Some(2),
-        "Notice the player didn't tick on its links"
+    assert!(
+        step(&h).is_none(),
+        "Coin 1 didn't finish on its links: step {:?}",
+        step(&h)
     );
 }

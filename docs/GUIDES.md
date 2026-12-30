@@ -77,7 +77,9 @@ the `guide/` folder next to it. The design is
 | | Make things fall and roll | Hills |
 | | Choose your player | Hills |
 | | Make a coin | Hills |
-| | Make the coin count | Hills, a coin and a Coin sound |
+| | Coin 1: notice the player | Hills, a coin and a Coin sound |
+| | Coin 2: a sound, then the coin goes | A coin whose rules notice the player |
+| | Coin 3: count each coin | A coin that plays its sound, sends Coin and goes |
 | | Make a main menu and a HUD | Hills |
 | | Win and lose | Coin hunt so far |
 | | Place more coins | Coin hunt so far |
@@ -117,12 +119,13 @@ the `guide/` folder next to it. The design is
 | | Send a character and a shot to Unity | Hills |
 | | Send menus and HUD to Godot and Unity | Hills |
 
-The paths (`guide/paths.rs`): A world to walk around, A small game, Phone
+The paths (`guide/paths.rs`): A world to walk around, A small game 1 and 2, Phone
 mini games: tilt and twist, Phone mini games: swing and point, Models for a game, A character that moves, Pictures and video. A
 path has 2 to 10 guides.
 
-**A small game** makes Coin hunt, ten guides in one scene: Make a new
-terrain, Choose your player, Make a coin, Make a sound, Make the coin count,
+**A small game 1** and **A small game 2** make Coin hunt, twelve guides in
+one scene. Part 1: Make a new terrain, Choose your player, Make a coin, Make
+a sound, then Coin 1, 2 and 3 (one window a step, every dot named). Part 2:
 Make a main menu and a HUD, Win and lose, Place more coins, Play-test and
 save your game, Build your game. Each coin's rules notice the player, play
 the Coin sound, send the message Coin and destroy the coin; the whole
@@ -296,7 +299,7 @@ Phone mini games guides have them. Change it with the step.
   those and checks the step ticked. A renamed button or a sign that no
   longer fires fails with the step, what is on screen and what the bottom
   bar said. It also checks Help > Guides starts a guide and a path goes on
-  to its next guide, and does **all of A small game in one scene**, from
+  to its next guide, and does **all of A small game 1 and 2 in one scene**, from
   the first guide to the last with no practice scenes, then plays the game
   it made: five coins must win and standing still must run out of time
   (`GUIDE=small_game` runs only that). It does **all of Phone mini games**
