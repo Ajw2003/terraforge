@@ -415,3 +415,4 @@ how a new feature adds itself: [docs/TESTING.md](docs/TESTING.md).
 | `docs/ENGINE-EXPORTS.md` | Scene exports for Godot, Unreal and USD: files and axis rules |
 | `docs/TESTING.md` | Tests and the app tester: running it, saved crashes, adding a feature |
 | `docs/PROJECT-FILES.md` | Scene files, autosave, and how a feature adds itself to saves |
+| `docs/MCP.md` | The MCP connector: AI agents reading and building scenes, and adding a tool |

@@ -1,0 +1,181 @@
+//! The MCP connector: `terraforge --mcp [scene.tfscene]` lets an AI app
+//! (Claude Desktop, Claude Code or any app that speaks MCP) read and build
+//! a scene with tools. It speaks JSON-RPC 2.0, one message a line, on
+//! stdin and stdout, as MCP's stdio transport asks, so stdout carries
+//! nothing else.
+//!
+//! This is way B of the design (docs/design/2026-12-30-mcp-connector-design.md):
+//! the editor with no window, opening the scene file itself. Tools call
+//! the same `EditorApp` code the buttons call, so an agent can do nothing
+//! the editor can't. docs/MCP.md says how to add it to an AI app.
+
+mod look;
+#[cfg(test)]
+mod tests;
+
+use crate::app::EditorApp;
+use serde_json::{Value as Json, json};
+use std::io::{BufRead, Write};
+use std::path::Path;
+
+/// MCP versions this connector speaks, newest first.
+const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// What the agent reads first, before any tool.
+const INSTRUCTIONS: &str = "Terra Forge is a game engine made to be easy to learn. \
+Look before you change: scene_overview lists everything in the scene, get_thing tells \
+one thing in full. Things are named by ids like model:3, object:7, sound:2, group:4 \
+and player. Positions are metres, x and z across the ground, y up.";
+
+/// One tool the agent can call.
+pub struct Tool {
+    pub name: &'static str,
+    /// What the agent reads to decide when to use it, like a hover note.
+    pub note: &'static str,
+    /// The JSON Schema of its arguments.
+    pub args: fn() -> Json,
+    pub call: fn(&mut EditorApp, &Json) -> Result<Json, String>,
+}
+
+/// Every tool, in the order the agent sees them.
+pub fn tools() -> Vec<Tool> {
+    look::TOOLS.into_iter().collect()
+}
+
+/// The editor with no window, as the editor starts: same folders for
+/// materials, models and prefabs, and a new scene or the one given.
+pub fn headless(work_dir: std::path::PathBuf, scene: Option<&Path>) -> Result<EditorApp, String> {
+    let mut app = EditorApp::start(
+        work_dir,
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        None,
+    );
+    tf_logic::player_code::add_to(&mut app.logic.behaviours);
+    app.logic.after_load();
+    if let Some(path) = scene
+        && !app.open_scene(path)
+    {
+        return Err(app.message.clone());
+    }
+    Ok(app)
+}
+
+/// Run the connector until the AI app closes stdin. Returns the exit code.
+pub fn run(scene: Option<&Path>) -> i32 {
+    crate::start_folder::use_documents_when_packaged();
+    if let Some(dir) = windows_work_dir() {
+        std::env::set_current_dir(dir).ok();
+    }
+    let work_dir = std::env::current_dir().unwrap_or_default();
+    let mut app = match headless(work_dir, scene) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("{e}");
+            return 1;
+        }
+    };
+    let tools = tools();
+    let mut out = std::io::stdout().lock();
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        if let Some(reply) = answer(&mut app, &tools, &line) {
+            // A closed stdout means the AI app has gone.
+            if writeln!(out, "{reply}").and_then(|_| out.flush()).is_err() {
+                break;
+            }
+        }
+    }
+    0
+}
+
+/// On Windows an AI app starts the connector in a folder of its own, but the
+/// editor's shortcuts start in Documents\TerraForge, where the materials,
+/// models and prefabs are. Use that folder when it is there, except in a
+/// build made with cargo (its program sits in a `target` folder).
+fn windows_work_dir() -> Option<std::path::PathBuf> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let exe = std::env::current_exe().ok()?;
+    if exe.components().any(|c| c.as_os_str() == "target") {
+        return None;
+    }
+    // shortcut: a Documents folder moved somewhere else is missed; then
+    // the AI app's own folder is used, as on the other systems.
+    ["OneDrive", "USERPROFILE"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(|home| {
+            std::path::PathBuf::from(home)
+                .join("Documents")
+                .join("TerraForge")
+        })
+        .find(|d| d.is_dir())
+}
+
+/// The reply to one line from the AI app, or None for a notification.
+pub fn answer(app: &mut EditorApp, tools: &[Tool], line: &str) -> Option<Json> {
+    let msg: Json = match serde_json::from_str(line) {
+        Ok(m) => m,
+        Err(e) => return Some(error(Json::Null, -32700, &format!("Not JSON: {e}"))),
+    };
+    // A message with no id is a notification: it gets no reply.
+    let id = msg.get("id")?.clone();
+    let method = msg.get("method").and_then(Json::as_str).unwrap_or("");
+    let params = msg.get("params").cloned().unwrap_or(Json::Null);
+    let result = match method {
+        "initialize" => {
+            let asked = params["protocolVersion"].as_str().unwrap_or("");
+            let version = VERSIONS
+                .iter()
+                .find(|v| **v == asked)
+                .unwrap_or(&VERSIONS[0]);
+            json!({
+                "protocolVersion": version,
+                "capabilities": { "tools": {} },
+                "serverInfo": { "name": "terraforge", "version": crate::updater::CURRENT_VERSION },
+                "instructions": INSTRUCTIONS,
+            })
+        }
+        "ping" => json!({}),
+        "tools/list" => json!({
+            "tools": tools.iter().map(|t| json!({
+                "name": t.name,
+                "description": t.note,
+                "inputSchema": (t.args)(),
+            })).collect::<Vec<_>>()
+        }),
+        "tools/call" => {
+            let name = params["name"].as_str().unwrap_or("");
+            let Some(tool) = tools.iter().find(|t| t.name == name) else {
+                return Some(error(
+                    id,
+                    -32602,
+                    &format!("There is no tool named {name:?}."),
+                ));
+            };
+            let args = params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            // A tool's mistake goes back to the agent as text it can read
+            // and fix, as MCP asks, not as a protocol error.
+            let (text, is_error) = match (tool.call)(app, &args) {
+                Ok(v) => (serde_json::to_string_pretty(&v).unwrap_or_default(), false),
+                Err(e) => (e, true),
+            };
+            json!({ "content": [{ "type": "text", "text": text }], "isError": is_error })
+        }
+        _ => return Some(error(id, -32601, &format!("Unknown method {method:?}."))),
+    };
+    Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+}
+
+fn error(id: Json, code: i64, message: &str) -> Json {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
+}
