@@ -211,6 +211,12 @@ open; the rest start folded.
   moved by Offset and following it as it moves. A repeating effect plays until **Stop effects**
   (`StopEffects(thing)`), which lets the particles already out fade. Effects are drawn over the
   view, so for now a hill or a wall doesn't hide them.
+- The **Colours and light** group changes how things look while playing (picture:
+  docs/design/unity-csharp/app-colours.png): **Set colour** (`SetColor(thing, color)`, Unity's
+  `renderer.material.color`) multiplies a thing's own colours by a colour, so white shows it as
+  made, on Library objects, Model-mode models and their copies. **Set sun colour**
+  (`SetSunColor(color)`) and **Set sun brightness** (`SetSunBrightness(1f)`) change the sunlight;
+  the sky keeps its own colours. Stop puts everything back. There are no lamps yet, only the sun.
 - See **Types and variables** below for fields, local variables and constants.
 
 ## The player's own code

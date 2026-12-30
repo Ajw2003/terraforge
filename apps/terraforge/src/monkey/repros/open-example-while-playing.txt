@@ -1,0 +1,7 @@
+# Found by the app tester (MONKEY_SEED=2).
+# Failure: check "play was given the physics settings the Inspector shows" failed: model Coin: the Inspector shows Coin as a trigger zone, play still had the old scene's settings.
+# Opening the example game while playing kept play running with the old scene's things.
+setup "Model mode with a cube and a sphere"
+click Button "File"
+key F5
+click Button "Open an example game"

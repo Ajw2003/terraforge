@@ -41,7 +41,7 @@ pub use node::{
 };
 pub use others::{link_scene, scene_issues};
 pub use run::{
-    ANIMATIONS, AnimDo, Animation, EffectDo, Game, GameFrame, KeyChange, LogicError,
+    ANIMATIONS, AnimDo, Animation, EffectDo, Game, GameFrame, KeyChange, LogicError, Looks,
     MAX_RUNS_A_STEP, ScreenChange, SoundDo, SoundPlay, find_sound, sound_key,
 };
 pub use saved::{SavedValue, SavedValues};

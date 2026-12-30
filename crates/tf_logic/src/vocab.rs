@@ -399,13 +399,15 @@ pub enum Group {
     Animation,
     /// Particle effects: Unity's ParticleSystem.
     Effects,
+    /// A thing's colour and the sun's light: Unity's material.color and Light.
+    Looks,
     /// Walking, jumping, facing and animating the player: Unity's
     /// CharacterController and Animator.
     Player,
 }
 
 impl Group {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Events,
         Self::Input,
         Self::Player,
@@ -428,6 +430,7 @@ impl Group {
         Self::Sound,
         Self::Animation,
         Self::Effects,
+        Self::Looks,
         Self::Phones,
     ];
 
@@ -456,6 +459,7 @@ impl Group {
             Self::Animation => "Animation clips",
             Self::Player => "The player",
             Self::Effects => "Effects",
+            Self::Looks => "Colours and light",
         }
     }
 
@@ -507,6 +511,9 @@ impl Group {
             }
             Self::Physics => {
                 "Moving things with physics and asking physics what is where, as Unity's Rigidbody and Physics do: velocity, forces, gravity, rays and things near a point. Works on things whose Moves is Pushed by physics."
+            }
+            Self::Looks => {
+                "Changing how things look while playing, as Unity's material.color and the sun's Light: a thing that flashes red when hit, a door that turns green when it opens, a sunset the game makes. Works on Library objects and Model-mode models."
             }
             Self::Effects => {
                 "Starting and stopping the scene's particle effect while playing, as Unity's ParticleSystem: sparks on a hit, smoke from a chimney, a burst when a coin is picked up. Make the effect in Effects mode."
@@ -757,6 +764,10 @@ pub enum Op {
     // ---- Effects: Unity's ParticleSystem ----
     PlayEffect,
     StopEffects,
+    // ---- Colours and light: Unity's material.color and Light ----
+    SetColour,
+    SetSunColour,
+    SetSunBrightness,
     FieldOf,
     SetFieldOf,
     CallOn,
@@ -839,7 +850,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 254] = [
+    pub const ALL: [Op; 257] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::EveryFrame,
@@ -1043,6 +1054,9 @@ impl Op {
         Op::IsClipPlaying,
         Op::PlayEffect,
         Op::StopEffects,
+        Op::SetColour,
+        Op::SetSunColour,
+        Op::SetSunBrightness,
         Op::EveryCopyOf,
         Op::FindByName,
         Op::MakeRotation,
@@ -3379,6 +3393,33 @@ impl Op {
                 G::Effects,
                 "Stops the effects playing on the thing, as Unity's ParticleSystem.Stop: no new particles, and those out fade as they would. An empty Thing is the thing these rules are on.",
                 const { &[GO, pin("Thing", Thing)] },
+                THEN,
+                None,
+            ),
+            Op::SetColour => w(
+                "Set colour",
+                "SetColor",
+                G::Looks,
+                "Tints the thing with a colour while playing, as Unity's renderer.material.color: its own colours are multiplied by this one, so white shows it as made and red makes it red. An empty Thing is the thing these rules are on. Stop puts its colours back.",
+                const { &[GO, pin("Thing", Thing), pin("Color", Color)] },
+                THEN,
+                None,
+            ),
+            Op::SetSunColour => w(
+                "Set sun colour",
+                "SetSunColor",
+                G::Looks,
+                "Changes the colour of the sunlight while playing, as Unity's RenderSettings.sun.color: an orange sunset, a cold blue night. The sky keeps its own colours. Stop gives the scene its weather's light back.",
+                const { &[GO, pin("Color", Color)] },
+                THEN,
+                None,
+            ),
+            Op::SetSunBrightness => w(
+                "Set sun brightness",
+                "SetSunBrightness",
+                G::Looks,
+                "Makes the sunlight brighter or darker while playing, as Unity's RenderSettings.sun.intensity: 1 as the weather has it, 0 no sunlight, 2 twice as bright. Stop puts it back.",
+                const { &[GO, pin("Brightness", Number)] },
                 THEN,
                 None,
             ),

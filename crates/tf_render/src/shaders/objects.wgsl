@@ -11,7 +11,8 @@ struct ObjectIn {
     @location(4) m1: vec4<f32>,
     @location(5) m2: vec4<f32>,
     @location(6) m3: vec4<f32>,
-    // Preview colour (rgb) and see-through amount (a). Unused for solid objects.
+    // Preview colour (rgb) and see-through amount (a). On solid objects an a
+    // above 0 multiplies their colours by rgb (Set colour while playing).
     @location(7) tint: vec4<f32>,
 };
 
@@ -58,7 +59,11 @@ fn shade_object(in: ObjectOut, front: bool) -> vec3<f32> {
 
 @fragment
 fn fs_object(in: ObjectOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    return vec4<f32>(shade_object(in, front), 1.0);
+    var o = in;
+    if (in.tint.a > 0.0) {
+        o.color = in.color * in.tint.rgb;
+    }
+    return vec4<f32>(shade_object(o, front), 1.0);
 }
 
 // Preview ghosts: the object's shape, washed in the preview colour, see-through.

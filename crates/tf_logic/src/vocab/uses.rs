@@ -48,6 +48,13 @@ impl Op {
             Op::FromJson => {
                 "Loading a save slot: Load string the text, then turn it back into your struct."
             }
+            Op::SetColour => {
+                "A thing that flashes red when it is hit, or a switch that turns green when it is on."
+            }
+            Op::SetSunColour => "A sunset or a dark, blue night that the game brings on.",
+            Op::SetSunBrightness => {
+                "A storm that darkens the day, or the lights going out in a horror game."
+            }
             Op::PlayEffect => {
                 "Sparks when a sword hits, a puff of smoke when an enemy is destroyed, a glow on a pickup."
             }

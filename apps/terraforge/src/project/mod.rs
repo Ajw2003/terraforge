@@ -444,8 +444,12 @@ impl EditorApp {
         problems
     }
 
-    /// Before the scene is replaced: put unsaved changes in the autosave.
+    /// Before the scene is replaced: stop play, which would go on with the
+    /// old scene's things, and put unsaved changes in the autosave.
     fn keep_unsaved_before_replacing(&mut self) -> Option<PathBuf> {
+        if self.playing() {
+            self.stop_play(None);
+        }
         if self.has_unsaved_changes() {
             self.flush_material_edits();
             self.flush_texture_edits();

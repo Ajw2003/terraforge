@@ -598,14 +598,18 @@ impl EditorApp {
         self.perf.lap_upload(UploadPart::Plants);
     }
 
-    fn frame_settings(&self, aspect: f32) -> FrameSettings {
-        self.scene_frame(
+    pub(crate) fn frame_settings(&self, aspect: f32) -> FrameSettings {
+        let mut f = self.scene_frame(
             &self.camera,
             &self.shown_weather(),
             self.shown_clock(),
             aspect,
             true,
-        )
+        );
+        if let Some(s) = &self.play.session {
+            sun_light(&mut f.weather.light_color, s.game.looks());
+        }
+        f
     }
 
     /// What the renderer needs to draw the scene from `camera` with
@@ -688,5 +692,17 @@ impl EditorApp {
             // Callers that know the picture size set it.
             picture_height: 0,
         }
+    }
+}
+
+/// Set sun colour and Set sun brightness, over the weather's sunlight.
+fn sun_light(light: &mut [f32; 4], looks: &tf_logic::Looks) {
+    if let Some(c) = looks.sun_colour {
+        // Keep the weather's strength, so a colour alone doesn't brighten night.
+        let strength = light[..3].iter().copied().fold(0.0f32, f32::max);
+        light[..3].copy_from_slice(&c.map(|x| x * strength));
+    }
+    if let Some(b) = looks.sun_brightness {
+        light[..3].iter_mut().for_each(|x| *x *= b);
     }
 }

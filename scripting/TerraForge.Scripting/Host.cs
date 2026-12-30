@@ -538,6 +538,27 @@ namespace TerraForge
             w.WriteEndArray();
         });
 
+        internal static void Colour(ulong id, Color c) => commands.Add(w =>
+        {
+            w.WriteStartArray("color");
+            w.WriteNumberValue(id);
+            w.WriteNumberValue(c.r);
+            w.WriteNumberValue(c.g);
+            w.WriteNumberValue(c.b);
+            w.WriteEndArray();
+        });
+
+        internal static void SunColour(Color c) => commands.Add(w =>
+        {
+            w.WriteStartArray("sun_color");
+            w.WriteNumberValue(c.r);
+            w.WriteNumberValue(c.g);
+            w.WriteNumberValue(c.b);
+            w.WriteEndArray();
+        });
+
+        internal static void SunBrightness(float b) => commands.Add(w => w.WriteNumber("sun_brightness", b));
+
         internal static void Animation(string what, string clip, float value) => commands.Add(w =>
         {
             w.WriteStartArray("animation");

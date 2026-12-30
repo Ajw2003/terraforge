@@ -27,6 +27,8 @@ struct MaterialOut {
     @location(5) mx: vec3<f32>,
     @location(6) my: vec3<f32>,
     @location(7) mz: vec3<f32>,
+    // Set colour's tint while playing, when a is above 0.
+    @location(8) tint: vec4<f32>,
 };
 
 @vertex
@@ -43,6 +45,7 @@ fn vs_object_material(in: ObjectIn) -> MaterialOut {
     out.mx = in.m0.xyz;
     out.my = in.m1.xyz;
     out.mz = in.m2.xyz;
+    out.tint = in.tint;
     return out;
 }
 
@@ -147,7 +150,10 @@ fn fs_object_material(in: MaterialOut, @builtin(front_facing) front: bool) -> @l
     s.time = weather.time.x;
     s.light_dir = normalize(weather.light_dir.xyz);
     s.light_color = weather.light_color.rgb * cloud_shadow(in.world);
-    let m = material_surface(s);
+    var m = material_surface(s);
+    if (in.tint.a > 0.0) {
+        m.base_color = m.base_color * in.tint.rgb;
+    }
 
     if (TF_CUT_OUT && m.opacity < TF_CUTOUT_LEVEL) {
         discard;

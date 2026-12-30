@@ -79,8 +79,8 @@ Have = works now. Partial = some of it. Missing = not there. Elsewhere = another
 | `Animator`: play a clip, crossfade, speed, clip ended | Animation clips group and The player's Play animation, on the Third-person character | Partial |
 | Play a Timeline (`PlayableDirector`) | None | Missing |
 | Particle effects (`ParticleSystem.Play`) | Play effect, Stop effects (the scene's effect, on a thing) | Have |
-| Change a colour or material (`renderer.material.color`) | None | Missing |
-| Lights on and off, colour, brightness | None | Missing |
+| Change a colour or material (`renderer.material.color`) | Set colour tints a Library object, a model or a copy | Partial (colour only, not the material) |
+| Lights on and off, colour, brightness | Set sun colour, Set sun brightness (the sun only: there are no lamps yet) | Partial |
 | **Camera and UI** | | |
 | Camera follow, look, field of view, shake, switch camera | Player camera only, set by the play mode | Missing |
 | UI: show a screen, buttons, text and bars from fields | Show screen, Hide screen, When a button is pressed, fill-ins and bars read fields | Have |
@@ -300,3 +300,8 @@ Slice 2 comes as two PRs, so each is small enough to check properly.
 - **8c, effects:** the Effects group, Unity's ParticleSystem: Play effect and Stop effects run
   the scene's effect on a thing while playing, drawn over the view. Colours and lights (8d)
   need the renderer to tint solid things and to have lights of its own, so they come next.
+- **8d, colours and light:** the Colours and light group: Set colour (`renderer.material.color`)
+  tints a Library object, a Model-mode model or a copy of either while playing, and Set sun
+  colour and Set sun brightness change the sunlight. The renderer now multiplies a solid
+  object's colours by its instance tint when the tint's alpha is above 0. Lamps (point and
+  spot lights) need lights in the renderer, so they wait for a slice of their own.

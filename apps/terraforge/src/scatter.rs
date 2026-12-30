@@ -77,8 +77,10 @@ pub struct Scatter {
     /// While playing: where moving copies are now, by id. Not saved.
     pub play_poses: Option<HashMap<u64, (tf_play::Pose, f32)>>,
     /// While playing: copies game rules made, as (the placed object copied,
-    /// where it is, size). Not saved.
-    pub play_copies: Vec<(u64, tf_play::Pose, f32)>,
+    /// where it is, size, Set colour's tint or none). Not saved.
+    pub play_copies: Vec<(u64, tf_play::Pose, f32, Option<[f32; 3]>)>,
+    /// While playing: Set colour's tints on placed objects, by id. Not saved.
+    pub play_tints: HashMap<u64, [f32; 3]>,
     /// Object meshes the renderer has not received yet.
     pending_meshes: Vec<AssetId>,
     thumbnails: HashMap<AssetId, egui::TextureHandle>,
@@ -109,6 +111,7 @@ impl Scatter {
             timeline_moves: Vec::new(),
             play_poses: None,
             play_copies: Vec::new(),
+            play_tints: HashMap::new(),
             thumbnails: HashMap::new(),
         };
         let problem = scatter.load_models_folder();
@@ -318,7 +321,7 @@ impl Scatter {
                 .filter(|i| playing || !hidden.contains(&i.id))
                 .map(|i| moves.iter().find(|m| m.id == i.id).unwrap_or(i));
             let batches = match &s.play_poses {
-                Some(poses) => play_batch(shown, terrain, poses, &s.play_copies),
+                Some(poses) => play_batch(shown, terrain, poses, &s.play_copies, &s.play_tints),
                 None => batch(shown, terrain, [0.0; 4]),
             };
             renderer.set_objects(device, queue, &batches);
@@ -1017,8 +1020,11 @@ fn play_batch<'a>(
     items: impl Iterator<Item = &'a Instance>,
     ground: &tf_terrain::Heightmap,
     poses: &HashMap<u64, (tf_play::Pose, f32)>,
-    copies: &[(u64, tf_play::Pose, f32)],
+    copies: &[(u64, tf_play::Pose, f32, Option<[f32; 3]>)],
+    tints: &HashMap<u64, [f32; 3]>,
 ) -> Vec<(u32, Vec<InstanceData>)> {
+    // A solid object's tint multiplies its colours when its alpha is above 0.
+    let tint = |c: Option<&[f32; 3]>| c.map_or([0.0; 4], |c| [c[0], c[1], c[2], 1.0]);
     let mut groups: HashMap<u32, Vec<InstanceData>> = HashMap::new();
     // Which object each placed copy is, for the copies made from it.
     let mut object_of: HashMap<u64, u32> = HashMap::new();
@@ -1033,13 +1039,13 @@ fn play_batch<'a>(
         groups
             .entry(i.object)
             .or_default()
-            .push(InstanceData::new(t, [0.0; 4]));
+            .push(InstanceData::new(t, tint(tints.get(&i.id))));
     }
-    for (original, pose, scale) in copies {
+    for (original, pose, scale, colour) in copies {
         if let Some(&object) = object_of.get(original) {
             groups.entry(object).or_default().push(InstanceData::new(
                 crate::play::play_transform(pose, *scale),
-                [0.0; 4],
+                tint(colour.as_ref()),
             ));
         }
     }

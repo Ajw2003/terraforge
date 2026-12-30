@@ -622,6 +622,16 @@ impl<'a> Writer<'a> {
                 self.line(Some(id), format!("StopEffects({});", arg(self, 1)));
                 self.chain(event, then);
             }
+            Op::SetColour => {
+                let s = format!("SetColor({}, {});", arg(self, 1), arg(self, 2));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
+            Op::SetSunColour | Op::SetSunBrightness => {
+                let s = format!("{}({});", k.op.word().csharp, arg(self, 1));
+                self.line(Some(id), s);
+                self.chain(event, then);
+            }
             Op::StopClip => {
                 self.line(Some(id), "StopClip();".into());
                 self.chain(event, then);
