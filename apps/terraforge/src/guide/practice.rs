@@ -206,6 +206,7 @@ pub static PHONE_MARBLE_GOAL: Practice = Practice {
         };
         if let Some(m) = a.models.doc.list.get_mut(id) {
             m.transform.translation.x += 5.0;
+            m.transform.scale = tf_core::glam::Vec3::new(2.0, 1.0, 2.0);
         }
         let key = crate::physics_ui::model_key(id);
         a.physics.by_key.insert(
@@ -244,5 +245,217 @@ pub static PHONE_MARBLE_GOAL: Practice = Practice {
         a.logic.behaviours.insert(key, vec![b]);
         a.models.generation += 1;
         a.history = Default::default();
+    },
+};
+
+/// Add one of Add a shape's shapes by its name, named `name`, sized `size`
+/// and moved `by` from where Add puts it, with these physics settings.
+/// Gives its key for rules and physics.
+fn add_model(
+    a: &mut EditorApp,
+    shape: &str,
+    name: &str,
+    size: [f32; 3],
+    by: tf_core::glam::Vec3,
+    physics: tf_physics::Settings,
+) -> String {
+    let preset = tf_model::Primitive::presets()
+        .into_iter()
+        .find(|(n, _)| *n == shape)
+        .map(|(_, p)| p)
+        .unwrap_or(tf_model::Primitive::Cube { size: 1.0 });
+    a.add_shape(name, preset);
+    let Some(id) = a.models.doc.active else {
+        return String::new();
+    };
+    if let Some(m) = a.models.doc.list.get_mut(id) {
+        m.transform.scale = size.into();
+        m.transform.translation += by;
+    }
+    let key = crate::physics_ui::model_key(id);
+    a.physics.by_key.insert(key.clone(), physics);
+    a.models.generation += 1;
+    key
+}
+
+/// Give the model with `key` rules called `name`: these boxes (op and its
+/// name), these links (box, its right dot, box, its left dot) and these
+/// numbers typed in (box, its left dot, number), tidied into columns.
+fn add_rules(
+    a: &mut EditorApp,
+    key: &str,
+    name: &str,
+    boxes: &[(tf_logic::Op, &str)],
+    links: &[(usize, usize, usize, usize)],
+    numbers: &[(usize, usize, f32)],
+) {
+    use tf_graph::{InPin, OutPin};
+    let mut g = tf_graph::Graph::new();
+    let ids: Vec<_> = boxes
+        .iter()
+        .map(|(op, n)| {
+            let mut node = tf_logic::LogicNode::new(*op);
+            if !n.is_empty() {
+                node.name = (*n).into();
+            }
+            g.add(node, [0.0, 0.0])
+        })
+        .collect();
+    for &(f, fp, t, tp) in links {
+        let _ = g.connect(
+            OutPin {
+                node: ids[f],
+                pin: fp,
+            },
+            InPin {
+                node: ids[t],
+                pin: tp,
+            },
+        );
+    }
+    for &(b, pin, v) in numbers {
+        if let Some(n) = g.node_mut(ids[b]) {
+            n.kind.values[pin] = Some(tf_logic::Value::Number(v));
+        }
+    }
+    tf_graph::auto_arrange(
+        &mut g,
+        crate::graph_view::node_size,
+        tf_graph::ArrangeSpacing::default(),
+        ids.first().copied(),
+    );
+    let mut b = tf_logic::Behaviour {
+        name: name.into(),
+        graph: g,
+        ..Default::default()
+    };
+    b.declare_missing();
+    a.logic.behaviours.insert(key.into(), vec![b]);
+}
+
+/// A scene ready for phone games, in Model mode with Look around.
+fn phone_ready_in_model_mode(a: &mut EditorApp) {
+    (PHONE_READY.build)(a);
+    a.set_mode(crate::layout::Mode::Model);
+    a.tool = crate::app::Tool::Look;
+}
+
+use tf_logic::Op as O;
+
+/// The needle's turning boxes: Every step into Set rotation, Rotation from
+/// angles into its To.
+const NEEDLE_BOXES: [(O, &str); 3] = [
+    (O::EveryStep, ""),
+    (O::SetRotation, ""),
+    (O::MakeRotation, ""),
+];
+const NEEDLE_LINKS: [(usize, usize, usize, usize); 2] = [(0, 0, 1, 0), (2, 0, 1, 2)];
+
+/// The needle with Phone twist through Times (B -90) into Y.
+const TWIST_BOXES: [(O, &str); 5] = [
+    (O::EveryStep, ""),
+    (O::SetRotation, ""),
+    (O::MakeRotation, ""),
+    (O::PhoneTwist, ""),
+    (O::Multiply, ""),
+];
+const TWIST_LINKS: [(usize, usize, usize, usize); 4] =
+    [(0, 0, 1, 0), (2, 0, 1, 2), (3, 0, 4, 0), (4, 0, 2, 1)];
+
+fn needle(a: &mut EditorApp, twists: bool) -> String {
+    phone_ready_in_model_mode(a);
+    let key = add_model(
+        a,
+        "Cube",
+        "Needle",
+        [3.0, 0.2, 1.0],
+        Default::default(),
+        Default::default(),
+    );
+    if twists {
+        add_rules(
+            a,
+            &key,
+            "Needle",
+            &TWIST_BOXES,
+            &TWIST_LINKS,
+            &[(4, 1, -90.0)],
+        );
+    } else {
+        add_rules(a, &key, "Needle", &NEEDLE_BOXES, &NEEDLE_LINKS, &[]);
+    }
+    key
+}
+
+/// What Twist part 1 leaves you with: a needle that turns every step.
+pub static NEEDLE_TURNS: Practice = Practice {
+    what: "A scene ready for phone games, with a long thin needle that turns every step.",
+    build: |a| {
+        needle(a, false);
+        a.history = Default::default();
+    },
+};
+
+/// What Twist part 2 leaves you with: a needle that turns as the phone twists.
+pub static NEEDLE_TWISTS: Practice = Practice {
+    what: "A needle that turns as you twist the pretend phone like a key.",
+    build: |a| {
+        needle(a, true);
+        a.history = Default::default();
+    },
+};
+
+/// The door's boxes: When a phone button is pressed, If, Hide, Buzz phone,
+/// then Phone twist, Take away, Abs and Is less than.
+const DOOR_BOXES: [(O, &str); 8] = [
+    (O::PhoneButtonPressed, ""),
+    (O::If, ""),
+    (O::Hide, ""),
+    (O::BuzzPhone, ""),
+    (O::PhoneTwist, ""),
+    (O::Subtract, ""),
+    (O::Abs, ""),
+    (O::IsLess, ""),
+];
+
+fn door(a: &mut EditorApp, boxes: usize, links: &[(usize, usize, usize, usize)]) {
+    needle(a, true);
+    let key = add_model(
+        a,
+        "Cube",
+        "Door",
+        [2.0, 3.0, 1.0],
+        tf_core::glam::Vec3::new(3.0, 0.0, 0.0),
+        Default::default(),
+    );
+    add_rules(a, &key, "Door", &DOOR_BOXES[..boxes], links, &[]);
+    a.history = Default::default();
+}
+
+/// What Twist part 3 leaves you with: the twisting needle, and a door with
+/// four boxes not linked yet.
+pub static SAFE_DOOR_BOXES: Practice = Practice {
+    what: "The twisting needle, and a door whose rules have four boxes waiting to be linked.",
+    build: |a| door(a, 4, &[]),
+};
+
+/// What Twist part 4 leaves you with: the door's boxes all linked, with
+/// the secret spot's numbers still to type.
+pub static SAFE_LINKED: Practice = Practice {
+    what: "The twisting needle, and a door whose boxes are all linked, with its two numbers still to type.",
+    build: |a| {
+        door(
+            a,
+            8,
+            &[
+                (0, 0, 1, 0),
+                (1, 0, 2, 0),
+                (1, 1, 3, 0),
+                (4, 0, 5, 0),
+                (5, 0, 6, 0),
+                (6, 0, 7, 0),
+                (7, 0, 1, 1),
+            ],
+        )
     },
 };

@@ -320,6 +320,11 @@ impl GraphView {
         self.last_rect
     }
 
+    /// How far the canvas is moved, in points.
+    pub fn pan(&self) -> Vec2 {
+        self.pan
+    }
+
     /// How far the canvas is zoomed in: 1 is the boxes' own size.
     pub fn zoom(&self) -> f32 {
         self.zoom

@@ -449,15 +449,19 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         ],
         "phone_marble_goal" => &[
             p!(
-                &[TopBar, Inspector],
-                &[Press("Play"), Press("Phones"), Slider("Lean right")]
-            ),
-            p!(
                 &[Inspector],
                 &[
                     Choose("Add a shape", "Cylinder"),
                     Press("Add"),
                     Type("Name", "Goal")
+                ]
+            ),
+            p!(
+                &[Inspector],
+                &[
+                    Open("Place, turn and size"),
+                    Type("Size", "2"),
+                    Type("z", "2")
                 ]
             ),
             p!(&[Tools, View], &[Tool("Move"), Gizmo]),
@@ -488,6 +492,10 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             ),
         ],
         "phone_marble_wall" => &[
+            p!(
+                &[TopBar, Inspector],
+                &[Press("Play"), Press("Phones"), Slider("Lean right")]
+            ),
             p!(
                 &[Inspector],
                 &[
@@ -521,46 +529,138 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         ],
         "phone_safe" => &[
             p!(
-                &[View, Inspector],
+                &[Inspector],
                 &[
-                    Keys("W A S D"),
                     Choose("Add a shape", "Cube"),
-                    Type("Size", "3, 0.2, 0.2")
+                    Press("Add"),
+                    Type("Name", "Needle")
                 ]
             ),
             p!(
-                &[TopBar, Library],
+                &[Inspector],
                 &[
-                    Press("Logic"),
+                    Open("Place, turn and size"),
+                    Type("Size", "3"),
+                    Type("y", "0.2")
+                ]
+            ),
+            p!(&[Tools, View], &[Tool("Move"), Gizmo]),
+            p!(
+                &[Library],
+                &[
+                    Press("Logic list"),
                     Choose("Game rules on", "Model: Needle"),
+                    Press("Add a behaviour")
+                ]
+            ),
+            p!(&[Library, View], &[Press("Boxes"), Press("Every step")]),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "set rotation"), Press("Set rotation")]
+            ),
+            p!(
+                &[Library, View],
+                &[
+                    Type("Search boxes", "rotation from angles"),
+                    Press("Rotation from angles")
+                ]
+            ),
+            p!(
+                &[View],
+                &[
+                    Wire("Every step", "Then", "Set rotation", "Go"),
+                    Wire("Rotation from angles", "Rotation", "Set rotation", "To")
+                ]
+            ),
+        ],
+        "phone_safe_twist" => &[
+            p!(
+                &[Library],
+                &[
+                    Press("Logic list"),
+                    Choose("Game rules on", "Model: Needle")
+                ]
+            ),
+            p!(
+                &[Library, View],
+                &[
+                    Press("Boxes"),
+                    Type("Search boxes", "phone twist"),
+                    Press("Phone twist")
+                ]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "times"), Press("Times")]
+            ),
+            p!(
+                &[View],
+                &[
+                    Wire("Phone twist", "Twist", "Times", "A"),
+                    Wire("Times", "Result", "Rotation from angles", "Y")
+                ]
+            ),
+            p!(&[View, Inspector], &[Press("Times"), Type("B", "-90")]),
+            p!(
+                &[TopBar, Inspector],
+                &[Press("Play"), Press("Phones"), Slider("Lean right")]
+            ),
+        ],
+        "phone_safe_door" => &[
+            p!(
+                &[Inspector],
+                &[
+                    Choose("Add a shape", "Cube"),
+                    Press("Add"),
+                    Type("Name", "Door")
+                ]
+            ),
+            p!(
+                &[Inspector],
+                &[
+                    Open("Place, turn and size"),
+                    Type("Size", "2"),
+                    Type("y", "3")
+                ]
+            ),
+            p!(&[Tools, View], &[Tool("Move"), Gizmo]),
+            p!(
+                &[Library],
+                &[
+                    Press("Logic list"),
+                    Choose("Game rules on", "Model: Door"),
                     Press("Add a behaviour")
                 ]
             ),
             p!(
                 &[Library, View],
                 &[
-                    Wire("Every step", "Then", "Set rotation", "Go"),
-                    Wire("Rotation from angles", "Rotation", "Set rotation", "To")
+                    Press("Boxes"),
+                    Type("Search boxes", "phone button"),
+                    Press("When a phone button is pressed")
                 ]
             ),
+            p!(&[Library, View], &[Type("Search boxes", "if"), Press("If")]),
             p!(
-                &[Library, View, Inspector],
-                &[
-                    Wire("Phone twist", "Twist", "Times", "A"),
-                    Wire("Times", "Result", "Rotation from angles", "Y"),
-                    Type("B", "-90")
-                ]
-            ),
-            p!(
-                &[TopBar, Inspector, View],
-                &[
-                    Type("Name", "Door"),
-                    Type("Size", "2, 3, 0.3"),
-                    Tool("Move")
-                ]
+                &[Library, View],
+                &[Type("Search boxes", "hide"), Press("Hide")]
             ),
             p!(
                 &[Library, View],
+                &[Type("Search boxes", "buzz phone"), Press("Buzz phone")]
+            ),
+        ],
+        "phone_safe_open" => &[
+            p!(
+                &[Library, View],
+                &[
+                    Press("Logic list"),
+                    Choose("Game rules on", "Model: Door"),
+                    Press("Tidy up")
+                ]
+            ),
+            p!(
+                &[View],
                 &[
                     Wire("When a phone button is pressed", "Then", "If", "Go"),
                     Wire("If", "Yes", "Hide", "Go"),
@@ -570,15 +670,54 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             p!(
                 &[Library, View],
                 &[
-                    Wire("Take away", "Left", "Abs", "A"),
+                    Press("Boxes"),
+                    Type("Search boxes", "phone twist"),
+                    Press("Phone twist")
+                ]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "take away"), Press("Take away")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "abs"), Press("Abs")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "is less than"), Press("Is less than")]
+            ),
+            p!(
+                &[View],
+                &[
+                    Wire("Phone twist", "Twist", "Take away", "A"),
+                    Wire("Take away", "Left", "Abs", "A")
+                ]
+            ),
+            p!(
+                &[View],
+                &[
+                    Press("Tidy up"),
                     Wire("Abs", "Result", "Is less than", "A"),
                     Wire("Is less than", "Result", "If", "Is it so")
                 ]
             ),
+        ],
+        "phone_safe_spot" => &[
+            p!(
+                &[Library],
+                &[Press("Logic list"), Choose("Game rules on", "Model: Door")]
+            ),
+            p!(&[View, Inspector], &[Press("Take away"), Type("B", "0.5")]),
+            p!(
+                &[View, Inspector],
+                &[Press("Is less than"), Type("B", "0.15")]
+            ),
             p!(
                 &[TopBar, Inspector],
-                &[Press("Phones"), Slider("Lean right"), Press("Hold A")]
+                &[Press("Play"), Press("Phones"), Slider("Lean right")]
             ),
+            p!(&[Inspector], &[Press("Hold A")]),
         ],
         "phone_bell" => &[
             p!(
