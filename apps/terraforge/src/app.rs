@@ -357,6 +357,8 @@ pub struct EditorApp {
     pub sound: crate::sound::SoundState,
     /// The prefab drawer and the prefabs folder (prefabs.rs).
     pub prefabs: crate::prefabs::PrefabsState,
+    /// The MCP connector's link to this window (Settings > AI agents).
+    pub live: crate::mcp::live::Live,
     /// The Terrain graph: its steps, their pictures and a running build.
     pub terrain_graph: crate::terrain_graph_ui::TerrainGraphState,
 }
@@ -511,6 +513,7 @@ impl EditorApp {
             sound: crate::sound::SoundState::new(&work_dir),
             prefabs: crate::prefabs::PrefabsState::load(work_dir.join("prefabs")),
             project: crate::project::ProjectState::new(work_dir),
+            live: Default::default(),
             help: Default::default(),
             physics: Default::default(),
             play: Default::default(),
@@ -1336,6 +1339,7 @@ impl eframe::App for EditorApp {
         self.handle_dropped_models(ui.ctx());
 
         self.poll_scripts(ui.ctx());
+        self.live_link_frame(ui.ctx());
         // Boxes and buttons follow renamed screens, buttons and objects.
         self.follow_links();
         self.spot_begin(ui.ctx());

@@ -236,7 +236,14 @@ fn check_scene(app: &mut EditorApp, _: &Json) -> Result<Json, String> {
 /// it is never dropped while threads end). None when the computer has none.
 static GPU: OnceLock<Option<(wgpu::Device, wgpu::Queue)>> = OnceLock::new();
 
+/// The open window's graphics card, when the connector works in a window:
+/// its 3D view's renderer lives there, so pictures must be drawn there too.
+pub static WINDOW_GPU: OnceLock<(wgpu::Device, wgpu::Queue)> = OnceLock::new();
+
 fn gpu() -> Option<(wgpu::Device, wgpu::Queue)> {
+    if let Some(g) = WINDOW_GPU.get() {
+        return Some(g.clone());
+    }
     GPU.get_or_init(|| {
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());

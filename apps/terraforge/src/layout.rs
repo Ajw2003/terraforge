@@ -21,7 +21,7 @@ use crate::app::{EditorApp, SceneItem, Tool};
 use crate::guide::{Spot, Spotted};
 use crate::help::{HelpTab, Note, Region};
 use crate::settings::{Detail, GuidePacing, HoverSpeed, Settings, Theme, WeatherView};
-use eframe::egui::{self, Align, Align2, Layout, RichText};
+use eframe::egui::{self, Align, Align2, IntoAtoms, Layout, RichText};
 use serde::{Deserialize, Serialize};
 
 /// The nine modes. A mode chooses which tools and settings are shown.
@@ -313,6 +313,16 @@ impl EditorApp {
     pub fn layout(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let g = self.layout_state.generation;
 
+        if self.live.connected() {
+            egui::Panel::top("ai_bar")
+                .exact_size(TOP_BAR_HEIGHT)
+                .frame(
+                    egui::Frame::new()
+                        .fill(egui::Color32::from_rgb(52, 40, 72))
+                        .inner_margin(egui::Margin::symmetric(8, 0)),
+                )
+                .show(ui, |ui| self.ai_bar(ui));
+        }
         let r = egui::Panel::top("top_bar")
             .exact_size(TOP_BAR_HEIGHT)
             .show(ui, |ui| self.top_bar(ui));
@@ -1581,14 +1591,24 @@ impl EditorApp {
             }
         }
         for (i, label) in recent.iter().enumerate() {
+            // An AI agent's changes (the MCP connector) carry a purple AI mark.
+            let (ai, label) = match label.strip_prefix("AI: ") {
+                Some(rest) => (true, format!(" {rest}")),
+                None => (false, label.clone()),
+            };
             let text = if i == 0 {
                 RichText::new(format!("{label} (last change)")).strong()
             } else {
                 RichText::new(label)
             };
+            let atoms = if ai {
+                (crate::ui_kit::tag(crate::mcp::live::AI_COLOUR, "AI"), text).into_atoms()
+            } else {
+                text.into_atoms()
+            };
             // The newest change is picked, like the open tab; the rest are boxes.
             if ui
-                .add(egui::Button::selectable(i == 0, text).min_size(wide))
+                .add(egui::Button::selectable(i == 0, atoms).min_size(wide))
                 .note("Undoes every change after this one.")
                 .clicked()
             {
@@ -1938,6 +1958,9 @@ fn settings_contents(ui: &mut egui::Ui, s: &mut Settings, fly_speed: &mut f32) {
         "While a scene has changes not saved, TerraForge keeps a copy in the autosave folder this often. 0 turns it off. Ctrl+S always saves the scene itself.",
     );
     ui.add(egui::Slider::new(&mut s.autosave_minutes, 0..=30).suffix(" min"));
+    ui.checkbox(&mut s.ai_agents, "Let AI agents work in this window").note(
+        "An AI app started with terraforge --mcp works in the scene you have open, and you watch it. Its changes are in History, marked AI, and Ctrl+Z undoes them. Only programs on this computer can join. docs/MCP.md says how to set one up.",
+    );
     ui.checkbox(&mut s.show_grid, "Grid lines on the ground");
 
     ui.separator();
