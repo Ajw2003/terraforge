@@ -13,7 +13,7 @@ stage with water, and you export it to Unity as ordinary Particle Systems.
 |---|---|
 | Tool options strip | While a preset is showing: **Apply** (use it), **Add to my effect** (put its emitters beside yours), **Cancel**. |
 | Viewport | The stage: water (or ground), a grid, the effect, and ripples where particles reach the water. The corner says how many particles there are. |
-| Inspector | **Start from a preset** first, then **Preview** (Play, Start again, a time slider, water and wind on the stage), **Effect** (name, plays once or repeats, length, how the preview moves), **Emitters** and the selected emitter's settings, **Files**. |
+| Inspector | **Start from a preset** first, then **Preview** (Play the effect, Start again, a time slider, water and wind on the stage), **Effect** (name, plays once or repeats, length, how the preview moves), **Emitters** and the selected emitter's settings, **Files**. |
 
 Controls on the stage: drag to turn around the effect, middle mouse to slide, wheel to come closer,
 **Space** to play or pause, **F** to frame the particles again. Esc cancels a preset preview and
@@ -23,7 +23,7 @@ Every change is one undo step in the editor's shared history (Ctrl+Z, Ctrl+Y), n
 ("Used Portal swirl", "Changed Sparks"). One slider drag is one step.
 
 **Reduce motion** (Settings) keeps the stage still: it shows one moment of the effect until you
-press Play, and a played effect stops at its end instead of starting over.
+press Play the effect, and a played effect stops at its end instead of starting over.
 
 ### Presets
 

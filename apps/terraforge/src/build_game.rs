@@ -507,7 +507,7 @@ impl EditorApp {
         ui.horizontal(|ui| {
             let building = self.build.building();
             let b = ui
-                .add_enabled(!building, egui::Button::new(if building { "Building..." } else { "Build game" }))
+                .add_enabled(!building, egui::Button::new(if building { "Building..." } else { "Build game" })).disabled_note("A build is running now. The bottom bar says when it is done.")
                 .spot(Spot::Named("build.build"))
                 .note("Build game\nMakes the game's folder. Building changes nothing in your scene.");
             if b.clicked() {

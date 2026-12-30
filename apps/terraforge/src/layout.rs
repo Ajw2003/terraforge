@@ -406,6 +406,13 @@ impl EditorApp {
                         self.material_tool_options(ui);
                     } else if self.mode == Mode::Logic {
                         self.logic_tool_options(ui);
+                    } else if self.mode == Mode::Sound {
+                        // No camera here, so no Look around strip.
+                        ui.horizontal_centered(|ui| {
+                            ui.label(RichText::new("Sound maker").strong());
+                            ui.separator();
+                            ui.label("Pick a preset in the Inspector, then drag the sliders. Space plays the sound.");
+                        });
                     } else {
                         self.tool_options(ui);
                     }
@@ -496,14 +503,14 @@ impl EditorApp {
                     return;
                 }
                 if ui
-                    .add_enabled(self.history.can_redo(), egui::Button::new("Redo"))
+                    .add_enabled(self.history.can_redo(), egui::Button::new("Redo")).disabled_note("Nothing to redo. Redo brings back a change you undid.")
                     .note("Do the last undone change again. Ctrl+Y")
                     .clicked()
                 {
                     self.redo();
                 }
                 if ui
-                    .add_enabled(self.history.can_undo(), egui::Button::new("Undo"))
+                    .add_enabled(self.history.can_undo(), egui::Button::new("Undo")).disabled_note("Nothing to undo yet.")
                     .note("Take back the last change. Ctrl+Z. Edit > Undo history lists the last changes.")
                     .clicked()
                 {
@@ -540,6 +547,7 @@ impl EditorApp {
                 };
                 if ui
                     .add_enabled(editing, button)
+                    .disabled_note("Stop playing first (F5 or Esc) to change mode.")
                     .note(note)
                     .spot(Spot::ModeTab(mode))
                     .clicked()
@@ -789,7 +797,7 @@ impl EditorApp {
                         .add_enabled(
                             self.chars.doc.character.is_some(),
                             egui::Button::new("Export character for Unity (.glb)"),
-                        )
+                        ).disabled_note("Bring in a character first, in Characters and Rigging mode.")
                         .note("Saves the model, skeleton and clips as a .glb file.")
                         .clicked()
                     {
@@ -816,7 +824,7 @@ impl EditorApp {
                         .add_enabled(
                             !self.models.doc.list.models.is_empty(),
                             egui::Button::new("Export models for Unity (.fbx)"),
-                        )
+                        ).disabled_note("Make or bring in a model first, in Model mode.")
                         .note(
                             "Saves the picked models (or all) from Model mode, with modifiers applied.",
                         )
@@ -835,7 +843,7 @@ impl EditorApp {
                         self.export_timeline();
                     }
                     if ui
-                        .add_enabled(self.tl.job.is_none(), egui::Button::new("Render movie"))
+                        .add_enabled(self.tl.job.is_none(), egui::Button::new("Render movie")).disabled_note("A movie is being rendered now.")
                         .note("Renders the shot with the settings under Render out in Animate mode.")
                         .clicked()
                     {
@@ -894,12 +902,14 @@ impl EditorApp {
             ui.menu_button("Edit", |ui| {
                 if ui
                     .add_enabled(self.history.can_undo(), egui::Button::new("Undo   Ctrl+Z"))
+                    .disabled_note("Nothing to undo yet.")
                     .clicked()
                 {
                     self.undo();
                 }
                 if ui
                     .add_enabled(self.history.can_redo(), egui::Button::new("Redo   Ctrl+Y"))
+                    .disabled_note("Nothing to redo. Redo brings back a change you undid.")
                     .clicked()
                 {
                     self.redo();

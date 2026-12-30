@@ -203,6 +203,7 @@ impl EditorApp {
                         effect.emitters.len() > 1,
                         egui::Button::new("Remove emitter"),
                     )
+                    .disabled_note("An effect needs at least one emitter, so the last one stays.")
                     .note("You can undo this.")
                     .clicked();
             });
@@ -265,7 +266,11 @@ impl EditorApp {
 
     fn play_controls(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
-            let label = if self.fx.playing { "Pause" } else { "Play" };
+            let label = if self.fx.playing {
+                "Pause the effect"
+            } else {
+                "Play the effect"
+            };
             if ui.button(label).note("Key: Space").clicked() {
                 self.toggle_effect_playing();
             }
@@ -276,7 +281,7 @@ impl EditorApp {
         if self.settings.reduce_motion {
             ui.label(
                 RichText::new(
-                    "Reduce motion is on, so the effect only moves while you press Play.",
+                    "Reduce motion is on, so the effect only moves while you press Play the effect.",
                 )
                 .weak(),
             );

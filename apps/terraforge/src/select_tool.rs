@@ -499,21 +499,21 @@ impl EditorApp {
         ui.horizontal_wrapped(|ui| {
             let has_sel = !self.selection.is_empty();
             if ui
-                .add_enabled(has_sel, egui::Button::new("Copy"))
+                .add_enabled(has_sel, egui::Button::new("Copy")).disabled_note("Select something first.")
                 .note("Copy: takes a copy of what is selected. Key: Ctrl+C")
                 .clicked()
             {
                 self.copy_selection(ui.ctx());
             }
             if ui
-                .add_enabled(self.clipboard.is_some() && !self.select.pasting, egui::Button::new("Paste"))
+                .add_enabled(self.clipboard.is_some() && !self.select.pasting, egui::Button::new("Paste")).disabled_note("Copy something first (Ctrl+C), or finish placing the copy you are pasting.")
                 .note("Paste: shows the copy under the mouse; click the ground to place it. Key: Ctrl+V")
                 .clicked()
             {
                 self.start_paste();
             }
             if ui
-                .add_enabled(has_sel, egui::Button::new("Select nothing"))
+                .add_enabled(has_sel, egui::Button::new("Select nothing")).disabled_note("Nothing is selected.")
                 .note("Select nothing: clears the selection. You can undo this. Key: Esc")
                 .clicked()
             {

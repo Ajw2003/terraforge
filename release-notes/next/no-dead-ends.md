@@ -1,0 +1,5 @@
+- Better: Terra Forge opens in Scene mode with Look around picked, so your first click on the ground doesn't change it.
+- Better: Play works in every mode. In Sound, Materials and Effects it shows the Scene view to play, and Stop brings you back.
+- Better: A grey button says why it is grey when you point at it, such as "Nothing to undo yet" or "Pause first".
+- Better: Sound mode's button is called Play the sound, and Effects has Play the effect, so neither looks like the game's Play. Sound mode's strip and bottom bar no longer talk about flying with W A S D.
+- Fixed: Pressing Play while a new terrain or other change was waiting for Apply threw it away. Play now keeps it, and Ctrl+Z takes it back.

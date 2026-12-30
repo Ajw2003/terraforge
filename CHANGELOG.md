@@ -5,6 +5,10 @@ using TerraForge read in Help > What's new is in release-notes/, and each
 pull request adds its line there in a file of its own in release-notes/next/
 (release-notes/README.md).
 
+## 2026-12-30
+
+- Changed: no dead ends for beginners: opens in Scene mode with Look around; Play works from Sound, Materials and Effects by showing Scene and coming back on Stop (`PlayState::back_to`); Play applies a waiting preview instead of cancelling it (notice says Ctrl+Z undoes it); every `add_enabled` control has a `disabled_note` saying why it is grey (49 added, test `every_grey_control_says_why`); Sound's button is Play the sound and Effects' is Play the effect; Sound mode has its own tool options strip and the opening fly hint gives way to the mode's help, apps/terraforge/src/play.rs, apps/terraforge/src/app.rs, apps/terraforge/src/layout.rs, apps/terraforge/src/help/note.rs, apps/terraforge/src/sound/maker_ui.rs, apps/terraforge/src/effects/panel.rs, docs/UI-RULES.md
+
 ## 2026-12-29
 
 - Changed: version 0.12.0, with the player in the scene, the scene hierarchy, prefabs and linked copies (#151 to #154) and panels that read at a glance (#155 to #158) and the guide column (#160); release-notes/0.12.0.md gathers their lines from release-notes/next/, Cargo.toml, Cargo.lock, release-notes/
