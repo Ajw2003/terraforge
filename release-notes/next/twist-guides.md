@@ -1,3 +1,0 @@
-- Better: The Twist phone game is now five short guides, each step in one window with the exact dots named and real pictures of the editor.
-- Better: Phone mini games is now two paths: tilt and twist, then swing and point, so each fits on one list.
-- Better: In Tilt, the goal is made wide so the marble rolls into it easily, and Tilt 3 starts by trying it.

@@ -1,4 +1,0 @@
-- Better: Things to fix in Logic says what a C# word means and what to press: "Value gives a float (a number) but Is it so wants a bool (yes or no). Put a To bool box between them to turn one into the other."
-- Better: A box with nothing linked to its Go now says "Nothing tells it when to run" and how to link it from a When box.
-- Better: When a rule stops because a Thing is empty, the message says so in plain words, with the C# name after it.
-- Better: A thing that can't be bumped into while playing says to pick a Shape in its Physics section.

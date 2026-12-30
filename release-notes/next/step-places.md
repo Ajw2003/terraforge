@@ -1,3 +1,0 @@
-- Better: Every guide step says where it happens, such as "Where: Terrain mode, with Look around picked", and has a Take me there button when you're somewhere else.
-- Fixed: Make a new terrain now picks Look around first, because New flat terrain sits under the brush settings when Sculpt ground is picked. Change how the water looks now says to keep Draw a river picked, because the water presets only show with a water tool.
-- Fixed: A step's numbered lines and picture now put each control where the step's words say it is. For example, VelocityChange in the Tilt guide is now shown in the Inspector, not the left column.

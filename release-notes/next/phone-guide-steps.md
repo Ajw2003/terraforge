@@ -1,3 +1,0 @@
-- Better: The Tilt phone game is now three short guides. Each step happens in one window and asks for at most three things, and every link names the exact dots, such as "drag from Then, the dot right of Every step, to Go, the top dot left of Add force".
-- Better: Pressing Stop shows the Inspector again if you opened the Phones tab while playing.
-- Better: Picking other rules in Logic list empties Search boxes, so the boxes those rules start from show again.

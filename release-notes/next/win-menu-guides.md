@@ -1,1 +1,0 @@
-- Better: Make a main menu and a HUD is now two short guides, Menu 1 and 2, and Win and lose is four, Win 1 to 4. Each step happens in one window, names the exact dots and shows real pictures of the editor.

@@ -1,1 +1,0 @@
-- New: Guide steps can show real pictures of the editor: a small picture of the whole window with each place outlined, then a close-up of each thing to do, with the exact button, box or dots ringed and numbered. The three Tilt phone guides have them on every step except the two that drag in the 3D view.
