@@ -306,6 +306,7 @@ impl GraphView {
 
     /// Where a node's pin is on screen, as of the last frame: an output pin
     /// on its right edge, an input pin on its left.
+    #[cfg(test)]
     pub fn pin_screen(&self, pos: [f32; 2], output: bool, pin: usize) -> Pos2 {
         let off = if output {
             output_offset(pin)
@@ -316,11 +317,13 @@ impl GraphView {
     }
 
     /// The canvas on screen, as of the last frame.
+    #[cfg(test)]
     pub fn canvas_rect(&self) -> Rect {
         self.last_rect
     }
 
     /// How far the canvas is zoomed in: 1 is the boxes' own size.
+    #[cfg(test)]
     pub fn zoom(&self) -> f32 {
         self.zoom
     }
