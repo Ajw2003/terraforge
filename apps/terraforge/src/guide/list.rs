@@ -3567,9 +3567,6 @@ pub const SEND_SCREENS: GuideDef = GuideDef {
 /// Every guide, in the order the Help > Guides list shows them within a group.
 pub const ALL: [&GuideDef; 66] = [
     &LOOK_INSIDE,
-pub const ALL: [&GuideDef; 52] = [
-pub const ALL: [&GuideDef; 58] = [
-pub const ALL: [&GuideDef; 64] = [
     &NEW_TERRAIN,
     &PAINT_GROUND,
     &BRING_IN_HEIGHTMAP,
