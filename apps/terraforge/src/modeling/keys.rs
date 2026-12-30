@@ -108,6 +108,9 @@ impl EditorApp {
                 Action::Ungroup,
             );
             shortcut(Modifiers::COMMAND, Key::G, Action::Group);
+            // Ctrl+D duplicates everywhere else in TerraForge (boxes,
+            // screens, keys), so it does here too, beside Blender's Shift+D.
+            shortcut(Modifiers::COMMAND, Key::D, Action::Duplicate);
             shortcut(Modifiers::COMMAND, Key::B, Action::Op(OpKind::Bevel));
             shortcut(Modifiers::COMMAND, Key::R, Action::Op(OpKind::LoopCut));
             shortcut(Modifiers::COMMAND, Key::J, Action::Join);

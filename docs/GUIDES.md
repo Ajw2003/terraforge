@@ -91,9 +91,15 @@ the `guide/` folder next to it. The design is
 | | Twist 3: a door with four boxes | A needle that turns as you twist |
 | | Twist 4: link the door and the twist | The needle, and a door with four boxes |
 | | Twist 5: set the secret spot, then play | The needle, and a door with every box linked |
-| | Swing: ring the bell | Phone games, ready |
-| | Point: aim across a board | Phone games, ready |
-| | Point: pop the targets | Phone games, ready |
+| | Swing 1: a puck that a swing pushes | Phone games, ready |
+| | Swing 2: harder swing, higher puck | A puck that a swing pushes up |
+| | Swing 3: a bell that says Ding | A puck that flies higher the harder you swing |
+| | Point 1: a board and an aim | Phone games, ready |
+| | Point 2: keep the aim on the board | A board, and an aim with empty rules |
+| | Point 3: move the aim with the pointer | The aim's rules put it at a thing's position |
+| | Point 4: up and down too | The aim moves across the board |
+| | Point 5: a target that pops | The aim follows the pointer across and up |
+| | Point 6: more targets, then play | The aim and one target that pops |
 | Looks, effects, sound and pictures | Give the scene a painted look | Hills |
 | | Make an effect | |
 | | Add sound to a scene | Hills |

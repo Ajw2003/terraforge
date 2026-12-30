@@ -60,6 +60,13 @@ pub fn node_size<K: NodeKind>(kind: &K) -> [f32; 2] {
     [NODE_WIDTH, HEADER + PREVIEW + 8.0 + rows * ROW + 6.0]
 }
 
+/// How big a dot's grab area is: a little bigger than the dot, never so
+/// small it is hard to hit, and never taller than one row, so zoomed out a
+/// press on a dot takes that dot and not the one under it.
+fn pin_hit_size(zoom: f32) -> f32 {
+    ((PIN_RADIUS * 2.0 + 8.0) * zoom.max(0.8)).min(ROW * zoom)
+}
+
 fn input_offset(i: usize) -> Vec2 {
     vec2(0.0, HEADER + PREVIEW + 8.0 + ROW * (i as f32 + 0.5))
 }
@@ -820,10 +827,7 @@ impl GraphView {
                     small.clone(),
                     text_colour,
                 );
-                let hit = Rect::from_center_size(
-                    p,
-                    Vec2::splat((PIN_RADIUS * 2.0 + 8.0) * zoom.max(0.8)),
-                );
+                let hit = Rect::from_center_size(p, Vec2::splat(pin_hit_size(zoom)));
                 let resp = ui
                     .interact(hit, ui.scope_id().with(("in", id, i)), Sense::drag())
                     .note(format!(
@@ -859,10 +863,7 @@ impl GraphView {
                     small.clone(),
                     text_colour,
                 );
-                let hit = Rect::from_center_size(
-                    p,
-                    Vec2::splat((PIN_RADIUS * 2.0 + 8.0) * zoom.max(0.8)),
-                );
+                let hit = Rect::from_center_size(p, Vec2::splat(pin_hit_size(zoom)));
                 let resp = ui
                     .interact(hit, ui.scope_id().with(("out", id, i)), Sense::drag())
                     .note(format!(

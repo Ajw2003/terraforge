@@ -228,7 +228,7 @@ fn drag_link(
     ] {
         if !canvas.contains(p) {
             return Err(format!(
-                "{what} is off the canvas, so a person can't drag it"
+                "{what} is off the canvas, so a person can't drag it (dot at {p:?}, canvas {canvas:?})"
             ));
         }
     }
@@ -242,8 +242,21 @@ fn drag_link(
     if linked {
         Ok((a, z))
     } else {
+        let made: Vec<String> = h.app.logic.current().map_or_else(Vec::new, |b| {
+            b.graph
+                .links()
+                .iter()
+                .filter(|l| l.from.node == f || l.to.node == t)
+                .map(|l| {
+                    format!(
+                        "{:?}:{} -> {:?}:{}",
+                        l.from.node, l.from.pin, l.to.node, l.to.pin
+                    )
+                })
+                .collect()
+        });
         Err(format!(
-            "dragging {out} on {from} to {inp} on {to} made no link"
+            "dragging {out} on {from} to {inp} on {to} made no link (wanted {f:?}:{fp} to {t:?}:{tp}, dots at {a:?} and {z:?}; links now {made:?})"
         ))
     }
 }
@@ -455,27 +468,6 @@ fn patch(game: usize) -> tf_core::glam::Vec3 {
     tf_core::glam::Vec3::new(0.0, 0.0, -20.0 * game as f32)
 }
 
-/// Name, size and move the picked model, as typed under Name and Place,
-/// turn and size, and dragged with Move.
-fn shape(a: &mut EditorApp, name: &str, size: [f32; 3], by: tf_core::glam::Vec3) {
-    the_model(a, |m| {
-        m.name = name.into();
-        m.transform.scale = size.into();
-        m.transform.translation += by;
-    });
-    a.flush_model_edits();
-}
-
-/// Type text into a box's input `pin`, as in the Inspector.
-fn text_box(a: &mut EditorApp, title: &str, pin: usize, t: &str) {
-    let Some(id) = box_id(a, title) else {
-        eprintln!("  (no {title} box to type in)");
-        return;
-    };
-    let b = a.logic.current_mut().unwrap();
-    b.graph.node_mut(id).unwrap().kind.values[pin] = Some(tf_logic::Value::Text(t.into()));
-}
-
 fn model<'a>(a: &'a EditorApp, name: &str) -> Option<&'a tf_model::Model> {
     a.models.doc.list.models.iter().find(|m| m.name == name)
 }
@@ -498,76 +490,6 @@ fn beside(a: &mut EditorApp, name: &str, other: &str, x: f32, z: f32) {
         m.transform.translation.z = at.z + z;
     });
     a.flush_model_edits();
-}
-
-/// When something enters, Show text saying `says`, then Buzz phone.
-fn link_says(a: &mut EditorApp, says: &str) {
-    text_box(a, "Show text", 1, says);
-    wire(a, "When something enters", 0, "Show text", 0);
-    wire(a, "Show text", 0, "Buzz phone", 0);
-}
-
-fn link_throw(a: &mut EditorApp) {
-    name_box(a, "Add force", "VelocityChange");
-    wire(a, "When a phone is swung", 0, "Add force", 0);
-}
-
-fn link_strength(a: &mut EditorApp) {
-    number_box(a, "Times", 1, 20.0);
-    wire(a, "When a phone is swung", 2, "Times", 0);
-    wire(a, "Times", 0, "Position", 1);
-    wire(a, "Position", 0, "Add force", 2);
-}
-
-fn link_board(a: &mut EditorApp) {
-    name_box(a, "Find by name", "Board");
-    wire(a, "Every step", 0, "Set position", 0);
-    wire(a, "Find by name", 0, "Position of", 0);
-    wire(a, "Position of", 0, "Add", 0);
-    wire(a, "Add", 0, "Set position", 2);
-}
-
-fn link_across(a: &mut EditorApp) {
-    number_box(a, "Lerp", 0, -4.0);
-    number_box(a, "Lerp", 1, 4.0);
-    wire(a, "Phone pointer", 0, "Lerp", 2);
-    wire(a, "Lerp", 0, "Position", 0);
-    wire(a, "Position", 0, "Add", 1);
-}
-
-fn link_up(a: &mut EditorApp) {
-    number_box(a, "Lerp", 0, 0.0);
-    number_box(a, "Lerp", 1, 5.5);
-    number_box(a, "Position", 2, 0.4);
-    wire(a, "Phone pointer", 1, "Lerp", 2);
-    wire(a, "Lerp", 0, "Position", 1);
-}
-
-fn link_pop(a: &mut EditorApp) {
-    wire(a, "When something enters", 0, "Buzz phone", 0);
-    wire(a, "Buzz phone", 0, "Destroy", 0);
-}
-
-/// Pick the model with this name, as a click in the scene list does.
-fn pick_model(a: &mut EditorApp, name: &str) {
-    match a.models.doc.list.models.iter().find(|m| m.name == name) {
-        Some(m) => {
-            let id = m.id;
-            a.pick_thing(Some(crate::things::Thing::Model(id)), false, false);
-        }
-        None => eprintln!("  (no model called {name})"),
-    }
-}
-
-/// Copy the picked target twice with Ctrl+D, moving each copy along the
-/// board.
-fn copy_targets(a: &mut EditorApp) {
-    pick_model(a, "Target");
-    for _ in 0..2 {
-        a.duplicate_models();
-        the_model(a, |m| m.transform.translation.x -= 2.5);
-        a.flush_model_edits();
-    }
 }
 
 const MODE_TERRAIN: Act = P(r#"click Button "Terrain""#);
@@ -1527,68 +1449,190 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "Model""#),
                 P(r#"click Button "Look around""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Ball (rings)""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Add""#),
-                Do(|a| shape(a, "Puck", [1.0; 3], patch(2))),
+                Shot,
+                P(r#"type TextInput "Name" "Puck""#),
+            ],
+            &[
+                Shot,
                 P(r#"click DisclosureTriangle "Physics""#),
+                Shot,
                 P(r#"click Button "Pushed by physics""#),
             ],
             &[
+                P(r#"click Button "Move""#),
+                Do(|a| {
+                    the_model(a, |m| m.transform.translation += patch(2));
+                    a.flush_model_edits();
+                }),
+            ],
+            &[
+                P(r#"click Button "Logic""#),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                P(r#"click Button "Model: Puck""#),
+                P("key escape"),
+                Shot,
+                P(r#"click Button "Add a behaviour""#),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Boxes""#),
+                Shot,
+                Search("swung"),
+                Shot,
+                P(r#"click Button "When a phone is swung""#),
+            ],
+            &[
+                Shot,
+                Search("add force"),
+                Shot,
+                P(r#"click Button "Add force""#),
+            ],
+            &[
+                Shot,
+                Link("When a phone is swung", "Then", "Add force", "Go"),
+            ],
+            &[
+                Shot,
+                PickBox("Add force"),
+                Shot,
+                Pick("Mode", "VelocityChange"),
+            ],
+        ],
+    },
+    Run {
+        guide: &PHONE_BELL_STRENGTH,
+        practice: true,
+        steps: &[
+            &[
+                P(r#"click Button "Logic""#),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "Model: Puck (1)""#,
+                    r#"click Button "Model: Puck""#,
+                ]),
+                P("key escape"),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Boxes""#),
+                Shot,
+                Search("times"),
+                Shot,
+                P(r#"click Button "Times""#),
+            ],
+            &[
+                Shot,
+                Search("position"),
+                Shot,
+                P(r#"click Button "Position""#),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("When a phone is swung", "Strength", "Times", "A"),
+                Shot,
+                Link("Times", "Result", "Position", "Y"),
+            ],
+            &[Shot, Link("Position", "Position", "Add force", "Force")],
+            &[Shot, PickBox("Times"), Shot, P(r#"set SpinButton "B" 20"#)],
+            &[
+                Shot,
+                PLAY,
+                Shot,
+                P(r#"click Button "Phones""#),
+                Shot,
+                P(r#"click Button "Swing""#),
+                P("wait 20"),
+            ],
+        ],
+    },
+    Run {
+        guide: &PHONE_BELL_RING,
+        practice: true,
+        steps: &[
+            &[
+                Any(&[r#"click Button "Stop""#, "wait 1"]),
+                P(r#"click Button "Model""#),
+                P(r#"click Button "Look around""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Cylinder""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Add""#),
+                Shot,
+                P(r#"type TextInput "Name" "Bell""#),
+            ],
+            &[
+                P(r#"click Button "Move""#),
                 Do(|a| {
-                    shape(
-                        a,
-                        "Bell",
-                        [1.0; 3],
-                        patch(2) + tf_core::glam::Vec3::new(0.0, 6.0, 0.0),
-                    )
+                    let at = model(a, "Puck").map(|m| m.transform.translation);
+                    if let Some(at) = at {
+                        the_model(a, |m| {
+                            m.transform.translation = at + tf_core::glam::Vec3::Y * 6.0
+                        });
+                        a.flush_model_edits();
+                    }
                 }),
+            ],
+            &[
+                Shot,
                 P(r#"click DisclosureTriangle "Physics""#),
+                Shot,
                 P(r#"click CheckBox "Trigger zone""#),
             ],
             &[
                 P(r#"click Button "Logic""#),
+                Shot,
                 P(r#"click Button "Logic list""#),
                 P(RULES_ON),
-                P(r#"click Button "Model: Puck""#),
-                P("key escape"),
-                P(r#"click Button "Add a behaviour""#),
-                P(r#"click Button "Boxes""#),
-                P(r#"click DisclosureTriangle "Phones""#),
-                P(r#"click Button "When a phone is swung""#),
-                P(r#"click DisclosureTriangle "Physics""#),
-                P(r#"click Button "Add force""#),
-                Do(link_throw),
-                P("wait 3"),
-            ],
-            &[
-                P(r#"click DisclosureTriangle "Math""#),
-                P(r#"click Button "Times""#),
-                P(r#"click DisclosureTriangle "Values""#),
-                P(r#"click Button "Position""#),
-                Do(link_strength),
-                P("wait 3"),
-            ],
-            &[
-                P(r#"click Button "Logic list""#),
-                P(RULES_ON),
+                Shot,
                 P(r#"click Button "Model: Bell""#),
                 P("key escape"),
+                Shot,
                 P(r#"click Button "Add a behaviour""#),
-                P(r#"click Button "Boxes""#),
-                P(r#"click Button "When something enters""#),
-                P(r#"click DisclosureTriangle "Do""#),
-                P(r#"click Button "Show text""#),
-                P(r#"click DisclosureTriangle "Phones""#),
-                P(r#"click Button "Buzz phone""#),
-                Do(|a| link_says(a, "Ding!")),
-                P("wait 3"),
             ],
-            &[PLAY],
+            &[
+                P(r#"click Button "Boxes""#),
+                Shot,
+                P(r#"click Button "When something enters""#),
+                Shot,
+                Search("show text"),
+                Shot,
+                P(r#"click Button "Show text""#),
+            ],
+            &[
+                Shot,
+                Link("When something enters", "Then", "Show text", "Go"),
+            ],
+            &[
+                Shot,
+                PickBox("Show text"),
+                Shot,
+                P(r#"type TextInput "Text" "Ding!""#),
+            ],
+            &[
+                Shot,
+                PLAY,
+                Shot,
+                P(r#"click Button "Phones""#),
+                Shot,
+                P(r#"click Button "Swing""#),
+                P("wait 20"),
+            ],
         ],
     },
     Run {
@@ -1599,61 +1643,244 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "Model""#),
                 P(r#"click Button "Look around""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Cube""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Add""#),
-                Do(|a| {
-                    shape(
-                        a,
-                        "Board",
-                        [10.0, 6.0, 0.3],
-                        patch(3) + 2.5 * tf_core::glam::Vec3::Y,
-                    )
-                }),
-                P("wait 3"),
+                Shot,
+                P(r#"type TextInput "Name" "Board""#),
             ],
             &[
+                Shot,
+                P(r#"click DisclosureTriangle "Place, turn and size""#),
+                Shot,
+                P(r#"set SpinButton "Size x" 10"#),
+                Shot,
+                P(r#"set SpinButton "Size y" 6"#),
+            ],
+            &[Shot, P(r#"set SpinButton "Size z" 0.3"#)],
+            &[
+                P(r#"click Button "Move""#),
+                Do(|a| {
+                    the_model(a, |m| {
+                        m.transform.translation += patch(3) + 2.5 * tf_core::glam::Vec3::Y
+                    });
+                    a.flush_model_edits();
+                }),
+                P("key f"),
+            ],
+            &[
+                P(r#"click Button "Model""#),
+                P(r#"click Button "Look around""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Ball (rings)""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Add""#),
-                Do(|a| shape(a, "Aim", [0.4; 3], patch(3) + tf_core::glam::Vec3::Z)),
+                Shot,
+                P(r#"type TextInput "Name" "Aim""#),
+            ],
+            &[
+                Shot,
+                P(r#"set SpinButton "Size x" 0.4"#),
+                Shot,
+                P(r#"set SpinButton "Size y" 0.4"#),
+                Shot,
+                P(r#"set SpinButton "Size z" 0.4"#),
+            ],
+            &[
+                Shot,
                 P(r#"click DisclosureTriangle "Physics""#),
+                Shot,
                 P(r#"click Button "Moved by logic""#),
             ],
             &[
                 P(r#"click Button "Logic""#),
+                Shot,
                 P(r#"click Button "Logic list""#),
                 P(RULES_ON),
+                Shot,
                 P(r#"click Button "Model: Aim""#),
                 P("key escape"),
+                Shot,
                 P(r#"click Button "Add a behaviour""#),
             ],
+        ],
+    },
+    Run {
+        guide: &PHONE_AIM_BOARD,
+        practice: true,
+        steps: &[
             &[
+                P(r#"click Button "Logic""#),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "Model: Aim (1)""#,
+                    r#"click Button "Model: Aim""#,
+                ]),
+                P("key escape"),
+            ],
+            &[
+                Shot,
                 P(r#"click Button "Boxes""#),
+                Shot,
                 P(r#"click Button "Every step""#),
-                P(r#"click DisclosureTriangle "Do""#),
+            ],
+            &[
+                Shot,
+                Search("set position"),
+                Shot,
                 P(r#"click Button "Set position""#),
-                P(r#"click DisclosureTriangle "Things and turning""#),
+            ],
+            &[
+                Shot,
+                Search("find by name"),
+                Shot,
                 P(r#"click Button "Find by name""#),
-                P(r#"click DisclosureTriangle "Values""#),
+            ],
+            &[
+                Shot,
+                Search("position of"),
+                Shot,
                 P(r#"click Button "Position of""#),
-                P(r#"click DisclosureTriangle "Math""#),
-                P(r#"click Button "Add""#),
-                Do(link_board),
+            ],
+            &[Shot, Search("add"), Shot, P(r#"click Button "Add""#)],
+            &[
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("Every step", "Then", "Set position", "Go"),
+                Shot,
+                Link("Find by name", "Thing", "Position of", "Thing"),
+            ],
+            &[
+                Shot,
+                Link("Position of", "Position", "Add", "A"),
+                Shot,
+                Link("Add", "Sum", "Set position", "To"),
+            ],
+        ],
+    },
+    Run {
+        guide: &PHONE_AIM_ACROSS,
+        practice: true,
+        steps: &[
+            &[
+                P(r#"click Button "Logic""#),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "Model: Aim (1)""#,
+                    r#"click Button "Model: Aim""#,
+                ]),
+                P("key escape"),
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+            ],
+            &[Shot, PickBox("Find by name"), Shot, Pick("Object", "Board")],
+            &[
+                Shot,
+                P(r#"click Button "Boxes""#),
+                Shot,
+                Search("phone pointer"),
+                Shot,
+                P(r#"click Button "Phone pointer""#),
+            ],
+            &[Shot, Search("lerp"), Shot, P(r#"click Button "Lerp""#)],
+            &[
+                Shot,
+                Search("position"),
+                Shot,
+                P(r#"click Button "Position""#),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("Phone pointer", "X", "Lerp", "T"),
+                Shot,
+                Link("Lerp", "Result", "Position", "X"),
+            ],
+            &[Shot, Link("Position", "Position", "Add", "B")],
+            &[
+                Shot,
+                PickBox("Lerp"),
+                Shot,
+                P(r#"set SpinButton "A" -4"#),
+                Shot,
+                P(r#"set SpinButton "B" 4"#),
+            ],
+        ],
+    },
+    Run {
+        guide: &PHONE_AIM_UP,
+        practice: true,
+        steps: &[
+            &[
+                P(r#"click Button "Logic""#),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "Model: Aim (1)""#,
+                    r#"click Button "Model: Aim""#,
+                ]),
+                P("key escape"),
+                Shot,
+                P(r#"click Button "Tidy up""#),
                 P("wait 3"),
             ],
             &[
-                P(r#"click DisclosureTriangle "Phones""#),
-                P(r#"click Button "Phone pointer""#),
-                P(r#"click DisclosureTriangle "Mathf""#),
+                Shot,
+                P(r#"click Button "Boxes""#),
+                Shot,
+                Search("lerp"),
+                Shot,
                 P(r#"click Button "Lerp""#),
-                P(r#"click Button "Position""#),
-                Do(link_across),
-                P("wait 3"),
             ],
-            &[P(r#"click Button "Lerp""#), Do(link_up), P("wait 3")],
-            &[PLAY],
+            &[
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("Phone pointer", "Y", "Lerp", "T"),
+                Shot,
+                Link("Lerp", "Result", "Position", "Y"),
+            ],
+            &[
+                Shot,
+                PickBox("Lerp"),
+                Shot,
+                P(r#"set SpinButton "A" 0"#),
+                Shot,
+                P(r#"set SpinButton "B" 5.5"#),
+            ],
+            &[
+                Shot,
+                PickBox("Position"),
+                Shot,
+                P(r#"set SpinButton "Z" 0.4"#),
+            ],
+            &[
+                Shot,
+                PLAY,
+                Shot,
+                P(r#"click Button "Phones""#),
+                Shot,
+                Slide("Turns the pretend phone right", 20.0),
+                P("wait 20"),
+            ],
         ],
     },
     Run {
@@ -1661,41 +1888,103 @@ static RUNS: &[Run] = &[
         practice: true,
         steps: &[
             &[
+                Any(&[r#"click Button "Stop""#, "wait 1"]),
                 P(r#"click Button "Model""#),
                 P(r#"click Button "Look around""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Ball (rings)""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Add""#),
+                Shot,
+                P(r#"type TextInput "Name" "Target""#),
+            ],
+            &[
+                P(r#"click Button "Move""#),
                 Do(|a| {
-                    shape(
-                        a,
-                        "Target",
-                        [0.8; 3],
-                        patch(3) + tf_core::glam::Vec3::new(2.5, 1.0, 0.4),
-                    )
+                    let board = model(a, "Board").map(|m| m.transform.translation);
+                    if let Some(b) = board {
+                        the_model(a, |m| {
+                            m.transform.translation =
+                                tf_core::glam::Vec3::new(b.x + 2.5, 1.5, b.z + 0.4)
+                        });
+                        a.flush_model_edits();
+                    }
                 }),
+            ],
+            &[
+                Shot,
                 P(r#"click DisclosureTriangle "Physics""#),
+                Shot,
                 P(r#"click CheckBox "Trigger zone""#),
             ],
             &[
                 P(r#"click Button "Logic""#),
+                Shot,
                 P(r#"click Button "Logic list""#),
                 P(RULES_ON),
+                Shot,
                 P(r#"click Button "Model: Target""#),
                 P("key escape"),
+                Shot,
                 P(r#"click Button "Add a behaviour""#),
-                P(r#"click Button "Boxes""#),
-                P(r#"click Button "When something enters""#),
-                P(r#"click DisclosureTriangle "Phones""#),
-                P(r#"click Button "Buzz phone""#),
-                P(r#"click DisclosureTriangle "Do""#),
-                P(r#"click Button "Destroy""#),
-                Do(link_pop),
-                P("wait 3"),
             ],
-            &[P(r#"click Button "Model""#), Do(copy_targets), P("wait 3")],
-            &[PLAY],
+            &[
+                P(r#"click Button "Boxes""#),
+                Shot,
+                P(r#"click Button "When something enters""#),
+                Shot,
+                Search("buzz phone"),
+                Shot,
+                P(r#"click Button "Buzz phone""#),
+            ],
+            &[
+                Shot,
+                Search("destroy"),
+                Shot,
+                P(r#"click Button "Destroy""#),
+            ],
+            &[
+                Shot,
+                Link("When something enters", "Then", "Buzz phone", "Go"),
+                Shot,
+                Link("Buzz phone", "Then", "Destroy", "Go"),
+            ],
+        ],
+    },
+    Run {
+        guide: &PHONE_TARGETS_MORE,
+        practice: true,
+        steps: &[
+            &[
+                P(r#"click Button "Model""#),
+                P(r#"click Button "Move""#),
+                Shot,
+                P(r#"click Button "Target""#),
+                Shot,
+                P(r#"click Button "Duplicate""#),
+            ],
+            &[Do(|a| {
+                the_model(a, |m| m.transform.translation.x -= 2.5);
+                a.flush_model_edits();
+            })],
+            &[
+                P(r#"click Button "Duplicate""#),
+                Do(|a| {
+                    the_model(a, |m| m.transform.translation.x -= 2.5);
+                    a.flush_model_edits();
+                }),
+            ],
+            &[
+                Shot,
+                PLAY,
+                Shot,
+                P(r#"click Button "Phones""#),
+                Shot,
+                Slide("Turns the pretend phone right", 20.0),
+                P("wait 20"),
+            ],
         ],
     },
     Run {

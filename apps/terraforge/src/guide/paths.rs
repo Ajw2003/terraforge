@@ -91,7 +91,18 @@ pub const PHONE_GAMES_2: PathDef = PathDef {
     id: "phone_games_2",
     title: "Phone mini games: swing and point",
     summary: "Two more games from an empty scene, made with Logic boxes and a phone: swing to ring a bell, and point to pop targets.",
-    guides: &[&PHONE_READY, &PHONE_BELL, &PHONE_AIM, &PHONE_TARGETS],
+    guides: &[
+        &PHONE_READY,
+        &PHONE_BELL,
+        &PHONE_BELL_STRENGTH,
+        &PHONE_BELL_RING,
+        &PHONE_AIM,
+        &PHONE_AIM_BOARD,
+        &PHONE_AIM_ACROSS,
+        &PHONE_AIM_UP,
+        &PHONE_TARGETS,
+        &PHONE_TARGETS_MORE,
+    ],
 };
 
 /// Every path, in the order "What do you want to make?" lists them.

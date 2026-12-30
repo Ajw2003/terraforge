@@ -459,3 +459,196 @@ pub static SAFE_LINKED: Practice = Practice {
         )
     },
 };
+
+/// The puck's boxes: When a phone is swung into Add force (VelocityChange),
+/// then Times and Position for how hard.
+const PUCK_BOXES: [(O, &str); 4] = [
+    (O::PhoneSwung, ""),
+    (O::AddForce, "VelocityChange"),
+    (O::Multiply, ""),
+    (O::MakePosition, ""),
+];
+
+fn puck(a: &mut EditorApp, strength: bool) {
+    phone_ready_in_model_mode(a);
+    let key = add_model(
+        a,
+        "Ball (rings)",
+        "Puck",
+        [1.0; 3],
+        Default::default(),
+        tf_physics::Settings {
+            moves: tf_physics::Moves::PushedByPhysics,
+            ..Default::default()
+        },
+    );
+    if strength {
+        add_rules(
+            a,
+            &key,
+            "Puck",
+            &PUCK_BOXES,
+            &[(0, 0, 1, 0), (0, 2, 2, 0), (2, 0, 3, 1), (3, 0, 1, 2)],
+            &[(2, 1, 20.0)],
+        );
+    } else {
+        add_rules(a, &key, "Puck", &PUCK_BOXES[..2], &[(0, 0, 1, 0)], &[]);
+    }
+    a.history = Default::default();
+}
+
+/// What Swing part 1 leaves you with: a puck that a swing pushes.
+pub static PUCK_SWINGS: Practice = Practice {
+    what: "A scene ready for phone games, with a puck that each swing of the phone pushes.",
+    build: |a| puck(a, false),
+};
+
+/// What Swing part 2 leaves you with: a puck that flies up as hard as you
+/// swing.
+pub static PUCK_FLIES: Practice = Practice {
+    what: "A puck that flies up as hard as you swing the pretend phone.",
+    build: |a| puck(a, true),
+};
+
+/// The aim's boxes, in the order the Point guides add them.
+const AIM_BOXES: [(O, &str); 9] = [
+    (O::EveryStep, ""),
+    (O::SetPosition, ""),
+    (O::FindByName, "Board"),
+    (O::PositionOf, ""),
+    (O::Add, ""),
+    (O::PhonePointer, ""),
+    (O::Lerp, ""),
+    (O::MakePosition, ""),
+    (O::Lerp, ""),
+];
+const AIM_LINKS: [(usize, usize, usize, usize); 9] = [
+    (0, 0, 1, 0),
+    (2, 0, 3, 0),
+    (3, 0, 4, 0),
+    (4, 0, 1, 2),
+    (5, 0, 6, 2),
+    (6, 0, 7, 0),
+    (7, 0, 4, 1),
+    (5, 1, 8, 2),
+    (8, 0, 7, 1),
+];
+
+/// A board standing on the ground and an aim moved by logic, with the
+/// first `boxes` of its boxes and the first `links` of its links.
+fn board_and_aim(a: &mut EditorApp, boxes: usize, links: usize, numbers: &[(usize, usize, f32)]) {
+    phone_ready_in_model_mode(a);
+    add_model(
+        a,
+        "Cube",
+        "Board",
+        [10.0, 6.0, 0.3],
+        tf_core::glam::Vec3::Y * 2.5,
+        Default::default(),
+    );
+    let key = add_model(
+        a,
+        "Ball (rings)",
+        "Aim",
+        [0.4; 3],
+        tf_core::glam::Vec3::Z,
+        tf_physics::Settings {
+            moves: tf_physics::Moves::MovedByLogic,
+            ..Default::default()
+        },
+    );
+    // Part 2 ends with the board still to pick, so Point 3 can pick it.
+    let mut list = AIM_BOXES;
+    if boxes <= 5 {
+        list[2].1 = "";
+    }
+    add_rules(a, &key, "Aim", &list[..boxes], &AIM_LINKS[..links], numbers);
+    a.history = Default::default();
+}
+
+/// What Point part 1 leaves you with: a board, and an aim with empty rules.
+pub static AIM_READY: Practice = Practice {
+    what: "A board standing on the ground, and a small aim ball that your rules will move.",
+    build: |a| board_and_aim(a, 0, 0, &[]),
+};
+
+/// What Point part 2 leaves you with: the aim's rules put it on the board,
+/// with the board still to pick.
+pub static AIM_ON_BOARD: Practice = Practice {
+    what: "A board and an aim, with rules that put the aim at a thing's position every step.",
+    build: |a| board_and_aim(a, 5, 4, &[]),
+};
+
+/// What Point part 3 leaves you with: the aim moves across the board with
+/// the pointer.
+pub static AIM_ACROSS: Practice = Practice {
+    what: "A board and an aim that moves across it as you turn the pretend phone.",
+    build: |a| board_and_aim(a, 8, 7, &[(6, 0, -4.0), (6, 1, 4.0)]),
+};
+
+/// What Point part 4 leaves you with: the aim follows the pointer across
+/// and up the board.
+pub static AIM_DONE: Practice = Practice {
+    what: "A board and an aim that follows where the pretend phone points, across and up.",
+    build: |a| {
+        board_and_aim(
+            a,
+            9,
+            9,
+            &[
+                (6, 0, -4.0),
+                (6, 1, 4.0),
+                (8, 0, 0.0),
+                (8, 1, 5.5),
+                (7, 2, 0.4),
+            ],
+        )
+    },
+};
+
+/// What Point part 5 leaves you with: the aim, and one target on the board
+/// that pops when the aim touches it.
+pub static TARGET_READY: Practice = Practice {
+    what: "The aim on its board, and one target that buzzes and pops when the aim touches it.",
+    build: |a| {
+        (AIM_DONE.build)(a);
+        let board = a
+            .models
+            .doc
+            .list
+            .models
+            .iter()
+            .find(|m| m.name == "Board")
+            .map(|m| m.transform.translation)
+            .unwrap_or_default();
+        let key = add_model(
+            a,
+            "Ball (rings)",
+            "Target",
+            [1.0; 3],
+            Default::default(),
+            tf_physics::Settings {
+                trigger_zone: true,
+                ..Default::default()
+            },
+        );
+        if let Some(id) = a.models.doc.active
+            && let Some(m) = a.models.doc.list.get_mut(id)
+        {
+            m.transform.translation = tf_core::glam::Vec3::new(board.x + 2.5, 1.5, board.z + 0.4);
+        }
+        add_rules(
+            a,
+            &key,
+            "Target",
+            &[
+                (O::SomethingEnters, ""),
+                (O::BuzzPhone, ""),
+                (O::Destroy, ""),
+            ],
+            &[(0, 0, 1, 0), (1, 0, 2, 0)],
+            &[],
+        );
+        a.history = Default::default();
+    },
+};
