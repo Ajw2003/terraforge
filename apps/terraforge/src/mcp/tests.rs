@@ -615,3 +615,122 @@ fn the_players_walk_speed_changes_as_the_inspector_does() {
     );
     assert!(err);
 }
+
+#[test]
+fn base64_matches_the_standard() {
+    assert_eq!(super::base64(b"Man"), "TWFu");
+    assert_eq!(super::base64(b"Ma"), "TWE=");
+    assert_eq!(super::base64(b"M"), "TQ==");
+    assert_eq!(super::base64(b""), "");
+    assert_eq!(super::base64(&[0xfb, 0xff]), "+/8=");
+}
+
+#[test]
+fn a_play_test_walks_the_player_and_puts_the_scene_back() {
+    let mut app = headless(temp_dir("play_walk"), None).unwrap();
+    let state = app.history.state();
+    let r = call_json(&mut app, "play_test", json!({"seconds": 2, "hold": ["W"]}));
+    assert!(r["player"]["moved_m"].as_f64().unwrap() > 1.0, "{r}");
+    assert!(r["stopped_by_mistake"].is_null(), "{r}");
+    assert!(!app.playing());
+    assert_eq!(app.history.state(), state);
+    let still = call_json(&mut app, "play_test", json!({"seconds": 1}));
+    assert!(
+        still["player"]["moved_m"].as_f64().unwrap() < 0.5,
+        "{still}"
+    );
+    let (_, err) = call(&mut app, "play_test", json!({"seconds": 99}));
+    assert!(err);
+}
+
+#[test]
+fn a_play_test_shows_a_rule_changing_a_value() {
+    let mut app = headless(temp_dir("play_score"), None).unwrap();
+    let id = call_json(
+        &mut app,
+        "add_object",
+        json!({"what":"cube","name":"Scorer"}),
+    )["added"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    call_json(
+        &mut app,
+        "edit_logic",
+        json!({"id": id, "behaviour": "Points", "changes": [
+            { "add": "When play starts", "as": "start" },
+            { "add": "Change variable", "as": "add", "name": "Score", "values": { "By": 5 } },
+            { "link": ["start", "Then"], "to": ["add", "Go"] },
+        ]}),
+    );
+    let r = call_json(&mut app, "play_test", json!({"seconds": 0.5}));
+    let score = r["values_changed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["value"].as_str().unwrap().ends_with("Points > Score"))
+        .unwrap_or_else(|| panic!("{r}"));
+    assert_eq!(score["now"], "5");
+}
+
+#[test]
+fn the_scene_check_lists_screen_and_rule_problems() {
+    let mut app = headless(temp_dir("check_scene"), None).unwrap();
+    let r = call_json(&mut app, "check_scene", json!({}));
+    assert!(r["screens"].is_array() && r["rules"].is_array());
+    assert_eq!(
+        r["all_clear"],
+        r["screens"].as_array().unwrap().is_empty() && r["rules"].as_array().unwrap().is_empty()
+    );
+}
+
+#[test]
+fn a_picture_of_the_editor_comes_back_as_an_image_in_the_mode_asked() {
+    let dir = temp_dir("editor_picture");
+    let mut app = headless(dir.clone(), None).unwrap();
+    let mode = app.mode;
+    let path = dir.join("logic.png");
+    let r = send(
+        &mut app,
+        json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"picture_of_editor","arguments":{"mode":"Logic","save_to": path.display().to_string()}}}),
+    );
+    let content = r["result"]["content"].as_array().unwrap();
+    assert_eq!(content[1]["type"], "image");
+    assert_eq!(content[1]["mimeType"], "image/png");
+    assert!(content[1]["data"].as_str().unwrap().len() > 1000);
+    assert!(!content[0]["text"].as_str().unwrap().contains("png_base64"));
+    let img = image::open(&path).unwrap();
+    assert_eq!(img.width(), 1600);
+    assert_eq!(app.mode, mode);
+    let (_, err) = call(&mut app, "picture_of_editor", json!({"mode":"Dance"}));
+    assert!(err);
+}
+
+#[test]
+fn a_picture_of_a_thing_is_drawn_when_there_is_a_graphics_card() {
+    let dir = temp_dir("take_picture");
+    let mut app = headless(dir.clone(), None).unwrap();
+    let id =
+        call_json(&mut app, "add_object", json!({"what":"cube","name":"Box"}))["added"].clone();
+    let camera = app.camera.clone();
+    let path = dir.join("box.png");
+    let (text, err) = call(
+        &mut app,
+        "take_picture",
+        json!({"of": id, "width": 320, "height": 180, "save_to": path.display().to_string()}),
+    );
+    if err && text.contains("no graphics card") {
+        eprintln!("Skipped: {text}");
+        return;
+    }
+    assert!(!err, "{text}");
+    let img = image::open(&path).unwrap().to_rgba8();
+    assert_eq!((img.width(), img.height()), (320, 180));
+    let first = img.get_pixel(0, 0);
+    assert!(
+        img.pixels().any(|p| p != first),
+        "the picture is one colour"
+    );
+    // The editor's own camera stays where it was.
+    assert_eq!(app.camera.position, camera.position);
+}

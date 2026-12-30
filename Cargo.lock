@@ -3814,6 +3814,7 @@ dependencies = [
  "egui-wgpu",
  "gilrs",
  "image",
+ "pollster",
  "qrcode",
  "rfd",
  "rustls",

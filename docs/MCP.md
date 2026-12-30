@@ -58,6 +58,10 @@ editor. Elsewhere it works where it is started, as the editor does.
 | `edit_logic` | Add boxes, link pins, set names and values, unlink, remove: all in one step, or nothing if any change can't be made. |
 | `set_public_value` | A public field such as the player's walkSpeed, as the Inspector sets it. |
 | `check_logic` | The mistakes Logic finds, in plain words, with their boxes. |
+| `play_test` | Play for a few seconds with held keys (W A S D, Space, Shift, any key the rules use): where the player went, values the rules changed, screens shown, printed lines, mistakes. The scene is put back, as Stop does. |
+| `check_scene` | Menus and HUD's Things to check, and the mistakes Logic finds in every thing's rules. |
+| `take_picture` | A picture of the 3D view (a thing, the whole terrain, or the camera's view), given to the agent as an image. Needs a graphics card. |
+| `picture_of_editor` | A picture of the window in a mode, drawn on the processor (the 3D view in it is empty), to show where a setting is. |
 | `undo`, `redo`, `history` | The editor's own History: Ctrl+Z, Ctrl+Y and the list of steps. |
 | `save_scene` | Save to the scene's file or a new `.tfscene` file. The first save over a file keeps it as `name.before-ai.tfscene`. |
 | `open_scene`, `new_scene` | Open a `.tfscene` file, or start fresh. Unsaved changes go to autosave first. |
@@ -87,6 +91,23 @@ behaviour is tidied up). The edit is worked out on a copy first, so a wrong
 title, pin or value changes nothing. Things, lists, enums and structs can't
 be typed as values yet: link a box that gives one.
 
+## Play and pictures
+
+`play_test` starts play the way the Play button does (`begin_play_with`),
+runs the game's own steps at 60 a second with the held keys as both the
+player's movement and the rules' key presses, shows and hides screens as
+the rules ask, then stops play, which puts the scene back. Rules with C#
+scripts need .NET and the editor, so `play_test` says so instead.
+
+Pictures come back as MCP image content (PNG), so the agent sees them.
+`take_picture` finds a graphics card once (`wgpu`, no window) and draws
+with the same uploads the 3D view uses (`EditorApp::upload_scene`) and the
+offscreen renderer that Render images uses; the editor's camera is put back
+afterwards. On a computer with no graphics card it says so.
+`picture_of_editor` draws the whole window with egui on the processor
+(`scene_groups::picture::render_rgb`), so the 3D view in it is empty. Give
+`save_to` (a `.png` file) to keep either picture as a file.
+
 ## Undo and saving
 
 Every tool that changes the scene is **one** History step named
@@ -107,7 +128,7 @@ leave that copy alone. Only `.tfscene` files can be saved or opened.
   with `isError`, so the agent can read it and try again.
 - The editor runs with no window: `EditorApp::start`, then `open_scene`,
   the same steps as the editor at start.
-- Tools live in `apps/terraforge/src/mcp/`, one file per group (`look.rs`, `build.rs`, `world.rs`, `logic.rs`, `files.rs`).
+- Tools live in `apps/terraforge/src/mcp/`, one file per group (`look.rs`, `build.rs`, `world.rs`, `logic.rs`, `play.rs`, `files.rs`).
   A tool is a name, a note the agent reads (written like a hover note),
   a JSON Schema for its arguments and a function on `EditorApp`.
 - Tests in `mcp/tests.rs` are a pretend AI app: real MCP messages in,

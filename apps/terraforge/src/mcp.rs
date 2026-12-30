@@ -13,6 +13,7 @@ mod build;
 mod files;
 mod logic;
 mod look;
+mod play;
 #[cfg(test)]
 mod tests;
 mod world;
@@ -49,6 +50,7 @@ pub fn tools() -> Vec<Tool> {
         .chain(build::TOOLS)
         .chain(world::TOOLS)
         .chain(logic::TOOLS)
+        .chain(play::TOOLS)
         .chain(files::TOOLS)
         .collect()
 }
@@ -208,15 +210,43 @@ pub fn answer(app: &mut EditorApp, tools: &[Tool], line: &str) -> Option<Json> {
                 .unwrap_or_else(|| json!({}));
             // A tool's mistake goes back to the agent as text it can read
             // and fix, as MCP asks, not as a protocol error.
+            let mut content = Vec::new();
             let (text, is_error) = match (tool.call)(app, &args) {
-                Ok(v) => (serde_json::to_string_pretty(&v).unwrap_or_default(), false),
+                Ok(mut v) => {
+                    // A picture goes to the agent as an image, not as text.
+                    if let Some(png) = v.as_object_mut().and_then(|o| o.remove("png_base64")) {
+                        content
+                            .push(json!({ "type": "image", "data": png, "mimeType": "image/png" }));
+                    }
+                    (serde_json::to_string_pretty(&v).unwrap_or_default(), false)
+                }
                 Err(e) => (e, true),
             };
-            json!({ "content": [{ "type": "text", "text": text }], "isError": is_error })
+            content.insert(0, json!({ "type": "text", "text": text }));
+            json!({ "content": content, "isError": is_error })
         }
         _ => return Some(error(id, -32601, &format!("Unknown method {method:?}."))),
     };
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+}
+
+/// Standard base64 with padding, for pictures in MCP answers.
+pub fn base64(bytes: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for c in bytes.chunks(3) {
+        let n = u32::from(c[0]) << 16
+            | u32::from(*c.get(1).unwrap_or(&0)) << 8
+            | u32::from(*c.get(2).unwrap_or(&0));
+        for i in 0..4 {
+            if i <= c.len() {
+                out.push(ABC[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 fn error(id: Json, code: i64, message: &str) -> Json {

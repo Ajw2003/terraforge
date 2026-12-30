@@ -7,18 +7,27 @@
 //! cargo test -p terraforge scene_groups::picture -- --ignored
 //! ```
 //!
-//! writes `target/scene-groups.png` (or the path in `TF_PICTURE`).
+//! writes `target/scene-groups.png` (or the path in `TF_PICTURE`). The MCP
+//! connector's picture_of_editor uses [`render_rgb`].
 
+#[cfg(test)]
 use super::Member;
 use crate::app::EditorApp;
+#[cfg(test)]
 use crate::layout::{LayoutState, Mode};
+#[cfg(test)]
 use crate::left_off::LeftOff;
+#[cfg(test)]
 use crate::settings::Settings;
+#[cfg(test)]
 use crate::things::Thing;
 use eframe::egui::{self, Color32, epaint};
 use std::collections::HashMap;
+#[cfg(test)]
 use tf_core::glam::Vec3;
+#[cfg(test)]
 use tf_model::Primitive;
+#[cfg(test)]
 use tf_terrain::Heightmap;
 
 /// Textures egui has sent, kept up to date with partial updates.
@@ -153,6 +162,7 @@ fn rasterize(
     px
 }
 
+#[cfg(test)]
 /// A scene like the owner's: 14 balls, ten in "Balls" (four of them in
 /// "Back row"), a hidden group of trees and a sound, and a loose tower.
 fn scene(dir: &std::path::Path) -> EditorApp {
@@ -293,11 +303,20 @@ fn picture_player() {
     draw_sized(&mut app, &path, egui::vec2(1600.0, 1150.0));
 }
 
+#[cfg(test)]
 pub(crate) fn draw(app: &mut EditorApp, path: &std::path::Path) {
     draw_sized(app, path, egui::vec2(1600.0, 900.0));
 }
 
+#[cfg(test)]
 pub(crate) fn draw_sized(app: &mut EditorApp, path: &std::path::Path, screen: egui::Vec2) {
+    render_rgb(app, screen).save(path).unwrap();
+    println!("wrote {}", path.display());
+}
+
+/// The whole editor window as a picture, drawn on the processor. The 3D
+/// view comes out empty.
+pub(crate) fn render_rgb(app: &mut EditorApp, screen: egui::Vec2) -> image::RgbImage {
     let ctx = egui::Context::default();
     let mut frame = eframe::Frame::_new_kittest();
     let mut tex = Textures::default();
@@ -327,6 +346,5 @@ pub(crate) fn draw_sized(app: &mut EditorApp, path: &std::path::Path, screen: eg
         let c = p.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
         img.put_pixel((i % size[0]) as u32, (i / size[0]) as u32, image::Rgb(c));
     }
-    img.save(path).unwrap();
-    println!("wrote {}", path.display());
+    img
 }

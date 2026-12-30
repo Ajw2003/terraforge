@@ -21,7 +21,6 @@ mod clicks;
 mod inspector;
 mod list;
 mod picking;
-#[cfg(test)]
 pub(crate) mod picture;
 #[cfg(test)]
 mod tests;
