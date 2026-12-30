@@ -641,6 +641,17 @@ pub fn commands(reply: &Json) -> Vec<ScriptCommand> {
                 offset: Vec3::new(n(2), n(3), n(4)),
                 stop: a.get(5).and_then(Json::as_bool).unwrap_or(false),
             }));
+        } else if let Some(a) = c.get("color")
+            && let Some(thing) = a.get(0).and_then(Json::as_u64)
+        {
+            // [thing, r, g, b]
+            let n = |i: usize| a.get(i).and_then(Json::as_f64).unwrap_or(0.0) as f32;
+            out.push(ScriptCommand::Colour(thing, [n(1), n(2), n(3)]));
+        } else if let Some(a) = c.get("sun_color") {
+            let n = |i: usize| a.get(i).and_then(Json::as_f64).unwrap_or(0.0) as f32;
+            out.push(ScriptCommand::SunColour([n(0), n(1), n(2)]));
+        } else if let Some(b) = c.get("sun_brightness").and_then(Json::as_f64) {
+            out.push(ScriptCommand::SunBrightness(b as f32));
         } else if let Some(a) = c.get("animation") {
             use tf_logic::AnimDo as A;
             let n = |i: usize| a.get(i).and_then(Json::as_f64).unwrap_or(0.0) as f32;

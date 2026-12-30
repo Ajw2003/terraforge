@@ -156,7 +156,8 @@ impl FrameSettings {
 pub struct InstanceData {
     /// Model matrix, column by column.
     pub model: [[f32; 4]; 4],
-    /// Preview colour (rgb, linear) and opacity (a). Solid objects ignore it.
+    /// Preview colour (rgb, linear) and opacity (a). On solid objects, an a
+    /// above 0 multiplies their colours by rgb, as Set colour does in play.
     pub tint: [f32; 4],
 }
 

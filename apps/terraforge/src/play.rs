@@ -527,10 +527,12 @@ impl EditorApp {
         // Things hidden for editing were drawn while playing: draw again.
         self.models.play_poses = None;
         self.models.play_copies.clear();
+        self.models.play_tints.clear();
         self.models.redraw();
         self.chars.play = None;
         self.scatter.play_poses = None;
         self.scatter.play_copies.clear();
+        self.scatter.play_tints.clear();
         self.scatter.objects_dirty = true;
         if let Some(ctx) = ctx {
             free_mouse(ctx);
@@ -845,20 +847,32 @@ impl EditorApp {
                 .filter(|id| id & MODEL_BIT == 0)
                 .map(|id| (id, (Pose::at(tf_core::glam::Vec3::ZERO), 0.0))),
         );
-        let copies: Vec<(u64, Pose, f32)> = s
+        let colours = &s.game.looks().colours;
+        let copies: Vec<(u64, Pose, f32, Option<[f32; 3]>)> = s
             .game
             .world
             .copies()
             .filter(|(_, original, _, _)| original & MODEL_BIT == 0)
-            .map(|(_, original, pose, scale)| (original, pose, scale))
+            .map(|(id, original, pose, scale)| (original, pose, scale, colours.get(&id).copied()))
+            .collect();
+        let tints: std::collections::HashMap<u64, [f32; 3]> = colours
+            .iter()
+            .filter(|(id, _)| *id & (MODEL_BIT | tf_play::COPY_BIT) == 0)
+            .map(|(id, c)| (*id, *c))
             .collect();
         self.show_play_models();
-        if (!poses.is_empty() || !copies.is_empty() || !self.scatter.play_copies.is_empty())
+        if (!poses.is_empty()
+            || !copies.is_empty()
+            || !self.scatter.play_copies.is_empty()
+            || !tints.is_empty()
+            || !self.scatter.play_tints.is_empty())
             && (self.scatter.play_poses.as_ref() != Some(&poses)
-                || self.scatter.play_copies != copies)
+                || self.scatter.play_copies != copies
+                || self.scatter.play_tints != tints)
         {
             self.scatter.play_poses = Some(poses);
             self.scatter.play_copies = copies;
+            self.scatter.play_tints = tints;
             self.scatter.objects_dirty = true;
         }
         self.play_rule_sounds(sounds);
@@ -1116,12 +1130,25 @@ impl EditorApp {
             .filter(|(id, _, _)| id & MODEL_BIT != 0 && id & tf_play::COPY_BIT == 0)
             .map(|(id, pose, scale)| (id & !MODEL_BIT, pose, scale))
             .collect();
-        let copies: Vec<(u64, Pose, f32)> = s
+        let colours = &s.game.looks().colours;
+        let copies: Vec<(u64, Pose, f32, Option<[f32; 3]>)> = s
             .game
             .world
             .copies()
             .filter(|(_, original, _, _)| original & MODEL_BIT != 0)
-            .map(|(_, original, pose, scale)| (original & !MODEL_BIT, pose, scale))
+            .map(|(id, original, pose, scale)| {
+                (
+                    original & !MODEL_BIT,
+                    pose,
+                    scale,
+                    colours.get(&id).copied(),
+                )
+            })
+            .collect();
+        let tints: std::collections::HashMap<u64, [f32; 3]> = colours
+            .iter()
+            .filter(|(id, _)| *id & MODEL_BIT != 0 && *id & tf_play::COPY_BIT == 0)
+            .map(|(id, c)| (id & !MODEL_BIT, *c))
             .collect();
         let gone: Vec<u64> = s
             .game
@@ -1134,6 +1161,7 @@ impl EditorApp {
             && copies.is_empty()
             && gone.is_empty()
             && self.models.play_copies.is_empty()
+            && tints.is_empty()
         {
             return;
         }
@@ -1155,12 +1183,16 @@ impl EditorApp {
             .filter_map(|(id, pose, scale)| Some((id, matrix(id, pose, scale)?)))
             .chain(gone.into_iter().map(|id| (id, tf_core::glam::Mat4::ZERO)))
             .collect();
-        let copied: Vec<(u64, tf_core::glam::Mat4)> = copies
+        let copied: Vec<(u64, tf_core::glam::Mat4, Option<[f32; 3]>)> = copies
             .into_iter()
-            .filter_map(|(id, pose, scale)| Some((id, matrix(id, pose, scale)?)))
+            .filter_map(|(id, pose, scale, tint)| Some((id, matrix(id, pose, scale)?, tint)))
             .collect();
-        if self.models.play_poses.as_ref() != Some(&moved) || self.models.play_copies != copied {
+        if self.models.play_poses.as_ref() != Some(&moved)
+            || self.models.play_copies != copied
+            || self.models.play_tints != tints
+        {
             self.models.play_copies = copied;
+            self.models.play_tints = tints;
             self.models.play_poses = Some(moved);
             // Send the models to the GPU again, in their new places.
             self.models.redraw();

@@ -1,0 +1,2 @@
+- New: Colours and light boxes, as Unity's material colour and sunlight: Set colour tints a Library object, a model or a copy while playing, like a flash of red when an enemy is hit, and Set sun colour and Set sun brightness change the sunlight for a sunset or a storm. C# scripts get the same.
+- Good to know: Only the sun is a light so far; lamps come later.

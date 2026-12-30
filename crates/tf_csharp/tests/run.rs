@@ -2576,6 +2576,50 @@ fn effects_run_the_same_in_csharp() {
     assert_eq!(run(game), want, "{cs}");
 }
 
+/// Set colour, Set sun colour and Set sun brightness give the same looks
+/// from boxes and from the C# they turn into.
+#[test]
+fn colours_and_sunlight_run_the_same_in_csharp() {
+    let mut g: Graph<LogicNode> = Graph::new();
+    // void WhenPlayStarts() { SetColor(Me, new Color(1f, 0.2f, 0.2f, 1f));
+    //     SetSunColor(new Color(1f, 0.6f, 0.35f, 1f)); SetSunBrightness(0.5f); }
+    let start = g.add(LogicNode::new(Op::PlayStarts), [0.0, 0.0]);
+    let colour = g.add(LogicNode::new(Op::SetColour), [0.0, 0.0]);
+    let sun = g.add(LogicNode::new(Op::SetSunColour), [0.0, 0.0]);
+    let bright = g.add(LogicNode::new(Op::SetSunBrightness), [0.0, 0.0]);
+    g.node_mut(bright).unwrap().kind.values[1] = Some(Value::Number(0.5));
+    for (a, b) in [(start, colour), (colour, sun), (sun, bright)] {
+        g.connect(OutPin { node: a, pin: 0 }, InPin { node: b, pin: 0 })
+            .unwrap();
+    }
+    let b = Behaviour {
+        name: "Painter".into(),
+        graph: g,
+        ..Behaviour::default()
+    };
+    assert!(tf_logic::check(&b).is_empty(), "{:?}", tf_logic::check(&b));
+    let run = |mut game: Game| {
+        game.step_once(&Actions::default());
+        assert!(game.error().is_none(), "{:?}", game.error());
+        game.looks().clone()
+    };
+    let got = run(Game::new(world(), &on_door(b.clone())));
+    assert_eq!(got.colours.len(), 1);
+    assert_eq!(got.colours.values().next(), Some(&[1.0, 0.2, 0.2]));
+    assert_eq!(got.sun_colour, Some([1.0, 0.6, 0.35]));
+    assert_eq!(got.sun_brightness, Some(0.5));
+    if !have_dotnet() {
+        return;
+    }
+    let cs = csharp::text(&b);
+    let scripts = on_door(Behaviour::script(&b.name, cs.clone()));
+    let ready = prepare(&scripts, &work()).unwrap_or_else(|e| panic!("{}", e.message()));
+    let host = ScriptHost::start(&ready.dotnet, &ready.dll).unwrap();
+    let game = Game::with_scripts(world(), &scripts, Box::new(host))
+        .unwrap_or_else(|e| panic!("{}", e.line()));
+    assert_eq!(run(game), got, "{cs}");
+}
+
 /// Coins that play a sound, tell the scene and destroy themselves: the
 /// graphs and the same rules in C# play alike.
 #[test]

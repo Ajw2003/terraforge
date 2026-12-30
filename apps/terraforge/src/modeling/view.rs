@@ -878,10 +878,11 @@ impl EditorApp {
         let painted = self.texpaint.shown().clone();
         let play_poses = self.models.play_poses.clone();
         let play_copies = self.models.play_copies.clone();
+        let play_tints = self.models.play_tints.clone();
         // Hiding is for editing: while playing, hidden models are drawn too.
         let playing = self.play.session.is_some();
         // Each model as placed or moved by play, then the copies play made.
-        let shapes: Vec<(u64, Option<tf_core::glam::Mat4>, bool)> = if playing {
+        let shapes: Vec<_> = if playing {
             self.models.play_meshes()
         } else {
             self.models.world_meshes()
@@ -889,16 +890,20 @@ impl EditorApp {
         .iter()
         .map(|(id, _)| {
             let moved = play_poses.as_ref().and_then(|p| p.get(id)).copied();
-            (*id, moved, false)
+            (*id, moved, false, play_tints.get(id).copied())
         })
-        .chain(play_copies.iter().map(|(id, m)| (*id, Some(*m), true)))
+        .chain(
+            play_copies
+                .iter()
+                .map(|(id, m, t)| (*id, Some(*m), true, *t)),
+        )
         .collect();
         let meshes = if playing {
             self.models.play_meshes()
         } else {
             self.models.world_meshes()
         };
-        for (id, moved_by, copy) in &shapes {
+        for (id, moved_by, copy, tint) in &shapes {
             if painted.contains(id) && !copy {
                 // Drawn with its painted pictures instead. Copies made
                 // while playing are drawn in their plain colours.
@@ -926,8 +931,10 @@ impl EditorApp {
                     .materials
                     .get(slot)
                     .map_or([0.8, 0.8, 0.8, 1.0], |m| m.color);
+                // Set colour multiplies the model's own colours.
+                let t = tint.unwrap_or([1.0; 3]);
                 for &i in idx {
-                    colours[i as usize] = [c[0], c[1], c[2]];
+                    colours[i as usize] = [c[0] * t[0], c[1] * t[1], c[2] * t[2]];
                 }
             }
             for ((p, n), color) in rm.positions.iter().zip(&rm.normals).zip(colours) {

@@ -138,6 +138,18 @@ pub struct EffectDo {
     pub stop: bool,
 }
 
+/// What the Colours and light boxes set: Unity's renderer.material.color
+/// on things and the sun's Light.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Looks {
+    /// Each thing's tint (r, g, b, 0 to 1), by play id.
+    pub colours: BTreeMap<u64, [f32; 3]>,
+    /// The sunlight's colour, in place of the weather's.
+    pub sun_colour: Option<[f32; 3]>,
+    /// The sunlight's brightness: 1 as the weather has it.
+    pub sun_brightness: Option<f32>,
+}
+
 /// What a sound box does.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum SoundDo {
@@ -366,6 +378,7 @@ pub struct Game {
     animations: Vec<AnimDo>,
     /// Effect boxes since the app last took them.
     effects: Vec<EffectDo>,
+    looks: Looks,
     /// The character's clip playing now, and those that ended since the
     /// last step, as the app last said.
     clip_playing: Option<String>,
@@ -509,6 +522,7 @@ impl Game {
             playing_sounds: Vec::new(),
             animations: Vec::new(),
             effects: Vec::new(),
+            looks: Looks::default(),
             clip_playing: None,
             clips_ended: Vec::new(),
             started: false,
@@ -882,6 +896,11 @@ impl Game {
     /// the last call.
     pub fn take_effects(&mut self) -> Vec<EffectDo> {
         std::mem::take(&mut self.effects)
+    }
+
+    /// The colours and sunlight the Colours and light boxes have set.
+    pub fn looks(&self) -> &Looks {
+        &self.looks
     }
 
     /// What the Animation boxes asked of the character since the last call.
@@ -1341,6 +1360,11 @@ impl Game {
                 }
                 ScriptCommand::Animation(a) => self.animations.push(a),
                 ScriptCommand::Effect(e) => self.effects.push(e),
+                ScriptCommand::Colour(id, c) => {
+                    self.looks.colours.insert(id, c);
+                }
+                ScriptCommand::SunColour(c) => self.looks.sun_colour = Some(c),
+                ScriptCommand::SunBrightness(b) => self.looks.sun_brightness = Some(b.max(0.0)),
                 ScriptCommand::Sound(name, from, what) => {
                     let at = from.and_then(|id| self.world.pose(id)).map(|p| p.position);
                     self.sounds.push(SoundPlay {
@@ -1881,6 +1905,25 @@ impl Game {
                                 offset,
                                 stop: op == Op::StopEffects,
                             });
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SetColour => {
+                            let ThingRef::Id(t) = self.input(graph, task, id, 1, runs)?.thing()
+                            else {
+                                return Err(self.error_at(graph, task, id, "this can't colour the player or nobody. Link a thing to Thing, or put this behaviour on one.".into()));
+                            };
+                            let [r, g, b, _] = self.input(graph, task, id, 2, runs)?.color();
+                            self.looks.colours.insert(t, [r, g, b]);
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SetSunColour => {
+                            let [r, g, b, _] = self.input(graph, task, id, 1, runs)?.color();
+                            self.looks.sun_colour = Some([r, g, b]);
+                            go(&mut task.stack, graph.plan, id, 0);
+                        }
+                        Op::SetSunBrightness => {
+                            let b = self.input(graph, task, id, 1, runs)?.number().max(0.0);
+                            self.looks.sun_brightness = Some(b);
                             go(&mut task.stack, graph.plan, id, 0);
                         }
                         Op::StopClip => {

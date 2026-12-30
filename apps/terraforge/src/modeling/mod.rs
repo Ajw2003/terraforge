@@ -229,8 +229,11 @@ pub struct ModelState {
     /// a matrix applied to its shape in the world. Drawing only, never saved.
     pub play_poses: Option<std::collections::HashMap<u64, Mat4>>,
     /// While playing: copies game rules made of models, as (model id, the
-    /// matrix for its shape). Drawing only, never saved.
-    pub play_copies: Vec<(u64, Mat4)>,
+    /// matrix for its shape, Set colour's tint). Drawing only, never saved.
+    pub play_copies: Vec<(u64, Mat4, Option<[f32; 3]>)>,
+    /// While playing: Set colour's tints on models, by model id. Drawing
+    /// only, never saved.
+    pub play_tints: std::collections::HashMap<u64, [f32; 3]>,
     cache_generation: Option<u64>,
     /// Finished shapes in world space, by model id: the shown models first,
     /// then the hidden ones.
@@ -276,6 +279,7 @@ impl Default for ModelState {
             uploaded: None,
             play_poses: None,
             play_copies: Vec::new(),
+            play_tints: Default::default(),
             cache_generation: None,
             cache: Vec::new(),
             cache_shown: 0,

@@ -461,7 +461,10 @@ impl LogicNode {
             | Op::SetSoundVolume
             | Op::SetSoundPitch
             | Op::SetAnimationSpeed
-            | Op::SetClipSpeed => start(1, Value::Number(1.0)),
+            | Op::SetClipSpeed
+            | Op::SetSunBrightness => start(1, Value::Number(1.0)),
+            Op::SetColour => start(2, Value::Color([1.0, 0.2, 0.2, 1.0])),
+            Op::SetSunColour => start(1, Value::Color([1.0, 0.6, 0.35, 1.0])),
             Op::CrossfadeClip => start(1, Value::Number(0.25)),
             // Unity's defaults: every layer but Ignore Raycast, every layer.
             Op::CastRay => start(4, Value::Int(tf_physics::DEFAULT_RAYCAST as i32)),

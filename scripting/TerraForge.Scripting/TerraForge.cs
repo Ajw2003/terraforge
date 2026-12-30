@@ -1078,6 +1078,17 @@ namespace TerraForge
             Need(thing, "stop the effects on");
             Host.Effect("", thing.Id, default, true);
         }
+        /// <summary>Tints the thing with a colour, as renderer.material.color: white shows it as made.</summary>
+        public void SetColor(Thing thing, Color color)
+        {
+            Need(thing, "colour");
+            if (Host.IsPlayerId(thing.Id)) throw new InvalidOperationException("The player can't be coloured.");
+            Host.Colour(thing.Id, color);
+        }
+        /// <summary>The sunlight's colour, as RenderSettings.sun.color.</summary>
+        public void SetSunColor(Color color) => Host.SunColour(color);
+        /// <summary>The sunlight's brightness, as RenderSettings.sun.intensity: 1 as the weather has it.</summary>
+        public void SetSunBrightness(float brightness) => Host.SunBrightness(Math.Max(0f, brightness));
         /// <summary>Takes the thing out of the game for good, as Unity's <c>Destroy(gameObject)</c>. Stop brings it back.</summary>
         public void Destroy(Thing thing)
         {

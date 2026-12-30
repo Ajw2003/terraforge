@@ -231,6 +231,12 @@ pub enum ScriptCommand {
     Animation(crate::run::AnimDo),
     /// `PlayEffect(name, thing, offset)` or `StopEffects(thing)`.
     Effect(crate::run::EffectDo),
+    /// `SetColor(thing, color)`: the thing's tint, by play id.
+    Colour(u64, [f32; 3]),
+    /// `SetSunColor(color)`.
+    SunColour([f32; 3]),
+    /// `SetSunBrightness(brightness)`.
+    SunBrightness(f32),
 }
 
 /// A question a C# script asks physics in the middle of its step, as

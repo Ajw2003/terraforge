@@ -86,6 +86,8 @@ fn check(op: Op) -> R {
         | Op::SetClipSpeed
         | Op::IsClipPlaying => t::clips(),
         Op::PlayEffect | Op::StopEffects => t::effects(),
+        Op::SetColour => t::colour(),
+        Op::SetSunColour | Op::SetSunBrightness => t::sunlight(),
         Op::DebugLog => v::debug_log(),
         // ---- Flow ----
         Op::If | Op::YesNo => if_box(),

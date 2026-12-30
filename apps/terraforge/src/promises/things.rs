@@ -2646,3 +2646,91 @@ pub fn effects() -> R {
         format!("Stop effects should end the repeating sparks once those out have faded: {fx:?}")
     })
 }
+
+/// Set colour on a Model-mode model and on a placed Library object, and on
+/// a copy of the model.
+pub fn colour() -> R {
+    let mut s = Stage::new();
+    s.start_player(1.7);
+    let model = s.add(Owner::Model, cube(), s.spot(8.0), 0.0);
+    let placed = s.add(Owner::Placed, cube(), s.spot(12.0), 0.0);
+    // The placed object's own rules colour it red, with an empty Thing.
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let set = r.add(Op::SetColour);
+    r.set(set, 2, Value::Color([1.0, 0.2, 0.2, 1.0]));
+    chain(&mut r, (start, 0), &[set]);
+    put(&mut s, &placed.key.clone(), behaviour(r, vec![])?);
+    // The scene's rules colour the model red, copy it and colour the copy blue.
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let found = find(&mut r, &name_of(&s, &model));
+    let red = r.add(Op::SetColour);
+    r.link(found, 0, red, 1);
+    r.set(red, 2, Value::Color([1.0, 0.2, 0.2, 1.0]));
+    let copy = r.add(Op::MakeCopy);
+    r.link(found, 0, copy, 1);
+    let set = r.add(Op::SetColour);
+    r.link(copy, 1, set, 1);
+    r.set(set, 2, Value::Color([0.0, 0.0, 1.0, 1.0]));
+    chain(&mut r, (start, 0), &[red, copy, set]);
+    put(&mut s, SCENE, behaviour(r, vec![])?);
+    play(&mut s, 0.2)?;
+    let red = [1.0, 0.2, 0.2];
+    let id = model.play_id & !super::stage::MODEL_BIT;
+    let got = s.h.app.models.play_tints.get(&id).copied();
+    want(got == Some(red), || {
+        format!("the model should be drawn tinted {red:?}; it is drawn with {got:?}")
+    })?;
+    let got = s.h.app.scatter.play_tints.get(&placed.play_id).copied();
+    want(got == Some(red), || {
+        format!("the placed object should be drawn tinted {red:?}; it is drawn with {got:?}")
+    })?;
+    let copies = &s.h.app.models.play_copies;
+    want(
+        copies.len() == 1 && copies[0].2 == Some([0.0, 0.0, 1.0]),
+        || {
+            format!(
+                "the model's copy should be drawn blue: {:?}",
+                copies.iter().map(|c| c.2).collect::<Vec<_>>()
+            )
+        },
+    )?;
+    s.click("Stop")?;
+    want(s.h.app.models.play_tints.is_empty(), || {
+        "Stop should give the model its own colours back".into()
+    })
+}
+
+/// Set sun colour and Set sun brightness change the sunlight the 3D view
+/// is drawn with.
+pub fn sunlight() -> R {
+    let mut s = Stage::new();
+    s.start_player(1.7);
+    let before = s.h.app.frame_settings(1.0).weather.light_color;
+    let mut r = Rules::new();
+    let start = r.add(Op::PlayStarts);
+    let colour = r.add(Op::SetSunColour);
+    r.set(colour, 1, Value::Color([0.0, 0.0, 1.0, 1.0]));
+    let bright = r.add(Op::SetSunBrightness);
+    r.set(bright, 1, n(0.5));
+    chain(&mut r, (start, 0), &[colour, bright]);
+    put(&mut s, SCENE, behaviour(r, vec![])?);
+    play(&mut s, 0.1)?;
+    let light = s.h.app.frame_settings(1.0).weather.light_color;
+    let strength = before[..3].iter().copied().fold(0.0f32, f32::max);
+    want(
+        light[0].abs() < 1e-4 && light[1].abs() < 1e-4 && (light[2] - strength * 0.5).abs() < 1e-3,
+        || {
+            format!(
+                "blue sunlight at half brightness from {before:?} should be (0, 0, {}); the view has {light:?}",
+                strength * 0.5
+            )
+        },
+    )?;
+    s.click("Stop")?;
+    let after = s.h.app.frame_settings(1.0).weather.light_color;
+    want(after == before, || {
+        format!("Stop should give the weather's sunlight back, {before:?}; the view has {after:?}")
+    })
+}
