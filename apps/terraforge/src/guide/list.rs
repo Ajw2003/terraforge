@@ -1307,17 +1307,17 @@ pub const PHONE_MARBLE_GOAL: GuideDef = GuideDef {
     practice: Some(&practice::PHONE_MARBLE_ROLLS),
     steps: &[
         Step {
-            name: "Try the roll",
-            how: "Press Play at the top. Press Phones, next to Stop, and drag Lean right: the marble rolls right. Press Stop, then Next step.",
-            sign: Sign::You,
-            place: None,
-        },
-        Step {
             name: "Add the goal",
             how: "In the Inspector on the right, under Add a shape, pick Cylinder in the list and press Add. Then type Goal in Name, at the top of the Inspector.",
             sign: Sign::When("there is a model called Goal", |a| {
                 model(a, "Goal").is_some()
             }),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Make it wide",
+            how: "In the Inspector, open Place, turn and size. Type 2 in the x box after Size, and 2 in the z box, so the goal is easy to roll into.",
+            sign: Sign::When("the Goal is resized", |a| resized(a, "Goal")),
             place: with(Mode::Model, Tool::Look),
         },
         Step {
@@ -1377,6 +1377,12 @@ pub const PHONE_MARBLE_WALL: GuideDef = GuideDef {
     practice: Some(&practice::PHONE_MARBLE_GOAL),
     steps: &[
         Step {
+            name: "Roll into the goal",
+            how: "Press Play at the top. Press Phones, next to Stop, and drag Lean right: the marble rolls into the goal and You win! shows. Press Stop, then Next step.",
+            sign: Sign::You,
+            place: None,
+        },
+        Step {
             name: "Add the wall",
             how: "In the Inspector on the right, under Add a shape, pick Cube in the list and press Add. Then type Wall in Name, at the top of the Inspector.",
             sign: Sign::When("there is a model called Wall", |a| {
@@ -1431,52 +1437,256 @@ pub const PHONE_MARBLE_WALL: GuideDef = GuideDef {
     ],
 };
 
+/// The model with this name stands at least `m` metres from every other model.
+fn clear_of_others(a: &EditorApp, name: &str, m: f32) -> bool {
+    model(a, name).is_some_and(|me| {
+        a.models.doc.list.models.iter().all(|o| {
+            o.id == me.id || o.transform.translation.distance(me.transform.translation) >= m
+        })
+    })
+}
+
+/// Every box of the open rules shows whole on the canvas, as Tidy up
+/// leaves them.
+fn all_boxes_show(a: &EditorApp) -> bool {
+    let view = &a.logic.view;
+    let canvas = view.canvas_rect();
+    a.logic.current().is_some_and(|b| {
+        b.graph.nodes().iter().all(|n| {
+            let size = crate::graph_view::node_size(&n.kind);
+            let r = eframe::egui::Rect::from_min_size(
+                canvas.min + view.pan() + eframe::egui::vec2(n.pos[0], n.pos[1]) * view.zoom(),
+                eframe::egui::vec2(size[0], size[1]) * view.zoom(),
+            );
+            canvas.contains_rect(r)
+        })
+    })
+}
+
+/// Ask the pretend phones something.
+fn pretend(a: &EditorApp, ask: impl FnOnce(&tf_motion::Phones) -> bool) -> bool {
+    a.play.phones.hub.lock().is_ok_and(|p| ask(&p))
+}
+
+/// The open rules are this model's, shown in Logic mode.
+fn rules_shown(a: &EditorApp, name: &str) -> bool {
+    a.mode == Mode::Logic && rules_on(a, name)
+}
+
 pub const PHONE_SAFE: GuideDef = GuideDef {
     id: "phone_safe",
-    title: "Twist: crack the safe",
-    result: "A needle that turns as you twist the phone like a key, and a door that opens when you press A at the secret spot.",
+    title: "Twist 1: a needle that turns",
+    result: "A long thin needle with rules that set which way it points, every step.",
     group: Group::Game,
     practice: Some(&practice::PHONE_READY),
     steps: &[
         Step {
             name: "Add the needle",
-            how: "Fly to an empty patch: hold the right mouse button and press W A S D. Press Model. Under Add a shape pick Cube and press Add, then F. Type Needle in Name, and 3, 0.2 and 0.2 in Size.",
-            sign: Sign::When("a long thin cube called Needle", |a| resized(a, "Needle")),
+            how: "In the Inspector on the right, under Add a shape, pick Cube in the list and press Add. Then type Needle in Name, at the top of the Inspector.",
+            sign: Sign::When("there is a model called Needle", |a| {
+                model(a, "Needle").is_some()
+            }),
             place: with(Mode::Model, Tool::Look),
         },
         Step {
+            name: "Make it long and thin",
+            how: "In the Inspector, open Place, turn and size. Type 3 in the x box after Size, and 0.2 in the y box.",
+            sign: Sign::When("the Needle is resized", |a| resized(a, "Needle")),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Give it room",
+            how: "If the needle sits on another game's things, press Move in the Tool shelf on the left (key W). In the 3D view, drag its blue arrow about 20 metres away.",
+            sign: Sign::When("the Needle is 3 metres or more from everything else", |a| {
+                clear_of_others(a, "Needle", 3.0)
+            }),
+            place: with(Mode::Model, Tool::Move),
+        },
+        Step {
             name: "Give the needle rules",
-            how: "Press Logic in the row of modes, then Logic list on the left. Pick Model: Needle under Game rules on, then press Add a behaviour.",
+            how: "Press Logic list at the top left. Pick Model: Needle in the Game rules on list under it, then press Add a behaviour.",
             sign: Sign::When("the Needle has rules open", |a| rules_on(a, "Needle")),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Turn it every step",
-            how: "Press Boxes. Add Every step, then open Things and turning for Set rotation and Rotation from angles. Link Then to Go, and Rotation to To.",
-            sign: Sign::When("Rotation from angles is linked to Set rotation", |a| {
-                linked(a, "Every step", "Set rotation", "")
-                    && linked(a, "Rotation from angles", "Set rotation", "")
+            name: "Add an Every step box",
+            how: "Press Boxes, next to Logic list. Under When, click Every step. Its box appears on the canvas in the middle.",
+            sign: Sign::When("the rules have an Every step box", |a| {
+                has_box(a, "Every step")
             }),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Follow the twist",
-            how: "Open Phones for Phone twist and Math for Times. Link Twist to A, and Result to Y on Rotation from angles. Click Times and type -90 in B: a full twist turns the needle a quarter.",
-            sign: Sign::When("Phone twist turns the needle through Times", |a| {
-                linked(a, "Phone twist", "Times", "")
-                    && linked(a, "Times", "Rotation from angles", "")
+            name: "Add a Set rotation box",
+            how: "Click Search boxes, under Add a box, and type set rotation. Then click Set rotation in the list under it.",
+            sign: Sign::When("the rules have a Set rotation box", |a| {
+                has_box(a, "Set rotation")
             }),
             place: at(Mode::Logic),
         },
+        Step {
+            name: "Add a Rotation from angles box",
+            how: "Type rotation from angles in Search boxes, in place of set rotation. Then click Rotation from angles in the list under it.",
+            sign: Sign::When("the rules have a Rotation from angles box", |a| {
+                has_box(a, "Rotation from angles")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link the boxes",
+            how: "On the canvas, drag from Then, the dot right of Every step, to Go, the top dot left of Set rotation. Then drag from Rotation, right of Rotation from angles, to To, left of Set rotation.",
+            sign: Sign::When(
+                "Every step and Rotation from angles are linked to Set rotation",
+                |a| {
+                    linked(a, "Every step", "Set rotation", "")
+                        && linked(a, "Rotation from angles", "Set rotation", "")
+                },
+            ),
+            place: at(Mode::Logic),
+        },
+    ],
+};
+
+pub const PHONE_SAFE_TWIST: GuideDef = GuideDef {
+    id: "phone_safe_twist",
+    title: "Twist 2: turn the needle by twisting",
+    result: "The needle turns as you twist the phone like a key.",
+    group: Group::Game,
+    practice: Some(&practice::NEEDLE_TURNS),
+    steps: &[
+        Step {
+            name: "Open the needle's rules",
+            how: "Press Logic list at the top left. Pick Model: Needle (1) in the Game rules on list under it: (1) is its one behaviour. Its rules open on the canvas.",
+            sign: Sign::When("the Needle's rules are open in Logic mode", |a| {
+                rules_shown(a, "Needle")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Phone twist box",
+            how: "Press Boxes, next to Logic list. Type phone twist in Search boxes and click Phone twist in the list under it.",
+            sign: Sign::When("the rules have a Phone twist box", |a| {
+                has_box(a, "Phone twist")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Times box",
+            how: "Type times in Search boxes, in place of phone twist. Then click Times in the list under it.",
+            sign: Sign::When("the rules have a Times box", |a| has_box(a, "Times")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link the twist to the angle",
+            how: "On the canvas, drag from Twist, the dot right of Phone twist, to A, the top dot left of Times. Then drag from Result, right of Times, to Y, left of Rotation from angles.",
+            sign: Sign::When(
+                "Phone twist goes through Times into Rotation from angles",
+                |a| {
+                    linked(a, "Phone twist", "Times", "")
+                        && linked(a, "Times", "Rotation from angles", "")
+                },
+            ),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Turn a quarter for a full twist",
+            how: "Click the title of the Times box on the canvas. In the Inspector on the right, type -90 in B.",
+            sign: Sign::When("Times has -90 in B", |a| typed(a, "Times", 1, -90.0)),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Try the twist",
+            how: "Press Play at the top. Press Phones, next to Stop, and drag Lean right: held upright, that twists the phone like a key, and the needle turns.",
+            sign: Sign::Playing,
+            place: None,
+        },
+    ],
+};
+
+pub const PHONE_SAFE_DOOR: GuideDef = GuideDef {
+    id: "phone_safe_door",
+    title: "Twist 3: a door with four boxes",
+    result: "A door beside the needle, with the four boxes that will open it on A.",
+    group: Group::Game,
+    practice: Some(&practice::NEEDLE_TWISTS),
+    steps: &[
         Step {
             name: "Add the door",
-            how: "Press Model, pick Cube and press Add. Type Door in Name, and 2, 3 and 0.3 in Size. Pick Move (W) and drag it beside the needle.",
-            sign: Sign::When("a resized cube called Door", |a| resized(a, "Door")),
+            how: "Press Stop at the top if the game is playing. In the Inspector, under Add a shape, pick Cube in the list and press Add. Then type Door in Name.",
+            sign: Sign::When("there is a model called Door", |a| {
+                model(a, "Door").is_some()
+            }),
             place: with(Mode::Model, Tool::Look),
         },
         Step {
-            name: "Open on A",
-            how: "Press Logic, then Logic list, pick Model: Door, press Add a behaviour. From Boxes add When a phone button is pressed, If, Hide and Buzz phone. Link Then to Go, Yes to Go on Hide, and No to Go on Buzz phone.",
+            name: "Make it door shaped",
+            how: "In the Inspector, open Place, turn and size. Type 2 in the x box after Size, and 3 in the y box.",
+            sign: Sign::When("the Door is resized", |a| resized(a, "Door")),
+            place: with(Mode::Model, Tool::Look),
+        },
+        Step {
+            name: "Put it beside the needle",
+            how: "Press Move in the Tool shelf on the left (key W). In the 3D view, drag the door's red arrow until it stands about 3 metres from the needle.",
+            sign: Sign::When("the Door stands 2 to 6 metres from the Needle", |a| {
+                apart(a, "Door", "Needle", 2.0) && !apart(a, "Door", "Needle", 6.0)
+            }),
+            place: with(Mode::Model, Tool::Move),
+        },
+        Step {
+            name: "Give the door rules",
+            how: "Press Logic list at the top left. Pick Model: Door in the Game rules on list under it, then press Add a behaviour.",
+            sign: Sign::When("the Door has rules open", |a| rules_on(a, "Door")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Wait for the A button",
+            how: "Press Boxes, next to Logic list. Type phone button in Search boxes and click When a phone button is pressed.",
+            sign: Sign::When("the rules have When a phone button is pressed", |a| {
+                has_box(a, "When a phone button is pressed")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add an If box",
+            how: "Type if in Search boxes, in place of phone button. Then click If in the list under it.",
+            sign: Sign::When("the rules have an If box", |a| has_box(a, "If")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Hide box",
+            how: "Type hide in Search boxes, in place of if. Then click Hide in the list under it.",
+            sign: Sign::When("the rules have a Hide box", |a| has_box(a, "Hide")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Buzz phone box",
+            how: "Type buzz phone in Search boxes, in place of hide. Then click Buzz phone in the list under it.",
+            sign: Sign::When("the rules have a Buzz phone box", |a| {
+                has_box(a, "Buzz phone")
+            }),
+            place: at(Mode::Logic),
+        },
+    ],
+};
+
+pub const PHONE_SAFE_OPEN: GuideDef = GuideDef {
+    id: "phone_safe_open",
+    title: "Twist 4: link the door and the twist",
+    result: "The door's boxes linked, and boxes that say how far the twist is from the secret spot.",
+    group: Group::Game,
+    practice: Some(&practice::SAFE_DOOR_BOXES),
+    steps: &[
+        Step {
+            name: "Open the door's rules",
+            how: "Press Logic list at the top left. Pick Model: Door (1) in the Game rules on list under it. Then press Tidy up, above the canvas, to set its boxes out in columns.",
+            sign: Sign::When("the Door's rules are open, every box showing", |a| {
+                rules_shown(a, "Door") && all_boxes_show(a)
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Open on yes, buzz on no",
+            how: "On the canvas, drag from Then, right of When a phone button is pressed, to Go, left of If. Drag from Yes, right of If, to Go on Hide, and from No to Go on Buzz phone.",
             sign: Sign::When("If is linked to Hide and Buzz phone", |a| {
                 linked(a, "When a phone button is pressed", "If", "")
                     && linked(a, "If", "Hide", "")
@@ -1485,20 +1695,100 @@ pub const PHONE_SAFE: GuideDef = GuideDef {
             place: at(Mode::Logic),
         },
         Step {
-            name: "Check the secret spot",
-            how: "Add Phone twist, Take away, Abs from Mathf, and Is less than. Link Twist to A, Left to A on Abs, Result to A on Is less than, then to Is it so on If. Type 0.5 and 0.15 in their B.",
-            sign: Sign::When("Is less than decides on If", |a| {
-                linked(a, "Phone twist", "Take away", "")
-                    && linked(a, "Take away", "Abs", "")
-                    && linked(a, "Abs", "Is less than", "")
-                    && linked(a, "Is less than", "If", "")
+            name: "Add a Phone twist box",
+            how: "Press Boxes, next to Logic list. Type phone twist in Search boxes and click Phone twist in the list under it.",
+            sign: Sign::When("the rules have a Phone twist box", |a| {
+                has_box(a, "Phone twist")
             }),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Play it",
-            how: "Press Model, click Needle and press F. Press Play, then Phones beside Stop. Drag Lean right to twist, and press Hold A to try. The door opens when the needle is a little right of straight.",
-            sign: Sign::Playing,
+            name: "Add a Take away box",
+            how: "Type take away in Search boxes, in place of phone twist. Then click Take away in the list under it.",
+            sign: Sign::When("the rules have a Take away box", |a| {
+                has_box(a, "Take away")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add an Abs box",
+            how: "Type abs in Search boxes, in place of take away. Then click Abs in the list under it.",
+            sign: Sign::When("the rules have an Abs box", |a| has_box(a, "Abs")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add an Is less than box",
+            how: "Type is less than in Search boxes, in place of abs. Then click Is less than in the list under it.",
+            sign: Sign::When("the rules have an Is less than box", |a| {
+                has_box(a, "Is less than")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link the twist through",
+            how: "On the canvas, drag from Twist, right of Phone twist, to A, left of Take away. Then drag from Left, right of Take away, to A, left of Abs.",
+            sign: Sign::When("Phone twist goes through Take away into Abs", |a| {
+                linked(a, "Phone twist", "Take away", "") && linked(a, "Take away", "Abs", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Let it decide",
+            how: "Press Tidy up, above the canvas, so every box shows in columns. Drag from Result, right of Abs, to A, left of Is less than. Then from Result, right of Is less than, to Is it so, left of If.",
+            sign: Sign::When("Is less than decides on If", |a| {
+                linked(a, "Abs", "Is less than", "") && linked(a, "Is less than", "If", "")
+            }),
+            place: at(Mode::Logic),
+        },
+    ],
+};
+
+pub const PHONE_SAFE_SPOT: GuideDef = GuideDef {
+    id: "phone_safe_spot",
+    title: "Twist 5: set the secret spot, then play",
+    result: "A safe that opens when you press A with the needle at the secret spot.",
+    group: Group::Game,
+    practice: Some(&practice::SAFE_LINKED),
+    steps: &[
+        Step {
+            name: "Open the door's rules",
+            how: "Press Logic list at the top left. Pick Model: Door (1) in the Game rules on list under it: (1) is its one behaviour. Its rules open on the canvas.",
+            sign: Sign::When("the Door's rules are open in Logic mode", |a| {
+                rules_shown(a, "Door")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Set the secret spot",
+            how: "Click the title of the Take away box on the canvas. In the Inspector on the right, type 0.5 in B.",
+            sign: Sign::When("Take away has 0.5 in B", |a| typed(a, "Take away", 1, 0.5)),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Say how close is close",
+            how: "Click the title of the Is less than box on the canvas. In the Inspector on the right, type 0.15 in B.",
+            sign: Sign::When("Is less than has 0.15 in B", |a| {
+                typed(a, "Is less than", 1, 0.15)
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Twist to the spot",
+            how: "Press Play at the top. Press Phones, next to Stop, and drag Lean right until the needle points a little right of straight.",
+            sign: Sign::When("the game is playing with the phone twisted", |a| {
+                a.playing()
+                    && pretend(a, |p| {
+                        p.pretend_pose(0).is_some_and(|q| q.lean_right.abs() > 5.0)
+                    })
+            }),
+            place: None,
+        },
+        Step {
+            name: "Press A",
+            how: "In the Phones tab on the right, press Hold A. At the secret spot the door opens. Anywhere else the phone buzzes: twist a little and try again.",
+            sign: Sign::When("A is held while playing", |a| {
+                a.playing() && pretend(a, |p| p.last_step().readings[0].held(1))
+            }),
             place: None,
         },
     ],
@@ -2388,8 +2678,9 @@ pub const SEND_SCREENS: GuideDef = GuideDef {
 };
 
 /// Every guide, in the order the Help > Guides list shows them within a group.
-pub const ALL: [&GuideDef; 50] = [
+pub const ALL: [&GuideDef; 54] = [
     &LOOK_INSIDE,
+pub const ALL: [&GuideDef; 52] = [
     &NEW_TERRAIN,
     &PAINT_GROUND,
     &BRING_IN_HEIGHTMAP,
@@ -2419,6 +2710,10 @@ pub const ALL: [&GuideDef; 50] = [
     &PHONE_MARBLE_GOAL,
     &PHONE_MARBLE_WALL,
     &PHONE_SAFE,
+    &PHONE_SAFE_TWIST,
+    &PHONE_SAFE_DOOR,
+    &PHONE_SAFE_OPEN,
+    &PHONE_SAFE_SPOT,
     &PHONE_BELL,
     &PHONE_AIM,
     &PHONE_TARGETS,

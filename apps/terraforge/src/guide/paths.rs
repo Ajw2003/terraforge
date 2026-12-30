@@ -72,25 +72,34 @@ pub const PICTURES: PathDef = PathDef {
 
 pub const PHONE_GAMES: PathDef = PathDef {
     id: "phone_games",
-    title: "Phone mini games",
-    summary: "Four games from an empty scene, all made with Logic boxes and a phone: tilt a marble, twist a safe open, swing to ring a bell, point to pop targets.",
+    title: "Phone mini games: tilt and twist",
+    summary: "Two games from an empty scene, made with Logic boxes and a phone: tilt to roll a marble into a goal, and twist like a key to open a safe.",
     guides: &[
         &PHONE_READY,
         &PHONE_MARBLE,
         &PHONE_MARBLE_GOAL,
         &PHONE_MARBLE_WALL,
         &PHONE_SAFE,
-        &PHONE_BELL,
-        &PHONE_AIM,
-        &PHONE_TARGETS,
+        &PHONE_SAFE_TWIST,
+        &PHONE_SAFE_DOOR,
+        &PHONE_SAFE_OPEN,
+        &PHONE_SAFE_SPOT,
     ],
 };
 
+pub const PHONE_GAMES_2: PathDef = PathDef {
+    id: "phone_games_2",
+    title: "Phone mini games: swing and point",
+    summary: "Two more games from an empty scene, made with Logic boxes and a phone: swing to ring a bell, and point to pop targets.",
+    guides: &[&PHONE_READY, &PHONE_BELL, &PHONE_AIM, &PHONE_TARGETS],
+};
+
 /// Every path, in the order "What do you want to make?" lists them.
-pub const PATHS: [&PathDef; 6] = [
+pub const PATHS: [&PathDef; 7] = [
     &WORLD,
     &SMALL_GAME,
     &PHONE_GAMES,
+    &PHONE_GAMES_2,
     &MODELS,
     &CHARACTER,
     &PICTURES,

@@ -90,7 +90,11 @@ the `guide/` folder next to it. The design is
 | | Tilt 1: roll a marble by leaning | Phone games, ready |
 | | Tilt 2: a goal that says You win | A marble that rolls as you lean |
 | | Tilt 3: a wall, a buzz, then play | The marble and a goal that says You win |
-| | Twist: crack the safe | Phone games, ready |
+| | Twist 1: a needle that turns | Phone games, ready |
+| | Twist 2: turn the needle by twisting | A needle that turns every step |
+| | Twist 3: a door with four boxes | A needle that turns as you twist |
+| | Twist 4: link the door and the twist | The needle, and a door with four boxes |
+| | Twist 5: set the secret spot, then play | The needle, and a door with every box linked |
 | | Swing: ring the bell | Phone games, ready |
 | | Point: aim across a board | Phone games, ready |
 | | Point: pop the targets | Phone games, ready |
@@ -113,7 +117,7 @@ the `guide/` folder next to it. The design is
 | | Send menus and HUD to Godot and Unity | Hills |
 
 The paths (`guide/paths.rs`): A world to walk around, A small game, Phone
-mini games, Models for a game, A character that moves, Pictures and video. A
+mini games: tilt and twist, Phone mini games: swing and point, Models for a game, A character that moves, Pictures and video. A
 path has 2 to 10 guides.
 
 **A small game** makes Coin hunt, ten guides in one scene: Make a new
@@ -292,8 +296,8 @@ Phone mini games guides have them. Change it with the step.
   (`GUIDE=small_game` runs only that). It does **all of Phone mini games**
   the same way and plays each game with the pretend phone: leaning right
   rolls the marble into the goal, A far from the secret spot leaves the
-  door and A at it opens it, a swing rings the bell, and pointing moves the
-  aim and pops a target (`GUIDE=phone_games`). Run one guide with
+  door and A at it opens it (`GUIDE=phone_games`), a swing rings the bell,
+  and pointing moves the aim and pops a target (`GUIDE=phone_games_2`). Run one guide with
   `GUIDE=lake_and_river cargo test -p terraforge every_guide_runs_through`.
   A new guide needs a run-through (tested).
 
@@ -310,8 +314,11 @@ still link with `graph.connect` until they are rebuilt the same way.
 Inspector, the left column, the canvas) and asks for at most three things,
 each named where it sits: "drag from Then, the dot right of Every step, to
 Go, the top dot left of Add force". A game too long for 8 such steps is
-split into numbered guides (Tilt 1, 2 and 3), each with a practice scene
-of where the one before left off. With `TF_STEP_PICTURES=<folder>`, the
+split into numbered guides (Tilt 1 to 3, Twist 1 to 5), each with a
+practice scene of where the one before left off (`practice::add_model` and
+`add_rules` build them). A step whose sign is already true is skipped, so a
+step like "open the door's rules" also asks for what the next step needs,
+such as Tidy up so every box shows on the canvas. With `TF_STEP_PICTURES=<folder>`, the
 run-through saves the real window after each step, drawn by the app's own
 code, and a list of what it pressed and the dots it dragged, to ring in a
 picture. A few steps need the graphics card, the .NET SDK or a

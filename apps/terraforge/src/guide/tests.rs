@@ -389,7 +389,11 @@ fn why_lines_fit_their_guide() {
         }
     }
     // Every guide of Phone mini games explains each step.
-    for g in super::paths::PHONE_GAMES.guides {
+    for g in super::paths::PHONE_GAMES
+        .guides
+        .iter()
+        .chain(super::paths::PHONE_GAMES_2.guides)
+    {
         assert!(
             super::why::why(g.id).is_some(),
             "{} has no Why lines",
