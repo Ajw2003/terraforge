@@ -965,6 +965,20 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             ),
             p!(&[TopBar], &[Menu("File", "Save scene"), Keys("Ctrl+S")]),
         ],
+        "look_inside" => &[
+            p!(&[TopBar], &[Press("Play"), Keys("F5")]),
+            p!(&[TopBar], &[Press("Stop"), Keys("Esc")]),
+            p!(
+                &[TopBar, Library],
+                &[Press("Logic"), Choose("Game rules on", "Model: Coin")]
+            ),
+            p!(
+                &[Library, View],
+                &[Choose("Game rules on", "The whole scene")]
+            ),
+            p!(&[TopBar, Library, View], &[Press("Menus and HUD")]),
+            p!(&[View, Inspector], &[Look("Seconds"), Press("Play")]),
+        ],
         "build_game" => &[
             p!(&[TopBar, Right], &[Menu("File", "Build your game...")]),
             p!(

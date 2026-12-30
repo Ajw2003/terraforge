@@ -604,6 +604,13 @@ impl EditorApp {
                     self.new_scene();
                 }
                 if ui
+                    .button("Open an example game")
+                    .note("Opens Coin hunt, a finished small game, as a new scene to play, look inside and change. Changes not saved yet go to the autosave first.")
+                    .clicked()
+                {
+                    self.open_example_game();
+                }
+                if ui
                     .button("Open scene...  (Ctrl+O)")
                     .note("A .tfscene file: terrain, objects, plants, water, weather, characters, models, effect, timeline and camera.")
                     .clicked()

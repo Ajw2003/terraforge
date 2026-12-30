@@ -59,6 +59,19 @@ pub static COIN_GAME: Practice = Practice {
     },
 };
 
+/// The whole of Coin hunt, finished, to look inside and change.
+pub static COIN_HUNT: Practice = Practice {
+    what: "Coin hunt, finished: hills, five coins with a sound, a score, a menu, winning and losing. Your own scenes are kept.",
+    build: |a| {
+        add_coin_sound(a);
+        crate::sample_game::coin_hunt(a, true);
+        a.tool = crate::app::Tool::Look;
+        a.pick_thing(None, false, false);
+        a.flush_model_edits();
+        a.history = Default::default();
+    },
+};
+
 /// The Pickup preset, in the scene's sounds as Coin.wav.
 pub fn add_coin_sound(a: &mut EditorApp) {
     let made = tf_sound::maker::make(&tf_sound::Preset::Pickup.settings());

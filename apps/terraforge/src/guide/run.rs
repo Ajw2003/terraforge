@@ -36,6 +36,14 @@ impl EditorApp {
         self.begin_step();
     }
 
+    /// File > Open an example game: Coin hunt, finished, with the guide
+    /// that walks through how it works.
+    pub fn open_example_game(&mut self) {
+        self.start_guide(&super::LOOK_INSIDE);
+        self.open_practice();
+        self.message = "Opened Coin hunt, a finished game. Your own scenes are kept. Press Play to try it, then follow the guide on the right to see how it works.".into();
+    }
+
     /// Start the first guide of a path.
     pub fn start_path(&mut self, path: &PathDef) {
         let Some(first) = path.guides.first() else {

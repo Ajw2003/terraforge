@@ -1,0 +1,2 @@
+- New: Open a finished game to learn from. "What do you want to make?" starts with Look inside a finished game, and File has Open an example game. Both open Coin hunt as a new scene, with a short guide: play it, see a coin's rules, see how the score counts, see the screens, then change something and try it. Your own scenes are kept.
+- Fixed: Coin hunt's Logic boxes were all in one spot. They are now in neat columns.

@@ -18,7 +18,10 @@ the `guide/` folder next to it. The design is
   can run. Sending work to Unity, Godot, Unreal or USD has guides of its
   own in Take it to another engine, the last group, closed until you open
   it. A test checks that no other guide or path names another engine.
-- **Help > What do you want to make?** offers six paths. The first time
+- **Help > What do you want to make?** starts with Look inside a finished
+  game (Open Coin hunt, also File > Open an example game): Coin hunt, built
+  by `sample_game::coin_hunt` with its boxes tidied, opens as a new scene
+  with the guide Look inside a finished game. Then it offers six paths. The first time
   TerraForge opens on a computer (no saved settings yet), it shows by itself.
   A path runs short guides one after another; when one finishes, the next
   starts and the bottom bar says so. "Just look around for now" closes it.
@@ -73,7 +76,8 @@ the `guide/` folder next to it. The design is
 | | Make a material | |
 | Characters and animation | Rig and animate a character | |
 | | Make a short shot | Hills |
-| Make a game | Walk around your world | Hills |
+| Make a game | Look inside a finished game | Coin hunt, finished |
+| | Walk around your world | Hills |
 | | Make things fall and roll | Hills |
 | | Choose your player | Hills |
 | | Make a coin | Hills |

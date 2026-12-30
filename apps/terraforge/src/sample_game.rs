@@ -34,6 +34,13 @@ impl G {
             graph: self.0,
             ..Default::default()
         };
+        // Neat columns, as Tidy up makes them, so people can read the example.
+        tf_graph::auto_arrange(
+            &mut b.graph,
+            crate::graph_view::node_size,
+            tf_graph::ArrangeSpacing::default(),
+            None,
+        );
         b.declare_missing();
         b
     }
@@ -365,6 +372,30 @@ mod tests {
                 .all(|c| c.light != tf_budget::Light::Over),
             "{:?}",
             a.before_build()
+        );
+        let problems = play_coin_hunt(&mut a);
+        assert!(problems.is_empty(), "{problems:?}");
+    }
+
+    /// File > Open an example game opens Coin hunt with its sound and its
+    /// guide, ready to win, with every box readable (not piled up).
+    #[test]
+    fn the_example_game_opens_ready_to_play_and_read() {
+        let mut a = editor();
+        a.open_example_game();
+        assert_eq!(a.guide.as_ref().map(|g| g.id.as_str()), Some("look_inside"));
+        assert!(a.sound.store.contains("Coin.wav"));
+        let scene = &a.logic.behaviours[SCENE][0];
+        let spots: std::collections::HashSet<_> = scene
+            .graph
+            .nodes()
+            .iter()
+            .map(|n| (n.pos[0] as i32, n.pos[1] as i32))
+            .collect();
+        assert_eq!(
+            spots.len(),
+            scene.graph.nodes().len(),
+            "no two boxes in one spot"
         );
         let problems = play_coin_hunt(&mut a);
         assert!(problems.is_empty(), "{problems:?}");

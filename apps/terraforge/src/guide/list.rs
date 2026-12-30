@@ -1871,6 +1871,62 @@ pub const PLAYTEST: GuideDef = GuideDef {
     ],
 };
 
+/// A finished game to play, read and change: beginners learn fastest by
+/// changing something that already works.
+pub const LOOK_INSIDE: GuideDef = GuideDef {
+    id: "look_inside",
+    title: "Look inside a finished game",
+    result: "You have played Coin hunt and seen its coins' rules, its score and its screens.",
+    group: Group::Game,
+    practice: Some(&practice::COIN_HUNT),
+    steps: &[
+        Step {
+            name: "Play it first",
+            how: "Press Play in the top bar (F5), then Play on the menu. Walk into the gold coins: five coins win, and a 60 second clock loses.",
+            sign: Sign::Playing,
+            place: None,
+        },
+        Step {
+            name: "Stop playing",
+            how: "Press F5 or Esc, or Stop in the top bar. Everything is back as it was.",
+            sign: Sign::When("Play stops", |a| !a.playing()),
+            place: None,
+        },
+        Step {
+            name: "See a coin's rules",
+            how: "Press Logic in the row of modes and pick Model: Coin under Game rules on. Its boxes say: when the player walks in, play the Coin sound, tell the scene, then go.",
+            sign: Sign::When("a coin's rules are open in Logic", |a| {
+                a.mode == Mode::Logic
+                    && a.logic
+                        .owner
+                        .as_deref()
+                        .is_some_and(|o| o.starts_with("model:"))
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "See how the score counts",
+            how: "Pick The whole scene under Game rules on. When a Coin message arrives, Change variable adds 1 to Score. At 5, Show screen shows You win.",
+            sign: Sign::When("the scene's rules are open in Logic", |a| {
+                a.mode == Mode::Logic && a.logic.owner.as_deref() == Some(tf_logic::SCENE)
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "See the screens",
+            how: "Press Menus and HUD in the row of modes. The HUD shows Coins: {Score}, and You win and Time's up are the screens the rules show.",
+            sign: Sign::Mode(Mode::GameUi),
+            place: at(Mode::GameUi),
+        },
+        Step {
+            name: "Change something and try it",
+            how: "Change anything, such as 60 in Seconds on Start timer in Logic, then press Play to see what it does. This is a copy, so your own scenes are kept.",
+            sign: Sign::Playing,
+            place: None,
+        },
+    ],
+};
+
 pub const BUILD_GAME: GuideDef = GuideDef {
     id: "build_game",
     title: "Build your game",
@@ -2118,7 +2174,8 @@ pub const SEND_SCREENS: GuideDef = GuideDef {
 };
 
 /// Every guide, in the order the Help > Guides list shows them within a group.
-pub const ALL: [&GuideDef; 46] = [
+pub const ALL: [&GuideDef; 47] = [
+    &LOOK_INSIDE,
     &NEW_TERRAIN,
     &PAINT_GROUND,
     &BRING_IN_HEIGHTMAP,

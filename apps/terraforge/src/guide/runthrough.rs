@@ -1526,6 +1526,31 @@ static RUNS: &[Run] = &[
         ],
     },
     Run {
+        guide: &LOOK_INSIDE,
+        practice: true,
+        steps: &[
+            &[PLAY],
+            &[P("key escape")],
+            &[
+                P(r#"click Button "Logic""#),
+                P(
+                    r#"click ComboBox "Rules on a Library object run on every copy of it. Rules on the whole scene run once.""#,
+                ),
+                P(r#"click Button "Model: Coin (1)""#),
+                P("key escape"),
+            ],
+            &[
+                P(
+                    r#"click ComboBox "Rules on a Library object run on every copy of it. Rules on the whole scene run once.""#,
+                ),
+                P(r#"click Button "The whole scene (1)""#),
+                P("key escape"),
+            ],
+            &[P(r#"click Button "Menus and HUD""#)],
+            &[PLAY],
+        ],
+    },
+    Run {
         guide: &BUILD_GAME,
         practice: false,
         steps: &[
