@@ -33,8 +33,9 @@ pub struct Panels {
     /// The bottom of the left column: the Library, or the material and texture
     /// lists in Materials mode.
     pub library: bool,
-    /// The Guide at the foot of the left column, also called the Help slot. A running
-    /// guide, the Glossary and the Keyboard shortcuts list always show it.
+    /// The help panel at the foot of the left column, also called the Help slot. The
+    /// Glossary and the Keyboard shortcuts list always show it. A running guide has
+    /// its own column at the right edge instead.
     pub guide: bool,
     /// The Timeline above the Status bar.
     pub timeline: bool,
@@ -143,10 +144,7 @@ impl EditorApp {
         } else {
             self.mode.panels()
         };
-        if self.guide.is_some()
-            || self.guides.picker_open
-            || self.guides.list_open
-            || self.help.glossary_open
+        if self.help.glossary_open
             || self.help.keys_open
             || self.help.whats_new_open
             || self.help.performance_open

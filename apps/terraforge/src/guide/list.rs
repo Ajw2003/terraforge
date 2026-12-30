@@ -1184,7 +1184,7 @@ pub const PHONE_READY: GuideDef = GuideDef {
         },
         Step {
             name: "Add a pretend phone",
-            how: "Press Window in the top bar, then Phones: a Phones tab opens beside the Inspector. Press Add a pretend phone; its sliders lean and turn it. Then press Inspector, above the tab, to go back.",
+            how: "Press Window in the top bar, then Phones: a Phones tab opens beside the Inspector. Press Add a pretend phone; its sliders lean and turn it. Then press the Inspector tab, left of Phones, to go back.",
             sign: Sign::When("a pretend phone is in and the Inspector shows", |a| {
                 a.layout_state.right_tab == crate::layout::RightTab::Inspector
                     && a.play

@@ -1,7 +1,8 @@
 # Guides: step-by-step help built into TerraForge
 
-Every job people do in TerraForge has a short guide in the Guide panel, at
-the foot of the left column. The code is `apps/terraforge/src/guide.rs` and
+Every job people do in TerraForge has a short guide in the Guide column, a
+column of its own along the whole right edge of the window, outside the
+Inspector, with a blue edge and a GUIDE bar (`guide/panel.rs`). The code is `apps/terraforge/src/guide.rs` and
 the `guide/` folder next to it. The design is
 `docs/design/2026-12-19-guided-tutorials-design.md` (issue #67).
 
@@ -172,19 +173,46 @@ A guide is a `GuideDef` in `guide/list.rs`, added to `ALL`.
   scenes are made by code, never shipped as files, so they always open in
   the current version.
 
+### The Guide column
+
+While a guide runs, or Help > Guides or What do you want to make? is open,
+the guide has its own column at the right edge, 460 points wide to start
+(drag its edge, 380 to 800). Top to bottom: the path and a bar for each
+step, the guide's title, the step you're on in a blue-edged card (its name,
+its words at 17 points, its picture, a numbered line for each thing to do,
+its Why line in a box, and how TerraForge ticks it), All steps folded, and
+the practice scene. Back, Next step (big and blue), Show me where and Stop
+guide sit at the foot and never scroll away. In Characters and Rigging the
+column's buttons read Next guide step and Finish guide, since the Rigging
+steps in the help panel have their own. Hide guide folds the column to a
+strip with the step number; Open guide brings it back. The help panel at
+the foot of the left column keeps the Glossary, Keyboard shortcuts, What's
+new, Performance, Build and the Rigging steps.
+
 ### A picture on every step
 
-Under the current step's words, the Guide panel draws a picture of the step
-(`guide/pictures.rs`): a small map of the window with the place to look lit
-in blue (top bar, Tool shelf, Library, the view, the Inspector, the help
-slot at the foot of the left column, the bottom), and a close-up of what to do there in gold,
-with the mouse: the button with its name, a menu and its item, a tool, a
-box to tick or type in, a list to pick from, a slider, keys, a stroke or a
-click on the ground, a handle's arrow, or two Logic boxes linked by their
-named dots ("Then on If to Go on Show screen"). Gold is what to do; blue is
-where it is. The lit places are named in words beside the map, and in a
-narrow column the map sits above the close-up. In Characters and Rigging the
-guide's one line keeps its picture too.
+Under the current step's words, the Guide column draws the whole Terra
+Forge window for the step (`guide/screen.rs`, from `guide/pictures.rs`): the
+menu row, the mode row with the step's mode picked, the Tool shelf with that
+mode's real tools, the left column, the 3D view, the Inspector, the Guide
+column and the status bar, at the real layout's sizes and the real window's
+shape. Each thing to do gets a gold ring with its number at its real place:
+the mode tab, the tool, the menu opened on its real list with the item
+ringed, a tab of the right column, Play and the list next to it, or a row of
+the panel it's in. Beside each ring, in the 3D view, a close-up shows the
+control big enough to read (the button with its name, a menu and its item, a
+box to tick or type in, a list, a slider, keys), with a dashed line to the
+ring. A stroke or click on the ground, a handle's arrow and two Logic boxes
+linked by their named dots are drawn in the view itself. Under the picture,
+one numbered line for each says what to do and where. Parts the step
+doesn't use are plain grey bars, so the eye goes to the gold.
+
+Pressing the picture opens it big over the 3D view, where every word of
+the window can be read; Esc or a press closes it.
+
+The menu lists a picture draws are `screen::MENUS`, the items every mode
+shows; a test checks each is in layout.rs in the same order, so a renamed
+or moved item fails the test. A mode's own File item comes after them.
 
 Every step is written for someone with no experience, from its words and
 picture alone: it says where each control is (top bar, Tool shelf, Logic list
@@ -197,8 +225,12 @@ for each step. They are drawn by code, never shipped as picture files, so
 the layout can change without the pictures going stale, long names are
 shortened as the top bar shortens them, and dark and light both work. A
 Show me how walk has no list of its own; its steps get a picture made from
-their mode and tool. Screen readers hear a picture as "Picture:" and the
-controls it shows.
+their mode and tool. Screen readers hear a picture as "Picture of the
+window:" and its numbered lines.
+
+`cargo test -p terraforge guide::tests::picture_guide -- --ignored` draws
+the real window with the Guide column on a few steps, and a picture open
+big, into `target/guide-*.png`, with no graphics card.
 
 When you add or change a step, change its picture too. Every name a
 picture shows (a button, menu item, tool, box, list and choice, slider,

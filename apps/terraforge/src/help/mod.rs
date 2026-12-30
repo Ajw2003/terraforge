@@ -207,11 +207,7 @@ impl EditorApp {
     /// Whether the Help slot has a Guide tab: a running guide, the Rigging
     /// steps in Characters mode, or "Show every panel".
     fn guide_tab_shown(&self) -> bool {
-        self.settings.show_every_panel
-            || self.mode.panels().guide
-            || self.guide.is_some()
-            || self.guides.picker_open
-            || self.guides.list_open
+        self.settings.show_every_panel || self.mode.panels().guide
     }
 
     /// F1, F11, Ctrl+/ and Ctrl+Shift+P. None of them fires while typing in a text box.

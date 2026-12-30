@@ -7,7 +7,8 @@ pull request adds its line there in a file of its own in release-notes/next/
 
 ## 2026-12-29
 
-- Changed: version 0.12.0, with the player in the scene, the scene hierarchy, prefabs and linked copies (#151 to #154) and panels that read at a glance (#155 to #158); release-notes/0.12.0.md gathers their lines from release-notes/next/, Cargo.toml, Cargo.lock, release-notes/
+- Changed: version 0.12.0, with the player in the scene, the scene hierarchy, prefabs and linked copies (#151 to #154) and panels that read at a glance (#155 to #158) and the guide column (#160); release-notes/0.12.0.md gathers their lines from release-notes/next/, Cargo.toml, Cargo.lock, release-notes/
+- Changed: the guide has a column of its own at the right edge, full height, outside the Inspector, with a blue edge and a GUIDE bar; bigger words (step 20, words 17, lines 15), the step in a card, a bar per step, the Why line in a box, All steps folded, buttons pinned at the foot (Next step big and blue; Next guide step in Characters and Rigging), Hide guide folds it to a strip; the help panel keeps the Glossary, Keys, What's new, Performance, Build and the Rigging steps. Step pictures are the whole window (`guide/screen.rs`): real modes, tools and menu lists (`screen::MENUS`, tested against layout.rs), a gold numbered ring at each thing's place and a close-up with a dashed line to it, numbered lines under it; press it to see it big. Phone step 5 says the Inspector tab is left of Phones, apps/terraforge/src/guide/panel.rs, apps/terraforge/src/guide/screen.rs, apps/terraforge/src/guide/pictures.rs, apps/terraforge/src/layout.rs, apps/terraforge/src/mode_panels.rs, apps/terraforge/src/help/mod.rs, apps/terraforge/src/guide/list.rs, apps/terraforge/src/guide/runthrough.rs, apps/terraforge/src/guide/tests.rs, docs/GUIDES.md
 
 ## 2026-12-28
 

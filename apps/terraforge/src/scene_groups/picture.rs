@@ -297,7 +297,7 @@ pub(crate) fn draw(app: &mut EditorApp, path: &std::path::Path) {
     draw_sized(app, path, egui::vec2(1600.0, 900.0));
 }
 
-fn draw_sized(app: &mut EditorApp, path: &std::path::Path, screen: egui::Vec2) {
+pub(crate) fn draw_sized(app: &mut EditorApp, path: &std::path::Path, screen: egui::Vec2) {
     let ctx = egui::Context::default();
     let mut frame = eframe::Frame::_new_kittest();
     let mut tex = Textures::default();
