@@ -23,10 +23,10 @@ use tf_terrain::Heightmap;
 
 /// Textures egui has sent, kept up to date with partial updates.
 #[derive(Default)]
-struct Textures(HashMap<egui::TextureId, egui::ColorImage>);
+pub(crate) struct Textures(HashMap<egui::TextureId, egui::ColorImage>);
 
 impl Textures {
-    fn apply(&mut self, delta: &egui::TexturesDelta) {
+    pub(crate) fn apply(&mut self, delta: &egui::TexturesDelta) {
         for (id, deltas) in &delta.set {
             for d in deltas {
                 let egui::ImageData::Color(img) = &d.image;
@@ -317,16 +317,28 @@ pub(crate) fn draw_sized(app: &mut EditorApp, path: &std::path::Path, screen: eg
         last = Some(out);
     }
     let out = last.unwrap();
-    let ppp = out.pixels_per_point;
-    let prims = ctx.tessellate(out.shapes, ppp);
+    let img = to_image(&ctx, out.shapes, out.pixels_per_point, &tex, screen);
+    img.save(path).unwrap();
+    println!("wrote {}", path.display());
+}
+
+/// One frame's drawing as an RGB picture of the whole `screen`, made on the
+/// CPU. The 3D view's own drawing needs the graphics card, so it is black.
+pub(crate) fn to_image(
+    ctx: &egui::Context,
+    shapes: Vec<epaint::ClippedShape>,
+    ppp: f32,
+    tex: &Textures,
+    screen: egui::Vec2,
+) -> image::RgbImage {
+    let prims = ctx.tessellate(shapes, ppp);
     let size = [(screen.x * ppp) as usize, (screen.y * ppp) as usize];
     let bg = Color32::from_rgb(0x1E, 0x21, 0x26);
-    let px = rasterize(&prims, &tex, size, ppp, bg);
+    let px = rasterize(&prims, tex, size, ppp, bg);
     let mut img = image::RgbImage::new(size[0] as u32, size[1] as u32);
     for (i, p) in px.iter().enumerate() {
         let c = p.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
         img.put_pixel((i % size[0]) as u32, (i / size[0]) as u32, image::Rgb(c));
     }
-    img.save(path).unwrap();
-    println!("wrote {}", path.display());
+    img
 }

@@ -22,6 +22,7 @@ mod panel;
 pub mod paths;
 pub mod pictures;
 mod practice;
+mod real;
 mod run;
 #[cfg(test)]
 mod runthrough;
