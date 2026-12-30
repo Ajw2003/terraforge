@@ -256,7 +256,7 @@ pub struct EditorApp {
     /// Sky, time of day, fog, rain, snow and wind.
     pub weather: WeatherSettings,
     /// Weather as last recorded in the history, to spot new changes.
-    weather_committed: WeatherSettings,
+    pub(crate) weather_committed: WeatherSettings,
     /// Seconds of weather animation. Stops while weather is held still.
     pub weather_clock: f32,
     /// The whole-scene style (Ink on paper, Soft toon...).
@@ -268,7 +268,7 @@ pub struct EditorApp {
     /// Set when this program runs a built game instead of the editor.
     pub game: Option<crate::game_mode::GameMode>,
     /// Look as last recorded in the history, to spot new changes.
-    look_committed: LookSettings,
+    pub(crate) look_committed: LookSettings,
     /// A ready-made look under the mouse, shown in the view before it is used.
     pub look_hover: Option<LookPreset>,
     /// Show the scene without the look, to compare. Changes only the view.

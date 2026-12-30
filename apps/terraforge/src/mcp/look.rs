@@ -211,10 +211,14 @@ fn get_thing(app: &mut EditorApp, args: &Json) -> Result<Json, String> {
         .as_str()
         .ok_or("Give the thing's id, such as model:3.")?;
     let t = parse_thing(app, id)?;
-    let app = &*app;
-    let place = app
-        .thing_place(t)
-        .ok_or("That thing has no place in the world.")?;
+    Ok(describe(app, t))
+}
+
+/// One thing in full, as get_thing gives it.
+pub fn describe(app: &EditorApp, t: Thing) -> Json {
+    let Some(place) = app.thing_place(t) else {
+        return json!({ "id": thing_id(t), "name": app.thing_name(t) });
+    };
     let (y, x, z) = place.turn.to_euler(EulerRot::YXZ);
     let mut out = json!({
         "id": thing_id(t),
@@ -268,7 +272,7 @@ fn get_thing(app: &mut EditorApp, args: &Json) -> Result<Json, String> {
             .collect();
         out["rules"] = json!(rules);
     }
-    Ok(out)
+    out
 }
 
 fn list_library(app: &mut EditorApp, _: &Json) -> Result<Json, String> {

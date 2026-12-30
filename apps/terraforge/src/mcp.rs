@@ -9,9 +9,12 @@
 //! the same `EditorApp` code the buttons call, so an agent can do nothing
 //! the editor can't. docs/MCP.md says how to add it to an AI app.
 
+mod build;
+mod files;
 mod look;
 #[cfg(test)]
 mod tests;
+mod world;
 
 use crate::app::EditorApp;
 use serde_json::{Value as Json, json};
@@ -24,7 +27,8 @@ const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 /// What the agent reads first, before any tool.
 const INSTRUCTIONS: &str = "Terra Forge is a game engine made to be easy to learn. \
 Look before you change: scene_overview lists everything in the scene, get_thing tells \
-one thing in full. Things are named by ids like model:3, object:7, sound:2, group:4 \
+one thing in full. Every change is one undo step, marked AI in History; undo \
+takes it back. Nothing reaches the scene file until save_scene. Things are named by ids like model:3, object:7, sound:2, group:4 \
 and player. Positions are metres, x and z across the ground, y up.";
 
 /// One tool the agent can call.
@@ -39,7 +43,44 @@ pub struct Tool {
 
 /// Every tool, in the order the agent sees them.
 pub fn tools() -> Vec<Tool> {
-    look::TOOLS.into_iter().collect()
+    look::TOOLS
+        .into_iter()
+        .chain(build::TOOLS)
+        .chain(world::TOOLS)
+        .chain(files::TOOLS)
+        .collect()
+}
+
+/// Run a changing tool so it is one History step, called "AI: {label}",
+/// however many steps the editor code it calls records.
+pub fn as_one_step(
+    app: &mut EditorApp,
+    label: &str,
+    f: impl FnOnce(&mut EditorApp) -> Result<Json, String>,
+) -> Result<Json, String> {
+    let since = app.history.newest_id();
+    let out = f(app);
+    app.history.join_since(since, format!("AI: {label}"));
+    out
+}
+
+/// A spot from `[x, z]` (standing on the ground there) or `[x, y, z]`.
+pub fn read_spot(app: &EditorApp, v: &Json) -> Result<tf_core::glam::Vec3, String> {
+    let n: Vec<f32> = v
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_f64().map(|x| x as f32))
+                .collect()
+        })
+        .unwrap_or_default();
+    match n[..] {
+        [x, z] => Ok(tf_core::glam::Vec3::new(x, app.terrain.sample(x, z), z)),
+        [x, y, z] => Ok(tf_core::glam::Vec3::new(x, y, z)),
+        _ => Err(format!(
+            "{v} is not a spot: give [x, z] to stand on the ground, or [x, y, z]."
+        )),
+    }
 }
 
 /// The editor with no window, as the editor starts: same folders for

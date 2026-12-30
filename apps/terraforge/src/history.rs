@@ -306,6 +306,93 @@ impl Snapshot {
         }
     }
 
+    /// Whether [`Snapshot::joined`] can make one step of `self` (the older
+    /// step's "before") and `newer`. Parts kept as changed cells only
+    /// (terrain patches, plants, painting tiles, biome records) can't be
+    /// joined when both steps hold them, nor whole terrain with a patch.
+    pub fn joins(&self, newer: &Snapshot) -> bool {
+        let both = (self.terrain.is_some() && newer.terrain.is_some())
+            || (self.plants.is_some() && newer.plants.is_some())
+            || (self.painting.is_some() && newer.painting.is_some())
+            || (self.biomes.is_some() && newer.biomes.is_some());
+        let whole = |s: &Snapshot| s.heights.is_some() || s.paint.is_some();
+        !both
+            && !(whole(self) && newer.terrain.is_some())
+            && !(self.terrain.is_some() && whole(newer))
+    }
+
+    /// Two steps as one, when [`Snapshot::joins`] says they can be: each
+    /// part keeps its oldest "before", so undo puts back the scene as it
+    /// was before both.
+    pub fn joined(self, newer: Snapshot) -> Snapshot {
+        // Every part named, so a new part must say how it joins.
+        let Snapshot {
+            heights,
+            paint,
+            terrain,
+            objects,
+            pools,
+            characters,
+            character_view,
+            weather,
+            look,
+            budgets,
+            build,
+            player,
+            plants,
+            materials,
+            library,
+            textures,
+            material_uses,
+            selection,
+            clipboard,
+            effect,
+            timeline,
+            water,
+            models,
+            painting,
+            physics,
+            logic,
+            ui,
+            biomes,
+            sound,
+            terrain_graph,
+        } = self;
+        let n = newer;
+        Snapshot {
+            heights: heights.or(n.heights),
+            paint: paint.or(n.paint),
+            terrain: terrain.or(n.terrain),
+            objects: objects.or(n.objects),
+            pools: pools.or(n.pools),
+            characters: characters.or(n.characters),
+            character_view: character_view.or(n.character_view),
+            weather: weather.or(n.weather),
+            look: look.or(n.look),
+            budgets: budgets.or(n.budgets),
+            build: build.or(n.build),
+            player: player.or(n.player),
+            plants: plants.or(n.plants),
+            materials: materials.or(n.materials),
+            library: library.or(n.library),
+            textures: textures.or(n.textures),
+            material_uses: material_uses.or(n.material_uses),
+            selection: selection.or(n.selection),
+            clipboard: clipboard.or(n.clipboard),
+            effect: effect.or(n.effect),
+            timeline: timeline.or(n.timeline),
+            water: water.or(n.water),
+            models: models.or(n.models),
+            painting: painting.or(n.painting),
+            physics: physics.or(n.physics),
+            logic: logic.or(n.logic),
+            ui: ui.or(n.ui),
+            biomes: biomes.or(n.biomes),
+            sound: sound.or(n.sound),
+            terrain_graph: terrain_graph.or(n.terrain_graph),
+        }
+    }
+
     #[cfg(test)]
     pub fn both(h: Heightmap, p: PaintLayers) -> Self {
         Self {
@@ -623,6 +710,29 @@ impl History {
         if let Some(last) = self.undo.last_mut() {
             last.0 = label.into();
         }
+    }
+
+    /// Make every step recorded after change `id` one step called `label`,
+    /// so one Ctrl+Z takes back all of it (the MCP connector: one tool call
+    /// is one step). Steps that can't be joined (see [`Snapshot::joined`])
+    /// stay apart. Returns whether there was anything to name.
+    pub fn join_since(&mut self, id: u64, label: impl Into<String>) -> bool {
+        let Some(start) = self.undo.iter().position(|e| e.2 > id) else {
+            return false;
+        };
+        let mut tail = self.undo.split_off(start);
+        let mut joined = tail.remove(0);
+        for next in tail {
+            if joined.1.joins(&next.1) {
+                joined = (joined.0, joined.1.joined(next.1), next.2);
+            } else {
+                self.undo.push(joined);
+                joined = next;
+            }
+        }
+        joined.0 = label.into();
+        self.undo.push(joined);
+        true
     }
 
     /// Bytes of terrain data held by undo and redo steps.
