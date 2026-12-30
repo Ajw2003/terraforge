@@ -80,8 +80,12 @@ the `guide/` folder next to it. The design is
 | | Coin 1: notice the player | Hills, a coin and a Coin sound |
 | | Coin 2: a sound, then the coin goes | A coin whose rules notice the player |
 | | Coin 3: count each coin | A coin that plays its sound, sends Coin and goes |
-| | Make a main menu and a HUD | Hills |
-| | Win and lose | Coin hunt so far |
+| | Menu 1: a main menu and a score | A coin that counts |
+| | Menu 2: start the score at 0, then play | A coin that counts, a main menu and a HUD |
+| | Win 1: a You win and a Time's up screen | Coin hunt so far |
+| | Win 2: check the score is 5 | Coin hunt so far, with the two screens |
+| | Win 3: show You win, and start a clock | Rules that check the score is 5 |
+| | Win 4: lose when the clock ends, then play | You win at five coins, and a 60 second clock |
 | | Place more coins | Coin hunt so far |
 | | Write a rule in C# | Hills |
 | | Get a scene ready for phone games | |
@@ -123,10 +127,10 @@ The paths (`guide/paths.rs`): A world to walk around, A small game 1 and 2, Phon
 mini games: tilt and twist, Phone mini games: swing and point, Models for a game, A character that moves, Pictures and video. A
 path has 2 to 10 guides.
 
-**A small game 1** and **A small game 2** make Coin hunt, twelve guides in
+**A small game 1** and **A small game 2** make Coin hunt, fifteen guides in
 one scene. Part 1: Make a new terrain, Choose your player, Make a coin, Make
 a sound, then Coin 1, 2 and 3 (one window a step, every dot named). Part 2:
-Make a main menu and a HUD, Win and lose, Place more coins, Play-test and
+Menu 1 and 2, Win 1 to 4, Place more coins, Play-test and
 save your game, Build your game. Each coin's rules notice the player, play
 the Coin sound, send the message Coin and destroy the coin; the whole
 scene's one set of rules starts the score at 0 and a 60 second clock when

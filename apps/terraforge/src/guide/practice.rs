@@ -112,6 +112,131 @@ pub static COIN_GAME: Practice = Practice {
     },
 };
 
+/// What Coin 3 leaves you with: the coin plays its sound, sends Coin and
+/// goes, and the whole scene adds 1 to Score for each Coin message.
+fn coin_counted(a: &mut EditorApp) {
+    coin_with_rules(a, 6, 6);
+    add_rules(
+        a,
+        tf_logic::SCENE,
+        "Rules 1",
+        &[(O::MessageArrives, "Coin"), (O::ChangeVariable, "Score")],
+        &[(0, 0, 1, 0)],
+        &[(1, 1, 1.0)],
+    );
+    a.flush_logic_edits();
+    nothing_picked(a);
+}
+
+pub static COIN_COUNTED: Practice = Practice {
+    what: "Hills and a gold coin that counts: its rules play the Coin sound and send Coin, and the scene adds 1 to Score.",
+    build: coin_counted,
+};
+
+/// What Menu 1 leaves you with: a main menu called Coin hunt and a HUD
+/// that shows Coins: and the score, in Menus and HUD.
+pub static MENU_MADE: Practice = Practice {
+    what: "A coin that counts, a main menu called Coin hunt, and a HUD that shows Coins: and the score.",
+    build: |a| {
+        coin_counted(a);
+        a.game_ui.add_ready("Main menu");
+        a.game_ui.add_ready("HUD");
+        for s in &mut a.game_ui.doc.screens {
+            for e in &mut s.elements {
+                set_texts(e, &[("Title", "Coin hunt"), ("Score", "Coins: {Score}")]);
+            }
+        }
+        a.game_ui.after_load();
+        a.flush_game_ui_edits();
+        a.set_mode(crate::layout::Mode::GameUi);
+        a.history = Default::default();
+    },
+};
+
+/// Set the words of the texts with these names, inside `e` too.
+fn set_texts(e: &mut tf_ui::model::Element, words: &[(&str, &str)]) {
+    if let Some((_, w)) = words.iter().find(|(n, _)| *n == e.name)
+        && let Some((t, _)) = e.kind.text_mut()
+    {
+        *t = (*w).into();
+    }
+    for c in &mut e.children {
+        set_texts(c, words);
+    }
+}
+
+/// The whole scene's rules as the Win guides build them, in that order:
+/// what Coin hunt starts with (score from 0, a coin adds 1), then the five
+/// coin check, You win and the clock, then Time's up.
+const SCENE_BOXES: [(O, &str); 11] = [
+    (O::ButtonPressed, "Play"),
+    (O::SetVariable, "Score"),
+    (O::MessageArrives, "Coin"),
+    (O::ChangeVariable, "Score"),
+    (O::If, ""),
+    (O::GetVariable, "Score"),
+    (O::AtLeast, ""),
+    (O::ShowScreen, "You win"),
+    (O::StartTimer, ""),
+    (O::TimerEnds, ""),
+    (O::ShowScreen, "Time's up"),
+];
+const SCENE_LINKS: [(usize, usize, usize, usize); 8] = [
+    (0, 0, 1, 0),
+    (2, 0, 3, 0),
+    (3, 0, 4, 0),
+    (5, 0, 6, 0),
+    (6, 0, 4, 1),
+    (4, 0, 7, 0),
+    (1, 0, 8, 0),
+    (9, 0, 10, 0),
+];
+
+/// Coin hunt so far with You win and Time's up screens, and the first
+/// `boxes` of the scene's rules.
+fn win_practice(a: &mut EditorApp, boxes: usize, links: usize) {
+    crate::sample_game::one_coin_game(a);
+    for (name, says) in [("You win", "You win"), ("Time's up", "Time's up")] {
+        a.game_ui.doc.add_screen(tf_ui::ready::message(name, says));
+    }
+    a.game_ui.after_load();
+    a.flush_game_ui_edits();
+    if boxes > 4 {
+        let numbers = [(1, 1, 0.0), (3, 1, 1.0), (6, 1, 5.0), (8, 1, 60.0)];
+        let numbers: Vec<_> = numbers.into_iter().filter(|n| n.0 < boxes).collect();
+        add_rules(
+            a,
+            tf_logic::SCENE,
+            "Coin hunt",
+            &SCENE_BOXES[..boxes],
+            &SCENE_LINKS[..links],
+            &numbers,
+        );
+        a.flush_logic_edits();
+    }
+    nothing_picked(a);
+}
+
+/// What Win 1 leaves you with: Coin hunt so far, with You win and Time's up
+/// screens.
+pub static WIN_SCREENS: Practice = Practice {
+    what: "Coin hunt so far, with a You win screen and a Time's up screen.",
+    build: |a| win_practice(a, 0, 0),
+};
+
+/// What Win 2 leaves you with: the scene's rules ask whether Score is at
+/// least 5 after each coin.
+pub static WIN_AT_FIVE: Practice = Practice {
+    what: "Coin hunt so far, with rules that check whether the score is 5 after each coin.",
+    build: |a| win_practice(a, 7, 5),
+};
+
+/// What Win 3 leaves you with: You win at five coins, and a 60 second clock.
+pub static WIN_SHOWN: Practice = Practice {
+    what: "Coin hunt so far: You win shows at five coins, and Play on the menu starts a 60 second clock.",
+    build: |a| win_practice(a, 9, 7),
+};
+
 /// The Pickup preset, in the scene's sounds as Coin.wav.
 pub fn add_coin_sound(a: &mut EditorApp) {
     let made = tf_sound::maker::make(&tf_sound::Preset::Pickup.settings());

@@ -999,74 +999,234 @@ pub const COIN_COUNT: GuideDef = GuideDef {
     ],
 };
 
-pub const WIN_AND_LOSE: GuideDef = GuideDef {
-    id: "win_and_lose",
-    title: "Win and lose",
-    result: "A You win screen at five coins, and a Time's up screen when a 60 second clock runs out.",
+pub const WIN_SCREENS: GuideDef = GuideDef {
+    id: "win_screens",
+    title: "Win 1: a You win and a Time's up screen",
+    result: "Two message screens, You win and Time's up, for the game to show at the end.",
     group: Group::Game,
     practice: Some(&practice::COIN_GAME),
     steps: &[
         Step {
-            name: "Make a You win screen",
-            how: "Press Menus and HUD in the row of modes. Under Screens on the left, press Add a ready-made screen and pick Message. In the Inspector, type You win in the box at the top, the screen's name.",
+            name: "Open Menus and HUD",
+            how: "Press Menus and HUD in the row of modes at the top. Your main menu and HUD are in the Screens list on the left.",
+            sign: Sign::When("Menus and HUD is open", |a| a.mode == Mode::GameUi),
+            place: at(Mode::GameUi),
+        },
+        Step {
+            name: "Add a Message screen",
+            how: "Under Screens on the left, press Add a ready-made screen, then Message. A screen called Message joins the list.",
+            sign: Sign::When("there is a Message screen", |a| {
+                screen_named(a, "Message") || screen_named(a, "You win")
+            }),
+            place: at(Mode::GameUi),
+        },
+        Step {
+            name: "Name it You win",
+            how: "In the Inspector on the right, click the screen's name, the box at the top that says Message, and type You win.",
             sign: Sign::When("there is a screen called You win", |a| {
-                a.game_ui.doc.screens.iter().any(|s| s.name == "You win")
+                screen_named(a, "You win")
             }),
             place: at(Mode::GameUi),
         },
         Step {
-            name: "Make a Time's up screen",
-            how: "Press Add a ready-made screen and pick Message again, and name it Time's up in the Inspector. Click its text on the canvas and, under What it says, change it to Time's up.",
+            name: "Add one more Message screen",
+            how: "Press Add a ready-made screen, then Message, again.",
+            sign: Sign::When("there is a second Message screen", |a| {
+                screen_named(a, "Message") || screen_named(a, "Time's up")
+            }),
+            place: at(Mode::GameUi),
+        },
+        Step {
+            name: "Name it Time's up",
+            how: "In the Inspector, click the screen's name at the top and type Time's up.",
             sign: Sign::When("there are screens called You win and Time's up", |a| {
-                let has = |n: &str| a.game_ui.doc.screens.iter().any(|s| s.name == n);
-                has("You win") && has("Time's up")
+                screen_named(a, "You win") && screen_named(a, "Time's up")
             }),
             place: at(Mode::GameUi),
         },
         Step {
-            name: "Decide after each coin",
-            how: "Press Logic in the row of modes. In Logic list on the left, pick The whole scene under Game rules on. Press Boxes, open Decide and wait and press If. Link Then on Change variable to Go on If.",
+            name: "Change what it says",
+            how: "Under On this screen on the left, press Text: Title. In the Inspector, under What it says (open it if it's closed), change You win! to Time's up.",
+            sign: Sign::When("the Time's up screen says Time's up", |a| {
+                screen_says(a, "Time's up", "Time's up")
+            }),
+            place: at(Mode::GameUi),
+        },
+    ],
+};
+
+pub const WIN_AT_FIVE: GuideDef = GuideDef {
+    id: "win_at_five",
+    title: "Win 2: check the score is 5",
+    result: "Scene rules that ask, each time a coin adds to the score, whether Score is at least 5.",
+    group: Group::Game,
+    practice: Some(&practice::WIN_SCREENS),
+    steps: &[
+        Step {
+            name: "Open the scene's rules",
+            how: "Press Logic in the row of modes, then Logic list on the left. Pick The whole scene (1) in the Game rules on list: (1) is its one behaviour, the one that counts coins.",
+            sign: Sign::When("the whole scene's rules are open in Logic mode", |a| {
+                scene_rules_shown(a)
+            }),
+            place: None,
+        },
+        Step {
+            name: "Add an If box",
+            how: "Press Boxes on the left. Type if in Search boxes, then press If.",
+            sign: Sign::When("there is an If box", |a| has_box(a, "If")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link Then to Go",
+            how: "Press Tidy up above the canvas. Drag from the Then dot on Change variable to the Go dot on If.",
             sign: Sign::When("Change variable is linked to If", |a| {
                 linked(a, "Change variable", "If", "")
             }),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Check the score is 5",
-            how: "Open Variables and press Variable: it reads Score. Open Compare and logic and press Is at least. Link Value to A, and Result to Is it so on If. Click Is at least and type 5 in B in the Inspector.",
-            sign: Sign::When("Variable and Is at least are linked to If", |a| {
+            name: "Add a Variable box",
+            how: "Type variable in Search boxes, then press Variable. It reads Score, the number the coins add to.",
+            sign: Sign::When("there is a Variable box", |a| has_box(a, "Variable")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add an Is at least box",
+            how: "Type is at least in Search boxes, then press Is at least.",
+            sign: Sign::When("there is an Is at least box", |a| has_box(a, "Is at least")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link the score to If",
+            how: "Press Tidy up. Drag from Value on Variable to A on Is at least. Then drag from Result on Is at least to Is it so on If.",
+            sign: Sign::When("Variable goes to Is at least, and its answer to If", |a| {
                 linked(a, "Variable", "Is at least", "") && linked(a, "Is at least", "If", "")
             }),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Show You win",
-            how: "Open Do and press Show screen. Link Yes on If to Go on Show screen. In the Inspector, pick You win in the Screen list.",
-            sign: Sign::When("If is linked to Show screen You win", |a| {
+            name: "Ask for 5",
+            how: "Click the title of the Is at least box. In the Inspector on the right, type 5 in B.",
+            sign: Sign::When("Is at least asks for 5", |a| {
+                typed(a, "Is at least", 1, 5.0)
+            }),
+            place: at(Mode::Logic),
+        },
+    ],
+};
+
+pub const WIN_SHOWN: GuideDef = GuideDef {
+    id: "win_shown",
+    title: "Win 3: show You win, and start a clock",
+    result: "You win shows at five coins, and pressing Play on the menu starts a 60 second clock.",
+    group: Group::Game,
+    practice: Some(&practice::WIN_AT_FIVE),
+    steps: &[
+        Step {
+            name: "Open the scene's rules",
+            how: "Press Logic in the row of modes, then Logic list on the left. Pick The whole scene (1) in the Game rules on list: (1) is its one behaviour, the one that counts coins.",
+            sign: Sign::When("the whole scene's rules are open in Logic mode", |a| {
+                scene_rules_shown(a)
+            }),
+            place: None,
+        },
+        Step {
+            name: "Add a Show screen box",
+            how: "Press Boxes on the left. Type show screen in Search boxes, then press Show screen.",
+            sign: Sign::When("there is a Show screen box", |a| has_box(a, "Show screen")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link Yes to Go",
+            how: "Press Tidy up above the canvas. Drag from the Yes dot on If to the Go dot on Show screen.",
+            sign: Sign::When("If is linked to Show screen", |a| {
+                linked(a, "If", "Show screen", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Pick You win",
+            how: "Click the title of the Show screen box. In the Inspector, pick You win in the Screen list.",
+            sign: Sign::When("If shows You win", |a| {
                 linked(a, "If", "Show screen", "You win")
             }),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Start a 60 second clock",
-            how: "Press Start timer and link Then on Set variable, after When a button is pressed, to its Go. In the Inspector, type 60 in Seconds. The clock starts when the player presses Play on the main menu.",
+            name: "Add a Start timer box",
+            how: "Type start timer in Search boxes, then press Start timer.",
+            sign: Sign::When("there is a Start timer box", |a| has_box(a, "Start timer")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Start it with the score",
+            how: "Press Tidy up. Drag from Then on Set variable to Go on Start timer. Set variable sets Score to 0 when the player presses Play on the menu, so the clock starts then too.",
             sign: Sign::When("Set variable is linked to Start timer", |a| {
                 linked(a, "Set variable", "Start timer", "")
             }),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Lose when the clock ends",
-            how: "Press When a timer ends, then Show screen, and link Then to Go. In the Inspector, pick Time's up in the new Show screen's Screen list. Both timer boxes use the timer called Timer.",
-            sign: Sign::When(
-                "When a timer ends is linked to Show screen Time's up",
-                |a| linked(a, "When a timer ends", "Show screen", "Time's up"),
-            ),
+            name: "Make it 60 seconds",
+            how: "Click the title of the Start timer box. In the Inspector, type 60 in Seconds.",
+            sign: Sign::When("the clock runs 60 seconds", |a| {
+                typed(a, "Start timer", 1, 60.0)
+            }),
+            place: at(Mode::Logic),
+        },
+    ],
+};
+
+pub const WIN_LOSE: GuideDef = GuideDef {
+    id: "win_lose",
+    title: "Win 4: lose when the clock ends, then play",
+    result: "Time's up shows when the 60 second clock runs out.",
+    group: Group::Game,
+    practice: Some(&practice::WIN_SHOWN),
+    steps: &[
+        Step {
+            name: "Open the scene's rules",
+            how: "Press Logic in the row of modes, then Logic list on the left. Pick The whole scene (1) in the Game rules on list: (1) is its one behaviour, the one that counts coins.",
+            sign: Sign::When("the whole scene's rules are open in Logic mode", |a| {
+                scene_rules_shown(a)
+            }),
+            place: None,
+        },
+        Step {
+            name: "Add a When a timer ends box",
+            how: "Press Boxes on the left. Type timer ends in Search boxes, then press When a timer ends. It listens to the timer called Timer, the one Start timer starts.",
+            sign: Sign::When("there is a When a timer ends box", |a| {
+                has_box(a, "When a timer ends")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add another Show screen box",
+            how: "Type show screen in Search boxes, then press Show screen.",
+            sign: Sign::When("there are two Show screen boxes", |a| {
+                boxes_titled(a, "Show screen") >= 2
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link Then to Go",
+            how: "Press Tidy up. Drag from Then on When a timer ends to Go on the new Show screen.",
+            sign: Sign::When("When a timer ends is linked to Show screen", |a| {
+                linked(a, "When a timer ends", "Show screen", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Pick Time's up",
+            how: "Click the title of the new Show screen box. In the Inspector, pick Time's up in the Screen list.",
+            sign: Sign::When("When a timer ends shows Time's up", |a| {
+                linked(a, "When a timer ends", "Show screen", "Time's up")
+            }),
             place: at(Mode::Logic),
         },
         Step {
             name: "Try both",
-            how: "Press Play in the top bar (F5), then Play on the menu, and wait 60 seconds: Time's up shows. You win shows at five coins, so it waits until Place more coins adds them. Esc stops playing.",
+            how: "Press Play in the top bar (F5), then Play on the menu, and wait 60 seconds: Time's up shows. You win waits for five coins, which Place more coins adds. Esc stops playing.",
             sign: Sign::Playing,
             place: None,
         },
@@ -1164,47 +1324,126 @@ pub const RULE_IN_CSHARP: GuideDef = GuideDef {
 
 pub const GAME_UI: GuideDef = GuideDef {
     id: "game_ui",
-    title: "Make a main menu and a HUD",
-    result: "A main menu that waits for Play, and a score in the corner that starts at 0, on every screen size.",
+    title: "Menu 1: a main menu and a score",
+    result: "A main menu with your game's name, and a HUD that shows Coins: and the score.",
     group: Group::Game,
-    practice: Some(&practice::HILLS),
+    practice: Some(&practice::COIN_COUNTED),
     steps: &[
         Step {
-            name: "Add the ready-made screens",
-            how: "Press Menus and HUD in the row of modes. Under Screens on the left, press Add a ready-made screen and pick Main menu, then do the same for HUD. The HUD comes with a score at the top left. You can undo each one.",
-            sign: Sign::Change(Part::Screens, "Added the"),
+            name: "Open Menus and HUD",
+            how: "Press Menus and HUD in the row of modes at the top. Screens the player sees, like menus and the score, are made here.",
+            sign: Sign::When("Menus and HUD is open", |a| a.mode == Mode::GameUi),
+            place: at(Mode::GameUi),
+        },
+        Step {
+            name: "Add a main menu",
+            how: "Under Screens on the left, press Add a ready-made screen, then Main menu.",
+            sign: Sign::When("there is a Main menu screen", |a| {
+                screen_named(a, "Main menu")
+            }),
+            place: at(Mode::GameUi),
+        },
+        Step {
+            name: "Add a HUD",
+            how: "Press Add a ready-made screen again, then HUD. The HUD comes with a score at the top left.",
+            sign: Sign::When("there is a HUD screen", |a| screen_named(a, "HUD")),
+            place: at(Mode::GameUi),
+        },
+        Step {
+            name: "Pick the main menu's title",
+            how: "Under Screens on the left, press Main menu. Then under On this screen, press Text: Title, the big words at the top.",
+            sign: Sign::When("the main menu's title is picked", |a| {
+                picked_text_on(a, "Main menu", "Title")
+            }),
             place: at(Mode::GameUi),
         },
         Step {
             name: "Name your game",
-            how: "Click Main menu under Screens on the left, then click the title text on the canvas. In the Inspector under What it says, type your game's name.",
-            sign: Sign::Change(Part::Screens, ""),
+            how: "In the Inspector on the right, under What it says (open it if it's closed), change My game to Coin hunt, or your game's own name.",
+            sign: Sign::When("the main menu says your game's name", title_changed),
             place: at(Mode::GameUi),
         },
         Step {
-            name: "Make the score count coins",
-            how: "Click HUD under Screens on the left, then Text: Score under On this screen: the score at the top left. In the Inspector under What it says, type Coins: {Score}. {Score} shows the variable Score while playing. Where it sits says Sticks to top left.",
-            sign: Sign::When(
-                "the HUD's score has your words and {Score}",
-                hud_score_changed,
-            ),
+            name: "Pick the score",
+            how: "Under Screens on the left, press HUD. Then under On this screen, press Text: Score, the score at the top left.",
+            sign: Sign::When("the HUD's score is picked", |a| {
+                picked_text_on(a, "HUD", "Score")
+            }),
             place: at(Mode::GameUi),
         },
         Step {
-            name: "Look at it on other screens",
-            how: "Above the canvas, click the list beside Look at it on and pick Phone on its side, then Ultra-wide. Everything stays in its corner. Checks in the Inspector says if text gets too small. Then press Next step.",
+            name: "Show Coins: and the score",
+            how: "In the Inspector, under What it says (open it if it's closed), change the words to Coins: {Score}. {Score} shows the variable Score while playing.",
+            sign: Sign::When("the HUD shows the score in your words", |a| {
+                hud_score_changed(a)
+            }),
+            place: at(Mode::GameUi),
+        },
+    ],
+};
+
+pub const GAME_UI_START: GuideDef = GuideDef {
+    id: "game_ui_start",
+    title: "Menu 2: start the score at 0, then play",
+    result: "Scene rules that set Score to 0 when the player presses Play on the main menu, and a game that starts from the menu.",
+    group: Group::Game,
+    practice: Some(&practice::MENU_MADE),
+    steps: &[
+        Step {
+            name: "Look at it on a phone",
+            how: "Above the canvas, click the list that says Look at it on and pick Phone on its side. Everything stays in its corner. Then press Next step.",
             sign: Sign::You,
             place: at(Mode::GameUi),
         },
         Step {
-            name: "Start the score at 0",
-            how: "Press Logic and pick The whole scene under Game rules on. In Boxes, add When a button is pressed, then open Variables for Set variable. Link Then to Go. In the Inspector, pick Play as the Button, and set To to 0.",
-            sign: Sign::Change(Part::Logic, "Added Set variable"),
+            name: "Open the scene's rules",
+            how: "Press Logic in the row of modes, then Logic list on the left. Pick The whole scene (1) in the Game rules on list: the rules that count coins.",
+            sign: Sign::When("the whole scene's rules are open in Logic mode", |a| {
+                scene_rules_shown(a)
+            }),
+            place: None,
+        },
+        Step {
+            name: "Add When a button is pressed",
+            how: "Press Boxes on the left. Type button is pressed in Search boxes, then press When a button is pressed.",
+            sign: Sign::When("there is a When a button is pressed box", |a| {
+                has_box(a, "When a button is pressed")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Pick the Play button",
+            how: "Click the title of the When a button is pressed box. In the Inspector on the right, pick Play (on Main menu) in the Button list.",
+            sign: Sign::When("When a button is pressed listens to Play", |a| {
+                named(a, "When a button is pressed", "Play")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Set variable box",
+            how: "Type set variable in Search boxes, then press Set variable. It sets Score.",
+            sign: Sign::When("there is a Set variable box", |a| {
+                has_box(a, "Set variable")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link Then to Go",
+            how: "Press Tidy up above the canvas. Drag from Then on When a button is pressed to Go on Set variable.",
+            sign: Sign::When("When a button is pressed is linked to Set variable", |a| {
+                linked(a, "When a button is pressed", "Set variable", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Set it to 0",
+            how: "Click the title of the Set variable box. In the Inspector, type 0 in To.",
+            sign: Sign::When("Set variable sets 0", |a| typed(a, "Set variable", 1, 0.0)),
             place: at(Mode::Logic),
         },
         Step {
             name: "Play it from the menu",
-            how: "Press Play in the top bar (F5). The main menu shows over the waiting game: press Play on it, or use the arrow keys and Enter. Coins: 0 shows at the top left. Quit stops playing.",
+            how: "Press Play in the top bar (F5). The main menu shows: press Play on it. Coins: 0 shows at the top left. Quit stops playing.",
             sign: Sign::Playing,
             place: None,
         },
@@ -1212,6 +1451,66 @@ pub const GAME_UI: GuideDef = GuideDef {
 };
 
 /// A text on a screen shows {Score} and isn't the ready-made HUD's words.
+/// Whether the text named `element` on this screen is picked in Menus and
+/// HUD.
+fn picked_text_on(a: &EditorApp, screen: &str, element: &str) -> bool {
+    a.mode == Mode::GameUi
+        && a.game_ui
+            .doc
+            .screens
+            .get(a.game_ui.screen)
+            .is_some_and(|s| s.name == screen)
+        && a.game_ui
+            .picked_element()
+            .is_some_and(|e| e.name == element)
+}
+
+/// Whether the main menu's title says something other than My game.
+fn title_changed(a: &EditorApp) -> bool {
+    a.game_ui.doc.screens.iter().any(|s| {
+        s.name == "Main menu"
+            && tf_ui::model::walk(&s.elements).iter().any(|e| {
+                e.name == "Title"
+                    && e.kind
+                        .text()
+                        .is_some_and(|(t, _)| !t.trim().is_empty() && t.trim() != "My game")
+            })
+    })
+}
+
+/// Whether a screen has this name.
+fn screen_named(a: &EditorApp, name: &str) -> bool {
+    a.game_ui.doc.screens.iter().any(|s| s.name == name)
+}
+
+/// Whether the screen with this name has words that say this.
+fn screen_says(a: &EditorApp, screen: &str, words: &str) -> bool {
+    a.game_ui.doc.screens.iter().any(|s| {
+        s.name == screen
+            && tf_ui::model::walk(&s.elements)
+                .iter()
+                .any(|e| e.kind.text().is_some_and(|(t, _)| t.trim() == words))
+    })
+}
+
+/// Whether the whole scene's rules are open in Logic mode.
+fn scene_rules_shown(a: &EditorApp) -> bool {
+    a.mode == Mode::Logic
+        && a.logic.owner.as_deref() == Some(tf_logic::SCENE)
+        && a.logic.current().is_some()
+}
+
+/// How many boxes in the open rules have this title.
+fn boxes_titled(a: &EditorApp, title: &str) -> usize {
+    a.logic.current().map_or(0, |b| {
+        b.graph
+            .nodes()
+            .iter()
+            .filter(|n| n.kind.op.word().title == title)
+            .count()
+    })
+}
+
 fn hud_score_changed(a: &crate::app::EditorApp) -> bool {
     a.game_ui.doc.screens.iter().any(|s| {
         tf_ui::model::walk(&s.elements).iter().any(|e| {
@@ -3172,7 +3471,7 @@ pub const SEND_SCREENS: GuideDef = GuideDef {
 };
 
 /// Every guide, in the order the Help > Guides list shows them within a group.
-pub const ALL: [&GuideDef; 60] = [
+pub const ALL: [&GuideDef; 64] = [
     &NEW_TERRAIN,
     &PAINT_GROUND,
     &BRING_IN_HEIGHTMAP,
@@ -3196,7 +3495,11 @@ pub const ALL: [&GuideDef; 60] = [
     &COIN_GOES,
     &COIN_COUNT,
     &GAME_UI,
-    &WIN_AND_LOSE,
+    &GAME_UI_START,
+    &WIN_SCREENS,
+    &WIN_AT_FIVE,
+    &WIN_SHOWN,
+    &WIN_LOSE,
     &PLACE_COINS,
     &RULE_IN_CSHARP,
     &PHONE_READY,
