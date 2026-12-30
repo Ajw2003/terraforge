@@ -31,6 +31,7 @@ mod logic_ui;
 mod look_ui;
 mod material_uses;
 mod materials;
+mod mcp;
 mod mode_panels;
 mod modeling;
 #[cfg(test)]
@@ -99,6 +100,12 @@ fn main() -> eframe::Result {
             .map(std::path::PathBuf::from)
             .unwrap_or_default();
         std::process::exit(sample_game::build_sample(&path));
+    }
+    // `terraforge --mcp [scene.tfscene]` is the MCP connector: an AI app
+    // talks to it on stdin and stdout, with no window (docs/MCP.md).
+    if args.get(1).is_some_and(|a| a == "--mcp") {
+        let scene = args.get(2).map(std::path::PathBuf::from);
+        std::process::exit(mcp::run(scene.as_deref()));
     }
     // A built game: a game file beside this program (docs/BUILD-GAME.md).
     if let Some(game) = build_game::find_game() {

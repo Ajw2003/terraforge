@@ -5,6 +5,11 @@ using TerraForge read in Help > What's new is in release-notes/, and each
 pull request adds its line there in a file of its own in release-notes/next/
 (release-notes/README.md).
 
+## 2026-12-30
+
+- Fixed: Undo and Redo while playing changed the scene under the running game, so the Inspector and play disagreed (found by the app tester); now they say to stop play first (`history_step`), repro apps/terraforge/src/monkey/repros/undo-while-playing.txt, apps/terraforge/src/app.rs
+- Added: MCP connector, slice 1 of 6: `terraforge --mcp [scene]` answers MCP (JSON-RPC 2.0 over stdio: initialize, ping, tools/list, tools/call) with the editor running with no window (`mcp::headless`), Look tools `scene_overview`, `get_thing`, `list_library`, thing ids (`model:3`, `object:7`, `sound:2`, `player`), Windows works in Documents\TerraForge like the shortcuts, tests as a pretend AI app, apps/terraforge/src/mcp.rs, apps/terraforge/src/mcp/, apps/terraforge/src/main.rs, docs/MCP.md, docs/design/2026-12-30-mcp-connector-design.md
+
 ## 2026-12-29
 
 - Changed: version 0.12.0, with the player in the scene, the scene hierarchy, prefabs and linked copies (#151 to #154) and panels that read at a glance (#155 to #158) and the guide column (#160); release-notes/0.12.0.md gathers their lines from release-notes/next/, Cargo.toml, Cargo.lock, release-notes/
