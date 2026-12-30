@@ -271,7 +271,7 @@ impl LibraryState {
     }
 }
 
-fn catalog_path() -> PathBuf {
+pub(crate) fn catalog_path() -> PathBuf {
     Scatter::models_dir().join(CATALOG_FILE)
 }
 

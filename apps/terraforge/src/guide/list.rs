@@ -78,13 +78,13 @@ pub const NEW_TERRAIN: GuideDef = GuideDef {
         },
         Step {
             name: "Start flat or with hills",
-            how: "In the Inspector, press New flat terrain or New hilly terrain. Blue shows the new ground. Press Apply at the top of the 3D view to keep it. Terrain graph in the Tool shelf builds ground from linked steps instead.",
+            how: "Pick Look around in the Tool shelf (key 1). In the Inspector, press New flat terrain or New hilly terrain. Blue shows the new ground. Press Apply at the top of the 3D view to keep it.",
             sign: Sign::Change(Part::Ground, "Made a new"),
-            place: at(Mode::Terrain),
+            place: with(Mode::Terrain, Tool::Look),
         },
         Step {
             name: "Shape the ground",
-            how: "Pick Sculpt ground in the Tool shelf. Raise is picked in the Inspector: hold the left mouse button over the ground and drag to build hills. Lower digs, and Smooth softens.",
+            how: "Pick Sculpt ground in the Tool shelf. Raise is picked in the Inspector: hold the left mouse button over the ground and drag to build hills. Lower digs, and Smooth softens. Terrain graph in the Tool shelf builds ground from linked steps instead.",
             sign: Sign::Change(Part::Ground, ""),
             place: with(Mode::Terrain, Tool::Sculpt),
         },
@@ -152,9 +152,9 @@ pub const BRING_IN_HEIGHTMAP: GuideDef = GuideDef {
         },
         Step {
             name: "Say how high white is",
-            how: "In the Inspector, open Heightmap files. Set Height of white (m): how high the whitest part of the picture stands, such as 100. Black is 0 m. Then press Next step.",
+            how: "Pick Look around in the Tool shelf (key 1). In the Inspector, open Heightmap files. Set Height of white (m): how high the whitest part of the picture stands, such as 100. Black is 0 m. Then press Next step.",
             sign: Sign::You,
-            place: at(Mode::Terrain),
+            place: with(Mode::Terrain, Tool::Look),
         },
         Step {
             name: "Bring it in",
@@ -204,9 +204,9 @@ pub const LAKE_AND_RIVER: GuideDef = GuideDef {
         },
         Step {
             name: "Change how the water looks",
-            how: "Click Lake 1 in the Scene list on the left. In the Inspector under Presets, press a look such as Clear pond.",
+            how: "With Draw a river still picked in the Tool shelf, click Lake 1 in the Scene list on the left. In the Inspector under Presets, press a look such as Clear pond.",
             sign: Sign::Change(Part::Water, "Changed"),
-            place: at(Mode::Terrain),
+            place: with(Mode::Terrain, Tool::River),
         },
         Step {
             name: "Test the ripples",
@@ -1153,9 +1153,9 @@ pub const PHONE_READY: GuideDef = GuideDef {
         },
         Step {
             name: "Make the ground flat",
-            how: "Press Terrain in the row of modes. In the Inspector, press New flat terrain, then Apply at the top of the 3D view.",
+            how: "Press Terrain in the row of modes, then Look around in the Tool shelf (key 1). In the Inspector, press New flat terrain, then Apply at the top of the 3D view.",
             sign: Sign::Change(Part::Ground, "Made a new flat"),
-            place: at(Mode::Terrain),
+            place: with(Mode::Terrain, Tool::Look),
         },
         Step {
             name: "Pick Free camera",
@@ -1652,7 +1652,7 @@ pub const MAKE_A_SOUND: GuideDef = GuideDef {
         },
         Step {
             name: "Save it to the Library",
-            how: "In the Inspector under Save, type a name in Name, such as Coin, and press Save to Library (or Save over the Library sound, if you made one before). Play a sound boxes find it by this name.",
+            how: "In the Inspector under Save, type a name in Name, such as Coin, and press Save to Library. If you made it before, that button says Save over the Library sound. Play a sound boxes find it by this name.",
             sign: Sign::Said("Saved"),
             place: at(Mode::Sound),
         },
@@ -2022,9 +2022,9 @@ pub const SEND_TERRAIN_UNITY: GuideDef = GuideDef {
         },
         Step {
             name: "Export for Unity",
-            how: "In the Inspector, open Heightmap files and press Export terrain for Unity, or use the File menu. The bottom bar says where the files went.",
+            how: "Pick Look around in the Tool shelf (key 1). In the Inspector, open Heightmap files and press Export terrain for Unity, or use the File menu. The bottom bar says where the files went.",
             sign: Sign::Said("Saved the terrain to"),
-            place: at(Mode::Terrain),
+            place: with(Mode::Terrain, Tool::Look),
         },
         Step {
             name: "Bring it into Unity",

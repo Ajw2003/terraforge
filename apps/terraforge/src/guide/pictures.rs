@@ -1066,7 +1066,7 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
 
 /// What to draw for step `i` of `def`: its picture, or for a Show me how
 /// walk (which has none of its own) one made from where the step happens.
-fn picture_for(def: &GuideDef, i: usize, step: &Step) -> (Vec<Area>, Vec<Do>) {
+pub(super) fn picture_for(def: &GuideDef, i: usize, step: &Step) -> (Vec<Area>, Vec<Do>) {
     if let Some(p) = pictures(def.id).and_then(|ps| ps.get(i)) {
         return (p.areas.to_vec(), p.does.to_vec());
     }
@@ -1177,7 +1177,7 @@ fn tool_at(def: &GuideDef, i: usize) -> Option<crate::app::Tool> {
 pub fn lines(def: &GuideDef, i: usize, step: &Step, shown: &dyn Fn(&str) -> String) -> Vec<String> {
     let (areas, does) = picture_for(def, i, step);
     does.iter()
-        .map(|d| super::screen::line(*d, &areas, shown))
+        .map(|d| super::screen::line(*d, &areas, step.how, shown))
         .collect()
 }
 
@@ -1203,12 +1203,13 @@ pub fn show_sized(
         areas: &areas,
         does: &does,
         short_modes: window.x < crate::layout::NARROW_MODE_ROW,
+        words: step.how,
     };
     super::screen::draw(&ui.painter_at(rect), rect, &scene, &ink, shown);
     // Screen readers hear the picture as the things to do.
     let words: Vec<String> = does
         .iter()
-        .map(|d| super::screen::line(*d, &areas, shown))
+        .map(|d| super::screen::line(*d, &areas, step.how, shown))
         .collect();
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
