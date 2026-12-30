@@ -183,6 +183,24 @@ impl EditorApp {
         ui.label(RichText::new("What do you want to make?").heading());
         ui.label(RichText::new("Pick one. You can stop or switch any time.").weak());
         ui.add_space(4.0);
+        // First: a finished game, because changing something that works is the quickest way in.
+        let mut example = false;
+        ui.group(|ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new("Look inside a finished game").strong());
+            ui.label(
+                RichText::new("Coin hunt: play it, then see how each part was made. Change anything; your own scenes are kept.")
+                    .weak(),
+            );
+            example = ui
+                .button("Open Coin hunt")
+                .note("Opens Coin hunt as a new scene, with a short guide to how it works. Changes not saved yet go to the autosave first.")
+                .clicked();
+        });
+        if example {
+            self.open_example_game();
+            return;
+        }
         let mut start = None;
         for path in PATHS {
             ui.group(|ui| {
