@@ -57,15 +57,6 @@ pub static REAL: &[(&str, usize, &[&[u8]])] = &[
         ],
     ),
     (
-        "choose_player",
-        3,
-        &[
-            include_bytes!("../../assets/guide_steps/choose_player/3-0.jpg"),
-            include_bytes!("../../assets/guide_steps/choose_player/3-1.jpg"),
-            include_bytes!("../../assets/guide_steps/choose_player/3-2.jpg"),
-        ],
-    ),
-    (
         "coin_count",
         1,
         &[

@@ -63,8 +63,14 @@ fn find_guide(_: &mut EditorApp, args: &Json) -> Result<Json, String> {
         let hay = format!("{} {} {}", g.title, g.result, g.group.title()).to_lowercase();
         typed.split_whitespace().all(|w| hay.contains(w))
     };
-    let found: Vec<&crate::guide::GuideDef> =
+    let mut found: Vec<&crate::guide::GuideDef> =
         crate::guide::ALL.into_iter().filter(|g| fits(g)).collect();
+    // Guides whose title has the words come first, in the list's order.
+    let in_title = |g: &crate::guide::GuideDef| {
+        let t = g.title.to_lowercase();
+        typed.split_whitespace().all(|w| t.contains(w))
+    };
+    found.sort_by_key(|g| !in_title(g));
     if typed.is_empty() {
         return Ok(
             json!({ "guides": found.iter().map(|g| json!({ "title": g.title, "makes": g.result, "group": g.group.title() })).collect::<Vec<_>>() }),

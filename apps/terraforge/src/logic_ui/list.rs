@@ -339,7 +339,13 @@ impl EditorApp {
             !(methods.is_empty() && enums.is_empty() && structs.is_empty() && controls.is_empty())
                 || self.logic.layers != tf_physics::Layers::default();
         ui.add_space(8.0);
-        egui::CollapsingHeader::new(RichText::new("For coders: methods, enums, structs, controls, layers").strong())
+        // A short title: a long one would widen the left column and squeeze the canvas.
+        ui.label(
+            RichText::new("Methods, enums, structs, controls and layers:")
+                .weak()
+                .small(),
+        );
+        egui::CollapsingHeader::new(RichText::new("For coders").strong())
             .id_salt("logic_for_coders")
             .default_open(used)
             .show(ui, |ui| {
