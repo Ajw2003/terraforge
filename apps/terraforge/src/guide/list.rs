@@ -1759,6 +1759,50 @@ pub const SAVE_AND_OPEN: GuideDef = GuideDef {
     ],
 };
 
+pub const AI_AGENT: GuideDef = GuideDef {
+    id: "ai_agent",
+    title: "Let an AI agent help you build",
+    result: "An AI app such as Claude working in your open window, with each of its changes in History, marked AI, for you to keep or undo.",
+    group: Group::Files,
+    practice: None,
+    steps: &[
+        Step {
+            name: "Open Settings",
+            how: "Press Settings at the right end of the top bar.",
+            sign: Sign::When("Settings is open", |a| a.settings_open),
+            place: None,
+        },
+        Step {
+            name: "Let AI agents in",
+            how: "Tick Let AI agents work in this window, under Comfort. Only programs on this computer can join, and you can untick it any time.",
+            sign: Sign::When("the setting is on", |a| a.settings.ai_agents),
+            place: None,
+        },
+        Step {
+            name: "Add Terra Forge to your AI app",
+            how: "In your AI app, add Terra Forge as a connector: the program with --mcp after it. docs/MCP.md has the lines for Claude Desktop and Claude Code. Then restart the AI app.",
+            sign: Sign::You,
+            place: None,
+        },
+        Step {
+            name: "Ask for something small",
+            how: "Ask the AI app something like \"add a cube in front of the player\". A purple bar says an agent is working, and the change shows in History with a purple AI mark.",
+            sign: Sign::When("an AI agent changed the scene", |a| {
+                a.history.recent().any(|l| l.starts_with("AI: "))
+            }),
+            place: None,
+        },
+        Step {
+            name: "Keep it or take it back",
+            how: "Press Undo in the top bar (Ctrl+Z) to take the agent's change back, as you would your own. Stop in the purple bar cuts the agent off.",
+            sign: Sign::When("an AI change is undone", |a| {
+                a.history.upcoming().any(|l| l.starts_with("AI: "))
+            }),
+            place: None,
+        },
+    ],
+};
+
 pub const SEND_TO_ENGINE: GuideDef = GuideDef {
     id: "send_to_engine",
     title: "Send your scene to a game engine",
@@ -2118,7 +2162,7 @@ pub const SEND_SCREENS: GuideDef = GuideDef {
 };
 
 /// Every guide, in the order the Help > Guides list shows them within a group.
-pub const ALL: [&GuideDef; 46] = [
+pub const ALL: [&GuideDef; 47] = [
     &NEW_TERRAIN,
     &PAINT_GROUND,
     &BRING_IN_HEIGHTMAP,
@@ -2155,6 +2199,7 @@ pub const ALL: [&GuideDef; 46] = [
     &MAKE_A_SOUND,
     &RENDER_PICTURES,
     &SAVE_AND_OPEN,
+    &AI_AGENT,
     &CHECK_PERFORMANCE,
     &PLAYTEST,
     &BUILD_GAME,

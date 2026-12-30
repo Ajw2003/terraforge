@@ -1456,6 +1456,23 @@ static RUNS: &[Run] = &[
         ],
     },
     Run {
+        guide: &AI_AGENT,
+        practice: false,
+        steps: &[
+            &[P(r#"click Button "Settings""#)],
+            &[P(r#"click CheckBox "Let AI agents work in this window""#)],
+            // The AI app is outside Terra Forge.
+            &[CantRunHere],
+            // What an AI app does through the connector.
+            &[Do(|a| {
+                let tools = crate::mcp::tools();
+                let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"add_object","arguments":{"what":"cube"}}}"#;
+                crate::mcp::answer(a, &tools, call);
+            })],
+            &[P(r#"click Button "Undo""#)],
+        ],
+    },
+    Run {
         guide: &SAVE_AND_OPEN,
         practice: false,
         steps: &[

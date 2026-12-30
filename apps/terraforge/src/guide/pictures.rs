@@ -926,6 +926,13 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             p!(&[TopBar], &[Menu("File", "Open scene..."), Keys("Ctrl+O")]),
             p!(&[TopBar], &[Menu("View", "Where you left off")]),
         ],
+        "ai_agent" => &[
+            p!(&[TopBar], &[Press("Settings")]),
+            p!(&[TopBar], &[Tick("Let AI agents work in this window")]),
+            p!(&[TopBar], &[Look("--mcp")]),
+            p!(&[TopBar, Inspector], &[Look("purple bar"), Look("History")]),
+            p!(&[TopBar], &[Press("Undo"), Keys("Ctrl+Z"), Press("Stop")]),
+        ],
         "send_to_engine" => &[
             p!(&[TopBar], &[Press("Scene")]),
             p!(&[TopBar], &[Menu("File", "Export whole scene (.glb)")]),
