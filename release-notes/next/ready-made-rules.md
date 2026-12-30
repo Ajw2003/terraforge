@@ -1,0 +1,2 @@
+- New: Ready-made rules in Logic. Pick what something should do, such as Collect when touched, Spin around, Bob up and down, Count the score, Count the score and win at 5 or Countdown clock, and its boxes appear already linked, to read and change. What it needs comes with it, such as the score, a trigger zone, a Coin sound or the You win screen, and one Ctrl+Z takes it all back.
+- Better: Methods, Enums, Structs, Controls and Layers in the Logic list sit in a folded "For coders" group until you use one, so a first look at Logic isn't full of programming words.

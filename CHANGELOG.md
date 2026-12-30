@@ -5,6 +5,10 @@ using TerraForge read in Help > What's new is in release-notes/, and each
 pull request adds its line there in a file of its own in release-notes/next/
 (release-notes/README.md).
 
+## 2026-12-30
+
+- Added: ready-made rules (`logic_ui/ready.rs`, `READY`, `add_ready_rules`, `ready_rules_for`): Collect when touched, Spin around, Bob up and down, Count the score, Count the score and win at 5, Countdown clock; a Ready-made rules list under Add a behaviour (open when the thing has none); one undo step adds the score rules, trigger zone, Coin.wav and Message screens a rule needs; Logic list's Methods, Enums, Structs, Controls and Layers fold into "For coders" until used; sample graphs laid out with `auto_arrange`; tests for no Things to fix, one-step undo, screens and spin/bob in play, apps/terraforge/src/logic_ui/ready.rs, apps/terraforge/src/logic_ui/list.rs, apps/terraforge/src/logic_ui.rs, apps/terraforge/src/sample_game.rs, docs/LOGIC.md
+
 ## 2026-12-29
 
 - Changed: version 0.12.0, with the player in the scene, the scene hierarchy, prefabs and linked copies (#151 to #154) and panels that read at a glance (#155 to #158) and the guide column (#160); release-notes/0.12.0.md gathers their lines from release-notes/next/, Cargo.toml, Cargo.lock, release-notes/

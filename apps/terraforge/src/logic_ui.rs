@@ -31,6 +31,7 @@ mod layers;
 mod layout_tests;
 mod list;
 mod names;
+pub mod ready;
 /// The Set variable button in Add a box, for a guide's outline.
 const SET_VARIABLE_SPOT: Spot = Spot::Named("logic.add.set_variable");
 /// The Set variable box that a walk asks you to link.
@@ -716,7 +717,7 @@ impl EditorApp {
             ui.centered_and_justified(|ui| {
                 ui.label(
                     RichText::new(
-                        "Pick what the rules are on, on the left, then press Add a behaviour.",
+                        "Pick what the rules are on, on the left, then pick a ready-made rule or press Add a behaviour.",
                     )
                     .weak(),
                 );

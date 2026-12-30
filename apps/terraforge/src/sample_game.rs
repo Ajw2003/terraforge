@@ -10,37 +10,44 @@ use tf_logic::{Behaviour, LogicNode, Op, SCENE, Value};
 
 use crate::app::EditorApp;
 
-struct G(Graph<LogicNode>);
+pub(crate) struct G(pub(crate) Graph<LogicNode>);
 
 impl G {
-    fn add(&mut self, op: Op, name: &str) -> NodeId {
+    pub(crate) fn add(&mut self, op: Op, name: &str) -> NodeId {
         let mut n = LogicNode::new(op);
         n.name = name.into();
         self.0.add(n, [0.0, 0.0])
     }
-    fn link(&mut self, a: NodeId, out: usize, b: NodeId, inp: usize) {
+    pub(crate) fn link(&mut self, a: NodeId, out: usize, b: NodeId, inp: usize) {
         let _ = self
             .0
             .connect(OutPin { node: a, pin: out }, InPin { node: b, pin: inp });
     }
-    fn set(&mut self, n: NodeId, pin: usize, v: Value) {
+    pub(crate) fn set(&mut self, n: NodeId, pin: usize, v: Value) {
         if let Some(node) = self.0.node_mut(n) {
             node.kind.values[pin] = Some(v);
         }
     }
-    fn behaviour(self, name: &str) -> Behaviour {
+    pub(crate) fn behaviour(self, name: &str) -> Behaviour {
         let mut b = Behaviour {
             name: name.into(),
             graph: self.0,
             ..Default::default()
         };
+        // Neat columns, as Tidy up makes them, so people can read the example.
+        tf_graph::auto_arrange(
+            &mut b.graph,
+            crate::graph_view::node_size,
+            tf_graph::ArrangeSpacing::default(),
+            None,
+        );
         b.declare_missing();
         b
     }
 }
 
 /// The coin's rules: the player walks in, the scene hears of it, the coin goes.
-fn coin_rules(sound: bool) -> Behaviour {
+pub(crate) fn coin_rules(sound: bool) -> Behaviour {
     let mut g = G(Graph::new());
     let enters = g.add(Op::SomethingEnters, "");
     let is_player = g.add(Op::IsPlayer, "");
