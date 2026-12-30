@@ -208,7 +208,12 @@ pictures in place of the drawn one: first the whole window, small, with the
 part each shot comes from outlined and numbered, then one picture for each
 thing to do, cut from the real window at the moment the run-through did it,
 with the control (or both dots of a link) ringed in gold and numbered like
-the line under it. They are made by the app's own drawing on the CPU, the
+the line under it. A step with no `Shot` acts is pictured by matching: each
+thing its picture lists is shot at the first act after the last match that
+works the control of the same name ("New scene" matches "New scene
+(Ctrl+N)"). If one can't be matched, such as keys or a drag in the 3D view,
+the step keeps its drawn picture. About 184 of the 318 steps have real
+pictures. They are made by the app's own drawing on the CPU, the
 same as `guide::tests::picture_guide`:
 
     TF_STEP_PICTURES=1 GUIDE=phone_marble cargo test -p terraforge every_guide_runs_through

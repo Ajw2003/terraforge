@@ -1,0 +1,3 @@
+- Better: Most guide steps now show real pictures of the editor, with the thing to press ringed and numbered. Steps that drag or click in the 3D view still show drawn pictures.
+- Better: Get a scene ready for phone games opens Terrain mode and Look around in a step of its own.
+- Fixed: Apply and Cancel show over the 3D view on computers without a supported graphics card.

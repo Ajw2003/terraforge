@@ -482,7 +482,7 @@ fn the_guide_column_folds_and_its_picture_opens_big() {
     assert!(h.step(&Press::Click(open)));
     h.step(&Press::Wait(2));
     assert!(!h.app.guides.hidden);
-    let picture = shows(&h, "Image", "Picture of the window").expect("the step's picture");
+    let picture = shows(&h, "Image", "Picture").expect("the step's picture");
     assert!(
         picture
             .label

@@ -348,6 +348,13 @@ impl<A: Target> Harness<A> {
     }
 
     /// The widget that has the keyboard, if any.
+    /// Close any menu or list open over the window, as a click elsewhere
+    /// would, without sending the app a key.
+    pub fn close_popups(&mut self) {
+        egui::Popup::close_all(&self.ctx);
+        self.frames(1);
+    }
+
     pub fn ctx_focused(&self) -> Option<egui::Id> {
         self.ctx.memory(|m| m.focused())
     }
