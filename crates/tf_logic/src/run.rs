@@ -1692,7 +1692,7 @@ impl Game {
                     *runs += 1;
                     if *runs > MAX_RUNS_A_STEP {
                         return Err(self.error_at(graph, task, id, format!(
-                            "this While went round more than {MAX_RUNS_A_STEP} times in one step, so play paused. Something in Each time has to make its bool false, or use Break."
+                            "this While went round more than {MAX_RUNS_A_STEP} times in one step, so play paused. Something in Each time has to make its bool (yes or no) false, or use Break."
                         )));
                     }
                     if self.input(graph, task, id, 1, runs)?.yes() {
@@ -1870,7 +1870,7 @@ impl Game {
                                     ));
                                 }
                                 _ => {
-                                    return Err(self.error_at(graph, task, id, "there is no thing to move to a layer: the Thing is null or gone. In C# this is a NullReferenceException.".into()));
+                                    return Err(self.error_at(graph, task, id, "there is no thing to move to a layer: the Thing is empty or was destroyed (null in C#, which stops with a NullReferenceException).".into()));
                                 }
                             }
                             go(&mut task.stack, graph.plan, id, 0);
@@ -1901,7 +1901,7 @@ impl Game {
                                             tf_physics::ForceMode::named(&node.kind.name)
                                         else {
                                             return Err(self.error_at(graph, task, id, format!(
-                                                "there is no force mode called {}. Pick Force, Acceleration, Impulse or VelocityChange, as Unity's ForceMode.",
+                                                "Add force has no way to push called {}. Pick Force (a steady push), Impulse (a quick kick), Acceleration or VelocityChange (the same two, ignoring weight), as Unity's ForceMode.",
                                                 node.kind.name.trim()
                                             )));
                                         };
@@ -1918,7 +1918,7 @@ impl Game {
                                     return Err(self.error_at(graph, task, id, "the player walks by its own rules, not by physics: set its velocity, or walk it with Walk the player. Use this on a thing whose Moves is Pushed by physics.".into()));
                                 }
                                 _ => {
-                                    return Err(self.error_at(graph, task, id, "there is no thing to move: the Thing is null. In C# this is a NullReferenceException.".into()));
+                                    return Err(self.error_at(graph, task, id, "there is no thing to move: the Thing is empty: nothing is linked to it (null in C#, which stops with a NullReferenceException).".into()));
                                 }
                             };
                             if !ok {
@@ -2019,7 +2019,7 @@ impl Game {
                                     return Err(self.error_at(graph, task, id, "the player has no rules to hear a message. Send it to a thing.".into()));
                                 }
                                 _ => {
-                                    return Err(self.error_at(graph, task, id, "there is no thing to send the message to: the Thing is null. In C# this is a NullReferenceException.".into()));
+                                    return Err(self.error_at(graph, task, id, "there is no thing to send the message to: the Thing is empty: nothing is linked to it (null in C#, which stops with a NullReferenceException).".into()));
                                 }
                             };
                             let value = self.input(graph, task, id, 2, runs)?.number();
@@ -2830,7 +2830,7 @@ impl Game {
                     Some(v) => v,
                     None => {
                         return Err(self.error_at(graph, task, node, format!(
-                            "there is no thing to read the {what} of: the Thing is null or gone. In C# this is a NullReferenceException."
+                            "there is no thing to read the {what} of: the Thing is empty or was destroyed (null in C#, which stops with a NullReferenceException)."
                         )));
                     }
                 }
@@ -2840,11 +2840,11 @@ impl Game {
                 ThingRef::Id(t) => match self.world.layer(t) {
                     Some(l) => Value::Int(i32::from(l)),
                     None => {
-                        return Err(self.error_at(graph, task, node, "there is no thing to read the layer of: it is gone. In C# this is a NullReferenceException.".into()));
+                        return Err(self.error_at(graph, task, node, "there is no thing to read the layer of: it was destroyed (C# stops with a NullReferenceException).".into()));
                     }
                 },
                 _ => {
-                    return Err(self.error_at(graph, task, node, "there is no thing to read the layer of: the Thing is null. In C# this is a NullReferenceException.".into()));
+                    return Err(self.error_at(graph, task, node, "there is no thing to read the layer of: the Thing is empty: nothing is linked to it (null in C#, which stops with a NullReferenceException).".into()));
                 }
             },
             Op::LayerNamed => Value::Int(self.world.layers().layer(&k.name).map_or(-1, i32::from)),
@@ -3598,7 +3598,7 @@ impl Game {
             ThingRef::Player => PlayWorld::player_id(),
             _ => {
                 return Err(format!(
-                    "there is no thing to reach {name} on: the Thing is null. In C# this is a NullReferenceException."
+                    "there is no thing to reach {name} on: the Thing is empty: nothing is linked to it (null in C#, which stops with a NullReferenceException)."
                 ));
             }
         };
@@ -3664,7 +3664,7 @@ impl Game {
                     format!("{who} has no {class} rules, so it has no {name} to call. In C# Get<{class}>() gives null there.")
                 }),
             _ => Err(format!(
-                "there is no thing to call {name} on: the Thing is null. In C# this is a NullReferenceException."
+                "there is no thing to call {name} on: the Thing is empty: nothing is linked to it (null in C#, which stops with a NullReferenceException)."
             )),
         };
         let target = match target {

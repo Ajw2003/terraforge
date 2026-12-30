@@ -212,6 +212,29 @@ impl PinKind {
         }
     }
 
+    /// A few plain words for messages: "a float (a number)".
+    pub fn gist(self) -> &'static str {
+        match self {
+            Self::Flow => "what happens next",
+            Self::Number => "a number",
+            Self::Int => "a whole number",
+            Self::Double => "a long number",
+            Self::YesNo => "yes or no",
+            Self::Text => "text",
+            Self::Char => "one letter",
+            Self::Position => "a position",
+            Self::Thing => "a thing in the scene",
+            Self::Vector2 => "two numbers",
+            Self::Color => "a colour",
+            Self::Rotation => "which way it points",
+            Self::Enum(_) => "one of your named values",
+            Self::Struct(_) => "your own type",
+            Self::List(_) => "a list",
+            Self::Array(_) => "an array",
+            Self::Same | Self::Item => "a value",
+        }
+    }
+
     /// What a value of this type holds, in plain words, for hover notes.
     pub fn plain(self) -> &'static str {
         match self {

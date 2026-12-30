@@ -5,6 +5,10 @@ using TerraForge read in Help > What's new is in release-notes/, and each
 pull request adds its line there in a file of its own in release-notes/next/
 (release-notes/README.md).
 
+## 2026-12-30
+
+- Changed: plain messages: Things to fix keeps the C# type and adds its meaning (`PinKind::gist`, "a float (a number)"), a/an before types, no "cast", "flow pin" or "value pin"; unstarted boxes say "Nothing tells X when to run"; force mode, named-box and null-Thing messages say what to do; `Problem::LeftOut` names the Physics Shape; test `things_to_fix_say_it_in_plain_words`, crates/tf_logic/src/check.rs, crates/tf_logic/src/vocab.rs, crates/tf_logic/src/run.rs, crates/tf_play/src/world.rs, crates/tf_logic/tests/types.rs
+
 ## 2026-12-29
 
 - Changed: version 0.12.0, with the player in the scene, the scene hierarchy, prefabs and linked copies (#151 to #154) and panels that read at a glance (#155 to #158) and the guide column (#160); release-notes/0.12.0.md gathers their lines from release-notes/next/, Cargo.toml, Cargo.lock, release-notes/
