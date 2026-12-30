@@ -53,6 +53,11 @@ editor. Elsewhere it works where it is started, as the editor does.
 | `save_prefab` | Save a thing or a group as a prefab in the drawer (a file in `prefabs/`, not an undo step). |
 | `shape_terrain` | Raise, lower, flatten or smooth the ground around a spot. |
 | `set_sky_and_look` | A ready-made weather, the time of day and a ready-made scene look. |
+| `list_boxes` | Search the Add a box list (same rule as the editor's search), with each box's note, where to use it and its pins. |
+| `read_logic` | A thing's rules: fields, boxes with their numbers and values, links, Show as C#, and the mistakes Logic finds. |
+| `edit_logic` | Add boxes, link pins, set names and values, unlink, remove: all in one step, or nothing if any change can't be made. |
+| `set_public_value` | A public field such as the player's walkSpeed, as the Inspector sets it. |
+| `check_logic` | The mistakes Logic finds, in plain words, with their boxes. |
 | `undo`, `redo`, `history` | The editor's own History: Ctrl+Z, Ctrl+Y and the list of steps. |
 | `save_scene` | Save to the scene's file or a new `.tfscene` file. The first save over a file keeps it as `name.before-ai.tfscene`. |
 | `open_scene`, `new_scene` | Open a `.tfscene` file, or start fresh. Unsaved changes go to autosave first. |
@@ -61,6 +66,26 @@ Things are named by ids: `model:3`, `object:7`, `sound:2` and `player`.
 Groups are `group:4` and prefabs `prefab:2`. Positions are metres, x and z
 across the ground and y up; a spot given as `[x, z]` stands on the ground.
 Looking changes nothing and adds nothing to History.
+
+## Logic
+
+`edit_logic` takes a list of changes that run in order:
+
+```json
+{ "id": "model:1", "behaviour": "Coin", "summary": "Spin and give a point", "changes": [
+  { "add": "Every frame", "as": "tick" },
+  { "add": "Turn", "as": "turn", "values": { "Y": 90 } },
+  { "link": ["tick", "Then"], "to": ["turn", "Go"] },
+  { "add": "Change variable", "as": "add", "name": "Score", "values": { "By": 1 } }
+] }
+```
+
+A box is its number from `read_logic` or a label given with `as` in the same
+call; a pin is its name or number. Naming a variable box declares the field
+it uses, as in the editor. New boxes go in a row below the others (a new
+behaviour is tidied up). The edit is worked out on a copy first, so a wrong
+title, pin or value changes nothing. Things, lists, enums and structs can't
+be typed as values yet: link a box that gives one.
 
 ## Undo and saving
 
@@ -82,7 +107,7 @@ leave that copy alone. Only `.tfscene` files can be saved or opened.
   with `isError`, so the agent can read it and try again.
 - The editor runs with no window: `EditorApp::start`, then `open_scene`,
   the same steps as the editor at start.
-- Tools live in `apps/terraforge/src/mcp/`, one file per group (`look.rs`, `build.rs`, `world.rs`, `files.rs`).
+- Tools live in `apps/terraforge/src/mcp/`, one file per group (`look.rs`, `build.rs`, `world.rs`, `logic.rs`, `files.rs`).
   A tool is a name, a note the agent reads (written like a hover note),
   a JSON Schema for its arguments and a function on `EditorApp`.
 - Tests in `mcp/tests.rs` are a pretend AI app: real MCP messages in,

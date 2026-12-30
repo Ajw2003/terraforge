@@ -430,3 +430,188 @@ fn weather_time_and_look_change_as_one_step() {
     let (text, err) = call(&mut app, "set_sky_and_look", json!({"weather":"lava"}));
     assert!(err && text.contains("lava"), "{text}");
 }
+
+/// The coin from the plan's example: it spins, and a touch adds a point.
+fn coin_rules(id: &str) -> Json {
+    json!({
+        "id": id,
+        "behaviour": "Coin",
+        "summary": "Spin and give a point",
+        "changes": [
+            { "add": "Every frame", "as": "tick" },
+            { "add": "Turn", "as": "turn", "values": { "Y": 90 } },
+            { "link": ["tick", "Then"], "to": ["turn", "Go"] },
+            { "add": "When something touches this", "as": "touch" },
+            { "add": "Change variable", "as": "add", "name": "Score", "values": { "By": 1 } },
+            { "link": ["touch", "Then"], "to": ["add", "Go"] },
+        ]
+    })
+}
+
+#[test]
+fn boxes_are_found_by_words_with_their_pins() {
+    let mut app = headless(temp_dir("boxes"), None).unwrap();
+    let r = call_json(&mut app, "list_boxes", json!({"search": "turn"}));
+    let turn = r["boxes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["title"] == "Turn")
+        .unwrap();
+    assert!(
+        turn["inputs"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("Y: float"))
+    );
+    let all = call_json(&mut app, "list_boxes", json!({}));
+    assert!(
+        all["groups"]["When"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("Every frame"))
+    );
+    let (_, err) = call(&mut app, "list_boxes", json!({"search": "zzqx"}));
+    assert!(err);
+}
+
+#[test]
+fn a_coin_gets_rules_in_one_step_that_read_back_check_clean_and_undo() {
+    let mut app = headless(temp_dir("coin_rules"), None).unwrap();
+    let coin = call_json(
+        &mut app,
+        "add_object",
+        json!({"what":"cylinder","name":"Coin"}),
+    )["added"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let n = steps(&app).len();
+    let r = call_json(&mut app, "edit_logic", coin_rules(&coin));
+    assert_eq!(steps(&app).len(), n + 1, "{:?}", steps(&app));
+    assert_eq!(steps(&app)[0], "AI: Logic: Spin and give a point");
+    let b = &r["behaviour"];
+    assert_eq!(b["boxes"].as_array().unwrap().len(), 4);
+    assert_eq!(b["links"].as_array().unwrap().len(), 2);
+    assert_eq!(b["mistakes"], json!([]), "{b}");
+    // Naming the variable box made the field it uses, as in the editor.
+    assert!(
+        b["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["name"] == "Score"),
+        "{b}"
+    );
+    assert!(b["csharp"].as_str().unwrap().contains("Score"));
+
+    let read = call_json(
+        &mut app,
+        "read_logic",
+        json!({"id": coin, "behaviour": "coin"}),
+    );
+    let turn = read["behaviours"][0]["boxes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["title"] == "Turn")
+        .unwrap();
+    assert_eq!(turn["values"]["Y"], 90.0);
+    let checked = call_json(&mut app, "check_logic", json!({"id": coin}));
+    assert_eq!(checked["checked"][0]["mistakes"], json!([]));
+    let thing = call_json(&mut app, "get_thing", json!({"id": coin}));
+    assert_eq!(thing["rules"][0]["name"], "Coin");
+
+    // A second edit changes a value and takes a box away, by number.
+    let touch = read["behaviours"][0]["boxes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["title"] == "When something touches this")
+        .unwrap()["box"]
+        .clone();
+    let turn_box = turn["box"].clone();
+    call_json(
+        &mut app,
+        "edit_logic",
+        json!({"id": coin, "behaviour": "Coin", "changes": [
+            { "set": turn_box, "values": { "Y": 45 } },
+            { "remove": touch },
+        ]}),
+    );
+    let read = call_json(&mut app, "read_logic", json!({"id": coin}));
+    assert_eq!(read["behaviours"][0]["boxes"].as_array().unwrap().len(), 3);
+
+    call_json(&mut app, "undo", json!({}));
+    call_json(&mut app, "undo", json!({}));
+    let (text, _) = call(
+        &mut app,
+        "read_logic",
+        json!({"id": coin, "behaviour": "Coin"}),
+    );
+    assert!(text.contains("no behaviour called"), "{text}");
+}
+
+#[test]
+fn a_change_that_cant_be_made_changes_nothing() {
+    let mut app = headless(temp_dir("bad_logic"), None).unwrap();
+    let coin = call_json(&mut app, "add_object", json!({"what":"cube"}))["added"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let n = steps(&app).len();
+    for (changes, says) in [
+        (
+            json!([{ "add": "Every frame", "as": "a" }, { "link": ["a", "Wings"], "to": ["a", "Go"] }]),
+            "Wings",
+        ),
+        (json!([{ "add": "Flap wings" }]), "list_boxes"),
+        (
+            json!([{ "add": "Turn", "values": { "Y": "fast" } }]),
+            "not a number",
+        ),
+        (json!([{ "remove": 999 }]), "no box 999"),
+        (json!([{ "jump": 1 }]), "add, link"),
+    ] {
+        let (text, err) = call(
+            &mut app,
+            "edit_logic",
+            json!({"id": coin, "behaviour": "Coin", "changes": changes}),
+        );
+        assert!(err && text.contains(says), "{says}: {text}");
+    }
+    assert_eq!(steps(&app).len(), n);
+    assert!(
+        !app.logic
+            .behaviours
+            .contains_key(&crate::physics_ui::model_key(1))
+    );
+}
+
+#[test]
+fn the_players_walk_speed_changes_as_the_inspector_does() {
+    let mut app = headless(temp_dir("walk"), None).unwrap();
+    let r = call_json(
+        &mut app,
+        "set_public_value",
+        json!({"id":"player","name":"walkspeed","value":9}),
+    );
+    assert_eq!(r["field"], "walkSpeed");
+    assert_eq!(steps(&app)[0], "AI: Set walkSpeed to 9");
+    let p = call_json(&mut app, "get_thing", json!({"id":"player"}));
+    let v = p["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|r| r["public_values"].as_array().unwrap().iter())
+        .find(|v| v["name"] == "walkSpeed")
+        .unwrap()["value"]
+        .clone();
+    assert_eq!(v, "9");
+    let (_, err) = call(
+        &mut app,
+        "set_public_value",
+        json!({"id":"player","name":"wings","value":2}),
+    );
+    assert!(err);
+}

@@ -11,6 +11,7 @@
 
 mod build;
 mod files;
+mod logic;
 mod look;
 #[cfg(test)]
 mod tests;
@@ -47,6 +48,7 @@ pub fn tools() -> Vec<Tool> {
         .into_iter()
         .chain(build::TOOLS)
         .chain(world::TOOLS)
+        .chain(logic::TOOLS)
         .chain(files::TOOLS)
         .collect()
 }
