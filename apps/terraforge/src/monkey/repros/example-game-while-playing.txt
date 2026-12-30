@@ -1,0 +1,6 @@
+# Found by the app tester (MONKEY_SEED=1) in the v0.13.0 Release run.
+# Failure: check "play was given the physics settings the Inspector shows": File > Open an example game while playing opened Coin hunt in the editor, but play kept the old scene.
+setup "Texture painting on a cube"
+click Button "File"
+click Button "Play"
+click Button "Open an example game"
