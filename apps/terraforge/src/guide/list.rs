@@ -808,10 +808,10 @@ pub const MAKE_A_COIN: GuideDef = GuideDef {
     ],
 };
 
-pub const COIN_AND_SCORE: GuideDef = GuideDef {
-    id: "coin_and_score",
-    title: "Make the coin count",
-    result: "Game rules on the coin that notice the player, play a sound, tell the scene and destroy the coin, and scene rules that add 1 to the score.",
+pub const COIN_NOTICE: GuideDef = GuideDef {
+    id: "coin_notice",
+    title: "Coin 1: notice the player",
+    result: "Game rules on the coin that ask, when something touches it, whether it is the player.",
     group: Group::Game,
     practice: Some(&practice::COIN),
     steps: &[
@@ -822,32 +822,130 @@ pub const COIN_AND_SCORE: GuideDef = GuideDef {
             place: at(Mode::Logic),
         },
         Step {
-            name: "Notice the player",
-            how: "Press Boxes on the left. Add When something enters, then open Decide and wait for If and Values for Is the player. Link the dots: Then to Go, Other to Thing, and Yes or no to Is it so.",
-            sign: Sign::When("the three links are made", |a| {
+            name: "Add a When something enters box",
+            how: "Press Boxes on the left, then When something enters. A box with that title shows on the canvas.",
+            sign: Sign::When("there is a When something enters box", |a| {
+                has_box(a, "When something enters")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add an If box",
+            how: "Type if in Search boxes, at the top of Boxes on the left, then press If.",
+            sign: Sign::When("there is an If box", |a| has_box(a, "If")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add an Is the player box",
+            how: "Type is the player in Search boxes, then press Is the player.",
+            sign: Sign::When("there is an Is the player box", |a| {
+                has_box(a, "Is the player")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link Then to Go",
+            how: "Press Tidy up above the canvas. Drag from the Then dot on When something enters to the Go dot on If.",
+            sign: Sign::When("When something enters is linked to If", |a| {
                 linked(a, "When something enters", "If", "")
-                    && linked(a, "When something enters", "Is the player", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link who touched it",
+            how: "Drag from Other on When something enters to Thing on Is the player. Then drag from Yes or no on Is the player to Is it so on If.",
+            sign: Sign::When("Other goes to Is the player, and its answer to If", |a| {
+                linked(a, "When something enters", "Is the player", "")
                     && linked(a, "Is the player", "If", "")
             }),
             place: at(Mode::Logic),
         },
+    ],
+};
+
+pub const COIN_GOES: GuideDef = GuideDef {
+    id: "coin_goes",
+    title: "Coin 2: a sound, then the coin goes",
+    result: "When the player touches the coin, it plays the Coin sound, sends a Coin message and takes itself out of the game.",
+    group: Group::Game,
+    practice: Some(&practice::COIN_NOTICES),
+    steps: &[
         Step {
-            name: "Play the Coin sound",
-            how: "Open Do under Boxes and press Play a sound. Link Yes on If to Go on Play a sound. In the Inspector, pick Coin in the Sound list: the sound from Make a sound.",
-            sign: Sign::When("If is linked to Play a sound, playing Coin", |a| {
-                linked(a, "If", "Play a sound", "Coin")
+            name: "Open the coin's rules",
+            how: "Press Logic in the row of modes, then Logic list on the left. Pick Model: Coin (1) in the Game rules on list: (1) is its one behaviour. Its rules open on the canvas.",
+            sign: Sign::When("the coin's rules are open in Logic mode", |a| {
+                rules_shown(a, "Coin")
+            }),
+            place: None,
+        },
+        Step {
+            name: "Add a Play a sound box",
+            how: "Press Boxes on the left. Type play a sound in Search boxes, then press Play a sound.",
+            sign: Sign::When("there is a Play a sound box", |a| {
+                has_box(a, "Play a sound")
             }),
             place: at(Mode::Logic),
         },
         Step {
-            name: "Tell the scene, then go",
-            how: "Press Send message, then Destroy. Link Then on Play a sound to Go on Send message, and Then on Send message to Go on Destroy. Click Send message, pick New message... in the Inspector's Message list and type Coin.",
-            sign: Sign::When("Send message sends Coin, linked between the others", |a| {
-                linked(a, "Play a sound", "Send message", "Coin")
-                    && linked(a, "Send message", "Destroy", "")
+            name: "Link Yes to Go",
+            how: "Press Tidy up above the canvas. Drag from the Yes dot on If to the Go dot on Play a sound.",
+            sign: Sign::When("If is linked to Play a sound", |a| {
+                linked(a, "If", "Play a sound", "")
             }),
             place: at(Mode::Logic),
         },
+        Step {
+            name: "Pick the Coin sound",
+            how: "Click the title of the Play a sound box. In the Inspector on the right, pick Coin in the Sound list: the sound from Make a sound.",
+            sign: Sign::When("Play a sound plays Coin", |a| {
+                named(a, "Play a sound", "Coin")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Send message box",
+            how: "Type send message in Search boxes, then press Send message.",
+            sign: Sign::When("there is a Send message box", |a| {
+                has_box(a, "Send message")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Destroy box",
+            how: "Type destroy in Search boxes, then press Destroy.",
+            sign: Sign::When("there is a Destroy box", |a| has_box(a, "Destroy")),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link them in turn",
+            how: "Press Tidy up. Drag from Then on Play a sound to Go on Send message. Then drag from Then on Send message to Go on Destroy.",
+            sign: Sign::When(
+                "Play a sound, Send message and Destroy are linked in turn",
+                |a| {
+                    linked(a, "Play a sound", "Send message", "")
+                        && linked(a, "Send message", "Destroy", "")
+                },
+            ),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Name the message Coin",
+            how: "Click the title of the Send message box. In the Inspector, pick New message... in the Message list, and type Coin in Message name.",
+            sign: Sign::When("Send message sends Coin", |a| {
+                named(a, "Send message", "Coin")
+            }),
+            place: at(Mode::Logic),
+        },
+    ],
+};
+
+pub const COIN_COUNT: GuideDef = GuideDef {
+    id: "coin_count",
+    title: "Coin 3: count each coin",
+    result: "Rules on the whole scene that add 1 to Score each time a coin sends its Coin message.",
+    group: Group::Game,
+    practice: Some(&practice::COIN_GOES),
+    steps: &[
         Step {
             name: "Give the scene rules",
             how: "Press Logic list on the left, pick The whole scene under Game rules on, and press Add a behaviour. The scene's rules keep one score for every coin.",
@@ -855,17 +953,40 @@ pub const COIN_AND_SCORE: GuideDef = GuideDef {
             place: at(Mode::Logic),
         },
         Step {
-            name: "Add 1 for each coin",
-            how: "Press Boxes and add When a message arrives, then open Variables for Change variable. Link Then to Go. Click When a message arrives and pick Coin in the Inspector's Message list. Change variable adds 1 to Score.",
-            sign: Sign::When("a Coin message is linked to Change variable", |a| {
+            name: "Add a When a message arrives box",
+            how: "Press Boxes on the left, then When a message arrives.",
+            sign: Sign::When("there is a When a message arrives box", |a| {
+                has_box(a, "When a message arrives")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Pick the Coin message",
+            how: "Click the title of the When a message arrives box. In the Inspector on the right, pick Coin in the Message list: the message each coin sends.",
+            sign: Sign::When("When a message arrives listens for Coin", |a| {
                 named(a, "When a message arrives", "Coin")
-                    && linked(a, "When a message arrives", "Change variable", "")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Add a Change variable box",
+            how: "Type change variable in Search boxes, then press Change variable. It adds 1 to Score, as its two settings in the Inspector say.",
+            sign: Sign::When("there is a Change variable box", |a| {
+                has_box(a, "Change variable")
+            }),
+            place: at(Mode::Logic),
+        },
+        Step {
+            name: "Link Then to Go",
+            how: "Press Tidy up above the canvas. Drag from the Then dot on When a message arrives to the Go dot on Change variable.",
+            sign: Sign::When("a Coin message is linked to Change variable", |a| {
+                linked(a, "When a message arrives", "Change variable", "")
             }),
             place: at(Mode::Logic),
         },
         Step {
             name: "Try it",
-            how: "Press Play in the top bar (F5) and walk into the coin. You hear it and it goes. Make a main menu and a HUD puts the score on screen. If nothing happens, Things to fix under the Logic canvas names the missing link.",
+            how: "Press Play in the top bar (F5) and walk into the coin with W A S D. You hear it and it goes. Make a main menu and a HUD puts the score on screen.",
             sign: Sign::Playing,
             place: None,
         },
@@ -3145,7 +3266,7 @@ pub const SEND_SCREENS: GuideDef = GuideDef {
 };
 
 /// Every guide, in the order the Help > Guides list shows them within a group.
-pub const ALL: [&GuideDef; 60] = [
+pub const ALL: [&GuideDef; 62] = [
     &LOOK_INSIDE,
 pub const ALL: [&GuideDef; 52] = [
 pub const ALL: [&GuideDef; 58] = [
@@ -3168,7 +3289,9 @@ pub const ALL: [&GuideDef; 58] = [
     &FALL_AND_ROLL,
     &CHOOSE_PLAYER,
     &MAKE_A_COIN,
-    &COIN_AND_SCORE,
+    &COIN_NOTICE,
+    &COIN_GOES,
+    &COIN_COUNT,
     &GAME_UI,
     &WIN_AND_LOSE,
     &PLACE_COINS,

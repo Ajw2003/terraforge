@@ -28,14 +28,24 @@ pub const WORLD: PathDef = PathDef {
 
 pub const SMALL_GAME: PathDef = PathDef {
     id: "small_game",
-    title: "A small game",
-    summary: "Coin hunt: ground, a player, coins with a sound and a score, a menu, winning and losing, then a game anyone can play.",
+    title: "A small game 1: a coin that counts",
+    summary: "Coin hunt: ground, a player, and a coin with a sound that adds to a score.",
     guides: &[
         &NEW_TERRAIN,
         &CHOOSE_PLAYER,
         &MAKE_A_COIN,
         &MAKE_A_SOUND,
-        &COIN_AND_SCORE,
+        &COIN_NOTICE,
+        &COIN_GOES,
+        &COIN_COUNT,
+    ],
+};
+
+pub const SMALL_GAME_2: PathDef = PathDef {
+    id: "small_game_2",
+    title: "A small game 2: a menu, winning, then share it",
+    summary: "Coin hunt goes on: a main menu and a score, winning and losing, more coins, then a game anyone can play.",
+    guides: &[
         &GAME_UI,
         &WIN_AND_LOSE,
         &PLACE_COINS,
@@ -106,9 +116,10 @@ pub const PHONE_GAMES_2: PathDef = PathDef {
 };
 
 /// Every path, in the order "What do you want to make?" lists them.
-pub const PATHS: [&PathDef; 7] = [
+pub const PATHS: [&PathDef; 8] = [
     &WORLD,
     &SMALL_GAME,
+    &SMALL_GAME_2,
     &PHONE_GAMES,
     &PHONE_GAMES_2,
     &MODELS,

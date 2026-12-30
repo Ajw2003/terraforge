@@ -1,0 +1,3 @@
+- Better: Make the coin count is now three short guides, Coin 1 to 3, each step in one window with the exact dots named and real pictures of the editor.
+- Better: A small game is now two paths: a coin that counts, then a menu, winning and sharing the game.
+- Fixed: When you make a new message, timer or other name for a Logic box, its box shows under the list instead of off the edge of the Inspector.

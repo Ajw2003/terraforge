@@ -172,6 +172,32 @@ pub fn why(id: &str) -> Option<&'static [&'static str]> {
             "Three targets make a game to finish.",
             "The aim pops what it touches, so the game is pointing well. A timer or a score can come next.",
         ],
+        "coin_notice" => &[
+            "Rules on the coin go with it, so every copy you place later notices the player on its own.",
+            "When something enters runs the moment anything touches the coin, because the coin lets things pass through.",
+            "If picks a way: its Yes dot runs only when its question is true.",
+            "Is the player answers yes or no: was it the player? A falling rock touching the coin shouldn't count.",
+            "Then on When something enters says what runs next. Go on If is where If starts.",
+            "Other is the thing that touched the coin. Is the player checks it, and its answer goes to If's question.",
+        ],
+        "coin_goes" => &[
+            "These are the coin's rules from part 1. The (1) means it has one behaviour.",
+            "Play a sound plays a sound from the scene when its Go dot runs.",
+            "Yes runs only when it was the player, so only the player hears the sound.",
+            "Coin is the sound you made in Make a sound. A box plays nothing until you pick a sound.",
+            "Send message tells the rest of the game something happened, without the coin knowing who listens.",
+            "Destroy takes the coin out of the game, which also stops its rules. That is why it comes last.",
+            "In turn means one after another: the sound, then the message, then the coin goes.",
+            "The scene's rules will listen for a message with this name, so both have to use the same one.",
+        ],
+        "coin_count" => &[
+            "The whole scene's rules run once, so one score counts every coin, however many you place.",
+            "When a message arrives runs each time something sends the message it listens for.",
+            "Coin is the message every coin sends just before it goes.",
+            "Change variable adds to a number the game keeps. Score is the one the HUD shows.",
+            "Then to Go means: each time a Coin message arrives, add 1 to Score.",
+            "Playing is the only way to know the rules work together.",
+        ],
         _ => return None,
     })
 }

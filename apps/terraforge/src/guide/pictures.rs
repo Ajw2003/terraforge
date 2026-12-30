@@ -1082,56 +1082,124 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             p!(&[Inspector], &[Type("Name", "Coin")]),
             p!(&[Inspector], &[Open("Physics"), Tick("Trigger zone")]),
         ],
-        "coin_and_score" => &[
+        "coin_notice" => &[
             p!(
                 &[TopBar, Library],
                 &[
                     Press("Logic"),
                     Choose("Game rules on", "Model: Coin"),
                     Press("Add a behaviour")
-                ],
+                ]
+            ),
+            p!(
+                &[Library, View],
+                &[Press("Boxes"), Press("When something enters")]
+            ),
+            p!(&[Library, View], &[Type("Search boxes", "if"), Press("If")]),
+            p!(
+                &[Library, View],
+                &[
+                    Type("Search boxes", "is the player"),
+                    Press("Is the player")
+                ]
+            ),
+            p!(
+                &[View],
+                &[
+                    Press("Tidy up"),
+                    Wire("When something enters", "Then", "If", "Go")
+                ]
+            ),
+            p!(
+                &[View],
+                &[
+                    Wire("When something enters", "Other", "Is the player", "Thing"),
+                    Wire("Is the player", "Yes or no", "If", "Is it so")
+                ]
+            ),
+        ],
+        "coin_goes" => &[
+            p!(
+                &[TopBar, Library],
+                &[
+                    Press("Logic"),
+                    Press("Logic list"),
+                    Choose("Game rules on", "Model: Coin (1)")
+                ]
             ),
             p!(
                 &[Library, View],
                 &[
-                    Wire("When something enters", "Then", "If", "Go"),
-                    Wire("When something enters", "Other", "Is the player", "Thing"),
-                    Wire("Is the player", "Yes or no", "If", "Is it so"),
+                    Press("Boxes"),
+                    Type("Search boxes", "play a sound"),
+                    Press("Play a sound")
                 ]
             ),
             p!(
-                &[Library, View, Inspector],
-                &[
-                    Press("Play a sound"),
-                    Wire("If", "Yes", "Play a sound", "Go"),
-                    Choose("Sound", "Coin")
-                ]
+                &[View],
+                &[Press("Tidy up"), Wire("If", "Yes", "Play a sound", "Go")]
             ),
             p!(
-                &[Library, View, Inspector],
+                &[View, Inspector],
+                &[Press("Play a sound"), Choose("Sound", "Coin")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "send message"), Press("Send message")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "destroy"), Press("Destroy")]
+            ),
+            p!(
+                &[View],
                 &[
+                    Press("Tidy up"),
                     Wire("Play a sound", "Then", "Send message", "Go"),
-                    Wire("Send message", "Then", "Destroy", "Go"),
-                    Choose("Message", "New message...")
+                    Wire("Send message", "Then", "Destroy", "Go")
                 ]
             ),
+            p!(
+                &[View, Inspector],
+                &[
+                    Press("Send message"),
+                    Choose("Message", "New message..."),
+                    Type("Message name", "Coin")
+                ]
+            ),
+        ],
+        "coin_count" => &[
             p!(
                 &[Library],
                 &[
                     Press("Logic list"),
                     Choose("Game rules on", "The whole scene"),
                     Press("Add a behaviour")
-                ],
+                ]
             ),
             p!(
-                &[Library, View, Inspector],
-                &[
-                    Press("When a message arrives"),
-                    Wire("When a message arrives", "Then", "Change variable", "Go"),
-                    Choose("Message", "Coin")
-                ],
+                &[Library, View],
+                &[Press("Boxes"), Press("When a message arrives")]
             ),
-            p!(&[TopBar], &[Press("Play"), Keys("F5")]),
+            p!(
+                &[View, Inspector],
+                &[Press("When a message arrives"), Choose("Message", "Coin")]
+            ),
+            p!(
+                &[Library, View],
+                &[
+                    Type("Search boxes", "change variable"),
+                    Press("Change variable")
+                ]
+            ),
+            p!(
+                &[View],
+                &[
+                    Press("Tidy up"),
+                    Wire("When a message arrives", "Then", "Change variable", "Go")
+                ]
+            ),
+            p!(&[TopBar], &[Press("Play")]),
         ],
         "win_and_lose" => &[
             p!(

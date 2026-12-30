@@ -258,7 +258,8 @@ pub(super) fn name_picker(
             empty: kind.where_made(),
             spot: None,
         };
-        ui.horizontal(|ui| {
+        // Wrapped, so a new name's box goes under the list, not off the edge.
+        ui.horizontal_wrapped(|ui| {
             ui.label(if find { "Object" } else { what });
             match picker.show(ui, ("logic_box_link", id), &k.name, at, &choices) {
                 Some(Picked::At(i)) => {
@@ -414,7 +415,8 @@ pub(super) fn name_picker(
         ),
         _ => return out,
     };
-    ui.horizontal(|ui| {
+    // Wrapped, so a new name's box goes under the list, not off the edge.
+    ui.horizontal_wrapped(|ui| {
         ui.label(what);
         let at = crate::pick_list::find(&choices, &k.name);
         match picker.show(ui, ("logic_box_name", id), &k.name, at, &choices) {

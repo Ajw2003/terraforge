@@ -41,6 +41,59 @@ pub static COIN: Practice = Practice {
     },
 };
 
+/// The coin's rules as Coin 1 and 2 build them, in that order.
+const COIN_BOXES: [(O, &str); 6] = [
+    (O::SomethingEnters, ""),
+    (O::If, ""),
+    (O::IsPlayer, ""),
+    (O::PlaySound, "Coin"),
+    (O::SendMessage, "Coin"),
+    (O::Destroy, ""),
+];
+const COIN_LINKS: [(usize, usize, usize, usize); 6] = [
+    (0, 0, 1, 0),
+    (0, 1, 2, 0),
+    (2, 0, 1, 1),
+    (1, 0, 3, 0),
+    (3, 0, 4, 0),
+    (4, 0, 5, 0),
+];
+
+/// The coin and its Coin sound, with the first `boxes` of its rules.
+fn coin_with_rules(a: &mut EditorApp, boxes: usize, links: usize) {
+    a.set_mode(crate::layout::Mode::Model);
+    let spot = a.new_model_spot();
+    let id = crate::sample_game::add_coin(a, spot);
+    add_coin_sound(a);
+    let key = crate::physics_ui::model_key(id);
+    add_rules(
+        a,
+        &key,
+        "Coin",
+        &COIN_BOXES[..boxes],
+        &COIN_LINKS[..links],
+        &[],
+    );
+    nothing_picked(a);
+}
+
+/// What Coin 1 leaves you with: a coin whose rules ask whether the player
+/// touched it.
+pub static COIN_NOTICES: Practice = Practice {
+    what: "Hills, a gold coin with a Coin sound, and rules on the coin that notice the player.",
+    build: |a| coin_with_rules(a, 3, 3),
+};
+
+/// What Coin 2 leaves you with: the coin plays its sound, sends Coin and
+/// goes, with its rules open in Logic mode.
+pub static COIN_GOES: Practice = Practice {
+    what: "Hills and a gold coin whose rules play the Coin sound, send a Coin message and destroy it.",
+    build: |a| {
+        coin_with_rules(a, 6, 6);
+        a.set_mode(crate::layout::Mode::Logic);
+    },
+};
+
 /// Look around picked, with nothing picked, so a guide's first step is
 /// picking the coin.
 fn nothing_picked(a: &mut EditorApp) {

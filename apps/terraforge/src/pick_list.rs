@@ -162,6 +162,8 @@ impl Picker<'_> {
             ui.label(RichText::new(self.empty).weak());
         }
         if let Some(text) = &mut typing {
+            // Under the list, where the caller's row wraps, not off its edge.
+            ui.end_row();
             let edit_id = id.with("name");
             let mut done = false;
             let mut cancel = false;
