@@ -336,9 +336,7 @@ pub(crate) fn render_rgb(app: &mut EditorApp, screen: egui::Vec2) -> image::RgbI
         last = Some(out);
     }
     let out = last.unwrap();
-    let img = to_image(&ctx, out.shapes, out.pixels_per_point, &tex, screen);
-    img.save(path).unwrap();
-    println!("wrote {}", path.display());
+    to_image(&ctx, out.shapes, out.pixels_per_point, &tex, screen)
 }
 
 /// One frame's drawing as an RGB picture of the whole `screen`, made on the
