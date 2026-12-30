@@ -93,6 +93,7 @@ the `guide/` folder next to it. The design is
 | | Make a sound | |
 | | Render icons and store pictures | |
 | Save, check and build your game | Save, open and get work back | |
+| | Let an AI agent help you build | |
 | | Check your scene fits a phone | |
 | | Play-test and save your game | |
 | | Build your game | |
@@ -248,7 +249,9 @@ model with Move, editing a C# script and playing it, changing a look's
 sliders, changing an emitter, adding a sound file (for a placed sound and
 for a Sound track), rendering a movie, moving the character with Move, and
 building and playing a built game (the Build your game tests and the release
-checks do those).
+checks do those), and adding Terra Forge to an AI app (Let an AI agent help
+you build; the next step's run-through calls the connector's add_object as an
+AI app would).
 
 ### Show me how walks
 

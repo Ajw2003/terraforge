@@ -11,6 +11,7 @@
 
 mod build;
 mod files;
+mod learn;
 pub mod live;
 mod logic;
 mod look;
@@ -29,7 +30,8 @@ const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// What the agent reads first, before any tool.
 const INSTRUCTIONS: &str = "Terra Forge is a game engine made to be easy to learn. \
-Look before you change: scene_overview lists everything in the scene, get_thing tells \
+Its manual is readable as resources (terraforge://docs/...), and find_guide and \
+explain_word teach in its own words. Look before you change: scene_overview lists everything in the scene, get_thing tells \
 one thing in full. Every change is one undo step, marked AI in History; undo \
 takes it back. Nothing reaches the scene file until save_scene. Things are named by ids like model:3, object:7, sound:2, group:4 \
 and player. Positions are metres, x and z across the ground, y up.";
@@ -52,6 +54,7 @@ pub fn tools() -> Vec<Tool> {
         .chain(world::TOOLS)
         .chain(logic::TOOLS)
         .chain(play::TOOLS)
+        .chain(learn::TOOLS)
         .chain(files::TOOLS)
         .collect()
 }
@@ -201,12 +204,30 @@ pub fn answer(app: &mut EditorApp, tools: &[Tool], line: &str) -> Option<Json> {
                 .unwrap_or(&VERSIONS[0]);
             json!({
                 "protocolVersion": version,
-                "capabilities": { "tools": {} },
+                "capabilities": { "tools": {}, "resources": {} },
                 "serverInfo": { "name": "terraforge", "version": crate::updater::CURRENT_VERSION },
                 "instructions": INSTRUCTIONS,
             })
         }
         "ping" => json!({}),
+        "resources/list" => json!({
+            "resources": learn::DOCS.iter().map(|(name, _)| json!({
+                "uri": format!("terraforge://docs/{name}"),
+                "name": name,
+                "description": "A page of the Terra Forge manual",
+                "mimeType": "text/markdown",
+            })).collect::<Vec<_>>()
+        }),
+        "resources/read" => {
+            let uri = params["uri"].as_str().unwrap_or("");
+            let Some((_, text)) = uri
+                .strip_prefix("terraforge://docs/")
+                .and_then(|n| learn::DOCS.iter().find(|(name, _)| *name == n))
+            else {
+                return Some(error(id, -32002, &format!("There is no page {uri:?}.")));
+            };
+            json!({ "contents": [{ "uri": uri, "mimeType": "text/markdown", "text": text }] })
+        }
         "tools/list" => json!({
             "tools": tools.iter().map(|t| json!({
                 "name": t.name,

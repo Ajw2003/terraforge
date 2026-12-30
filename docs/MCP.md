@@ -81,6 +81,9 @@ editor. Elsewhere it works where it is started, as the editor does.
 | `check_scene` | Menus and HUD's Things to check, and the mistakes Logic finds in every thing's rules. |
 | `take_picture` | A picture of the 3D view (a thing, the whole terrain, or the camera's view), given to the agent as an image. Needs a graphics card. |
 | `picture_of_editor` | A picture of the window in a mode, drawn on the processor (the 3D view in it is empty), to show where a setting is. |
+| `find_guide` | The guides by words, with each step and how to do it, in the Guide panel's words. |
+| `explain_word` | A Glossary word in one plain sentence, or every Glossary word. |
+| `press_button` | Press any button, tick box or tab by its words, for what no tool does. Never one that reaches files, other programs, the internet or Settings (its words have `...`, save, open, export, build, install, update, quit, exit, settings, start phones or send). |
 | `undo`, `redo`, `history` | The editor's own History: Ctrl+Z, Ctrl+Y and the list of steps. |
 | `save_scene` | Save to the scene's file or a new `.tfscene` file. The first save over a file keeps it as `name.before-ai.tfscene`. |
 | `open_scene`, `new_scene` | Open a `.tfscene` file, or start fresh. Unsaved changes go to autosave first. |
@@ -127,6 +130,22 @@ afterwards. On a computer with no graphics card it says so.
 (`scene_groups::picture::render_rgb`), so the 3D view in it is empty. Give
 `save_to` (a `.png` file) to keep either picture as a file.
 
+## The manual, the guides and pressing buttons
+
+Every page in `docs/` whose name is in capitals is built into the program
+(`learn::DOCS`; a test fails when a new page isn't listed) and offered as an
+MCP resource, `terraforge://docs/LOGIC.md` and so on, so an agent can read
+the manual wherever Terra Forge is installed. `find_guide` and
+`explain_word` give the guides and the Glossary, so an agent teaches with
+the words the owner sees on screen. The guide **Let an AI agent help you
+build** (in Save, check and build your game) walks through setting this up.
+
+`press_button` runs the window's own frames with no window (as the app
+tester does), finds the control by the words egui gives screen readers, and
+clicks it. The press is one History step named `AI: Pressed ...`. If it
+starts play, play is stopped again (play_test is for playing), and Settings
+are closed again if a press opened them.
+
 ## Undo and saving
 
 Every tool that changes the scene is **one** History step named
@@ -147,7 +166,7 @@ leave that copy alone. Only `.tfscene` files can be saved or opened.
   with `isError`, so the agent can read it and try again.
 - The editor runs with no window: `EditorApp::start`, then `open_scene`,
   the same steps as the editor at start.
-- Tools live in `apps/terraforge/src/mcp/`, one file per group (`look.rs`, `build.rs`, `world.rs`, `logic.rs`, `play.rs`, `files.rs`), and `live.rs` for the link to an open window.
+- Tools live in `apps/terraforge/src/mcp/`, one file per group (`look.rs`, `build.rs`, `world.rs`, `logic.rs`, `play.rs`, `files.rs`), `learn.rs`, and `live.rs` for the link to an open window.
   A tool is a name, a note the agent reads (written like a hover note),
   a JSON Schema for its arguments and a function on `EditorApp`.
 - Tests in `mcp/tests.rs` are a pretend AI app: real MCP messages in,

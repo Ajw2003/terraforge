@@ -843,3 +843,106 @@ fn picture_of_the_live_window() {
         .unwrap();
     drop(stream);
 }
+
+#[test]
+fn guides_and_glossary_words_are_found_in_terra_forges_own_words() {
+    let mut app = headless(temp_dir("learn"), None).unwrap();
+    let all = call_json(&mut app, "find_guide", json!({}));
+    assert_eq!(
+        all["guides"].as_array().unwrap().len(),
+        crate::guide::ALL.len()
+    );
+    let coin = call_json(&mut app, "find_guide", json!({"search": "coin"}));
+    let first = &coin["guides"][0];
+    assert!(
+        first["title"]
+            .as_str()
+            .unwrap()
+            .to_lowercase()
+            .contains("coin"),
+        "{coin}"
+    );
+    assert!(!first["steps"].as_array().unwrap().is_empty());
+    let ai = call_json(&mut app, "find_guide", json!({"search": "ai agent"}));
+    assert_eq!(ai["guides"][0]["title"], "Let an AI agent help you build");
+    let w = call_json(&mut app, "explain_word", json!({"word": "group"}));
+    assert_eq!(w["word"], "Group");
+    let (_, err) = call(&mut app, "explain_word", json!({"word": "flibber"}));
+    assert!(err);
+}
+
+#[test]
+fn a_button_is_pressed_by_its_words_as_one_ai_step() {
+    let mut app = headless(temp_dir("press"), None).unwrap();
+    let n = steps(&app).len();
+    let r = call_json(
+        &mut app,
+        "press_button",
+        json!({"words": "Storm", "mode": "Sky and Weather"}),
+    );
+    assert_eq!(r["pressed"], "Storm");
+    assert!(app.weather.rain > 0.5);
+    assert_eq!(steps(&app).len(), n + 1, "{:?}", steps(&app));
+    assert_eq!(steps(&app)[0], "AI: Pressed Storm");
+    call_json(&mut app, "undo", json!({}));
+    assert_eq!(app.weather.rain, 0.0);
+    // Files, programs and settings stay the owner's.
+    for words in [
+        "Save scene",
+        "Open scene...",
+        "Settings",
+        "Export whole scene (.glb)",
+        "Start phones",
+    ] {
+        let (text, err) = call(&mut app, "press_button", json!({"words": words}));
+        assert!(err && text.contains("can't be pressed"), "{words}: {text}");
+    }
+    let (text, err) = call(
+        &mut app,
+        "press_button",
+        json!({"words": "Storrm", "mode": "Sky and Weather"}),
+    );
+    assert!(err && text.contains("No control"), "{text}");
+}
+
+#[test]
+fn the_manual_is_readable_as_resources_and_every_page_is_in_it() {
+    let mut app = headless(temp_dir("docs"), None).unwrap();
+    let list = send(
+        &mut app,
+        json!({"jsonrpc":"2.0","id":1,"method":"resources/list"}),
+    );
+    let uris: Vec<&str> = list["result"]["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["uri"].as_str().unwrap())
+        .collect();
+    assert!(uris.contains(&"terraforge://docs/MCP.md"));
+    let read = send(
+        &mut app,
+        json!({"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"terraforge://docs/LOGIC.md"}}),
+    );
+    assert!(
+        read["result"]["contents"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Logic")
+    );
+    let bad = send(
+        &mut app,
+        json!({"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"terraforge://docs/nope.md"}}),
+    );
+    assert!(bad["error"].is_object());
+    // A new page in docs/ must be added to the list in mcp/learn.rs.
+    let docs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+    for e in std::fs::read_dir(docs).unwrap() {
+        let name = e.unwrap().file_name().to_string_lossy().into_owned();
+        if name.ends_with(".md") && name.starts_with(|c: char| c.is_ascii_uppercase()) {
+            assert!(
+                super::learn::DOCS.iter().any(|(n, _)| *n == name),
+                "add docs/{name} to DOCS in mcp/learn.rs"
+            );
+        }
+    }
+}
