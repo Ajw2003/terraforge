@@ -9,6 +9,7 @@ pub fn why(id: &str) -> Option<&'static [&'static str]> {
     Some(match id {
         "phone_ready" => &[
             "Starting empty means every rule in your games is one you made, so you know what each part does.",
+            "Terrain mode holds the ground's tools. Look around is the one that only looks, so a click can't change the ground by mistake.",
             "Flat ground keeps balls still until your rules move them, and makes it easy to see where things go.",
             "The free camera has no body that walks, so only your boxes move things. It also shows the game from where you look.",
             "A new scene's player walks by boxes made for you. The free camera can't walk, so those rules would stop play. Without them, nothing moves unless you say so.",

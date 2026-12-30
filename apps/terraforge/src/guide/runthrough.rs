@@ -493,7 +493,8 @@ fn beside(a: &mut EditorApp, name: &str, other: &str, x: f32, z: f32) {
 }
 
 const MODE_TERRAIN: Act = P(r#"click Button "Terrain""#);
-const APPLY: Act = P("key enter");
+// The Apply button over the 3D view, or Enter where there is none.
+const APPLY: Act = Any(&[r#"click Button "Apply""#, "key enter"]);
 const NEXT: Act = P(r#"click Button "Next step""#);
 const FINISH: Act = P(r#"click Button "Finish""#);
 const PLAY: Act = P(r#"click Button "Play""#);
@@ -888,8 +889,10 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "If""#),
                 P(r#"click DisclosureTriangle "Values""#),
                 P(r#"click Button "Is the player""#),
-                Do(link_player),
-                P("wait 3"),
+                P(r#"click Button "Tidy up""#),
+                Link("When something enters", "Then", "If", "Go"),
+                Link("When something enters", "Other", "Is the player", "Thing"),
+                Link("Is the player", "Yes or no", "If", "Is it so"),
             ],
             &[
                 P(r#"click DisclosureTriangle "Do""#),
@@ -928,27 +931,41 @@ static RUNS: &[Run] = &[
         steps: &[
             &[
                 P(r#"click Button "File""#),
+                Shot,
                 P(r#"click Button "New scene  (Ctrl+N)""#),
             ],
-            &[MODE_TERRAIN, P(r#"click Button "New flat terrain""#), APPLY],
+            &[Shot, MODE_TERRAIN, Shot, P(r#"click Button "Look around""#)],
+            &[
+                Shot,
+                P(r#"click Button "New flat terrain""#),
+                Shot,
+                Any(&[r#"click Button "Apply""#, r#"click Button "Apply (Enter)""#]),
+            ],
             &[
                 P(
                     r#"click ComboBox "How you play: First-person walks on the ground at a person's height; Third-person walks as the scene's character with the camera behind it; Free camera flies through everything.""#,
                 ),
+                Shot,
                 P(r#"click Button "Free camera""#),
             ],
             &[
+                Shot,
                 P(r#"click Button "Logic""#),
                 P(RULES_ON),
+                Shot,
                 P(r#"click Button "The player (2)""#),
                 P("key escape"),
+                Shot,
                 P(r#"click Button "Delete""#),
                 P(r#"click Button "Delete""#),
             ],
             &[
                 P(r#"click Button "Window""#),
+                Shot,
                 P(r#"click Button "Phones""#),
+                Shot,
                 P(r#"click Button "Add a pretend phone""#),
+                Shot,
                 P(r#"click Button "Inspector""#),
             ],
         ],
@@ -2383,6 +2400,49 @@ fn on_screen(h: &Harness<EditorApp>) -> String {
 }
 
 /// Do one guide end to end. Returns what went wrong, or nothing.
+/// What a thing in a step's picture is called on screen, to match it with
+/// a run-through act; None for one with no control (keys, the 3D view).
+fn want_of(d: &super::pictures::Do) -> Option<String> {
+    use super::pictures::Do as D;
+    Some(match d {
+        D::Press(x) | D::Tool(x) | D::Tick(x) | D::Open(x) | D::Slider(x) => (*x).into(),
+        D::Menu(_, x) | D::Choose(_, x) => (*x).into(),
+        D::Type(field, _) => (*field).into(),
+        D::Wire(a, b, c, d) => format!("{a}|{b}|{c}|{d}"),
+        _ => return None,
+    })
+}
+
+/// The control an act works on, in the words want_of uses.
+fn act_names(act: &Act) -> Option<String> {
+    let label = |line: &str| match line.parse::<Press>().ok()? {
+        Press::Click(w) | Press::Type(w, _) | Press::Set(w, _) => Some(w.label),
+        _ => None,
+    };
+    match act {
+        P(line) => label(line),
+        Any(lines) => lines.first().and_then(|l| label(l)),
+        Pick(_, item) => Some((*item).into()),
+        PickBox(title) => Some((*title).into()),
+        Search(_) => Some(SEARCH_BOXES.into()),
+        Slide(words, _) => Some((*words).into()),
+        Link(a, b, c, d) => Some(format!("{a}|{b}|{c}|{d}")),
+        _ => None,
+    }
+}
+
+/// A control's name on screen is the picture's words, perhaps with a key or
+/// a count after them ("New scene  (Ctrl+N)", "The player (2)").
+fn names_match(name: &str, want: &str) -> bool {
+    let first = name.lines().next().unwrap_or("").trim().to_lowercase();
+    let want = &want.to_lowercase();
+    first == *want
+        || first
+            .strip_prefix(want.as_str())
+            .is_some_and(|rest| rest.starts_with(' ') || rest.starts_with(':'))
+        || (want.contains("Search") && name == SEARCH_BOXES)
+}
+
 fn run_one(run: &Run, dir: &Path) -> Vec<String> {
     CAPTURE.store(
         std::env::var_os("TF_STEP_PICTURES").is_some_and(|v| v == "1"),
@@ -2468,10 +2528,31 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
         let mut shots: Vec<image::RgbImage> = Vec::new();
         let mut places: Vec<egui::Rect> = Vec::new();
         let mut before: Option<Vec<egui::epaint::ClippedShape>> = None;
+        // A step with no Shot acts is pictured by matching: each thing its
+        // picture lists is shot at the first act after the last one that
+        // names the same control. If any can't be matched, the step keeps
+        // its drawn picture.
+        let wanted: Option<Vec<String>> = (capture && !acts.iter().any(|a| matches!(a, Shot)))
+            .then(|| {
+                super::pictures::picture_for(def, i, step)
+                    .1
+                    .iter()
+                    .map(want_of)
+                    .collect::<Option<Vec<_>>>()
+            })
+            .flatten();
+        let mut next_want = 0;
         let mut shoot = false;
         for act in *acts {
             // Shot pictures the act after it, numbered in order.
-            let take = std::mem::take(&mut shoot) && capture;
+            let mut take = std::mem::take(&mut shoot) && capture;
+            if let Some(w) = &wanted
+                && let Some(want) = w.get(next_want)
+                && act_names(act).is_some_and(|name| names_match(&name, want))
+            {
+                take = true;
+                next_want += 1;
+            }
             if take && before.is_none() {
                 before = Some(h.frame_drawing());
             }
@@ -2500,10 +2581,19 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
                         h.step(m);
                         done = h.step(&press);
                     }
-                    let opens = line.starts_with("click DisclosureTriangle")
-                        || ["File", "Edit", "View", "Help"]
-                            .iter()
-                            .any(|m| *line == format!("click Button \"{m}\""));
+                    let top_menu = ["File", "Edit", "View", "Window", "Layout", "Help"]
+                        .iter()
+                        .any(|m| *line == format!("click Button \"{m}\""));
+                    let opens = line.starts_with("click DisclosureTriangle") || top_menu;
+                    // A mouse click on a menu's item closes the menu; a
+                    // click by name doesn't, so close it as the mouse would
+                    // (it would cover the next step's pictures).
+                    let from_top_menu = menu
+                        .as_ref()
+                        .is_some_and(|m| matches!(m, Press::Click(w) if w.role == "Button"));
+                    if done && from_top_menu && !opens {
+                        h.step(&"key escape".parse().unwrap());
+                    }
                     if !line.starts_with("wait") {
                         menu = opens.then_some(press.clone());
                     }
@@ -2688,7 +2778,15 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
             }
         }
         h.step(&Press::Wait(3));
-        if capture && !shots.is_empty() {
+        // A list picked by name stays open, where a mouse click would have
+        // closed it; close it so it doesn't cover the next step's pictures.
+        if capture {
+            h.close_popups();
+        }
+        let matched = wanted
+            .as_ref()
+            .is_none_or(|w| next_want == w.len() && shots.len() == w.len());
+        if capture && !shots.is_empty() && matched {
             let width = shots.iter().map(|s| s.width()).max().unwrap_or(440);
             shots.insert(
                 0,

@@ -39,6 +39,9 @@ impl EditorApp {
             if playing {
                 // Stop, Pause and the rest still work without a picture.
                 self.play_strip(ui, rect);
+            } else {
+                // So do Apply and Cancel on a preview.
+                self.preview_strip(ui, rect);
             }
             return;
         };

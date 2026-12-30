@@ -1152,8 +1152,16 @@ pub const PHONE_READY: GuideDef = GuideDef {
             place: None,
         },
         Step {
+            name: "Open the ground tools",
+            how: "Press Terrain in the row of modes at the top, then Look around in the Tool shelf on the left (key 1).",
+            sign: Sign::When("Look around is picked in Terrain mode", |a| {
+                a.mode == Mode::Terrain && a.tool == Tool::Look
+            }),
+            place: None,
+        },
+        Step {
             name: "Make the ground flat",
-            how: "Press Terrain in the row of modes, then Look around in the Tool shelf (key 1). In the Inspector, press New flat terrain, then Apply at the top of the 3D view.",
+            how: "In the Inspector on the right, press New flat terrain. Then press Apply at the top of the 3D view.",
             sign: Sign::Change(Part::Ground, "Made a new flat"),
             place: with(Mode::Terrain, Tool::Look),
         },
