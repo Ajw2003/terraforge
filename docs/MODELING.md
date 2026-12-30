@@ -31,7 +31,7 @@ a whole prop step by step.
   its kind. Picking a thing in the 3D view opens the groups it is in and
   scrolls its row into view.
 - **Right-click a row** for what you can do with it: **Rename** (F2, models),
-  **Duplicate** (Shift+D, models), **Delete** (Del; models, objects and
+  **Duplicate** (Ctrl+D or Shift+D, models), **Delete** (Del; models, objects and
   sounds, one Ctrl+Z), **Frame in the view** (F), **Group** (Ctrl+G) and
   **Open its Logic**. A group's row has Rename, Duplicate, Delete and Frame.
   **Double-click** a thing's row to frame it; F frames the player, an

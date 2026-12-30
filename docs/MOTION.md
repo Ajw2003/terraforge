@@ -82,8 +82,8 @@ nothing in its pointer sample. Here each has its own box:
 
 Help > What do you want to make? > **Phone mini games: tilt and twist** and
 **Phone mini games: swing and point** build four small games from an empty
-scene with only these boxes and Logic (tilt takes three short guides and
-twist five, one window a step): tilt a marble,
+scene with only these boxes and Logic (tilt takes three short guides,
+twist five, swing three and point six, one window a step): tilt a marble,
 twist a safe open, swing to ring a bell, and point to pop targets
 (docs/GUIDES.md).
 

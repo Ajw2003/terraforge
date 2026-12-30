@@ -1741,6 +1741,16 @@ pub fn phone_joins() -> R {
         Value::YesNo(false),
         "Is a phone joined, phone 2",
     )?;
+    // The Phones tab fits its column: it once grew the column a little
+    // every frame, which squeezed the canvas beside it.
+    let wide = s.h.app.layout_state.drawn.right;
+    s.wait(1.0);
+    let now = s.h.app.layout_state.drawn.right;
+    if now > wide + 1.0 {
+        return Err(format!(
+            "the Phones tab widened its column from {wide} to {now} in a second"
+        ));
+    }
     s.click("Remove")?;
     s.wait(0.1);
     is(

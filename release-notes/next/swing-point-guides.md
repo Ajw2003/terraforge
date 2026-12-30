@@ -1,0 +1,3 @@
+- Better: The Swing phone game is now three short guides and the Point game six, each step in one window with the exact dots named and real pictures of the editor.
+- Fixed: The Phones tab no longer grows wider and wider while a phone is joined, which squeezed the rules canvas beside it.
+- Better: Ctrl+D duplicates models, as it does boxes and screens. Shift+D still works.

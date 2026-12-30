@@ -253,7 +253,9 @@ impl EditorApp {
         bar(ui, "Twist", r.twist, colour);
         bar(ui, "Turn", r.turn, colour);
         bar(ui, "Swing speed", r.swing_speed * 2.0 - 1.0, colour);
-        ui.horizontal(|ui| {
+        // Wrapped, so words like Swinging go under the pointer rather
+        // than widen the whole right column.
+        ui.horizontal_wrapped(|ui| {
             ui.label("Pointer");
             pointer(ui, r.pointer, colour);
             let mut what = Vec::new();
@@ -283,6 +285,10 @@ impl EditorApp {
             return;
         };
         let before = pose;
+        // The slider fits the column, with room for its value ("-45 degrees")
+        // and its words ("Turn right"), so
+        // it never widens the column and squeezes the canvas.
+        ui.spacing_mut().slider_width = (ui.available_width() - 200.0).max(60.0);
         let slider = |ui: &mut egui::Ui, v: &mut f32, text: &str, note: &str| {
             ui.add(
                 egui::Slider::new(v, -45.0..=45.0)
@@ -357,7 +363,10 @@ impl EditorApp {
 fn bar(ui: &mut egui::Ui, label: &str, value: f32, colour: Color32) {
     ui.horizontal(|ui| {
         ui.add_sized([86.0, BAR_HEIGHT], egui::Label::new(label));
-        let width = (ui.available_width() - 44.0).max(40.0);
+        // Room for the value after it ("+0.80" and the gap before it), so
+        // the row fits: a bar a little too wide made the column grow every
+        // frame and squeezed the canvas.
+        let width = (ui.available_width() - 64.0).max(40.0);
         let (rect, _) = ui.allocate_exact_size(egui::vec2(width, BAR_HEIGHT), egui::Sense::hover());
         let p = ui.painter();
         p.rect_filled(rect, 3.0, ui.visuals().extreme_bg_color);

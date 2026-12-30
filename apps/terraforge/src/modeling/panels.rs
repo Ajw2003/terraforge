@@ -725,7 +725,7 @@ impl EditorApp {
             if tool_button(
                 &mut cols[0],
                 "Duplicate",
-                "Copies the picked models in the same place, then Move. Shift+D",
+                "Copies the picked models in the same place, then Move. Ctrl+D or Shift+D",
             ) {
                 self.duplicate_models();
             }

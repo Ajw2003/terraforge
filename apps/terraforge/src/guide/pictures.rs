@@ -721,40 +721,113 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         ],
         "phone_bell" => &[
             p!(
-                &[View, Inspector],
+                &[Inspector],
                 &[
                     Choose("Add a shape", "Ball (rings)"),
-                    Type("Name", "Puck"),
-                    Press("Pushed by physics")
+                    Press("Add"),
+                    Type("Name", "Puck")
                 ]
             ),
+            p!(&[Inspector], &[Open("Physics"), Press("Pushed by physics")]),
+            p!(&[Tools, View], &[Tool("Move"), Gizmo]),
             p!(
-                &[Inspector, Tools, View],
-                &[Type("Name", "Bell"), Gizmo, Tick("Trigger zone")]
-            ),
-            p!(
-                &[Library, View, Inspector],
+                &[Library],
                 &[
+                    Press("Logic list"),
                     Choose("Game rules on", "Model: Puck"),
-                    Wire("When a phone is swung", "Then", "Add force", "Go"),
-                    Choose("Mode", "VelocityChange")
+                    Press("Add a behaviour")
                 ]
             ),
             p!(
-                &[Library, View, Inspector],
+                &[Library, View],
                 &[
-                    Wire("Times", "Result", "Position", "Y"),
-                    Wire("Position", "Position", "Add force", "Force"),
-                    Type("B", "20")
+                    Press("Boxes"),
+                    Type("Search boxes", "swung"),
+                    Press("When a phone is swung")
                 ]
             ),
             p!(
-                &[Library, View, Inspector],
+                &[Library, View],
+                &[Type("Search boxes", "add force"), Press("Add force")]
+            ),
+            p!(
+                &[View],
+                &[Wire("When a phone is swung", "Then", "Add force", "Go")]
+            ),
+            p!(
+                &[View, Inspector],
+                &[Press("Add force"), Choose("Mode", "VelocityChange")]
+            ),
+        ],
+        "phone_bell_strength" => &[
+            p!(
+                &[Library],
+                &[Press("Logic list"), Choose("Game rules on", "Model: Puck")]
+            ),
+            p!(
+                &[Library, View],
                 &[
-                    Press("Add a behaviour"),
-                    Wire("Show text", "Then", "Buzz phone", "Go"),
-                    Type("Text", "Ding!")
+                    Press("Boxes"),
+                    Type("Search boxes", "times"),
+                    Press("Times")
                 ]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "position"), Press("Position")]
+            ),
+            p!(
+                &[View],
+                &[
+                    Press("Tidy up"),
+                    Wire("When a phone is swung", "Strength", "Times", "A"),
+                    Wire("Times", "Result", "Position", "Y")
+                ]
+            ),
+            p!(
+                &[View],
+                &[Wire("Position", "Position", "Add force", "Force")]
+            ),
+            p!(&[View, Inspector], &[Press("Times"), Type("B", "20")]),
+            p!(
+                &[TopBar, Inspector],
+                &[Press("Play"), Press("Phones"), Press("Swing")]
+            ),
+        ],
+        "phone_bell_ring" => &[
+            p!(
+                &[Inspector],
+                &[
+                    Choose("Add a shape", "Cylinder"),
+                    Press("Add"),
+                    Type("Name", "Bell")
+                ]
+            ),
+            p!(&[Tools, View], &[Tool("Move"), Gizmo]),
+            p!(&[Inspector], &[Open("Physics"), Tick("Trigger zone")]),
+            p!(
+                &[Library],
+                &[
+                    Press("Logic list"),
+                    Choose("Game rules on", "Model: Bell"),
+                    Press("Add a behaviour")
+                ]
+            ),
+            p!(
+                &[Library, View],
+                &[
+                    Press("When something enters"),
+                    Type("Search boxes", "show text"),
+                    Press("Show text")
+                ]
+            ),
+            p!(
+                &[View],
+                &[Wire("When something enters", "Then", "Show text", "Go")]
+            ),
+            p!(
+                &[View, Inspector],
+                &[Press("Show text"), Type("Text", "Ding!")]
             ),
             p!(
                 &[TopBar, Inspector],
@@ -763,53 +836,152 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         ],
         "phone_aim" => &[
             p!(
-                &[View, Inspector],
+                &[Inspector],
                 &[
-                    Keys("W A S D"),
-                    Type("Name", "Board"),
-                    Type("Size", "10, 6, 0.3")
+                    Choose("Add a shape", "Cube"),
+                    Press("Add"),
+                    Type("Name", "Board")
                 ]
             ),
             p!(
                 &[Inspector],
                 &[
+                    Open("Place, turn and size"),
+                    Type("Size", "10"),
+                    Type("y", "6")
+                ]
+            ),
+            p!(&[Inspector], &[Type("z", "0.3")]),
+            p!(&[Tools, View], &[Tool("Move"), Gizmo, Keys("F")]),
+            p!(
+                &[Inspector],
+                &[
                     Choose("Add a shape", "Ball (rings)"),
-                    Type("Name", "Aim"),
-                    Press("Moved by logic")
+                    Press("Add"),
+                    Type("Name", "Aim")
                 ]
             ),
             p!(
-                &[TopBar, Library],
+                &[Inspector],
+                &[Type("x", "0.4"), Type("y", "0.4"), Type("z", "0.4")]
+            ),
+            p!(&[Inspector], &[Open("Physics"), Press("Moved by logic")]),
+            p!(
+                &[Library],
                 &[
-                    Press("Logic"),
+                    Press("Logic list"),
                     Choose("Game rules on", "Model: Aim"),
                     Press("Add a behaviour")
                 ]
             ),
+        ],
+        "phone_aim_board" => &[
             p!(
-                &[Library, View, Inspector],
+                &[Library],
+                &[Press("Logic list"), Choose("Game rules on", "Model: Aim")]
+            ),
+            p!(&[Library, View], &[Press("Boxes"), Press("Every step")]),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "set position"), Press("Set position")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "find by name"), Press("Find by name")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "position of"), Press("Position of")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "add"), Press("Add")]
+            ),
+            p!(
+                &[View],
                 &[
-                    Wire("Position of", "Position", "Add", "A"),
-                    Wire("Add", "Sum", "Set position", "To"),
-                    Choose("Find by name", "Board")
+                    Press("Tidy up"),
+                    Wire("Every step", "Then", "Set position", "Go"),
+                    Wire("Find by name", "Thing", "Position of", "Thing")
                 ]
             ),
             p!(
-                &[Library, View, Inspector],
+                &[View],
                 &[
-                    Wire("Phone pointer", "X", "Lerp", "T"),
-                    Wire("Lerp", "Result", "Position", "X"),
-                    Type("A", "-4")
+                    Wire("Position of", "Position", "Add", "A"),
+                    Wire("Add", "Sum", "Set position", "To")
+                ]
+            ),
+        ],
+        "phone_aim_across" => &[
+            p!(
+                &[Library, View],
+                &[
+                    Press("Logic list"),
+                    Choose("Game rules on", "Model: Aim"),
+                    Press("Tidy up")
                 ]
             ),
             p!(
                 &[View, Inspector],
+                &[Press("Find by name"), Choose("Object", "Board")]
+            ),
+            p!(
+                &[Library, View],
                 &[
-                    Wire("Phone pointer", "Y", "Lerp", "T"),
-                    Wire("Lerp", "Result", "Position", "Y"),
-                    Type("Z", "0.4")
+                    Press("Boxes"),
+                    Type("Search boxes", "phone pointer"),
+                    Press("Phone pointer")
                 ]
             ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "lerp"), Press("Lerp")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "position"), Press("Position")]
+            ),
+            p!(
+                &[View],
+                &[
+                    Press("Tidy up"),
+                    Wire("Phone pointer", "X", "Lerp", "T"),
+                    Wire("Lerp", "Result", "Position", "X")
+                ]
+            ),
+            p!(&[View], &[Wire("Position", "Position", "Add", "B")]),
+            p!(
+                &[View, Inspector],
+                &[Press("Lerp"), Type("A", "-4"), Type("B", "4")]
+            ),
+        ],
+        "phone_aim_up" => &[
+            p!(
+                &[Library, View],
+                &[
+                    Press("Logic list"),
+                    Choose("Game rules on", "Model: Aim"),
+                    Press("Tidy up")
+                ]
+            ),
+            p!(
+                &[Library, View],
+                &[Press("Boxes"), Type("Search boxes", "lerp"), Press("Lerp")]
+            ),
+            p!(
+                &[View],
+                &[
+                    Press("Tidy up"),
+                    Wire("Phone pointer", "Y", "Lerp", "T"),
+                    Wire("Lerp", "Result", "Position", "Y")
+                ]
+            ),
+            p!(
+                &[View, Inspector],
+                &[Press("Lerp"), Type("A", "0"), Type("B", "5.5")]
+            ),
+            p!(&[View, Inspector], &[Press("Position"), Type("Z", "0.4")]),
             p!(
                 &[TopBar, Inspector],
                 &[Press("Play"), Press("Phones"), Slider("Turn right")]
@@ -817,21 +989,50 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
         ],
         "phone_targets" => &[
             p!(
-                &[Inspector, Tools, View],
-                &[Type("Name", "Target"), Tool("Move"), Tick("Trigger zone")]
-            ),
-            p!(
-                &[Library, View],
+                &[Inspector],
                 &[
-                    Press("Add a behaviour"),
-                    Wire("When something enters", "Then", "Buzz phone", "Go"),
-                    Wire("Buzz phone", "Then", "Destroy", "Go")
+                    Choose("Add a shape", "Ball (rings)"),
+                    Press("Add"),
+                    Type("Name", "Target")
+                ]
+            ),
+            p!(&[Tools, View], &[Tool("Move"), Gizmo]),
+            p!(&[Inspector], &[Open("Physics"), Tick("Trigger zone")]),
+            p!(
+                &[Library],
+                &[
+                    Press("Logic list"),
+                    Choose("Game rules on", "Model: Target"),
+                    Press("Add a behaviour")
                 ]
             ),
             p!(
                 &[Library, View],
-                &[Press("Target"), Keys("Ctrl+D"), Tool("Move")]
+                &[
+                    Press("When something enters"),
+                    Type("Search boxes", "buzz phone"),
+                    Press("Buzz phone")
+                ]
             ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "destroy"), Press("Destroy")]
+            ),
+            p!(
+                &[View],
+                &[
+                    Wire("When something enters", "Then", "Buzz phone", "Go"),
+                    Wire("Buzz phone", "Then", "Destroy", "Go")
+                ]
+            ),
+        ],
+        "phone_targets_more" => &[
+            p!(
+                &[Library, Inspector],
+                &[Press("Target"), Press("Duplicate")]
+            ),
+            p!(&[View], &[Gizmo]),
+            p!(&[Inspector, View], &[Press("Duplicate"), Gizmo]),
             p!(
                 &[TopBar, Inspector],
                 &[Press("Play"), Press("Phones"), Slider("Turn right")]
