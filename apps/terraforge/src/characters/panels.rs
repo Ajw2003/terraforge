@@ -213,9 +213,22 @@ impl EditorApp {
         ui_kit::heading(ui, Kind::Start, "Bring in a model");
         ui_kit::does(
             ui,
-            "Open your own model, or try the steps on a practice one.",
+            "Start with a person that walks, open your own model, or try the steps on a practice one.",
         );
         ui.add_space(4.0);
+        // First: a player for a first game, with no rigging to learn.
+        let ready = egui::Button::new(RichText::new("Ready-to-walk person").strong())
+            .min_size(egui::vec2(ui.available_width(), 40.0))
+            .fill(ui.visuals().selection.bg_fill.gamma_multiply(0.5));
+        if ui
+            .add(ready)
+            .note("Brings in a person that already has its skeleton and walking clips, so it is your player straight away. Rigging a model of your own is in the steps on the left.")
+            .clicked()
+        {
+            self.load_ready_person();
+        }
+        ui.label(RichText::new("Has a skeleton already. Press Play and walk.").weak());
+        ui.add_space(6.0);
         if ui
             .add(
                 egui::Button::new(RichText::new("Open a model file...").strong())
@@ -233,7 +246,7 @@ impl EditorApp {
         ui_kit::list_header(
             ui,
             Kind::Parts,
-            "Practice models",
+            "Practice models to rig yourself",
             Some(Sample::ALL.len()),
             |_| {},
         );

@@ -1,0 +1,2 @@
+- New: Ready-to-walk person, at the top of Bring in a model in Characters and Rigging. It already has a skeleton and walking clips, so it is your player and walks straight away, with no rigging to learn first.
+- Better: The "Choose your player" guide uses the ready-to-walk person, so it no longer asks you to place joint markers and make a skeleton. Rig and animate a character still teaches that, for your own models.
