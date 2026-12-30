@@ -51,6 +51,9 @@ enum Act {
     /// Type in the text box whose name (its note's first line) is the
     /// first words, such as "Message name".
     TypeIn(&'static str, &'static str),
+    /// Type in a picked text's What it says box in Menus and HUD, opening
+    /// What it says first when it is closed, as the step's words say.
+    Says(&'static str),
     /// Set the slider whose name or note has these words to a value.
     Slide(&'static str, f64),
     /// Picture the act after this one for the step's real pictures, with
@@ -276,27 +279,6 @@ fn click_box(h: &mut Harness<EditorApp>, title: &str) -> Result<egui::Rect, Stri
     Ok(r)
 }
 
-/// Type a name into the picked box's name, as in the Inspector.
-fn name_box(a: &mut EditorApp, title: &str, name: &str) {
-    let Some(id) = box_id(a, title) else {
-        eprintln!("  (no {title} box to name)");
-        return;
-    };
-    let b = a.logic.current_mut().unwrap();
-    b.graph.node_mut(id).unwrap().kind.name = name.into();
-    a.logic.declare_and_tidy();
-}
-
-/// Type a number into a box's input `pin`, as in the Inspector.
-fn number_box(a: &mut EditorApp, title: &str, pin: usize, v: f32) {
-    let Some(id) = box_id(a, title) else {
-        eprintln!("  (no {title} box to type in)");
-        return;
-    };
-    let b = a.logic.current_mut().unwrap();
-    b.graph.node_mut(id).unwrap().kind.values[pin] = Some(tf_logic::Value::Number(v));
-}
-
 /// Notice the player: enters -> If <- Is the player.
 fn link_player(a: &mut EditorApp) {
     wire(a, "When something enters", 0, "If", 0);
@@ -319,49 +301,6 @@ fn open_scene_rules(a: &mut EditorApp) {
         a.logic.search.clear();
     } else {
         a.add_behaviour(&scene);
-    }
-}
-
-fn link_start(a: &mut EditorApp) {
-    name_box(a, "When a button is pressed", "Play");
-    name_box(a, "Set variable", "Score");
-    number_box(a, "Set variable", 1, 0.0);
-    wire(a, "When a button is pressed", 0, "Set variable", 0);
-}
-
-fn link_at_least(a: &mut EditorApp) {
-    number_box(a, "Is at least", 1, 5.0);
-    wire(a, "Variable", 0, "Is at least", 0);
-    wire(a, "Is at least", 0, "If", 1);
-}
-
-fn link_win(a: &mut EditorApp) {
-    name_box(a, "Show screen", "You win");
-    wire(a, "If", 0, "Show screen", 0);
-}
-
-fn link_clock(a: &mut EditorApp) {
-    number_box(a, "Start timer", 1, 60.0);
-    wire(a, "Set variable", 0, "Start timer", 0);
-}
-
-fn link_lose(a: &mut EditorApp) {
-    name_box(a, "Show screen", "Time's up");
-    wire(a, "When a timer ends", 0, "Show screen", 0);
-}
-
-/// Rename the open screen, as in the Inspector.
-fn name_screen(a: &mut EditorApp, name: &str) {
-    let i = a.game_ui.screen;
-    a.game_ui.doc.screens[i].name = name.into();
-    a.game_ui.label(format!("Changed the {name} screen"));
-}
-
-/// Type Coins: {Score} under What it says for the picked text, as Make a
-/// main menu and a HUD says.
-fn type_coins(a: &mut EditorApp) {
-    if let Some((t, _)) = a.game_ui.picked_mut().and_then(|e| e.kind.text_mut()) {
-        *t = "Coins: {Score}".into();
     }
 }
 
@@ -474,6 +413,8 @@ fn beside(a: &mut EditorApp, name: &str, other: &str, x: f32, z: f32) {
 const MODE_TERRAIN: Act = P(r#"click Button "Terrain""#);
 // The Apply button over the 3D view, or Enter where there is none.
 const APPLY: Act = Any(&[r#"click Button "Apply""#, "key enter"]);
+/// The What it says box of a picked text in Menus and HUD, by its note.
+const SAYS_BOX: &str = "Type {Score} to show the variable Score while playing. {{ shows a brace.";
 const NEXT: Act = P(r#"click Button "Next step""#);
 const FINISH: Act = P(r#"click Button "Finish""#);
 const PLAY: Act = P(r#"click Button "Play""#);
@@ -2081,79 +2022,303 @@ static RUNS: &[Run] = &[
         guide: &GAME_UI,
         practice: true,
         steps: &[
+            &[Shot, P(r#"click Button "Menus and HUD""#)],
             &[
-                P(r#"click Button "Menus and HUD""#),
+                Shot,
                 P(r#"click Button "Add a ready-made screen""#),
+                Shot,
                 P(r#"click Button "Main menu""#),
+            ],
+            &[
+                Shot,
                 P(r#"click Button "Add a ready-made screen""#),
+                Shot,
                 P(r#"click Button "HUD""#),
             ],
-            &[CantRunHere],
-            &[P(r#"click Button "Text: Score""#), Do(type_coins)],
-            &[NEXT],
             &[
-                P(r#"click Button "Logic""#),
-                Do(open_scene_rules),
-                P(r#"click Button "Boxes""#),
-                P(r#"click Button "When a button is pressed""#),
-                P(r#"click DisclosureTriangle "Variables""#),
-                P(r#"click Button "Set variable""#),
-                Do(link_start),
-                P("wait 3"),
+                Shot,
+                Any(&[
+                    r#"click Button "Main menu  · at start  · pauses""#,
+                    r#"click Button "Main menu""#,
+                ]),
+                Shot,
+                P(r#"click Button "Text: Title""#),
             ],
-            &[PLAY],
+            &[Shot, Says("Coin hunt")],
+            &[
+                Shot,
+                Any(&[r#"click Button "HUD  · at start""#, r#"click Button "HUD""#]),
+                Shot,
+                P(r#"click Button "Text: Score""#),
+            ],
+            &[Shot, Says("Coins: {Score}")],
         ],
     },
     Run {
-        guide: &WIN_AND_LOSE,
+        guide: &GAME_UI_START,
         practice: true,
         steps: &[
             &[
-                P(r#"click Button "Menus and HUD""#),
-                P(r#"click Button "Add a ready-made screen""#),
-                P(r#"click Button "Message""#),
-                Do(|a| name_screen(a, "You win")),
+                Shot,
+                Pick(
+                    "Shows the screen as it looks on this kind of screen. Changes nothing in the game.",
+                    "Phone on its side (2340 × 1080)",
+                ),
+                NEXT,
             ],
             &[
-                P(r#"click Button "Add a ready-made screen""#),
-                P(r#"click Button "Message""#),
-                Do(|a| name_screen(a, "Time's up")),
-            ],
-            &[
+                Shot,
                 P(r#"click Button "Logic""#),
-                Do(open_scene_rules),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "The whole scene (1)""#,
+                    r#"click Button "The whole scene""#,
+                ]),
+                P("key escape"),
+            ],
+            &[
+                Shot,
                 P(r#"click Button "Boxes""#),
-                P(r#"click DisclosureTriangle "Decide and wait""#),
+                Shot,
+                Search("button is pressed"),
+                Shot,
+                P(r#"click Button "When a button is pressed""#),
+            ],
+            &[
+                Shot,
+                PickBox("When a button is pressed"),
+                Shot,
+                Pick("Button", "Play (on Main menu)"),
+            ],
+            &[
+                Shot,
+                Search("set variable"),
+                Shot,
+                P(r#"click Button "Set variable""#),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("When a button is pressed", "Then", "Set variable", "Go"),
+            ],
+            &[
+                Shot,
+                PickBox("Set variable"),
+                Shot,
+                P(r#"set SpinButton "To" 0"#),
+            ],
+            &[Shot, PLAY],
+        ],
+    },
+    Run {
+        guide: &WIN_SCREENS,
+        practice: true,
+        steps: &[
+            &[Shot, P(r#"click Button "Menus and HUD""#)],
+            &[
+                Shot,
+                P(r#"click Button "Add a ready-made screen""#),
+                Shot,
+                P(r#"click Button "Message""#),
+            ],
+            &[
+                Shot,
+                TypeIn(
+                    "The screen's name. Show screen boxes and buttons find it by this name.",
+                    "You win",
+                ),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Add a ready-made screen""#),
+                Shot,
+                P(r#"click Button "Message""#),
+            ],
+            &[
+                Shot,
+                TypeIn(
+                    "The screen's name. Show screen boxes and buttons find it by this name.",
+                    "Time's up",
+                ),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Text: Title""#),
+                Shot,
+                Says("Time's up"),
+            ],
+        ],
+    },
+    Run {
+        guide: &WIN_AT_FIVE,
+        practice: true,
+        steps: &[
+            &[
+                Shot,
+                P(r#"click Button "Logic""#),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "The whole scene (1)""#,
+                    r#"click Button "The whole scene""#,
+                ]),
+                P("key escape"),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Boxes""#),
+                Shot,
+                Search("if"),
+                Shot,
                 P(r#"click Button "If""#),
-                Do(|a| wire(a, "Change variable", 0, "If", 0)),
-                P("wait 3"),
             ],
             &[
-                P(r#"click DisclosureTriangle "Variables""#),
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("Change variable", "Then", "If", "Go"),
+            ],
+            &[
+                Shot,
+                Search("variable"),
+                Shot,
                 P(r#"click Button "Variable""#),
-                P(r#"click DisclosureTriangle "Compare and logic""#),
+            ],
+            &[
+                Shot,
+                Search("is at least"),
+                Shot,
                 P(r#"click Button "Is at least""#),
-                Do(link_at_least),
-                P("wait 3"),
             ],
             &[
-                P(r#"click DisclosureTriangle "Do""#),
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("Variable", "Value", "Is at least", "A"),
+                Shot,
+                Link("Is at least", "Result", "If", "Is it so"),
+            ],
+            &[
+                Shot,
+                PickBox("Is at least"),
+                Shot,
+                P(r#"set SpinButton "B" 5"#),
+            ],
+        ],
+    },
+    Run {
+        guide: &WIN_SHOWN,
+        practice: true,
+        steps: &[
+            &[
+                Shot,
+                P(r#"click Button "Logic""#),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "The whole scene (1)""#,
+                    r#"click Button "The whole scene""#,
+                ]),
+                P("key escape"),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Boxes""#),
+                Shot,
+                Search("show screen"),
+                Shot,
                 P(r#"click Button "Show screen""#),
-                Do(link_win),
-                P("wait 3"),
             ],
             &[
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("If", "Yes", "Show screen", "Go"),
+            ],
+            &[
+                Shot,
+                PickBox("Show screen"),
+                Shot,
+                Pick("Screen", "You win"),
+            ],
+            &[
+                Shot,
+                Search("start timer"),
+                Shot,
                 P(r#"click Button "Start timer""#),
-                Do(link_clock),
-                P("wait 3"),
             ],
             &[
-                P(r#"click Button "When a timer ends""#),
-                P(r#"click Button "Show screen""#),
-                Do(link_lose),
+                Shot,
+                P(r#"click Button "Tidy up""#),
                 P("wait 3"),
+                Shot,
+                Link("Set variable", "Then", "Start timer", "Go"),
             ],
-            &[PLAY],
+            &[
+                Shot,
+                PickBox("Start timer"),
+                Shot,
+                P(r#"set SpinButton "Seconds" 60"#),
+            ],
+        ],
+    },
+    Run {
+        guide: &WIN_LOSE,
+        practice: true,
+        steps: &[
+            &[
+                Shot,
+                P(r#"click Button "Logic""#),
+                Shot,
+                P(r#"click Button "Logic list""#),
+                P(RULES_ON),
+                Shot,
+                Any(&[
+                    r#"click Button "The whole scene (1)""#,
+                    r#"click Button "The whole scene""#,
+                ]),
+                P("key escape"),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Boxes""#),
+                Shot,
+                Search("timer ends"),
+                Shot,
+                P(r#"click Button "When a timer ends""#),
+            ],
+            &[
+                Shot,
+                Search("show screen"),
+                Shot,
+                P(r#"click Button "Show screen""#),
+            ],
+            &[
+                Shot,
+                P(r#"click Button "Tidy up""#),
+                P("wait 3"),
+                Shot,
+                Link("When a timer ends", "Then", "Show screen", "Go"),
+            ],
+            &[
+                Shot,
+                PickBox("Show screen"),
+                Shot,
+                Pick("Screen", "Time's up"),
+            ],
+            &[Shot, PLAY],
         ],
     },
     Run {
@@ -2496,6 +2661,7 @@ fn act_names(act: &Act) -> Option<String> {
         PickBox(title) => Some((*title).into()),
         Search(_) => Some(SEARCH_BOXES.into()),
         TypeIn(name, _) => Some((*name).into()),
+        Says(_) => Some("What it says".into()),
         Slide(words, _) => Some((*words).into()),
         Link(a, b, c, d) => Some(format!("{a}|{b}|{c}|{d}")),
         _ => None,
@@ -2730,12 +2896,54 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
                         break;
                     }
                 },
+                Says(text) => {
+                    let boxed = |h: &Harness<EditorApp>| {
+                        h.seen()
+                            .iter()
+                            .find(|x| {
+                                x.widget.role.ends_with("TextInput")
+                                    && x.widget.label.lines().next() == Some(SAYS_BOX)
+                            })
+                            .map(|x| (x.widget.clone(), x.rect))
+                    };
+                    let mut n = n;
+                    if boxed(h).is_none() {
+                        let open: Press =
+                            r#"click DisclosureTriangle "What it says""#.parse().unwrap();
+                        if take
+                            && let Press::Click(w) = &open
+                            && let Some(r) = h.rect_of(w)
+                        {
+                            let (img, at) = shot(h, n, Mark::Rect(r));
+                            shots.push(img);
+                            places.push(at);
+                            n += 1;
+                        }
+                        h.step(&open);
+                    }
+                    let w = boxed(h);
+                    if take && let Some((_, Some(r))) = &w {
+                        let (img, at) = shot(h, n, Mark::Rect(*r));
+                        shots.push(img);
+                        places.push(at);
+                    }
+                    if !w.is_some_and(|(w, _)| h.type_keys(&w, text, false)) {
+                        problems.push(format!(
+                            "{} / step {} \"{}\": no What it says box. On screen: {}",
+                            def.title,
+                            i + 1,
+                            step.name,
+                            on_screen(h)
+                        ));
+                        break;
+                    }
+                }
                 TypeIn(name, text) => {
                     let w = h
                         .seen()
                         .iter()
                         .find(|x| {
-                            x.widget.role == "TextInput"
+                            x.widget.role.ends_with("TextInput")
                                 && x.widget.label.lines().next() == Some(*name)
                         })
                         .map(|x| (x.widget.clone(), x.rect));
@@ -2744,7 +2952,13 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
                         shots.push(img);
                         places.push(at);
                     }
-                    if !w.is_some_and(|(w, _)| h.step(&Press::Type(w, (*text).into()))) {
+                    // Typed key by key, as people type: a box of many lines
+                    // takes no Enter.
+                    let typed = w.is_some_and(|(w, _)| {
+                        let many = w.role == "MultilineTextInput";
+                        h.type_keys(&w, text, !many)
+                    });
+                    if !typed {
                         problems.push(format!(
                             "{} / step {} \"{}\": no {name} box to type in. On screen: {}",
                             def.title,
@@ -2790,15 +3004,23 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
                                 && x.widget.label.lines().next() == Some(*list)
                         })
                         .map(|x| x.widget.clone());
-                    let choice = crate::monkey::Widget {
-                        role: "Button".into(),
-                        label: (*item).into(),
-                        nth: 1,
-                    };
                     let picked = w.is_some_and(|w| {
                         if !h.step(&Press::Click(w)) {
                             return false;
                         }
+                        // The list is drawn last, so its line is the last
+                        // control of that name (the top bar has a Play too).
+                        let nth = h
+                            .seen()
+                            .iter()
+                            .filter(|x| x.widget.role == "Button" && x.widget.label == *item)
+                            .count()
+                            .max(1);
+                        let choice = crate::monkey::Widget {
+                            role: "Button".into(),
+                            label: (*item).into(),
+                            nth,
+                        };
                         // Pictured with the list open, the choice ringed.
                         if take && let Some(r) = h.rect_of(&choice) {
                             {
@@ -2807,7 +3029,11 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
                                 places.push(at);
                             }
                         }
-                        h.step(&Press::Click(choice))
+                        let ok = h.step(&Press::Click(choice));
+                        // A mouse click on a choice closes the list; a click
+                        // by name leaves it open over the next control.
+                        h.close_popups();
+                        ok
                     });
                     if !picked {
                         problems.push(format!(

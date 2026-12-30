@@ -1201,59 +1201,139 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             ),
             p!(&[TopBar], &[Press("Play")]),
         ],
-        "win_and_lose" => &[
+        "win_screens" => &[
+            p!(&[TopBar], &[Press("Menus and HUD")]),
             p!(
-                &[TopBar, Library, Inspector],
+                &[Library],
+                &[Press("Add a ready-made screen"), Press("Message")]
+            ),
+            p!(&[Inspector], &[Type("the screen's name", "You win")]),
+            p!(
+                &[Library],
+                &[Press("Add a ready-made screen"), Press("Message")]
+            ),
+            p!(&[Inspector], &[Type("the screen's name", "Time's up")]),
+            p!(
+                &[Library, Inspector],
                 &[
-                    Press("Add a ready-made screen"),
-                    Press("Message"),
-                    Type("name", "You win")
+                    Press("Text: Title"),
+                    Open("What it says"),
+                    Type("What it says", "Time's up")
+                ]
+            ),
+        ],
+        "win_at_five" => &[
+            p!(
+                &[TopBar, Library],
+                &[
+                    Press("Logic"),
+                    Press("Logic list"),
+                    Choose("Game rules on", "The whole scene (1)")
                 ]
             ),
             p!(
-                &[Library, View, Inspector],
-                &[Press("Message"), Type("What it says", "Time's up")]
+                &[Library, View],
+                &[Press("Boxes"), Type("Search boxes", "if"), Press("If")]
             ),
             p!(
-                &[TopBar, Library, View],
+                &[View],
                 &[
-                    Choose("Game rules on", "The whole scene"),
-                    Press("If"),
+                    Press("Tidy up"),
                     Wire("Change variable", "Then", "If", "Go")
                 ]
             ),
             p!(
-                &[Library, View, Inspector],
+                &[Library, View],
+                &[Type("Search boxes", "variable"), Press("Variable")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "is at least"), Press("Is at least")]
+            ),
+            p!(
+                &[View],
                 &[
+                    Press("Tidy up"),
                     Wire("Variable", "Value", "Is at least", "A"),
-                    Wire("Is at least", "Result", "If", "Is it so"),
-                    Type("B", "5")
+                    Wire("Is at least", "Result", "If", "Is it so")
+                ]
+            ),
+            p!(&[View, Inspector], &[Press("Is at least"), Type("B", "5")]),
+        ],
+        "win_shown" => &[
+            p!(
+                &[TopBar, Library],
+                &[
+                    Press("Logic"),
+                    Press("Logic list"),
+                    Choose("Game rules on", "The whole scene (1)")
                 ]
             ),
             p!(
-                &[Library, View, Inspector],
+                &[Library, View],
                 &[
-                    Press("Show screen"),
-                    Wire("If", "Yes", "Show screen", "Go"),
-                    Choose("Screen", "You win")
+                    Press("Boxes"),
+                    Type("Search boxes", "show screen"),
+                    Press("Show screen")
                 ]
             ),
             p!(
-                &[Library, View, Inspector],
+                &[View],
+                &[Press("Tidy up"), Wire("If", "Yes", "Show screen", "Go")]
+            ),
+            p!(
+                &[View, Inspector],
+                &[Press("Show screen"), Choose("Screen", "You win")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "start timer"), Press("Start timer")]
+            ),
+            p!(
+                &[View],
                 &[
-                    Press("Start timer"),
-                    Wire("Set variable", "Then", "Start timer", "Go"),
-                    Type("Seconds", "60")
+                    Press("Tidy up"),
+                    Wire("Set variable", "Then", "Start timer", "Go")
                 ]
             ),
             p!(
-                &[Library, View, Inspector],
+                &[View, Inspector],
+                &[Press("Start timer"), Type("Seconds", "60")]
+            ),
+        ],
+        "win_lose" => &[
+            p!(
+                &[TopBar, Library],
                 &[
-                    Wire("When a timer ends", "Then", "Show screen", "Go"),
-                    Choose("Screen", "Time's up")
+                    Press("Logic"),
+                    Press("Logic list"),
+                    Choose("Game rules on", "The whole scene (1)")
                 ]
             ),
-            p!(&[TopBar], &[Press("Play"), Keys("Esc")]),
+            p!(
+                &[Library, View],
+                &[
+                    Press("Boxes"),
+                    Type("Search boxes", "timer ends"),
+                    Press("When a timer ends")
+                ]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "show screen"), Press("Show screen")]
+            ),
+            p!(
+                &[View],
+                &[
+                    Press("Tidy up"),
+                    Wire("When a timer ends", "Then", "Show screen", "Go")
+                ]
+            ),
+            p!(
+                &[View, Inspector],
+                &[Press("Show screen"), Choose("Screen", "Time's up")]
+            ),
+            p!(&[TopBar], &[Press("Play")]),
         ],
         "place_coins" => &[
             p!(
@@ -1275,36 +1355,61 @@ pub fn pictures(id: &str) -> Option<&'static [Pic]> {
             p!(&[TopBar], &[Press("Play"), Keys("F5")]),
         ],
         "game_ui" => &[
+            p!(&[TopBar], &[Press("Menus and HUD")]),
+            p!(
+                &[Library],
+                &[Press("Add a ready-made screen"), Press("Main menu")]
+            ),
+            p!(
+                &[Library],
+                &[Press("Add a ready-made screen"), Press("HUD")]
+            ),
+            p!(&[Library], &[Press("Main menu"), Press("Text: Title")]),
+            p!(
+                &[Inspector],
+                &[Open("What it says"), Type("What it says", "Coin hunt")]
+            ),
+            p!(&[Library], &[Press("HUD"), Press("Text: Score")]),
+            p!(&[Inspector], &[Type("What it says", "Coins: {Score}")]),
+        ],
+        "game_ui_start" => &[
+            p!(&[View], &[Choose("Look at it on", "Phone on its side")]),
             p!(
                 &[TopBar, Library],
                 &[
-                    Press("Menus and HUD"),
-                    Press("Add a ready-made screen"),
-                    Press("Main menu")
-                ],
-            ),
-            p!(
-                &[Library, View, Inspector],
-                &[Press("Main menu"), Click, Type("What it says", "Coin hunt")]
-            ),
-            p!(
-                &[Library, View, Inspector],
-                &[
-                    Press("HUD"),
-                    Press("Text: Score"),
-                    Type("What it says", "Coins: {Score}")
+                    Press("Logic"),
+                    Press("Logic list"),
+                    Choose("Game rules on", "The whole scene (1)")
                 ]
             ),
-            p!(&[View], &[Choose("Look at it on", "Phone on its side")]),
             p!(
-                &[Library, View, Inspector],
+                &[Library, View],
                 &[
-                    Wire("When a button is pressed", "Then", "Set variable", "Go"),
-                    Choose("Button", "Play"),
-                    Type("To", "0")
-                ],
+                    Press("Boxes"),
+                    Type("Search boxes", "button is pressed"),
+                    Press("When a button is pressed")
+                ]
             ),
-            p!(&[TopBar], &[Press("Play"), Keys("Enter")]),
+            p!(
+                &[View, Inspector],
+                &[Press("When a button is pressed"), Choose("Button", "Play")]
+            ),
+            p!(
+                &[Library, View],
+                &[Type("Search boxes", "set variable"), Press("Set variable")]
+            ),
+            p!(
+                &[View],
+                &[
+                    Press("Tidy up"),
+                    Wire("When a button is pressed", "Then", "Set variable", "Go")
+                ]
+            ),
+            p!(
+                &[View, Inspector],
+                &[Press("Set variable"), Type("To", "0")]
+            ),
+            p!(&[TopBar], &[Press("Play")]),
         ],
         "painted_look" => &[
             p!(&[TopBar, Library], &[Press("Scene"), Press("Look")]),

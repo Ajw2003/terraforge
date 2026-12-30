@@ -47,7 +47,11 @@ pub const SMALL_GAME_2: PathDef = PathDef {
     summary: "Coin hunt goes on: a main menu and a score, winning and losing, more coins, then a game anyone can play.",
     guides: &[
         &GAME_UI,
-        &WIN_AND_LOSE,
+        &GAME_UI_START,
+        &WIN_SCREENS,
+        &WIN_AT_FIVE,
+        &WIN_SHOWN,
+        &WIN_LOSE,
         &PLACE_COINS,
         &PLAYTEST,
         &BUILD_GAME,

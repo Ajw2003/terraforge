@@ -256,6 +256,12 @@ impl<A: Target> Harness<A> {
     /// here: the rest of the letters go nowhere, or somewhere else. False
     /// if the box isn't on screen.
     pub fn type_letters(&mut self, w: &Widget, text: &str) -> bool {
+        self.type_keys(w, text, true)
+    }
+
+    /// Type key by key as [`Self::type_letters`] does, with Enter at the end
+    /// only when `enter` (in a box of many lines Enter adds a line).
+    pub fn type_keys(&mut self, w: &Widget, text: &str, enter: bool) -> bool {
         let Some(s) = self.find(w).filter(|s| s.text) else {
             return false;
         };
@@ -273,8 +279,14 @@ impl<A: Target> Harness<A> {
             // Whatever has the keyboard now gets the letter.
             self.run_frame(vec![egui::Event::Text(c.to_string())], none);
         }
-        self.run_frame(vec![key_event(egui::Key::Enter, true, none)], none);
-        self.run_frame(vec![key_event(egui::Key::Enter, false, none)], none);
+        if enter {
+            self.run_frame(vec![key_event(egui::Key::Enter, true, none)], none);
+            self.run_frame(vec![key_event(egui::Key::Enter, false, none)], none);
+        } else {
+            // Click away, as people do, so the box lets go of the keyboard.
+            self.run_frame(vec![key_event(egui::Key::Escape, true, none)], none);
+            self.run_frame(vec![key_event(egui::Key::Escape, false, none)], none);
+        }
         !typed.is_empty()
     }
 
