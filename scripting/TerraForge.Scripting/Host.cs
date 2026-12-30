@@ -526,6 +526,18 @@ namespace TerraForge
         /// <summary>The character's clip playing now, from the step.</summary>
         internal static string ClipPlaying;
 
+        internal static void Effect(string name, ulong id, Position offset, bool stop) => commands.Add(w =>
+        {
+            w.WriteStartArray("effect");
+            w.WriteStringValue(name);
+            if (id == PlayerId) w.WriteNullValue(); else w.WriteNumberValue(id);
+            w.WriteNumberValue(offset.X);
+            w.WriteNumberValue(offset.Y);
+            w.WriteNumberValue(offset.Z);
+            w.WriteBooleanValue(stop);
+            w.WriteEndArray();
+        });
+
         internal static void Animation(string what, string clip, float value) => commands.Add(w =>
         {
             w.WriteStartArray("animation");

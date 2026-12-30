@@ -229,6 +229,8 @@ pub enum ScriptCommand {
     Sound(String, Option<u64>, crate::run::SoundDo),
     /// `PlayClip`, `CrossFadeClip`, `StopClip`, `SetClipSpeed`.
     Animation(crate::run::AnimDo),
+    /// `PlayEffect(name, thing, offset)` or `StopEffects(thing)`.
+    Effect(crate::run::EffectDo),
 }
 
 /// A question a C# script asks physics in the middle of its step, as

@@ -1,0 +1,2 @@
+- New: Play effect and Stop effects, as Unity's ParticleSystem: rules can start the scene's effect on a thing while playing, like sparks on a hit or smoke from a chimney, and it follows the thing as it moves. C# scripts get the same.
+- Good to know: Effects are drawn over the view for now, so a hill or a wall doesn't hide them.

@@ -397,13 +397,15 @@ pub enum Group {
     Sound,
     /// The character's own clips over its walking: Unity's Animator layers.
     Animation,
+    /// Particle effects: Unity's ParticleSystem.
+    Effects,
     /// Walking, jumping, facing and animating the player: Unity's
     /// CharacterController and Animator.
     Player,
 }
 
 impl Group {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Events,
         Self::Input,
         Self::Player,
@@ -425,6 +427,7 @@ impl Group {
         Self::Saving,
         Self::Sound,
         Self::Animation,
+        Self::Effects,
         Self::Phones,
     ];
 
@@ -452,6 +455,7 @@ impl Group {
             Self::Sound => "Sound",
             Self::Animation => "Animation clips",
             Self::Player => "The player",
+            Self::Effects => "Effects",
         }
     }
 
@@ -503,6 +507,9 @@ impl Group {
             }
             Self::Physics => {
                 "Moving things with physics and asking physics what is where, as Unity's Rigidbody and Physics do: velocity, forces, gravity, rays and things near a point. Works on things whose Moves is Pushed by physics."
+            }
+            Self::Effects => {
+                "Starting and stopping the scene's particle effect while playing, as Unity's ParticleSystem: sparks on a hit, smoke from a chimney, a burst when a coin is picked up. Make the effect in Effects mode."
             }
             Self::Animation => {
                 "Playing the character's own clips over its walking, as Unity's Animator does on a layer above the base: a wave, a sword swing, a dance. Make clips in Characters and Rigging. Works on the character you play as in Third-person."
@@ -747,6 +754,9 @@ pub enum Op {
     StopClip,
     SetClipSpeed,
     IsClipPlaying,
+    // ---- Effects: Unity's ParticleSystem ----
+    PlayEffect,
+    StopEffects,
     FieldOf,
     SetFieldOf,
     CallOn,
@@ -829,7 +839,7 @@ const GO: Pin = flow("Go");
 
 impl Op {
     /// Every box, in the order the Add a box list shows them in each group.
-    pub const ALL: [Op; 252] = [
+    pub const ALL: [Op; 254] = [
         Op::PlayStarts,
         Op::EveryStep,
         Op::EveryFrame,
@@ -1031,6 +1041,8 @@ impl Op {
         Op::StopClip,
         Op::SetClipSpeed,
         Op::IsClipPlaying,
+        Op::PlayEffect,
+        Op::StopEffects,
         Op::EveryCopyOf,
         Op::FindByName,
         Op::MakeRotation,
@@ -3351,6 +3363,24 @@ impl Op {
                 &[],
                 const { &[pin("Playing", YesNo)] },
                 Some("Clip"),
+            ),
+            Op::PlayEffect => w(
+                "Play effect",
+                "PlayEffect",
+                G::Effects,
+                "Plays the scene's effect, made in Effects mode, at the thing (moved by Offset) and following it, as Unity's ParticleSystem.Play. An empty Thing is the thing these rules are on. A repeating effect plays until Stop effects.",
+                const { &[GO, pin("Thing", Thing), pin("Offset", Position)] },
+                THEN,
+                Some("Effect"),
+            ),
+            Op::StopEffects => w(
+                "Stop effects",
+                "StopEffects",
+                G::Effects,
+                "Stops the effects playing on the thing, as Unity's ParticleSystem.Stop: no new particles, and those out fade as they would. An empty Thing is the thing these rules are on.",
+                const { &[GO, pin("Thing", Thing)] },
+                THEN,
+                None,
             ),
             Op::WalkPlayer => w(
                 "Walk the player",

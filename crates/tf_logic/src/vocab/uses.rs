@@ -48,6 +48,12 @@ impl Op {
             Op::FromJson => {
                 "Loading a save slot: Load string the text, then turn it back into your struct."
             }
+            Op::PlayEffect => {
+                "Sparks when a sword hits, a puff of smoke when an enemy is destroyed, a glow on a pickup."
+            }
+            Op::StopEffects => {
+                "Putting out a fire, or stopping smoke when a machine is switched off."
+            }
             Op::ClipEnds => {
                 "Dealing the damage when a sword swing finishes, or going on after a wave."
             }

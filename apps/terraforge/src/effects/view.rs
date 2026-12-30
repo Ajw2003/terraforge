@@ -22,6 +22,8 @@ pub struct Projector {
     pub eye: Vec3,
     pub right: Vec3,
     pub up: Vec3,
+    /// Added to every point first: where a played effect stands in the world.
+    offset: Vec3,
 }
 
 impl Projector {
@@ -34,11 +36,26 @@ impl Projector {
             eye: cam.position,
             right: cam.right(),
             up: cam.up(),
+            offset: Vec3::ZERO,
+        }
+    }
+
+    /// Through a play camera, for an effect standing at `at`: its points are
+    /// moved there, and the eye is seen from the effect's own place.
+    pub fn for_play(cam: &tf_core::FlyCamera, rect: Rect, at: Vec3) -> Self {
+        let aspect = rect.width() / rect.height().max(1.0);
+        Self {
+            view_proj: cam.view_projection(aspect),
+            rect,
+            eye: cam.position - at,
+            right: cam.right(),
+            up: cam.up(),
+            offset: at,
         }
     }
 
     pub fn to_screen(&self, p: Vec3) -> Option<Pos2> {
-        let c = self.view_proj * p.extend(1.0);
+        let c = self.view_proj * (p + self.offset).extend(1.0);
         if c.w <= 0.05 {
             return None;
         }
@@ -268,8 +285,22 @@ impl EditorApp {
     }
 
     fn draw_particles(&mut self, ctx: &egui::Context, painter: &egui::Painter, proj: &Projector) {
-        // Textures first, so the drawing below only borrows.
         let effect = self.fx.shown().clone();
+        let sim = std::mem::replace(&mut self.fx.sim, Sim::new(&effect, &tf_fx::Env::calm()));
+        self.draw_effect(ctx, painter, proj, &effect, &sim);
+        self.fx.sim = sim;
+    }
+
+    /// One running effect's particles, through `proj`.
+    pub fn draw_effect(
+        &mut self,
+        ctx: &egui::Context,
+        painter: &egui::Painter,
+        proj: &Projector,
+        effect: &Effect,
+        sim: &Sim,
+    ) {
+        // Textures first, so the drawing below only borrows.
         let mut textures = Vec::with_capacity(effect.emitters.len());
         for e in &effect.emitters {
             textures.push(match &e.look.kind {
@@ -286,13 +317,12 @@ impl EditorApp {
             })
             .collect();
 
-        let sim = &self.fx.sim;
         let mut items: Vec<Item> = sim
             .particles
             .iter()
             .filter(|p| p.emitter < effect.emitters.len())
             .map(|p| Item {
-                depth: sim.world_pos(&effect, p).distance_squared(proj.eye),
+                depth: sim.world_pos(effect, p).distance_squared(proj.eye),
                 particle: p,
             })
             .collect();
@@ -300,7 +330,7 @@ impl EditorApp {
 
         // Trails go under the particles.
         for it in &items {
-            draw_trail(painter, proj, &effect, sim, it.particle);
+            draw_trail(painter, proj, effect, sim, it.particle);
         }
 
         let mut mesh = Mesh::default();
@@ -313,9 +343,9 @@ impl EditorApp {
                 painter.add(Shape::mesh(std::mem::take(&mut mesh)));
             }
             mesh.texture_id = want;
-            let (colour, size) = sim.look_of(&effect, p);
+            let (colour, size) = sim.look_of(effect, p);
             let colour = colour32(colour, e.look.blend);
-            let pos = sim.world_pos(&effect, p);
+            let pos = sim.world_pos(effect, p);
             match (&e.look.kind, &shapes[p.emitter]) {
                 (Look::Sprite(sheet), _) => {
                     let frame = sheet.frame_at(p.t(), p.pick);

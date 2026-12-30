@@ -628,6 +628,19 @@ pub fn commands(reply: &Json) -> Vec<ScriptCommand> {
                 name.to_owned(),
                 a.get(1).and_then(Json::as_u64),
             ));
+        } else if let Some(a) = c.get("effect") {
+            // [name, thing or null for the player, x, y, z, stop]
+            let n = |i: usize| a.get(i).and_then(Json::as_f64).unwrap_or(0.0) as f32;
+            out.push(ScriptCommand::Effect(tf_logic::EffectDo {
+                name: a
+                    .get(0)
+                    .and_then(Json::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                on: a.get(1).and_then(Json::as_u64),
+                offset: Vec3::new(n(2), n(3), n(4)),
+                stop: a.get(5).and_then(Json::as_bool).unwrap_or(false),
+            }));
         } else if let Some(a) = c.get("animation") {
             use tf_logic::AnimDo as A;
             let n = |i: usize| a.get(i).and_then(Json::as_f64).unwrap_or(0.0) as f32;

@@ -85,6 +85,7 @@ fn check(op: Op) -> R {
         | Op::StopClip
         | Op::SetClipSpeed
         | Op::IsClipPlaying => t::clips(),
+        Op::PlayEffect | Op::StopEffects => t::effects(),
         Op::DebugLog => v::debug_log(),
         // ---- Flow ----
         Op::If | Op::YesNo => if_box(),

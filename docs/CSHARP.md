@@ -96,6 +96,7 @@ step at a time, `StopAllCoroutines()` ends its waiting methods, and `StartRepeat
 `IsSoundPlaying("Engine")` work on sounds from the behaviour's thing, as Unity's AudioSource on it would.
 `PlayClip("Wave")`, `CrossFadeClip("Wave", 0.25f)`, `StopClip()`, `SetClipSpeed(2f)`,
 `IsClipPlaying("Wave")` and the event `WhenClipEnds(string clip)` play the Third-person character's own clips over its walking.
+`PlayEffect("Sparks", Me, new Position(0f, 1f, 0f))` and `StopEffects(Me)` play and stop the scene's effect on a thing.
 `SceneManager.LoadScene("Level2")` plays another scene when the step ends, and `SceneManager.GetActiveScene().name`
 says which is playing.
 `PlayerPrefs` keeps ints, floats and strings between plays (`SetInt`, `GetInt("best", 0)`, `HasKey`, `DeleteKey`,
