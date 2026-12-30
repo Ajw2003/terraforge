@@ -163,3 +163,270 @@ fn looking_changes_nothing() {
     }
     assert_eq!(app.history.state(), before);
 }
+
+fn steps(app: &EditorApp) -> Vec<String> {
+    app.history.recent().map(str::to_string).collect()
+}
+
+#[test]
+fn an_added_shape_stands_where_asked_and_is_one_ai_step_that_undoes() {
+    let mut app = headless(temp_dir("add_shape"), None).unwrap();
+    let before = steps(&app).len();
+    let r = call_json(
+        &mut app,
+        "add_object",
+        json!({"what":"cube","name":"Coin","at":[100.0, 120.0]}),
+    );
+    let id = r["added"].as_str().unwrap().to_string();
+    assert_eq!(r["name"], "Coin");
+    let t = call_json(&mut app, "get_thing", json!({ "id": id }));
+    let p = t["position"].as_array().unwrap();
+    assert_eq!(
+        (p[0].as_f64().unwrap(), p[2].as_f64().unwrap()),
+        (100.0, 120.0)
+    );
+    // Its base sits on the ground: the middle of a 1 m cube is 0.5 m up.
+    let ground = app.terrain.sample(100.0, 120.0) as f64;
+    assert!(
+        (p[1].as_f64().unwrap() - ground - 0.5).abs() < 0.01,
+        "{p:?} ground {ground}"
+    );
+    let s = steps(&app);
+    assert_eq!(s.len(), before + 1, "{s:?}");
+    assert_eq!(s[0], "AI: Added Coin");
+    call_json(&mut app, "undo", json!({}));
+    assert!(app.models.doc.list.models.is_empty());
+    call_json(&mut app, "redo", json!({}));
+    assert_eq!(app.models.doc.list.models.len(), 1);
+}
+
+#[test]
+fn a_library_object_is_placed_on_the_ground() {
+    let mut app = headless(temp_dir("add_object"), None).unwrap();
+    let key = app.scatter.library.iter().next().unwrap().key.clone();
+    let r = call_json(
+        &mut app,
+        "add_object",
+        json!({"what": key, "at": [90.0, 90.0]}),
+    );
+    let id = r["added"].as_str().unwrap();
+    assert!(id.starts_with("object:"));
+    let t = call_json(&mut app, "get_thing", json!({ "id": id }));
+    let y = t["position"][1].as_f64().unwrap();
+    assert!((y - app.terrain.sample(90.0, 90.0) as f64).abs() < 0.01);
+    assert!(steps(&app)[0].starts_with("AI: Placed"));
+    let (text, err) = call(&mut app, "add_object", json!({"what":"a unicorn"}));
+    assert!(err && text.contains("Cube"), "{text}");
+}
+
+#[test]
+fn every_change_to_a_thing_is_one_step_and_one_undo_puts_all_back() {
+    let mut app = headless(temp_dir("change"), None).unwrap();
+    let id = call_json(&mut app, "add_object", json!({"what":"cube","name":"Box"}))["added"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let before = call_json(&mut app, "get_thing", json!({ "id": id }));
+    let n = steps(&app).len();
+    call_json(
+        &mut app,
+        "change_thing",
+        json!({
+            "id": id, "position": [80.0, 5.0, 70.0], "turn_degrees": 90, "size": [2.0, 1.0, 1.0],
+            "name": "Crate", "shown": false, "physics": { "bounce": 0.8 }
+        }),
+    );
+    let t = call_json(&mut app, "get_thing", json!({ "id": id }));
+    assert_eq!(t["name"], "Crate");
+    assert_eq!(t["position"], json!([80.0, 5.0, 70.0]));
+    assert_eq!(t["size"], json!([2.0, 1.0, 1.0]));
+    assert_eq!(t["turn_degrees"][1], 90.0);
+    assert_eq!(t["shown"], false);
+    assert!((t["physics"]["bounce"].as_f64().unwrap() - 0.8).abs() < 1e-6);
+    let s = steps(&app);
+    assert_eq!(s.len(), n + 1, "{s:?}");
+    assert_eq!(s[0], "AI: Changed Box");
+    call_json(&mut app, "undo", json!({}));
+    let back = call_json(&mut app, "get_thing", json!({ "id": id }));
+    assert_eq!(back["name"], before["name"]);
+    assert_eq!(back["position"], before["position"]);
+    assert_eq!(back["shown"], true);
+    assert_eq!(back["physics"], before["physics"]);
+    // A mistake changes nothing.
+    let (text, err) = call(
+        &mut app,
+        "change_thing",
+        json!({"id": id, "physics": {"wings": 2}}),
+    );
+    assert!(err && text.contains("wings"), "{text}");
+    assert_eq!(
+        call_json(&mut app, "get_thing", json!({ "id": id }))["physics"],
+        before["physics"]
+    );
+}
+
+#[test]
+fn deleting_several_is_one_step_and_the_player_stays() {
+    let mut app = headless(temp_dir("delete"), None).unwrap();
+    let a = call_json(&mut app, "add_object", json!({"what":"cube"}))["added"].clone();
+    let key = app.scatter.library.iter().next().unwrap().key.clone();
+    let b = call_json(&mut app, "add_object", json!({"what": key}))["added"].clone();
+    let n = steps(&app).len();
+    call_json(&mut app, "delete_things", json!({"ids": [a, b]}));
+    assert!(app.models.doc.list.models.is_empty());
+    assert_eq!(app.scatter.placements.len(), 0);
+    assert_eq!(steps(&app).len(), n + 1, "{:?}", steps(&app));
+    call_json(&mut app, "undo", json!({}));
+    assert_eq!(app.models.doc.list.models.len(), 1);
+    assert_eq!(app.scatter.placements.len(), 1);
+    let (_, err) = call(&mut app, "delete_things", json!({"ids": ["player"]}));
+    assert!(err);
+}
+
+#[test]
+fn things_group_with_a_name_then_save_and_place_as_a_prefab() {
+    let mut app = headless(temp_dir("group"), None).unwrap();
+    let a = call_json(
+        &mut app,
+        "add_object",
+        json!({"what":"cube","at":[60.0,60.0]}),
+    )["added"]
+        .clone();
+    let b = call_json(
+        &mut app,
+        "add_object",
+        json!({"what":"cylinder","at":[62.0,60.0]}),
+    )["added"]
+        .clone();
+    let n = steps(&app).len();
+    let g = call_json(
+        &mut app,
+        "group_things",
+        json!({"ids": [a, b], "name": "Gate"}),
+    );
+    assert_eq!(g["name"], "Gate");
+    assert_eq!(steps(&app).len(), n + 1, "{:?}", steps(&app));
+    assert_eq!(steps(&app)[0], "AI: Grouped as Gate");
+    let o = call_json(&mut app, "scene_overview", json!({}));
+    assert_eq!(o["groups"][0]["holds"].as_array().unwrap().len(), 2);
+
+    let p = call_json(&mut app, "save_prefab", json!({"id": g["group"]}));
+    let prefab = p["prefab"].as_str().unwrap().to_string();
+    let l = call_json(&mut app, "list_library", json!({}));
+    assert!(
+        l["prefabs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["id"] == prefab.as_str())
+    );
+    let copy = call_json(
+        &mut app,
+        "add_object",
+        json!({"what": prefab, "at": [30.0, 30.0]}),
+    );
+    assert!(copy["added"].as_str().unwrap().starts_with("group:"));
+    assert_eq!(app.models.doc.list.models.len(), 4);
+}
+
+#[test]
+fn saving_keeps_the_owners_file_once_and_only_writes_scene_files() {
+    let dir = temp_dir("save");
+    let path = dir.join("level.tfscene");
+    {
+        let mut a = headless(dir.clone(), None).unwrap();
+        a.add_shape("Original", Primitive::presets()[0].1);
+        assert!(a.save_scene_to(&path));
+    }
+    let original = std::fs::read(&path).unwrap();
+    let mut app = headless(dir.clone(), Some(&path)).unwrap();
+    call_json(&mut app, "add_object", json!({"what":"cube","name":"New"}));
+    let r = call_json(&mut app, "save_scene", json!({}));
+    let backup = super::files::backup_path(&path);
+    assert_eq!(r["old_file_kept_as"], backup.display().to_string());
+    assert_eq!(std::fs::read(&backup).unwrap(), original);
+    // A second save keeps the owner's file as the backup, not the first save.
+    call_json(
+        &mut app,
+        "add_object",
+        json!({"what":"cube","name":"Newer"}),
+    );
+    let r = call_json(&mut app, "save_scene", json!({}));
+    assert!(r["old_file_kept_as"].is_null());
+    assert_eq!(std::fs::read(&backup).unwrap(), original);
+    let reopened = headless(dir.clone(), Some(&path)).unwrap();
+    assert_eq!(reopened.models.doc.list.models.len(), 3);
+    // Only scene files.
+    let (text, err) = call(
+        &mut app,
+        "save_scene",
+        json!({"path": dir.join("notes.txt").display().to_string()}),
+    );
+    assert!(err && text.contains(".tfscene"), "{text}");
+    let (_, err) = call(
+        &mut app,
+        "open_scene",
+        json!({"path": dir.join("gone.tfscene").display().to_string()}),
+    );
+    assert!(err);
+}
+
+#[test]
+fn undo_with_nothing_to_undo_says_so() {
+    let mut app = headless(temp_dir("undo_empty"), None).unwrap();
+    while app.history.can_undo() {
+        app.undo();
+    }
+    let (text, err) = call(&mut app, "undo", json!({}));
+    assert!(err && text.contains("nothing"), "{text}");
+    let (_, err) = call(&mut app, "redo", json!({}));
+    assert!(!err || !app.history.can_redo());
+}
+
+#[test]
+fn the_ground_raises_flattens_and_undoes_in_one_step_each() {
+    let mut app = headless(temp_dir("terrain"), None).unwrap();
+    let h0 = app.terrain.sample(128.0, 128.0);
+    call_json(
+        &mut app,
+        "shape_terrain",
+        json!({"how":"raise","at":[128.0,128.0],"amount":4.0}),
+    );
+    assert!((app.terrain.sample(128.0, 128.0) - h0 - 4.0).abs() < 0.05);
+    assert_eq!(steps(&app)[0], "AI: Raised the ground");
+    call_json(
+        &mut app,
+        "shape_terrain",
+        json!({"how":"flatten","at":[128.0,128.0],"height":2.0,"radius":20.0}),
+    );
+    assert!((app.terrain.sample(128.0, 128.0) - 2.0).abs() < 0.05);
+    call_json(&mut app, "undo", json!({}));
+    call_json(&mut app, "undo", json!({}));
+    assert!((app.terrain.sample(128.0, 128.0) - h0).abs() < 1e-4);
+    let (_, err) = call(
+        &mut app,
+        "shape_terrain",
+        json!({"how":"dig","at":[1.0,1.0]}),
+    );
+    assert!(err);
+}
+
+#[test]
+fn weather_time_and_look_change_as_one_step() {
+    let mut app = headless(temp_dir("sky"), None).unwrap();
+    let n = steps(&app).len();
+    let r = call_json(
+        &mut app,
+        "set_sky_and_look",
+        json!({"weather":"storm","time_of_day":19.5,"look":"Soft toon"}),
+    );
+    assert_eq!(r["time_of_day"], 19.5);
+    assert!(app.weather.rain > 0.5);
+    assert_eq!(app.look, tf_look::LookPreset::SoftToon.settings());
+    assert_eq!(steps(&app).len(), n + 1);
+    call_json(&mut app, "undo", json!({}));
+    assert_eq!(app.weather.rain, 0.0);
+    assert_eq!(app.look, tf_look::LookSettings::default());
+    let (text, err) = call(&mut app, "set_sky_and_look", json!({"weather":"lava"}));
+    assert!(err && text.contains("lava"), "{text}");
+}

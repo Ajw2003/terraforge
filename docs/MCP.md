@@ -46,11 +46,32 @@ editor. Elsewhere it works where it is started, as the editor does.
 | `scene_overview` | Everything in the scene: terrain size, the player, models, placed Library objects, sounds, groups, game screens, and the rules (Logic) on each. |
 | `get_thing` | One thing in full: position, turn in degrees, size, shown or hidden, its group, physics, and the public values of its rules. |
 | `list_library` | The Library's objects and the prefab drawer's prefabs, with their notes. |
+| `add_object` | Add a shape (Cube, Cylinder...), a Library object or a prefab copy, on the ground at a spot or in the middle of the view. |
+| `change_thing` | Move, turn, size, rename, hide or show a thing, or change its physics. Only what is given changes. |
+| `delete_things` | Remove things by id (not the player). |
+| `group_things` | Put things in a new group, with a name or a made-up one. |
+| `save_prefab` | Save a thing or a group as a prefab in the drawer (a file in `prefabs/`, not an undo step). |
+| `shape_terrain` | Raise, lower, flatten or smooth the ground around a spot. |
+| `set_sky_and_look` | A ready-made weather, the time of day and a ready-made scene look. |
+| `undo`, `redo`, `history` | The editor's own History: Ctrl+Z, Ctrl+Y and the list of steps. |
+| `save_scene` | Save to the scene's file or a new `.tfscene` file. The first save over a file keeps it as `name.before-ai.tfscene`. |
+| `open_scene`, `new_scene` | Open a `.tfscene` file, or start fresh. Unsaved changes go to autosave first. |
 
 Things are named by ids: `model:3`, `object:7`, `sound:2` and `player`.
 Groups are `group:4` and prefabs `prefab:2`. Positions are metres, x and z
-across the ground and y up. Looking changes nothing and adds nothing to
-History.
+across the ground and y up; a spot given as `[x, z]` stands on the ground.
+Looking changes nothing and adds nothing to History.
+
+## Undo and saving
+
+Every tool that changes the scene is **one** History step named
+`AI: ...`, however many steps the editor code behind it records
+(`History::join_since` joins them; `mcp::as_one_step` wraps a tool). So one
+Ctrl+Z, or the `undo` tool, takes back a whole tool call. Nothing reaches
+the scene file until `save_scene`. The first time the connector saves over a
+file in a run, the file as it was is copied to `name.before-ai.tfscene`
+beside it, so what the owner made is never lost; later saves in the same run
+leave that copy alone. Only `.tfscene` files can be saved or opened.
 
 ## How it works
 
@@ -61,7 +82,7 @@ History.
   with `isError`, so the agent can read it and try again.
 - The editor runs with no window: `EditorApp::start`, then `open_scene`,
   the same steps as the editor at start.
-- Tools live in `apps/terraforge/src/mcp/`, one file per group (`look.rs`).
+- Tools live in `apps/terraforge/src/mcp/`, one file per group (`look.rs`, `build.rs`, `world.rs`, `files.rs`).
   A tool is a name, a note the agent reads (written like a hover note),
   a JSON Schema for its arguments and a function on `EditorApp`.
 - Tests in `mcp/tests.rs` are a pretend AI app: real MCP messages in,
