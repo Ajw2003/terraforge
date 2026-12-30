@@ -83,7 +83,9 @@ the `guide/` folder next to it. The design is
 | | Place more coins | Coin hunt so far |
 | | Write a rule in C# | Hills |
 | | Get a scene ready for phone games | |
-| | Tilt: roll a marble to the goal | Phone games, ready |
+| | Tilt 1: roll a marble by leaning | Phone games, ready |
+| | Tilt 2: a goal that says You win | A marble that rolls as you lean |
+| | Tilt 3: a wall, a buzz, then play | The marble and a goal that says You win |
 | | Twist: crack the safe | Phone games, ready |
 | | Swing: ring the bell | Phone games, ready |
 | | Point: aim across a board | Phone games, ready |
@@ -270,9 +272,23 @@ Phone mini games guides have them. Change it with the step.
   A new guide needs a run-through (tested).
 
 What the run-throughs do without a window: a click or drag in the 3D view
-or on a box canvas is done through the same functions the view calls
-(`stroke_frame`, `preview_lake`, `scatter_dab`, `place_paste`,
-`graph.connect`). A few steps need the graphics card, the .NET SDK or a
+is done through the same functions the view calls (`stroke_frame`,
+`preview_lake`, `scatter_dab`, `place_paste`). On a Logic canvas, the Tilt
+guides link boxes the way a person does: a real mouse drag from one dot to
+the other (`Link`), a real click on a box's title (`PickBox`), typing in
+Search boxes (`Search`) and picking from a list by its name (`Pick`). A dot
+off the canvas, or a drag that makes no link, fails the step. Other guides
+still link with `graph.connect` until they are rebuilt the same way.
+
+**One window, three things.** Each Tilt step happens in one place (the
+Inspector, the left column, the canvas) and asks for at most three things,
+each named where it sits: "drag from Then, the dot right of Every step, to
+Go, the top dot left of Add force". A game too long for 8 such steps is
+split into numbered guides (Tilt 1, 2 and 3), each with a practice scene
+of where the one before left off. With `TF_STEP_PICTURES=<folder>`, the
+run-through saves the real window after each step, drawn by the app's own
+code, and a list of what it pressed and the dots it dragged, to ring in a
+picture. A few steps need the graphics card, the .NET SDK or a
 file you pick, so the run-through presses Next step past them and doesn't
 check their sign: testing ripples (the water's outline is made by the 3D
 view), painting on a model, changing a texture box's setting, lifting a

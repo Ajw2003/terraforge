@@ -119,6 +119,9 @@ pub struct Session {
     pub logic_error: Option<tf_logic::LogicError>,
     /// The editor's view, put back on Stop.
     pub(crate) editor_camera: FlyCamera,
+    /// The tab beside the Inspector before Play, put back on Stop, so the
+    /// Phones tab opened to play doesn't hide the Inspector afterwards.
+    pub(crate) right_tab: crate::layout::RightTab,
     /// The mouse turns the view without a button held.
     pub mouse_held: bool,
     /// The last problem, shown in the bottom bar.
@@ -453,6 +456,7 @@ impl EditorApp {
             game,
             logic_error: None,
             editor_camera: self.camera.clone(),
+            right_tab: self.layout_state.right_tab,
             mouse_held: false,
             buttons_down: [false; 3],
             saved,
@@ -491,6 +495,7 @@ impl EditorApp {
         }
         self.stop_rule_sounds(&s);
         self.camera = s.editor_camera.clone();
+        self.layout_state.right_tab = s.right_tab;
         self.put_levels_away();
         // Things hidden for editing were drawn while playing: draw again.
         self.models.play_poses = None;
@@ -1372,6 +1377,16 @@ mod tests {
 
     fn scene_bytes(a: &EditorApp) -> Vec<u8> {
         a.scene_file(None).unwrap().to_bytes()
+    }
+
+    #[test]
+    fn stop_shows_the_inspector_again_after_phones_opened_to_play() {
+        let mut a = editor();
+        a.start_play();
+        assert!(a.playing());
+        a.open_right_tab(crate::layout::RightTab::Phones);
+        a.stop_play(None);
+        assert_eq!(a.layout_state.right_tab, crate::layout::RightTab::Inspector);
     }
 
     #[test]

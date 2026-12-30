@@ -378,6 +378,8 @@ pub fn line(d: Do, areas: &[Area], words: &str, shown: &dyn Fn(&str) -> String) 
         Area::Right => " at the foot of the left column",
         Area::Inspector => " in the Inspector",
         Area::Bottom => " in the Timeline",
+        // A box on a canvas, as "Click the title of the Add force box on the canvas".
+        Area::View if words.contains("on the canvas") => " on the canvas",
         Area::View if matches!(d, Do::Press(_)) => " at the top of the 3D view",
         Area::View => "",
     };

@@ -690,3 +690,23 @@ mod tests {
         assert_eq!(s.open(&ctx), None);
     }
 }
+
+/// Give a number box a name of its own for screen readers and the guides,
+/// such as "Size x", where the row shows only "x" beside it.
+pub fn name_number(r: &egui::Response, name: &str, value: f64) {
+    r.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::Role::SpinButton, true, name);
+        info.value = Some(value);
+        info
+    });
+}
+
+/// Give a text box a name of its own for screen readers and the guides,
+/// such as "Name", where the label beside it isn't joined to it.
+pub fn name_text(r: &egui::Response, name: &str, value: &str) {
+    r.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::Role::TextInput, true, name);
+        info.current_text_value = Some(value.to_owned());
+        info
+    });
+}
