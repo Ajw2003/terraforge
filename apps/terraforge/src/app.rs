@@ -599,6 +599,15 @@ impl EditorApp {
 
     /// One undo (`back`) or redo step over every part of the project.
     fn history_step(&mut self, back: bool) {
+        // Play runs on a copy taken when it started; undoing under it would
+        // leave the Inspector and the running game disagreeing.
+        if self.playing() {
+            self.message = format!(
+                "Stop play first (F5 or Esc): {} changes the scene, and play runs on a copy of it.",
+                if back { "Undo" } else { "Redo" }
+            );
+            return;
+        }
         // Typing or a drag still under way becomes its own step first.
         self.flush_material_edits();
         self.flush_logic_edits();
