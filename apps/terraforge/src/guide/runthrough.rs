@@ -48,6 +48,12 @@ enum Act {
     PickBox(&'static str),
     /// Type in Search boxes, above the boxes on the left in Logic mode.
     Search(&'static str),
+    /// Set the slider whose name or note has these words to a value.
+    Slide(&'static str, f64),
+    /// Picture the act after this one for the step's real pictures, with
+    /// what it presses or drags ringed (TF_STEP_PICTURES=1). A step's
+    /// shots go with its picture's numbered lines, in order.
+    Shot,
     /// Open the list whose name starts with `.0` (its note follows on the
     /// next line) and pick `.1` in it.
     Pick(&'static str, &'static str),
@@ -1048,34 +1054,61 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "Model""#),
                 P(r#"click Button "Look around""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Ball (rings)""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Add""#),
+                Shot,
                 P(r#"type TextInput "Name" "Marble""#),
             ],
             &[
+                Shot,
                 P(r#"click DisclosureTriangle "Physics""#),
+                Shot,
                 P(r#"click Button "Pushed by physics""#),
             ],
             &[
                 P(r#"click Button "Logic""#),
+                Shot,
                 P(r#"click Button "Logic list""#),
                 P(RULES_ON),
+                Shot,
                 P(r#"click Button "Model: Marble""#),
                 P("key escape"),
+                Shot,
                 P(r#"click Button "Add a behaviour""#),
             ],
             &[
+                Shot,
                 P(r#"click Button "Boxes""#),
+                Shot,
                 P(r#"click Button "Every step""#),
             ],
-            &[Search("add force"), P(r#"click Button "Add force""#)],
-            &[Search("phone tilt"), P(r#"click Button "Phone tilt""#)],
             &[
+                Shot,
+                Search("add force"),
+                Shot,
+                P(r#"click Button "Add force""#),
+            ],
+            &[
+                Shot,
+                Search("phone tilt"),
+                Shot,
+                P(r#"click Button "Phone tilt""#),
+            ],
+            &[
+                Shot,
                 Link("Every step", "Then", "Add force", "Go"),
+                Shot,
                 Link("Phone tilt", "Move", "Add force", "Force"),
             ],
-            &[PickBox("Add force"), Pick("Mode", "VelocityChange")],
+            &[
+                Shot,
+                PickBox("Add force"),
+                Shot,
+                Pick("Mode", "VelocityChange"),
+            ],
         ],
     },
     Run {
@@ -1083,8 +1116,13 @@ static RUNS: &[Run] = &[
         practice: true,
         steps: &[
             &[
+                Shot,
                 PLAY,
+                Shot,
                 P(r#"click Button "Phones""#),
+                Shot,
+                Slide("Leans the pretend phone right", 30.0),
+                P("wait 30"),
                 P(r#"click Button "Stop""#),
                 NEXT,
             ],
@@ -1092,9 +1130,12 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "Model""#),
                 P(r#"click Button "Look around""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Cylinder""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Add""#),
+                Shot,
                 P(r#"type TextInput "Name" "Goal""#),
             ],
             &[
@@ -1102,26 +1143,39 @@ static RUNS: &[Run] = &[
                 Do(|a| beside_marble(a, "Goal", 5.0, 0.0)),
             ],
             &[
+                Shot,
                 P(r#"click DisclosureTriangle "Physics""#),
+                Shot,
                 P(r#"click CheckBox "Trigger zone""#),
             ],
             &[
                 P(r#"click Button "Logic""#),
+                Shot,
                 P(r#"click Button "Logic list""#),
                 P(RULES_ON),
+                Shot,
                 P(r#"click Button "Model: Goal""#),
                 P("key escape"),
+                Shot,
                 P(r#"click Button "Add a behaviour""#),
             ],
             &[
                 P(r#"click Button "Boxes""#),
+                Shot,
                 P(r#"click Button "When something enters""#),
+                Shot,
                 Search("show text"),
+                Shot,
                 P(r#"click Button "Show text""#),
             ],
-            &[Link("When something enters", "Then", "Show text", "Go")],
             &[
+                Shot,
+                Link("When something enters", "Then", "Show text", "Go"),
+            ],
+            &[
+                Shot,
                 PickBox("Show text"),
+                Shot,
                 P(r#"type TextInput "Text" "You win!""#),
             ],
         ],
@@ -1134,14 +1188,20 @@ static RUNS: &[Run] = &[
                 P(r#"click Button "Model""#),
                 P(r#"click Button "Look around""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Cube""#),
                 P(r#"click ComboBox """#),
+                Shot,
                 P(r#"click Button "Add""#),
+                Shot,
                 P(r#"type TextInput "Name" "Wall""#),
             ],
             &[
+                Shot,
                 P(r#"click DisclosureTriangle "Place, turn and size""#),
+                Shot,
                 P(r#"set SpinButton "Size x" 4"#),
+                Shot,
                 P(r#"set SpinButton "Size z" 0.3"#),
             ],
             &[
@@ -1150,8 +1210,10 @@ static RUNS: &[Run] = &[
             ],
             &[
                 P(r#"click Button "Logic""#),
+                Shot,
                 P(r#"click Button "Logic list""#),
                 P(RULES_ON),
+                Shot,
                 Any(&[
                     r#"click Button "Model: Goal (1)""#,
                     r#"click Button "Model: Goal""#,
@@ -1160,11 +1222,20 @@ static RUNS: &[Run] = &[
             ],
             &[
                 P(r#"click Button "Boxes""#),
+                Shot,
                 Search("buzz phone"),
+                Shot,
                 P(r#"click Button "Buzz phone""#),
             ],
-            &[Link("Show text", "Then", "Buzz phone", "Go")],
-            &[PLAY],
+            &[Shot, Link("Show text", "Then", "Buzz phone", "Go")],
+            &[
+                Shot,
+                PLAY,
+                Shot,
+                P(r#"click Button "Phones""#),
+                Shot,
+                Slide("Leans the pretend phone right", 30.0),
+            ],
         ],
     },
     Run {
@@ -1838,6 +1909,16 @@ fn on_screen(h: &Harness<EditorApp>) -> String {
 
 /// Do one guide end to end. Returns what went wrong, or nothing.
 fn run_one(run: &Run, dir: &Path) -> Vec<String> {
+    CAPTURE.store(
+        std::env::var_os("TF_STEP_PICTURES").is_some_and(|v| v == "1"),
+        Ordering::Relaxed,
+    );
+    let problems = run_one_inner(run, dir);
+    CAPTURE.store(false, Ordering::Relaxed);
+    problems
+}
+
+fn run_one_inner(run: &Run, dir: &Path) -> Vec<String> {
     let def = run.guide;
     let mut problems = Vec::new();
     if run.steps.len() != def.steps.len() {
@@ -1908,22 +1989,32 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
         }
         let mut gpu = false;
         let mut menu: Option<Press> = None;
-        let pictures =
-            std::env::var_os("TF_STEP_PICTURES").filter(|_| !FROM_PLACE.load(Ordering::Relaxed));
-        let mut rings: Vec<String> = Vec::new();
+        let capture = CAPTURE.load(Ordering::Relaxed) && !FROM_PLACE.load(Ordering::Relaxed);
+        let mut shots: Vec<image::RgbImage> = Vec::new();
+        let mut places: Vec<egui::Rect> = Vec::new();
+        let mut before: Option<Vec<egui::epaint::ClippedShape>> = None;
+        let mut shoot = false;
         for act in *acts {
+            // Shot pictures the act after it, numbered in order.
+            let take = std::mem::take(&mut shoot) && capture;
+            if take && before.is_none() {
+                before = Some(h.frame_drawing());
+            }
+            let n = shots.len() + 1;
             match act {
+                Shot => shoot = true,
                 P(line) if from_place && goes_to_a_place(line) => {}
                 P(line) => {
                     let press: Press = line.parse().unwrap();
-                    if pictures.is_some()
-                        && let Press::Click(w) = &press
-                        && let Some(r) = h.seen().iter().find(|s| s.widget == *w).and_then(|s| s.rect)
+                    if take
+                        && let Press::Click(w) | Press::Type(w, _) | Press::Set(w, _) = &press
+                        && let Some(r) = h.rect_of(w)
                     {
-                        rings.push(format!(
-                            "{{\"kind\":\"box\",\"x0\":{},\"y0\":{},\"x1\":{},\"y1\":{},\"what\":{:?}}}",
-                            r.min.x, r.min.y, r.max.x, r.max.y, w.label
-                        ));
+                        {
+                            let (img, at) = shot(h, n, Mark::Rect(r));
+                            shots.push(img);
+                            places.push(at);
+                        }
                     }
                     let mut done = h.step(&press);
                     // The guide says "open" a section or menu, which may
@@ -1955,6 +2046,16 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
                 Any(lines) => {
                     let pressed = lines.iter().any(|line| {
                         let press: Press = line.parse().unwrap();
+                        if take
+                            && let Press::Click(w) = &press
+                            && let Some(r) = h.rect_of(w)
+                        {
+                            {
+                                let (img, at) = shot(h, n, Mark::Rect(r));
+                                shots.push(img);
+                                places.push(at);
+                            }
+                        }
                         h.step(&press)
                     });
                     if !pressed {
@@ -1973,12 +2074,23 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
                     h.step(&Press::Wait(2));
                 }
                 Link(from, out, to, inp) => match drag_link(h, from, out, to, inp) {
-                    Ok((a, z)) => rings.push(format!(
-                        "{{\"kind\":\"link\",\"ax\":{},\"ay\":{},\"zx\":{},\"zy\":{},\"what\":{:?}}}",
-                        a.x, a.y, z.x, z.y, format!("{out} on {from} to {inp} on {to}")
-                    )),
+                    // Pictured after the drag, so it shows the new link too.
+                    Ok((a, z)) => {
+                        if take {
+                            {
+                                let (img, at) = shot(h, n, Mark::Link(a, z));
+                                shots.push(img);
+                                places.push(at);
+                            }
+                        }
+                    }
                     Err(e) => {
-                        problems.push(format!("{} / step {} \"{}\": {e}", def.title, i + 1, step.name));
+                        problems.push(format!(
+                            "{} / step {} \"{}\": {e}",
+                            def.title,
+                            i + 1,
+                            step.name
+                        ));
                         break;
                     }
                 },
@@ -1988,13 +2100,15 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
                         label: SEARCH_BOXES.into(),
                         nth: 1,
                     };
-                    if let Some(r) = h.rect_of(&w) {
-                        rings.push(format!(
-                            "{{\"kind\":\"box\",\"x0\":{},\"y0\":{},\"x1\":{},\"y1\":{},\"what\":{:?}}}",
-                            r.min.x, r.min.y, r.max.x, r.max.y, format!("Type {text}")
-                        ));
+                    let ok = h.step(&Press::Type(w.clone(), (*text).into()));
+                    // Pictured after typing, so it shows the words typed.
+                    if take && let Some(r) = h.rect_of(&w) {
+                        {
+                            let (img, at) = shot(h, n, Mark::Rect(r));
+                            shots.push(img);
+                            places.push(at);
+                        }
                     }
-                    let ok = h.step(&Press::Type(w, (*text).into()));
                     if !ok {
                         problems.push(format!(
                             "{} / step {} \"{}\": can't find Search boxes. On screen: {}",
@@ -2014,20 +2128,25 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
                             x.widget.role == "ComboBox"
                                 && x.widget.label.lines().next() == Some(*list)
                         })
-                        .map(|x| (x.widget.clone(), x.rect));
-                    let picked = w.is_some_and(|(w, r)| {
-                        if let Some(r) = r {
-                            rings.push(format!(
-                                "{{\"kind\":\"box\",\"x0\":{},\"y0\":{},\"x1\":{},\"y1\":{},\"what\":{:?}}}",
-                                r.min.x, r.min.y, r.max.x, r.max.y, format!("{item} in {list}")
-                            ));
+                        .map(|x| x.widget.clone());
+                    let choice = crate::monkey::Widget {
+                        role: "Button".into(),
+                        label: (*item).into(),
+                        nth: 1,
+                    };
+                    let picked = w.is_some_and(|w| {
+                        if !h.step(&Press::Click(w)) {
+                            return false;
                         }
-                        h.step(&Press::Click(w))
-                            && h.step(&Press::Click(crate::monkey::Widget {
-                                role: "Button".into(),
-                                label: (*item).into(),
-                                nth: 1,
-                            }))
+                        // Pictured with the list open, the choice ringed.
+                        if take && let Some(r) = h.rect_of(&choice) {
+                            {
+                                let (img, at) = shot(h, n, Mark::Rect(r));
+                                shots.push(img);
+                                places.push(at);
+                            }
+                        }
+                        h.step(&Press::Click(choice))
                     });
                     if !picked {
                         problems.push(format!(
@@ -2040,16 +2159,46 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
                         break;
                     }
                 }
-                PickBox(title) => match click_box(h, title) {
-                    Ok(r) => rings.push(format!(
-                        "{{\"kind\":\"box\",\"x0\":{},\"y0\":{},\"x1\":{},\"y1\":{},\"what\":{:?}}}",
-                        r.min.x, r.min.y, r.max.x, r.max.y, title
-                    )),
-                    Err(e) => {
-                        problems.push(format!("{} / step {} \"{}\": {e}", def.title, i + 1, step.name));
+                Slide(words, value) => {
+                    let w = h
+                        .seen()
+                        .iter()
+                        .find(|x| x.number.is_some() && x.widget.label.contains(*words))
+                        .map(|x| (x.widget.clone(), x.rect));
+                    if take && let Some((_, Some(r))) = &w {
+                        let (img, at) = shot(h, n, Mark::Rect(*r));
+                        shots.push(img);
+                        places.push(at);
+                    }
+                    if !w.is_some_and(|(w, _)| h.step(&Press::Set(w, *value))) {
+                        problems.push(format!(
+                            "{} / step {} \"{}\": no slider with {words}. On screen: {}",
+                            def.title,
+                            i + 1,
+                            step.name,
+                            on_screen(h)
+                        ));
                         break;
                     }
-                },
+                }
+                PickBox(title) => {
+                    if take && let Some(r) = box_on_screen(&h.app, title) {
+                        {
+                            let (img, at) = shot(h, n, Mark::Rect(r));
+                            shots.push(img);
+                            places.push(at);
+                        }
+                    }
+                    if let Err(e) = click_box(h, title) {
+                        problems.push(format!(
+                            "{} / step {} \"{}\": {e}",
+                            def.title,
+                            i + 1,
+                            step.name
+                        ));
+                        break;
+                    }
+                }
                 CantRunHere => {
                     gpu = true;
                     h.app.guide_next();
@@ -2064,8 +2213,13 @@ fn run_steps(h: &mut Harness<EditorApp>, run: &Run) -> Vec<String> {
             }
         }
         h.step(&Press::Wait(3));
-        if let Some(out) = &pictures {
-            save_step_picture(h, std::path::Path::new(out), def.id, i, rings);
+        if capture && !shots.is_empty() {
+            let width = shots.iter().map(|s| s.width()).max().unwrap_or(440);
+            shots.insert(
+                0,
+                overview(h, before.take().unwrap_or_default(), &places, width),
+            );
+            save_shots(def.id, i, &shots);
         }
         let seen = h
             .app
@@ -2439,28 +2593,207 @@ fn play_phone_games(a: &mut EditorApp) -> Vec<String> {
     problems
 }
 
-/// With `TF_STEP_PICTURES=<folder>`: the real window after each step, drawn
-/// by the app's own code, and beside it the places to ring: the controls the
-/// step pressed and the two dots of each link it dragged.
-fn save_step_picture(
-    h: &mut Harness<EditorApp>,
-    out: &Path,
-    guide: &str,
-    i: usize,
-    rings: Vec<String>,
-) {
-    let dir = out.join(guide);
+const CHILD: &str = "guide::runthrough::child";
+
+/// Set while a guide's own run-through saves its real step pictures:
+/// `TF_STEP_PICTURES=1` (not the Show me where pass, not a whole path).
+static CAPTURE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Where the real step pictures are kept, beside the app's code.
+fn shots_dir() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/guide_steps")
+}
+
+/// What a step picture rings: a control, or the two dots of a link.
+enum Mark {
+    Rect(egui::Rect),
+    Link(egui::Pos2, egui::Pos2),
+}
+
+/// The box with this title on the Logic canvas, where it is on screen.
+fn box_on_screen(a: &EditorApp, title: &str) -> Option<egui::Rect> {
+    let (_, pos, size) = box_at(a, title)?;
+    Some(a.logic.view.screen_rect(pos, size))
+}
+
+/// The window as it is now, cut to the part around `mark`, with `mark`
+/// ringed in gold and numbered `n`, as the step's numbered lines are.
+fn shot(h: &Harness<EditorApp>, n: usize, mark: Mark) -> (image::RgbImage, egui::Rect) {
+    use egui::{Color32, Shape, Stroke, StrokeKind};
+    let gold = Color32::from_rgb(240, 190, 70);
+    let ink = Stroke::new(3.0, gold);
+    let mut extra = Vec::new();
+    let (around, badge_at) = match mark {
+        Mark::Rect(r) => {
+            let r = r.expand(3.0);
+            extra.push(Shape::rect_stroke(r, 5.0, ink, StrokeKind::Outside));
+            (r, r.left_top())
+        }
+        Mark::Link(a, z) => {
+            extra.push(Shape::line_segment([a, z], Stroke::new(2.0, gold)));
+            for p in [a, z] {
+                extra.push(Shape::circle_stroke(p, 9.0, ink));
+            }
+            (
+                egui::Rect::from_two_pos(a, z).expand(9.0),
+                a + egui::vec2(-14.0, -14.0),
+            )
+        }
+    };
+    extra.push(Shape::circle_filled(badge_at, 12.0, gold));
+    extra.extend(digits(n, badge_at, 12.0, 2.0));
+    let img = h.window_picture(extra);
+    // At least 440 x 250, so a control shows with what is around it.
+    let want = (around.size() + egui::vec2(100.0, 80.0)).max(egui::vec2(440.0, 250.0));
+    let (w, hgt) = (img.width() as f32, img.height() as f32);
+    let size = want.min(egui::vec2(w, hgt));
+    let min = (around.center() - size / 2.0)
+        .clamp(egui::pos2(0.0, 0.0), egui::pos2(w - size.x, hgt - size.y));
+    let crop = image::imageops::crop_imm(
+        &img,
+        min.x as u32,
+        min.y as u32,
+        size.x as u32,
+        size.y as u32,
+    )
+    .to_image();
+    (crop, egui::Rect::from_min_size(min, size))
+}
+
+/// The whole window as it was before the step's first shot, made `width`
+/// wide, with the part each shot comes from outlined and numbered, so you
+/// can see where in the window each thing is.
+fn overview(
+    h: &Harness<EditorApp>,
+    before: Vec<egui::epaint::ClippedShape>,
+    places: &[egui::Rect],
+    width: u32,
+) -> image::RgbImage {
+    let gold = egui::Color32::from_rgb(240, 190, 70);
+    let mut extra = Vec::new();
+    for (k, r) in places.iter().enumerate() {
+        extra.push(egui::Shape::rect_stroke(
+            *r,
+            10.0,
+            egui::Stroke::new(8.0, gold),
+            egui::StrokeKind::Inside,
+        ));
+        let at = r.left_top() + egui::vec2(42.0, 42.0);
+        extra.push(egui::Shape::circle_filled(at, 36.0, gold));
+        extra.extend(digits(k + 1, at, 36.0, 7.0));
+    }
+    let img = h.picture_of(before, extra);
+    let height = (img.height() as f32 * width as f32 / img.width() as f32) as u32;
+    image::imageops::resize(&img, width, height, image::imageops::FilterType::Triangle)
+}
+
+/// A number drawn with straight lines, as on a clock, centred at `at` in a
+/// badge of radius `r`: no letters picture needed, so it shows at any size.
+fn digits(n: usize, at: egui::Pos2, r: f32, width: f32) -> Vec<egui::Shape> {
+    // Segments a to g: top, top right, bottom right, bottom, bottom left,
+    // top left, middle.
+    const ON: [u8; 10] = [
+        0b0111111, 0b0000110, 0b1011011, 0b1001111, 0b1100110, 0b1101101, 0b1111101, 0b0000111,
+        0b1111111, 0b1101111,
+    ];
+    let text = n.to_string();
+    let (h, w) = (r * 0.95, r * 0.5);
+    let gap = w * 0.5;
+    let total = text.len() as f32 * w + (text.len() as f32 - 1.0) * gap;
+    let stroke = egui::Stroke::new(width, egui::Color32::BLACK);
+    let mut out = Vec::new();
+    for (k, c) in text.bytes().enumerate() {
+        let on = ON[(c - b'0') as usize];
+        let x0 = at.x - total / 2.0 + k as f32 * (w + gap);
+        let (x1, y0, ym, y1) = (x0 + w, at.y - h / 2.0, at.y, at.y + h / 2.0);
+        let p = egui::pos2;
+        let seg = [
+            [p(x0, y0), p(x1, y0)],
+            [p(x1, y0), p(x1, ym)],
+            [p(x1, ym), p(x1, y1)],
+            [p(x0, y1), p(x1, y1)],
+            [p(x0, ym), p(x0, y1)],
+            [p(x0, y0), p(x0, ym)],
+            [p(x0, ym), p(x1, ym)],
+        ];
+        for (bit, line) in seg.iter().enumerate() {
+            if on & (1 << bit) != 0 {
+                out.push(egui::Shape::line_segment(*line, stroke));
+            }
+        }
+    }
+    out
+}
+
+/// Save a step's overview and shots as `<guide>/<step>-<n>.jpg` under
+/// shots_dir (0 is the overview), in place of the ones saved before.
+fn save_shots(guide: &str, i: usize, shots: &[image::RgbImage]) {
+    let dir = shots_dir().join(guide);
     std::fs::create_dir_all(&dir).unwrap();
-    let png = dir.join(format!("{:02}.png", i + 1));
-    crate::scene_groups::picture::draw(&mut h.app, &png);
+    for old in std::fs::read_dir(&dir).unwrap().flatten() {
+        if old
+            .file_name()
+            .to_string_lossy()
+            .starts_with(&format!("{}-", i + 1))
+        {
+            let _ = std::fs::remove_file(old.path());
+        }
+    }
+    for (k, img) in shots.iter().enumerate() {
+        let file = std::fs::File::create(dir.join(format!("{}-{k}.jpg", i + 1))).unwrap();
+        let mut out = std::io::BufWriter::new(file);
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 88)
+            .encode_image(img)
+            .unwrap();
+    }
+}
+
+/// Write guide/real.rs: every saved shot, by guide and step, built into the
+/// app with include_bytes.
+fn write_real_list() {
+    let mut list: Vec<(String, usize, usize)> = Vec::new();
+    for g in std::fs::read_dir(shots_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let guide = g.file_name().to_string_lossy().into_owned();
+        for f in std::fs::read_dir(g.path()).into_iter().flatten().flatten() {
+            let name = f.file_name().to_string_lossy().into_owned();
+            let Some((step, k)) = name.strip_suffix(".jpg").and_then(|n| n.split_once('-')) else {
+                continue;
+            };
+            if let (Ok(step), Ok(k)) = (step.parse(), k.parse()) {
+                list.push((guide.clone(), step, k));
+            }
+        }
+    }
+    list.sort();
+    let mut code = String::from(
+        "//! Made by the run-throughs with TF_STEP_PICTURES=1 (guide/runthrough.rs): each\n//! step's real pictures, cut from the real window as the run-through did the\n//! step. Don't edit by hand.\n\n/// (guide id, step from 1, its shots in order).\npub static REAL: &[(&str, usize, &[&[u8]])] = &[\n",
+    );
+    let mut i = 0;
+    while i < list.len() {
+        let (g, step) = (list[i].0.clone(), list[i].1);
+        code.push_str(&format!(
+            "    (\n        \"{g}\",\n        {step},\n        &[\n"
+        ));
+        while i < list.len() && list[i].0 == g && list[i].1 == step {
+            code.push_str(&format!(
+                "            include_bytes!(\"../../assets/guide_steps/{g}/{step}-{}.jpg\"),\n",
+                list[i].2
+            ));
+            i += 1;
+        }
+        code.push_str("        ],\n    ),\n");
+    }
+    code.push_str("];\n");
     std::fs::write(
-        dir.join(format!("{:02}.json", i + 1)),
-        format!("[{}]", rings.join(",")),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/guide/real.rs"),
+        code,
     )
     .unwrap();
 }
-
-const CHILD: &str = "guide::runthrough::child";
 
 /// Set for the Show me where pass of the run-throughs.
 static FROM_PLACE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -2519,6 +2852,9 @@ fn child() {
             continue;
         }
         problems.extend(run_one(run, &dir));
+    }
+    if std::env::var_os("TF_STEP_PICTURES").is_some_and(|v| v == "1") {
+        write_real_list();
     }
     if only.is_none() {
         problems.extend(run_menus(&dir));

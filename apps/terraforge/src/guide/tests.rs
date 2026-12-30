@@ -414,6 +414,9 @@ fn picture_guide_column() {
         ("guide-terrain-step-3", "new_terrain", 2, false),
         ("guide-terrain-step-4", "new_terrain", 3, false),
         ("guide-big-picture", "phone_ready", 4, true),
+        ("guide-real-link", "phone_marble", 6, false),
+        ("guide-real-search", "phone_marble", 4, false),
+        ("guide-real-big", "phone_marble", 6, true),
     ] {
         let dir =
             std::env::temp_dir().join(format!("tf_guide_picture_{}_{name}", std::process::id()));
@@ -536,4 +539,30 @@ fn pictures_put_things_where_the_words_say() {
         wrong.len(),
         wrong.join("\n")
     );
+}
+
+/// Every set of real step pictures (guide/real.rs) is for a step that
+/// exists, has the overview and one shot for each thing the step's picture
+/// lists, and opens as a picture.
+#[test]
+fn real_pictures_fit_their_steps() {
+    for (id, step, shots) in super::real::REAL {
+        let g = super::find(id).unwrap_or_else(|| panic!("real pictures for no guide {id}"));
+        let s = g
+            .steps
+            .get(step - 1)
+            .unwrap_or_else(|| panic!("{id} has no step {step}"));
+        let (_, does) = super::pictures::picture_for(g, step - 1, s);
+        assert_eq!(
+            shots.len(),
+            does.len() + 1,
+            "{} / {}: an overview and one shot for each of {} things; run TF_STEP_PICTURES=1 again",
+            g.title,
+            s.name,
+            does.len()
+        );
+        for shot in *shots {
+            image::load_from_memory(shot).expect("a real picture opens");
+        }
+    }
 }

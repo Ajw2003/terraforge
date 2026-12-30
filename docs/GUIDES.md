@@ -196,6 +196,27 @@ strip with the step number; Open guide brings it back. The help panel at
 the foot of the left column keeps the Glossary, Keyboard shortcuts, What's
 new, Performance, Build and the Rigging steps.
 
+### Real pictures from the editor
+
+Where a guide's run-through marks its acts with `Shot`, the step shows real
+pictures in place of the drawn one: first the whole window, small, with the
+part each shot comes from outlined and numbered, then one picture for each
+thing to do, cut from the real window at the moment the run-through did it,
+with the control (or both dots of a link) ringed in gold and numbered like
+the line under it. They are made by the app's own drawing on the CPU, the
+same as `guide::tests::picture_guide`:
+
+    TF_STEP_PICTURES=1 GUIDE=phone_marble cargo test -p terraforge every_guide_runs_through
+
+writes `apps/terraforge/assets/guide_steps/<guide>/<step>-<n>.jpg` (0 is the
+whole window) and rewrites `guide/real.rs`, which builds them into the app.
+Run it again after changing a step, a control's name or the layout: the test
+`real_pictures_fit_their_steps` fails when a step's real pictures no longer
+match the things its picture lists, but it can't see a picture that went
+stale in other ways. A step keeps its drawn picture when any of its things
+can't be shot: the 3D view draws black on the CPU, so a drag in the 3D view
+(Move's arrows) still has a drawn picture. Each picture is about 25 KB.
+
 ### A picture on every step
 
 Under the current step's words, the Guide column draws the whole Terra

@@ -211,6 +211,11 @@ pub struct Harness<A: Target> {
     clipboard: String,
     modifiers: egui::Modifiers,
     pub frames: u64,
+    /// The last frame's drawing and the pictures it uses, for a picture of
+    /// the window as it is (guide step pictures).
+    shapes: Vec<egui::epaint::ClippedShape>,
+    pixels_per_point: f32,
+    textures: crate::scene_groups::picture::Textures,
 }
 
 impl<A: Target> Harness<A> {
@@ -228,6 +233,9 @@ impl<A: Target> Harness<A> {
             clipboard: String::new(),
             modifiers: egui::Modifiers::NONE,
             frames: 0,
+            shapes: Vec::new(),
+            pixels_per_point: 1.0,
+            textures: Default::default(),
         };
         // Two frames: egui lays out on the first and settles on the second.
         h.run_frame(Vec::new(), egui::Modifiers::NONE);
@@ -368,6 +376,37 @@ impl<A: Target> Harness<A> {
         self.run_frame(Vec::new(), none);
     }
 
+    /// The window as the last frame drew it, with `extra` drawn on top (such
+    /// as a guide's rings), as an RGB picture.
+    pub fn window_picture(&self, extra: Vec<egui::Shape>) -> image::RgbImage {
+        self.picture_of(self.shapes.clone(), extra)
+    }
+
+    /// The last frame's drawing, to make a picture of it later.
+    pub fn frame_drawing(&self) -> Vec<egui::epaint::ClippedShape> {
+        self.shapes.clone()
+    }
+
+    /// A picture of a frame's drawing from frame_drawing, with `extra` on top.
+    pub fn picture_of(
+        &self,
+        mut shapes: Vec<egui::epaint::ClippedShape>,
+        extra: Vec<egui::Shape>,
+    ) -> image::RgbImage {
+        shapes.extend(
+            extra
+                .into_iter()
+                .map(|shape| egui::epaint::ClippedShape::new(self.screen, shape)),
+        );
+        crate::scene_groups::picture::to_image(
+            &self.ctx,
+            shapes,
+            self.pixels_per_point,
+            &self.textures,
+            self.screen.size(),
+        )
+    }
+
     /// Where a control is on screen, if it is.
     pub fn rect_of(&self, w: &Widget) -> Option<egui::Rect> {
         self.find(w).and_then(|s| s.rect)
@@ -398,8 +437,12 @@ impl<A: Target> Harness<A> {
         let app = &mut self.app;
         let frame = &mut self.frame;
         let mut out = self.ctx.run_ui(input, |ui| app.ui(ui, frame));
-        // No GPU here: drop the pictures egui would have uploaded.
+        // No GPU here: keep the pictures egui would have uploaded, for
+        // window_picture, and drop them.
+        self.textures.apply(&out.textures_delta);
         out.textures_delta.clear();
+        self.shapes = std::mem::take(&mut out.shapes);
+        self.pixels_per_point = out.pixels_per_point;
         for c in &out.platform_output.commands {
             if let egui::OutputCommand::CopyText(t) = c {
                 self.clipboard.clone_from(t);

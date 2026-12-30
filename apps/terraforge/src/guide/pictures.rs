@@ -1251,6 +1251,10 @@ pub fn show_sized(
     shown: &dyn Fn(&str) -> String,
 ) -> egui::Response {
     let (areas, does) = picture_for(def, i, step);
+    // The overview, then one shot for each thing to do.
+    if let Some(shots) = real_shots(def.id, i).filter(|s| s.len() == does.len() + 1) {
+        return show_real(ui, def.id, i, shots, width, &does, &areas, step, shown);
+    }
     let size = Vec2::new(width, height_for(width, window));
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let ink = Ink::new(ui.visuals());
@@ -1276,6 +1280,97 @@ pub fn show_sized(
         )
     });
     response
+}
+
+/// Step `i`'s real pictures, if the run-through saved them: the whole window
+/// with the places outlined, then one for each thing to do, cut from the
+/// real window (guide/real.rs).
+pub fn real_shots(guide: &str, i: usize) -> Option<&'static [&'static [u8]]> {
+    super::real::REAL
+        .iter()
+        .find(|(g, step, _)| *g == guide && *step == i + 1)
+        .map(|(_, _, shots)| *shots)
+}
+
+/// The real pictures, one under the other, each at most twice its own size
+/// so its words stay sharp. Returns them as one picture, to press.
+#[allow(clippy::too_many_arguments)]
+fn show_real(
+    ui: &mut egui::Ui,
+    guide: &str,
+    i: usize,
+    shots: &[&[u8]],
+    width: f32,
+    does: &[Do],
+    areas: &[Area],
+    step: &Step,
+    shown: &dyn Fn(&str) -> String,
+) -> egui::Response {
+    let textures: Vec<egui::TextureHandle> = shots
+        .iter()
+        .enumerate()
+        .filter_map(|(k, bytes)| real_texture(ui.ctx(), guide, i, k, bytes))
+        .collect();
+    let sizes: Vec<Vec2> = textures
+        .iter()
+        .map(|t| {
+            let s = t.resolution_vec2();
+            s * (width / s.x).min(2.0)
+        })
+        .collect();
+    let gap = 6.0;
+    let total = Vec2::new(
+        width,
+        sizes.iter().map(|s| s.y).sum::<f32>() + gap * sizes.len().saturating_sub(1) as f32,
+    );
+    let (rect, response) = ui.allocate_exact_size(total, egui::Sense::click());
+    let mut y = rect.top();
+    for (t, s) in textures.iter().zip(&sizes) {
+        let r = Rect::from_min_size(Pos2::new(rect.left(), y), *s);
+        ui.painter().image(
+            t.id(),
+            r,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
+        );
+        y += s.y + gap;
+    }
+    let words: Vec<String> = does
+        .iter()
+        .map(|d| super::screen::line(*d, areas, step.how, shown))
+        .collect();
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Image,
+            true,
+            format!("Pictures of the window: {}", words.join(", ")),
+        )
+    });
+    response
+}
+
+/// A real picture as a texture, made once and kept in egui's memory.
+fn real_texture(
+    ctx: &egui::Context,
+    guide: &str,
+    i: usize,
+    k: usize,
+    bytes: &[u8],
+) -> Option<egui::TextureHandle> {
+    let id = egui::Id::unique(("guide_real_shot", guide, i, k));
+    if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return Some(t);
+    }
+    let img = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let size = [img.width() as usize, img.height() as usize];
+    let color = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+    let t = ctx.load_texture(
+        format!("guide {guide} {i} {k}"),
+        color,
+        egui::TextureOptions::LINEAR,
+    );
+    ctx.data_mut(|d| d.insert_temp(id, t.clone()));
+    Some(t)
 }
 
 /// Step `i`'s picture across the width of `ui`.
